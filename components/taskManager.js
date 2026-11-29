@@ -20,6 +20,7 @@ import {
     broadcastTaskCreated,
     broadcastTaskUpdated,
     broadcastTaskDeleted,
+    broadcastTaskMoved,
     broadcastTaskReordered
 } from '../utils/realtimeUpdates.js';
 
@@ -706,6 +707,10 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     const canUserEdit = state.session.isOwned === true ||
         (state.permissions?.isLoading === false && api.canEdit(state.permissions.currentRole));
     const readOnly = isEditing && !canUserEdit;
+    const canMove = isEditing && !readOnly && state.session.user?.isAuthenticated &&
+        fields.ProjectId?.length === 1 && fields.ProjectId[0] === currentProjectId;
+    const sourcePlanId = currentProjectId;
+    let moveInProgress = false;
 
     // Build plan items dropdown options (locked items + ideas from the current plan)
     const planItemsOptions = buildPlanItemsOptions(linkedItemId);
@@ -774,13 +779,25 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                         <small class="task-form-hint">Press Enter or comma to add. Multiple collaborators can work on this task.</small>
                     </div>
                     <div class="task-form-group">
-                        <label for="task-linked-item">Link Plan Item</label>
+                        <label for="task-linked-item">${canMove ? 'Organize' : 'Link Plan Item'}</label>
                         <select id="task-linked-item" name="linkedItem">
-                            <option value="">-- No linked item --</option>
-                            ${planItemsOptions}
+                            <optgroup label="Link Plan Item">
+                                <option value="">-- No linked item --</option>
+                                ${planItemsOptions}
+                            </optgroup>
+                            ${canMove ? '<optgroup label="Plan actions"><option value="move-to-plan">Move to another plan…</option></optgroup>' : ''}
                         </select>
-                        <small class="task-form-hint">Associate a plan item with this task</small>
+                        <small class="task-form-hint">${canMove ? 'Link a plan item or move this task to another plan' : 'Associate a plan item with this task'}</small>
                     </div>
+                    ${canMove ? `
+                    <div class="task-form-group task-move-panel" hidden>
+                        <label for="task-move-destination">Move to another plan</label>
+                        <select id="task-move-destination" aria-describedby="task-move-hint task-move-status" disabled></select>
+                        <small class="task-form-hint" id="task-move-hint">Item links are cleared. If this task came from a chat, that chat, its replies, and its reactions move with it and become visible to the destination plan’s collaborators. Community posts stay where they are.</small>
+                        <p class="task-form-hint" id="task-move-status" role="status"></p>
+                        <button type="button" class="task-cancel-btn" id="task-move-cancel">Back</button>
+                        <button type="button" class="task-save-btn" id="task-move-confirm" disabled>Move Task</button>
+                    </div>` : ''}
                     <div class="task-form-actions">
                         <button type="button" class="task-cancel-btn" id="task-cancel-btn">Cancel</button>
                         <button type="submit" class="task-save-btn">${isEditing ? 'Save Changes' : 'Create Task'}</button>
@@ -806,7 +823,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
         form.querySelectorAll('input, textarea, select, button').forEach(el => {
             if (el !== cancelBtn) el.disabled = true;
         });
-        form.querySelector('.task-save-btn').hidden = true;
+        form.querySelector('button[type="submit"]').hidden = true;
         cancelBtn.textContent = 'Close';
     }
     const cleanupDiscussion = isEditing ? mountTaskDiscussion(
@@ -817,6 +834,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     // Close modal handlers
     const closeModal = () => {
+        if (moveInProgress) return;
         cleanupDiscussion?.();
         disposeTaskDiscussion = null;
         overlay.classList.remove('active');
@@ -845,8 +863,12 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     // Form submit handler
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!readOnly) await handleTaskSubmit(form, closeModal);
+        if (!readOnly && !moveInProgress) await handleTaskSubmit(form, closeModal);
     });
+
+    if (canMove) {
+        setupTaskMove(form, task, sourcePlanId, closeModal, busy => { moveInProgress = busy; });
+    }
 
     // Setup status indicator color sync
     const statusSelect = document.getElementById('task-status');
@@ -872,6 +894,86 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     // Focus on name input
     (readOnly ? closeBtn : document.getElementById('task-name')).focus();
+}
+
+function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy) {
+    const organize = form.querySelector('#task-linked-item');
+    const panel = form.querySelector('.task-move-panel');
+    const destination = form.querySelector('#task-move-destination');
+    const status = form.querySelector('#task-move-status');
+    const cancel = form.querySelector('#task-move-cancel');
+    const move = form.querySelector('#task-move-confirm');
+    const save = form.querySelector('button[type="submit"]');
+    const savedForm = JSON.stringify(getTaskFormData(form));
+    let linkedItem = organize.value;
+    let loading = false;
+
+    organize.addEventListener('change', async () => {
+        if (organize.value !== 'move-to-plan') {
+            linkedItem = organize.value;
+            panel.hidden = true;
+            return;
+        }
+        organize.value = linkedItem;
+        panel.hidden = false;
+        if (loading) return;
+        loading = true;
+        destination.disabled = move.disabled = true;
+        destination.replaceChildren(new Option('Choose a plan…', ''));
+        status.textContent = 'Loading plans…';
+        try {
+            const plans = await api.fetchTaskMoveDestinations(sourcePlanId);
+            if (plans.length) {
+                destination.append(...plans.map(plan => new Option(plan.name, plan.id)));
+                destination.disabled = false;
+                status.textContent = '';
+                if (!panel.hidden && document.activeElement === organize) destination.focus();
+            } else {
+                status.textContent = 'No other plans you can edit.';
+            }
+        } catch (error) {
+            status.textContent = error.message || 'Unable to load plans. Select the move action to retry.';
+        } finally {
+            loading = false;
+        }
+    });
+    cancel.addEventListener('click', () => {
+        panel.hidden = true;
+        organize.focus();
+    });
+    destination.addEventListener('change', () => {
+        move.disabled = !destination.value;
+        status.textContent = '';
+    });
+    move.addEventListener('click', async () => {
+        if (!destination.value || save.disabled || move.disabled) return;
+        if (JSON.stringify(getTaskFormData(form)) !== savedForm) {
+            status.textContent = 'Save or undo your edits before moving this task.';
+            return;
+        }
+        setBusy(true);
+        form.inert = true;
+        move.textContent = 'Moving…';
+        status.textContent = '';
+        try {
+            const planName = destination.selectedOptions[0].textContent;
+            const result = await api.moveTaskToPlan(task.id, sourcePlanId, destination.value);
+            broadcastTaskMoved(sourcePlanId, result);
+            if (currentProjectId === sourcePlanId && state.session.id === sourcePlanId) {
+                handleRealtimeTaskUpdate('deleted', { id: task.id });
+            }
+            setBusy(false);
+            if (form.isConnected) closeModal();
+            showToast(`Task moved to ${planName}`, 3000);
+        } catch (error) {
+            status.textContent = error.message || 'Unable to move the task. Please try again.';
+        } finally {
+            setBusy(false);
+            form.inert = false;
+            move.textContent = 'Move Task';
+            if (status.textContent) move.focus();
+        }
+    });
 }
 
 /**
@@ -1004,12 +1106,7 @@ function getCollaboratorNames() {
     return Array.from(chips).map(chip => chip.dataset.name).filter(Boolean);
 }
 
-/**
- * Handle task form submission
- * @param {HTMLFormElement} form - The form element
- * @param {Function} closeModal - Function to close the modal
- */
-async function handleTaskSubmit(form, closeModal) {
+function getTaskFormData(form) {
     const formData = new FormData(form);
     const linkedItemValue = formData.get('linkedItem');
 
@@ -1024,7 +1121,7 @@ async function handleTaskSubmit(form, closeModal) {
         }
     }
 
-    const taskData = {
+    return {
         Name: formData.get('name')?.trim(),
         Description: formData.get('description')?.trim(),
         Status: formData.get('status'),
@@ -1032,14 +1129,17 @@ async function handleTaskSubmit(form, closeModal) {
         Assignee: collaborators.length > 0 ? collaborators.join(', ') : null,
         LinkedItem: linkedItemValue || null
     };
+}
 
+async function handleTaskSubmit(form, closeModal) {
+    const taskData = getTaskFormData(form);
     if (!taskData.Name) {
         showToast('Task name is required', 3000);
         return;
     }
 
     // Disable form while saving
-    const saveBtn = form.querySelector('.task-save-btn');
+    const saveBtn = form.querySelector('button[type="submit"]');
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving...';
 

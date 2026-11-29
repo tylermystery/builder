@@ -111,15 +111,21 @@ test('detail layout measures either or both rails and releases insets on narrow 
 test('chat Open view hides resolved threads and threads whose task is done', () => {
     const state = {
         session: { id: 'plan-a' }, cart: { lockedItems: new Map(), items: new Map() },
-        eventDetails: { combined: new Map([['_commentTaskLinks', { m2: 't-done', m3: 't-open' }]]) },
-        tasks: { all: new Map([['t-done', { fields: { Status: 'completed' } }], ['t-open', { fields: { Status: 'pending' } }]]), byProject: new Map() }
+        eventDetails: { combined: new Map([['_commentTaskLinks', { m2: 't-done', m3: 't-open', m5: 't-moved' }]]) },
+        tasks: { all: new Map([
+            ['t-done', { fields: { ProjectId: ['plan-a'], Status: 'completed' } }],
+            ['t-open', { fields: { ProjectId: ['plan-a'], Status: 'pending' } }],
+            ['t-moved', { fields: { ProjectId: ['plan-b'], Status: 'completed' } }]
+        ]), byProject: new Map() }
     };
     const run = loadModule('components/unifiedChatPanel.js', {
         state, getRecordById: () => null, isThreadResolved: id => id === 'm1',
+        getTaskInProject: loadModule('utils/projectTasks.js', { state })('getTaskInProject'),
         document: { getElementById: () => null, createElement: element, body: { classList: { contains: () => true } } }
     });
     assert.equal(run("isThreadDone({ id: 'm1' })"), true);   // resolved
     assert.equal(run("isThreadDone({ id: 'm2' })"), true);   // its task is complete
     assert.equal(run("isThreadDone({ id: 'm3' })"), false);  // its task is still open
     assert.equal(run("isThreadDone({ id: 'm4' })"), false);  // plain open chat
+    assert.equal(run("isThreadDone({ id: 'm5' })"), false);
 });

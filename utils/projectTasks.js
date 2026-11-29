@@ -33,6 +33,21 @@ export function removeProjectTask(taskId) {
     }
 }
 
+export function rehomeProjectTask(task, sourcePlanId, destinationPlanId) {
+    const sourceTasks = state.tasks.byProject.get(sourcePlanId) || [];
+    const destinationTasks = state.tasks.byProject.get(destinationPlanId) || [];
+    state.tasks.all.set(task.id, task);
+    state.tasks.byProject.set(sourcePlanId, sourceTasks.filter(existing => existing.id !== task.id));
+    state.tasks.byProject.set(destinationPlanId, [...destinationTasks.filter(existing => existing.id !== task.id), task]);
+    notify(sourcePlanId);
+    notify(destinationPlanId);
+}
+
+export function getTaskInProject(taskId, projectId) {
+    const task = state.tasks.all.get(taskId);
+    return task?.fields?.ProjectId?.includes(projectId) ? task : null;
+}
+
 export function getProjectTaskLoadState(projectId) {
     return { loading: pendingLoads.has(projectId), loaded: loadedProjects.has(projectId), error: loadErrors.get(projectId) };
 }
@@ -51,7 +66,8 @@ export function loadProjectTasks(projectId, fetchTasks, { force = false } = {}) 
         for (const task of records) {
             if (before.has(task.id) && !state.tasks.all.has(task.id)) continue;
             const current = state.tasks.all.get(task.id);
-            tasks.set(task.id, current && current !== before.get(task.id) ? current : task);
+            const latest = current && current !== before.get(task.id) ? current : task;
+            if (latest.fields?.ProjectId?.includes(projectId)) tasks.set(task.id, latest);
         }
         for (const task of state.tasks.byProject.get(projectId) || []) {
             const current = state.tasks.all.get(task.id);

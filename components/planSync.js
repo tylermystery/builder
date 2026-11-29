@@ -82,12 +82,14 @@ export function initializePlanSync() {
 
     window.addEventListener('plan-saved', (event) => {
         const detail = event.detail || {};
-        broadcast('client-plan-updated', {
-            sessionId: detail.sessionId,
-            by: state.session.user?.id || null,
-            byName: state.session.user?.name || null,
-            hasChanges: (detail.changes || []).length > 0
-        });
+        if (detail.sessionId === state.session.id) {
+            broadcast('client-plan-updated', {
+                sessionId: detail.sessionId,
+                by: state.session.user?.id || null,
+                byName: state.session.user?.name || null,
+                hasChanges: (detail.changes || []).length > 0
+            });
+        }
         recordHistory(detail);
     });
 

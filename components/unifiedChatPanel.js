@@ -8,7 +8,7 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
-import { loadProjectTasks, getProjectTaskLoadState } from '../utils/projectTasks.js';
+import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
 import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope } from './collab/collabControl.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage } from './publicCatalog.js';
@@ -32,6 +32,7 @@ let ucpPlanEvents = [];
 let replyingTo = null;
 let editingMessage = null; // { id, content } for inline editing
 let isLoading = false;
+let conversationMoveRevision = 0;
 let collapsedThreads = new Set();
 let openEmojiPicker = null;
 let initialized = false;
@@ -395,6 +396,7 @@ async function loadPanelData() {
     if (isLoading) return;
     if (messagesSessionId !== sessionId) ucpMessages = [];
     isLoading = true;
+    const revision = conversationMoveRevision;
 
     const container = document.getElementById('ucp-content');
     if (container && ucpMessages.length === 0) {
@@ -403,6 +405,10 @@ async function loadPanelData() {
 
     try {
         const messages = await api.fetchChatMessages(sessionId);
+        if (revision !== conversationMoveRevision) {
+            isLoading = false;
+            return loadPanelData();
+        }
 
         ucpMessages = [];
         ucpPlanEvents = [];
@@ -464,10 +470,7 @@ function createMessageObj(record) {
     const currentUser = getCurrentUser();
     const timestamp = record.createdTime || fields.Timestamp || new Date().toISOString();
 
-    const isIdea = fields.MessageType === 'idea' || (fields.Content || '').startsWith('[IDEA]');
-    let content = isIdea && (fields.Content || '').startsWith('[IDEA]')
-        ? (fields.Content || '').replace(/^\[IDEA\]\s*/, '')
-        : (fields.Content || '');
+    let content = fields.Content || '';
 
     const itemLinkField = fields['Item Link'];
     let componentId = itemLinkField ? (Array.isArray(itemLinkField) ? itemLinkField[0] : itemLinkField) : null;
@@ -479,12 +482,14 @@ function createMessageObj(record) {
             content = content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '');
         }
     }
+    content = taskMessageText(content);
+    const isIdea = fields.MessageType === 'idea' || content.startsWith('[IDEA]');
 
     return {
         id: record.id,
         senderId: fields.SenderID,
         senderName: fields.SenderName || 'Anonymous',
-        content: taskMessageText(content),
+        content: content.replace(/^\[IDEA\]\s*/, ''),
         timestamp,
         parentMessageId: fields.ParentMessageID,
         reactions: parseReactions(fields.Reactions),
@@ -578,7 +583,8 @@ function updateScopeChip() {
 function isThreadDone(message) {
     const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
     const taskId = links[message.id];
-    if (taskId) return state.tasks.all.get(taskId)?.fields?.Status === 'completed';
+    const task = getTaskInProject(taskId, state.session.id);
+    if (task) return task.fields?.Status === 'completed';
     return isThreadResolved(message.id);
 }
 
@@ -837,7 +843,7 @@ function createTimelineMessage(message) {
     // Check if this message has a linked task that is completed
     const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
     const linkedTaskId = linksObj[message.id];
-    const linkedTask = linkedTaskId ? state.tasks.all.get(linkedTaskId) : null;
+    const linkedTask = getTaskInProject(linkedTaskId, state.session.id);
     const isTaskCompleted = linkedTask?.fields?.Status === 'completed';
 
     let classes = 'ucp-msg';
@@ -1122,7 +1128,7 @@ function createTaskLinkBadge(message) {
     if (!linkedTaskId) return null;
 
     // Look up task at render time for initial display, but always re-lookup at click time
-    const task = state.tasks.all.get(linkedTaskId);
+    const task = getTaskInProject(linkedTaskId, state.session.id);
     const taskName = task?.fields?.Name || 'Task';
     const taskStatus = task?.fields?.Status || 'pending';
 
@@ -1140,12 +1146,12 @@ function createTaskLinkBadge(message) {
     badge.addEventListener('click', (e) => {
         e.stopPropagation();
         // Always look up the latest task at click time, not the stale closure reference
-        const latestTask = state.tasks.all.get(linkedTaskId);
+        const latestTask = getTaskInProject(linkedTaskId, state.session.id);
         console.log('[UCP-TASK DEBUG] Task link badge clicked:', { linkedTaskId, found: !!latestTask });
         if (latestTask) {
             showTaskModal(latestTask, state.session.id);
         } else {
-            showToast('Task not found. It may have been deleted.', 3000);
+            showToast('This task is no longer in this plan or has not loaded yet.', 3000);
         }
     });
 
@@ -1158,6 +1164,13 @@ function createTaskLinkBadge(message) {
  */
 function setupTaskCreationListener() {
     window.addEventListener('task-discussion-updated', () => refreshUnifiedChatPanel());
+    window.addEventListener('task-conversation-moved', ({ detail }) => {
+        conversationMoveRevision++;
+        const removed = new Set(detail.movedMessageIds);
+        ucpMessages = ucpMessages.filter(message => !removed.has(message.id));
+        buildThreads();
+        if (panelOpen) renderContent();
+    });
     // Handle new task created from a message
     window.addEventListener('task-created-from-message', (e) => {
         const { messageId, taskId, task } = e.detail;
@@ -1236,7 +1249,7 @@ function upsertTaskBadgeForMessage(messageId, taskId, task) {
 
         badge.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            const latestTask = state.tasks.all.get(taskId);
+            const latestTask = getTaskInProject(taskId, state.session.id);
             if (latestTask) {
                 showTaskModal(latestTask, state.session.id);
             } else {
@@ -1296,7 +1309,7 @@ function refreshAllTaskBadges() {
     console.log('[UCP-TASK DEBUG] Refreshing all task badges after tasks-state-updated:', badges.length);
     badges.forEach(badge => {
         const taskId = badge.dataset.taskId;
-        const task = state.tasks.all.get(taskId);
+        const task = getTaskInProject(taskId, state.session.id);
         if (task) {
             const taskStatus = task.fields?.Status || 'pending';
             applyBadgeStatusClass(badge, taskStatus);
@@ -1306,6 +1319,13 @@ function refreshAllTaskBadges() {
             if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
             badge.title = `Click to open task: ${task.fields?.Name || 'Task'}`;
             console.log('[UCP-TASK DEBUG] Badge refreshed:', { taskId, status: taskStatus, name: task.fields?.Name });
+        } else {
+            applyBadgeStatusClass(badge, 'pending');
+            const nameEl = badge.querySelector('.ucp-task-link-name');
+            const statusEl = badge.querySelector('.ucp-task-link-status');
+            if (nameEl) nameEl.textContent = 'Task';
+            if (statusEl) statusEl.textContent = '';
+            badge.title = 'Linked task unavailable in this plan';
         }
     });
 
@@ -1321,7 +1341,7 @@ function refreshAllTaskBadges() {
                     taskBtn.classList.add('has-task');
                 }
                 // Update status color class on the button
-                const task = state.tasks.all.get(taskId);
+                const task = getTaskInProject(taskId, state.session.id);
                 const taskStatus = task?.fields?.Status || 'pending';
                 taskBtn.classList.remove('task-btn-pending', 'task-btn-in_progress', 'task-btn-blocked', 'task-btn-completed');
                 taskBtn.classList.add(`task-btn-${taskStatus}`);
@@ -1643,7 +1663,7 @@ function createTaskTabCard(task, statusDef) {
 
     card.style.cursor = 'pointer';
     card.addEventListener('click', () => {
-        const latestTask = state.tasks.all.get(task.id);
+        const latestTask = getTaskInProject(task.id, state.session.id);
         if (latestTask) {
             showTaskModal(latestTask, state.session.id);
         } else {
@@ -2077,12 +2097,14 @@ function openTaskModalFromMessage(message) {
     const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
     const existingTaskId = linksObj[message.id];
     if (existingTaskId) {
-        const existingTask = state.tasks.all.get(existingTaskId);
+        const existingTask = getTaskInProject(existingTaskId, state.session.id);
         if (existingTask) {
             console.log('[UCP-TASK DEBUG] Message already has linked task, opening for edit:', existingTaskId);
             showTaskModal(existingTask, state.session.id);
-            return;
+        } else {
+            showToast('This task is no longer in this plan or has not loaded yet.', 3000);
         }
+        return;
     }
 
 
