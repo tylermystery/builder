@@ -1,10 +1,10 @@
 // Task discussions reuse persisted plan messages and their existing reply/reaction fields.
 export function taskMessageId(content = '') {
-    return content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').match(/^\[TASK:([^\]]+)\]\s*/)?.[1] || null;
+    return content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').match(/^\[(?:CHAT_TASK|TASK):([^\]]+)\]\s*/)?.[1] || null;
 }
 
 export function taskMessageText(content = '') {
-    return content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').replace(/^\[TASK:[^\]]+\]\s*/, '');
+    return content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').replace(/^\[(?:CHAT_TASK|TASK):[^\]]+\]\s*/, '');
 }
 
 export function messageReactions(value) {

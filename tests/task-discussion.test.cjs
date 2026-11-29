@@ -40,6 +40,15 @@ test('persisted markers survive custom item prefixes and malformed reaction data
     assert.equal(vm.runInContext("Object.keys(messageReactions({ invalid: 'text' })).length", context), 0);
 });
 
+test('a moved chat is still the task discussion without the original plan’s link map', () => {
+    const context = helpers();
+    context.records = [message('root', '[CHAT_TASK:recTask] Original chat'), message('reply', 'A reply', 'root', { '👍': ['a'] })];
+    const discussion = vm.runInContext("getTaskDiscussion(records, { id: 'recTask' })", context);
+    assert.deepEqual(Array.from(discussion.messages, record => record.id), ['root', 'reply']);
+    assert.equal(discussion.reactionCount, 1);
+    assert.equal(vm.runInContext('taskMessageText(records[0].fields.Content)', context), 'Original chat');
+});
+
 class Element {
     constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.dataset = {}; this.isConnected = true; this.value = ''; }
     setAttribute(name, value) { this.attrs[name] = value; }
@@ -185,7 +194,7 @@ test('fallback loads every page and filters by plan; strict errors do not look l
     assert.equal((await vm.runInContext("fetchChatMessages('recPlan')", context)).length, 0, 'legacy callers retain empty-list fallback');
 });
 
-test('editing task discussion text keeps its persisted task and custom-item affiliation', async () => {
+test('editing a converted chat keeps its persisted task and custom-item affiliation', async () => {
     const source = fs.readFileSync('api.js', 'utf8');
     const start = source.indexOf('export async function updateChatMessage(');
     const end = source.indexOf('export async function updateChatMessageItemLink', start);
@@ -196,12 +205,12 @@ test('editing task discussion text keeps its persisted task and custom-item affi
         async fetch(url, options) {
             requests.push(options);
             if (options.method === 'PATCH') return { ok: true, json: async () => ({ id: 'recRoot', fields: JSON.parse(options.body).fields }) };
-            return { ok: true, json: async () => message('recRoot', '[PLAN_COMMENT:item:manual] [TASK:recTask] Old title') };
+            return { ok: true, json: async () => message('recRoot', '[PLAN_COMMENT:item:manual] [CHAT_TASK:recTask] Old title') };
         }
     });
     vm.runInContext(source.slice(start, end).replace(/^export /gm, ''), context);
     const result = await vm.runInContext("updateChatMessage('recRoot', 'Updated title', 'user-a')", context);
-    assert.equal(result.fields.Content, '[PLAN_COMMENT:item:manual] [TASK:recTask] Updated title');
+    assert.equal(result.fields.Content, '[PLAN_COMMENT:item:manual] [CHAT_TASK:recTask] Updated title');
     assert.equal(requests.length, 2);
 });
 

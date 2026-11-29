@@ -10,6 +10,7 @@ import { state, setState, getRecordById } from '../../state.js';
 import * as api from '../../api.js';
 import { getModalZIndex } from '../../config.js';
 import { log } from '../../utils/debug.js';
+import { taskMessageText } from '../../utils/taskDiscussion.js';
 import { getCurrentUser, ROLE_COLORS, getInitials } from '../../chat.js';
 import { triggerSave } from '../../events.js';
 import { showToast } from '../../ui.js';
@@ -158,6 +159,7 @@ export function escapeHtml(text) {
 
 export function addPresentationMessageToUI(sender, message, isSent, timestamp, senderId, options = {}) {
     if (!chatMessagesEl) return;
+    message = taskMessageText(message);
 
     const { messageId = null, reactions = {}, isEdited = false, isDeleted = false, replyCount = 0, parentMessageId = null, isReply = false, componentInfo = null } = options;
     const currentUser = getCurrentUser();
@@ -166,6 +168,7 @@ export function addPresentationMessageToUI(sender, message, isSent, timestamp, s
     if (isDeleted) {
         const wrapper = document.createElement('div');
         wrapper.className = `message-wrapper ${isSent ? 'sent' : 'received'} deleted-message`;
+        if (messageId) wrapper.dataset.messageId = messageId;
         wrapper.innerHTML = `<div class="chat-message deleted"><em>This message was deleted</em></div>`;
         chatMessagesEl.appendChild(wrapper);
         return wrapper;

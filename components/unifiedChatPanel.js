@@ -32,6 +32,7 @@ let ucpPlanEvents = [];
 let replyingTo = null;
 let editingMessage = null; // { id, content } for inline editing
 let isLoading = false;
+let conversationMoveRevision = 0;
 let collapsedThreads = new Set();
 let openEmojiPicker = null;
 let initialized = false;
@@ -395,6 +396,7 @@ async function loadPanelData() {
     if (isLoading) return;
     if (messagesSessionId !== sessionId) ucpMessages = [];
     isLoading = true;
+    const revision = conversationMoveRevision;
 
     const container = document.getElementById('ucp-content');
     if (container && ucpMessages.length === 0) {
@@ -403,6 +405,10 @@ async function loadPanelData() {
 
     try {
         const messages = await api.fetchChatMessages(sessionId);
+        if (revision !== conversationMoveRevision) {
+            isLoading = false;
+            return loadPanelData();
+        }
 
         ucpMessages = [];
         ucpPlanEvents = [];
@@ -464,10 +470,7 @@ function createMessageObj(record) {
     const currentUser = getCurrentUser();
     const timestamp = record.createdTime || fields.Timestamp || new Date().toISOString();
 
-    const isIdea = fields.MessageType === 'idea' || (fields.Content || '').startsWith('[IDEA]');
-    let content = isIdea && (fields.Content || '').startsWith('[IDEA]')
-        ? (fields.Content || '').replace(/^\[IDEA\]\s*/, '')
-        : (fields.Content || '');
+    let content = fields.Content || '';
 
     const itemLinkField = fields['Item Link'];
     let componentId = itemLinkField ? (Array.isArray(itemLinkField) ? itemLinkField[0] : itemLinkField) : null;
@@ -479,12 +482,14 @@ function createMessageObj(record) {
             content = content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '');
         }
     }
+    content = taskMessageText(content);
+    const isIdea = fields.MessageType === 'idea' || content.startsWith('[IDEA]');
 
     return {
         id: record.id,
         senderId: fields.SenderID,
         senderName: fields.SenderName || 'Anonymous',
-        content: taskMessageText(content),
+        content: content.replace(/^\[IDEA\]\s*/, ''),
         timestamp,
         parentMessageId: fields.ParentMessageID,
         reactions: parseReactions(fields.Reactions),
@@ -1159,6 +1164,13 @@ function createTaskLinkBadge(message) {
  */
 function setupTaskCreationListener() {
     window.addEventListener('task-discussion-updated', () => refreshUnifiedChatPanel());
+    window.addEventListener('task-conversation-moved', ({ detail }) => {
+        conversationMoveRevision++;
+        const removed = new Set(detail.movedMessageIds);
+        ucpMessages = ucpMessages.filter(message => !removed.has(message.id));
+        buildThreads();
+        if (panelOpen) renderContent();
+    });
     // Handle new task created from a message
     window.addEventListener('task-created-from-message', (e) => {
         const { messageId, taskId, task } = e.detail;

@@ -3030,9 +3030,9 @@ export async function updateChatMessage(messageId, newContent, senderId) {
         });
         if (!originalResponse.ok) return null;
         const original = await originalResponse.json();
-        const prefix = (original.fields?.Content || '').match(/^(?:\[PLAN_COMMENT:item:[^\]]+\]\s*)?\[TASK:[^\]]+\]\s*/)?.[0];
+        const prefix = (original.fields?.Content || '').match(/^(?:\[PLAN_COMMENT:item:[^\]]+\]\s*)?\[(?:CHAT_TASK|TASK):[^\]]+\]\s*/)?.[0];
         if (prefix) {
-            newContent = prefix + newContent.replace(/^(?:\[PLAN_COMMENT:item:[^\]]+\]\s*)?\[TASK:[^\]]+\]\s*/, '');
+            newContent = prefix + newContent.replace(/^(?:\[PLAN_COMMENT:item:[^\]]+\]\s*)?\[(?:CHAT_TASK|TASK):[^\]]+\]\s*/, '');
         }
     } catch { return null; }
 
@@ -5727,10 +5727,16 @@ export async function fetchTaskMoveDestinations(sourcePlanId) {
 }
 
 export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId) {
-    const { task } = await taskMoveRequest('/api/task-move', {
-        method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId })
+    const links = state.session.id === sourcePlanId ? state.eventDetails.combined.get('_commentTaskLinks') || {} : {};
+    const knownMessageIds = Object.keys(links).filter(messageId => links[messageId] === taskId);
+    const { task, movedMessageIds } = await taskMoveRequest('/api/task-move', {
+        method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId, knownMessageIds })
     });
     rehomeProjectTask(task, sourcePlanId, destinationPlanId);
+    if (movedMessageIds?.length && state.session.id === sourcePlanId) {
+        window.dispatchEvent(new CustomEvent('task-conversation-moved', { detail: { movedMessageIds } }));
+        window.dispatchEvent(new CustomEvent('plan-chat-activity'));
+    }
     scheduleAtmosphereRefresh('task-moved');
     recordTaskHistory(sourcePlanId, `Moved the task “${taskHistoryName(task)}” to another plan`, task);
     recordTaskHistory(destinationPlanId, `Moved the task “${taskHistoryName(task)}” into this plan`, task);

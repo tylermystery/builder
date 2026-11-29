@@ -21,6 +21,14 @@ let currentUser = null;
 let pusher = null;
 let sessionChatChannel = null;
 
+window.addEventListener('task-conversation-moved', ({ detail }) => {
+    const moved = new Set(detail.movedMessageIds);
+    document.querySelectorAll('.message-wrapper[data-message-id]').forEach(message => {
+        if (moved.has(message.dataset.messageId)) message.remove();
+    });
+    refreshForumData();
+});
+
 /** The plan's realtime channel in the catalog/chat view (null until subscribed). */
 export function getSessionChatChannel() {
     return sessionChatChannel;
@@ -1234,6 +1242,7 @@ function addMessageToUI(messagesList, sender, message, isSent, timestamp, isAdmi
     if (isDeleted) {
         const wrapper = document.createElement('div');
         wrapper.className = `message-wrapper ${isSent ? 'sent' : 'received'} deleted-message`;
+        if (messageId) wrapper.dataset.messageId = messageId;
         wrapper.innerHTML = `<div class="chat-message deleted"><em>This message was deleted</em></div>`;
         messagesList.appendChild(wrapper);
         return wrapper;

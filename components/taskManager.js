@@ -793,7 +793,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                     <div class="task-form-group task-move-panel" hidden>
                         <label for="task-move-destination">Move to another plan</label>
                         <select id="task-move-destination" aria-describedby="task-move-hint task-move-status" disabled></select>
-                        <small class="task-form-hint" id="task-move-hint">The task moves without its item link. Its discussion stays in this plan.</small>
+                        <small class="task-form-hint" id="task-move-hint">Item links are cleared. If this task came from a chat, that chat, its replies, and its reactions move with it and become visible to the destination plan’s collaborators. Community posts stay where they are.</small>
                         <p class="task-form-hint" id="task-move-status" role="status"></p>
                         <button type="button" class="task-cancel-btn" id="task-move-cancel">Back</button>
                         <button type="button" class="task-save-btn" id="task-move-confirm" disabled>Move Task</button>

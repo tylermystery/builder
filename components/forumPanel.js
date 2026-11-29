@@ -739,11 +739,7 @@ function createMessageObject(record) {
     // Use createdTime from record level, fall back to fields.Timestamp, then current time
     const timestamp = record.createdTime || fields.Timestamp || new Date().toISOString();
 
-    // Detect idea messages by MessageType field or content prefix
-    const isIdea = fields.MessageType === 'idea' || (fields.Content || '').startsWith('[IDEA]');
-    let content = isIdea && (fields.Content || '').startsWith('[IDEA]')
-        ? (fields.Content || '').replace(/^\[IDEA\]\s*/, '')
-        : (fields.Content || '');
+    let content = fields.Content || '';
 
     // Extract component link from Item Link field (for Airtable rec* IDs)
     const itemLinkField = fields['Item Link'];
@@ -757,6 +753,8 @@ function createMessageObject(record) {
             content = content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '');
         }
     }
+    content = taskMessageText(content);
+    const isIdea = fields.MessageType === 'idea' || content.startsWith('[IDEA]');
 
     log('ForumPanel', `[DEBUG] createMessageObject - record.id: ${record.id}, Item Link field: ${JSON.stringify(itemLinkField)}, resolved componentId: ${componentId}, content preview: "${(fields.Content || '').substring(0, 40)}"`);
 
@@ -764,7 +762,7 @@ function createMessageObject(record) {
         id: record.id,
         senderId: fields.SenderID,
         senderName: fields.SenderName || 'Anonymous',
-        content: taskMessageText(content),
+        content: content.replace(/^\[IDEA\]\s*/, ''),
         timestamp: timestamp,
         parentMessageId: fields.ParentMessageID,
         reactions: parseReactions(fields.Reactions),
