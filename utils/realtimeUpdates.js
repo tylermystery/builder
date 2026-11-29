@@ -5,7 +5,7 @@
 import { state, setState } from '../state.js';
 import { upsertProjectTask, removeProjectTask } from './projectTasks.js';
 import { log } from './debug.js';
-import { subscribeToProject, unsubscribeFromProject, triggerProjectEvent, getPusherInstance } from '../pusher.js';
+import { subscribeToProject, unsubscribeFromProject, triggerProjectEvent, getPusherInstance, isSubscribedToProject } from '../pusher.js';
 import { showToast } from '../ui.js';
 import * as api from '../api.js';
 
@@ -205,13 +205,15 @@ function handleTaskDeleted(data) {
         return;
     }
 
-    const { taskId, taskName, userName } = data;
+    const { taskId, taskName, userName, moved } = data;
 
     if (taskId) {
         removeProjectTask(taskId);
 
         // Show notification
-        showRealtimeToast(`${userName || 'A collaborator'} deleted task: "${taskName || 'task'}"`);
+        showRealtimeToast(moved
+            ? `${userName || 'A collaborator'} moved "${taskName || 'task'}" to another plan`
+            : `${userName || 'A collaborator'} deleted task: "${taskName || 'task'}"`);
 
         // Trigger UI update
         if (updateCallbacks.taskManager) {
@@ -382,6 +384,11 @@ export function broadcastTaskDeleted(taskId, taskName) {
         taskName,
         userName: state.session.user?.name
     });
+}
+
+export function broadcastTaskMoved(sourcePlanId, task) {
+    if (!isSubscribedToProject(sourcePlanId)) return;
+    triggerProjectEvent('client-task-deleted', { taskId: task.id, taskName: task.fields?.Name, moved: true });
 }
 
 /**

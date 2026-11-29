@@ -1,7 +1,7 @@
 // FILE: api.js (REPLACE ENTIRE FILE)
 
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
-import { upsertProjectTask, removeProjectTask } from './utils/projectTasks.js';
+import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
@@ -5707,6 +5707,34 @@ export async function updateTask(taskId, taskData) {
         console.error("Error updating task:", error);
         return null;
     }
+}
+
+async function taskMoveRequest(url, options = {}) {
+    const token = localStorage.getItem('jwt');
+    if (!token) throw new Error('Sign in to move tasks.');
+    const response = await fetch(url, {
+        ...options,
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw new Error(data?.error || 'Task move is unavailable. Please try again.');
+    return data;
+}
+
+export async function fetchTaskMoveDestinations(sourcePlanId) {
+    const data = await taskMoveRequest(`/api/task-move?${new URLSearchParams({ sourcePlanId })}`);
+    return data.plans;
+}
+
+export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId) {
+    const { task } = await taskMoveRequest('/api/task-move', {
+        method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId })
+    });
+    rehomeProjectTask(task, sourcePlanId, destinationPlanId);
+    scheduleAtmosphereRefresh('task-moved');
+    recordTaskHistory(sourcePlanId, `Moved the task “${taskHistoryName(task)}” to another plan`, task);
+    recordTaskHistory(destinationPlanId, `Moved the task “${taskHistoryName(task)}” into this plan`, task);
+    return task;
 }
 
 /**

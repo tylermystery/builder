@@ -10283,6 +10283,11 @@ hr.total-divider {
     font-size: 0.8em;
 }
 
+.task-move-panel {
+    border-left: 3px solid #007bff;
+    padding-left: 12px;
+}
+
 /* Task Group List (sortable container) */
 .task-sortable {
     min-height: 40px; /* Allow dropping into empty groups */

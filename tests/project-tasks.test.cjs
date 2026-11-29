@@ -72,6 +72,26 @@ test('late responses stay with their own plan and do not contaminate another pla
     assert.deepEqual(ids(state.tasks.byProject.get('plan-a')), ['a']);
 });
 
+test('moving a task updates both plan caches and an in-flight source read cannot restore it', async () => {
+    const { state, context, run } = harness();
+    context.original = task('moved');
+    context.other = task('other');
+    context.moved = { id: 'moved', fields: { ProjectId: ['plan-b'], Name: 'moved' } };
+    run("upsertProjectTask(original, 'plan-a'); upsertProjectTask(other, 'plan-a')");
+    let resolve;
+    context.fetchTasks = () => new Promise(done => { resolve = done; });
+    const pending = run("loadProjectTasks('plan-a', fetchTasks)");
+    await Promise.resolve();
+    run("rehomeProjectTask(moved, 'plan-a', 'plan-b')");
+    assert.deepEqual(ids(state.tasks.byProject.get('plan-a')), ['other']);
+    assert.deepEqual(ids(state.tasks.byProject.get('plan-b')), ['moved']);
+    assert.equal(run("getTaskInProject('moved', 'plan-a')"), null);
+    resolve([context.original, context.other]);
+    await pending;
+    assert.deepEqual(ids(state.tasks.byProject.get('plan-a')), ['other']);
+    assert.equal(state.tasks.all.get('moved'), context.moved);
+});
+
 test('empty results finish loading, failed reads remain retryable, and refreshing picks up saved tasks', async () => {
     const { context, run, state } = harness();
     context.fetchTasks = async () => { throw new Error('Offline'); };
