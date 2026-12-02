@@ -1,13 +1,7 @@
-// store-dashboard.js
+import { mountManualPayments } from './components/manualPayments.js';
 
-const AIRTABLE_PAT = 'patI1bum8NZvXmYV5.9961c676b00f5e5a9f006c6c26d1ba93ecde2b489f419a68d2a1cb43ff781c57';
-const BASE_ID = 'app5yTznb3R5YNUFw';
-const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
 const PROFILE_ENDPOINT = '/api/profile-item';
 const GET_ITEMS_ENDPOINT = '/api/get-items-for-profiling';
-
-let currentStoreOwnerId = null;
-let currentStoreSessions = [];
 
 async function fetchItemsForProfiling() {
     console.log(`Fetching all items for profiling via ${GET_ITEMS_ENDPOINT}...`);
@@ -24,162 +18,6 @@ async function fetchItemsForProfiling() {
     } catch (error) {
         console.error("Error in fetchItemsForProfiling:", error);
         throw error;
-    }
-}
-
-async function fetchStoreSessions(storeRecordId) {
-    // Sessions link to a store through the multi-record "Stores" field. Airtable
-    // formulas can't reliably match a linked field by record id (the formula sees
-    // the linked record's primary-field text, not its id), which is why the old
-    // `({Store} = 'rec…')` filter always came back empty. Instead we pull the most
-    // recent sessions and filter client-side on the Stores link array. This is a
-    // best-effort convenience list for the autocomplete only — the store owner can
-    // always type/paste any session id by hand.
-    const url = `https://api.airtable.com/v0/${BASE_ID}/Sessions?pageSize=100&maxRecords=100`;
-    try {
-        const res = await fetch(url, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-        if (!res.ok) return [];
-        const data = await res.json();
-        return (data.records || []).filter(r =>
-            Array.isArray(r.fields.Stores) && r.fields.Stores.includes(storeRecordId)
-        );
-    } catch (e) {
-        console.error('Failed to fetch sessions:', e);
-        return [];
-    }
-}
-
-function setupDirectPayment(storeRecord) {
-    const section = document.getElementById('direct-payment-section');
-    const sessionInput = document.getElementById('dp-session-id');
-    const sessionList = document.getElementById('dp-session-list');
-    const submitBtn = document.getElementById('dp-submit-btn');
-    const statusEl = document.getElementById('dp-status');
-    const confirmOverlay = document.getElementById('dp-confirm-overlay');
-    const confirmText = document.getElementById('dp-confirm-text');
-    const confirmOk = document.getElementById('dp-confirm-ok');
-    const confirmCancel = document.getElementById('dp-confirm-cancel');
-
-    if (!section || !sessionInput || !submitBtn) return;
-
-    section.style.display = 'block';
-
-    // Populate the autocomplete with this store's recent sessions, if any can be
-    // resolved. Failure here is non-fatal: manual entry still works without it.
-    fetchStoreSessions(storeRecord.id).then(sessions => {
-        currentStoreSessions = sessions;
-        if (!sessionList) return;
-        sessionList.innerHTML = '';
-        sessions.forEach(s => {
-            const name = s.fields.Name || 'Untitled';
-            const received = s.fields['Amount Received'] || 0;
-            const opt = document.createElement('option');
-            opt.value = s.id;
-            opt.label = `${name} ($${received.toFixed(2)} received)`;
-            sessionList.appendChild(opt);
-        });
-    });
-
-    submitBtn.addEventListener('click', () => {
-        const sessionId = sessionInput.value.trim();
-        const amount = parseFloat(document.getElementById('dp-amount').value);
-        const method = document.getElementById('dp-method').value;
-        const sendReceipt = document.getElementById('dp-send-receipt').checked;
-        const customerEmail = document.getElementById('dp-customer-email').value.trim();
-
-        if (!sessionId) { setStatus('Please enter a session ID.', 'error'); return; }
-        if (!amount || amount <= 0) { setStatus('Please enter a valid amount.', 'error'); return; }
-        // A receipt needs somewhere to go. Require the customer's email when the
-        // "email a receipt" box is ticked (the session may have no linked account).
-        if (sendReceipt && !customerEmail) {
-            setStatus("Enter the customer's email to send a receipt, or untick the receipt box.", 'error');
-            document.getElementById('dp-customer-email').focus();
-            return;
-        }
-
-        const methodLabels = { 'direct-cash': 'Cash', 'direct-check': 'Check', 'direct-etransfer': 'E-Transfer', 'direct-other': 'Other' };
-        const session = currentStoreSessions.find(s => s.id === sessionId);
-        const sessionName = session?.fields?.Name || 'this session';
-        // Only show a projected running total when we actually know the current
-        // amount received for the session (i.e. it came from the suggestion list).
-        const runningTotalLine = session
-            ? `<br><small style="color: #888;">New running total: $${((session.fields['Amount Received'] || 0) + amount).toFixed(2)}</small>`
-            : '';
-
-        confirmText.innerHTML = `Record a <strong>${methodLabels[method]}</strong> payment of <strong>$${amount.toFixed(2)}</strong> for <strong>${sessionName}</strong>?${runningTotalLine}`;
-        confirmOverlay.classList.add('active');
-
-        confirmOk.onclick = async () => {
-            confirmOverlay.classList.remove('active');
-            await submitDirectPayment(sessionId, amount, method);
-        };
-    });
-
-    confirmCancel.addEventListener('click', () => {
-        confirmOverlay.classList.remove('active');
-    });
-
-    confirmOverlay.addEventListener('click', (e) => {
-        if (e.target === confirmOverlay) confirmOverlay.classList.remove('active');
-    });
-
-    function setStatus(msg, type) {
-        statusEl.textContent = msg;
-        statusEl.className = 'status-msg' + (type ? ' ' + type : '');
-    }
-
-    async function submitDirectPayment(sessionId, amount, method) {
-        submitBtn.disabled = true;
-        setStatus('Recording payment...', '');
-
-        try {
-            const note = document.getElementById('dp-note').value.trim();
-            const sendReceipt = document.getElementById('dp-send-receipt').checked;
-            const customerName = document.getElementById('dp-customer-name').value.trim();
-            const customerEmail = document.getElementById('dp-customer-email').value.trim();
-
-            const res = await fetch('/api/record-direct-payment', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sessionId,
-                    amount,
-                    method,
-                    note: note || undefined,
-                    storeOwnerId: currentStoreOwnerId,
-                    sendReceipt,
-                    customerName: customerName || undefined,
-                    customerEmail: customerEmail || undefined,
-                }),
-            });
-
-            if (!res.ok) {
-                const errData = await res.json();
-                throw new Error(errData.error || 'Failed to record payment.');
-            }
-
-            const result = await res.json();
-            setStatus(`Payment recorded. New total: $${result.newTotal.toFixed(2)}`, 'success');
-
-            document.getElementById('dp-amount').value = '';
-            document.getElementById('dp-note').value = '';
-
-            // Keep the cached session + its autocomplete label in sync so a second
-            // payment for the same session shows the correct running total.
-            const session = currentStoreSessions.find(s => s.id === sessionId);
-            if (session) {
-                session.fields['Amount Received'] = result.newTotal;
-                const opt = sessionList && sessionList.querySelector(`option[value="${sessionId}"]`);
-                if (opt) {
-                    const name = session.fields.Name || 'Untitled';
-                    opt.label = `${name} ($${result.newTotal.toFixed(2)} received)`;
-                }
-            }
-        } catch (err) {
-            setStatus(`Error: ${err.message}`, 'error');
-        } finally {
-            submitBtn.disabled = false;
-        }
     }
 }
 
@@ -258,7 +96,6 @@ function setupAdminTools() {
 async function initializeDashboard() {
     const urlParams = new URLSearchParams(window.location.search);
     const ownerId = urlParams.get('id');
-    currentStoreOwnerId = ownerId;
 
     if (!ownerId) {
         document.body.innerHTML = '<h1>Error: No dashboard ID provided.</h1>';
@@ -291,7 +128,9 @@ async function initializeDashboard() {
         document.getElementById('item-list-container').innerHTML = `<ul>${itemsHtml}</ul>`;
 
         setupAdminTools();
-        setupDirectPayment(store);
+        const paymentSection = document.getElementById('direct-payment-section');
+        mountManualPayments(paymentSection.querySelector('[data-manual-payments]'), { storeId: store.id });
+        paymentSection.hidden = false;
 
     } catch (error) {
         document.body.innerHTML = `<h1>Error: ${error.message}</h1>`;

@@ -1,7 +1,8 @@
 import { state } from '../state.js';
 import { CONSTANTS } from '../config.js';
-import { getRecordPrice, getEffectiveMinQuantity, parseOptions, flattenOptionGroups, renderRichText } from '../utils.js';
+import { getRecordPrice, getEffectiveMinQuantity, parseOptions, flattenOptionGroups, renderRichText, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
+import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
 
 export function showReceiptModal(paymentIndex) {
     log('Receipt', `Opening receipt in new window for payment index ${paymentIndex}`);
@@ -14,18 +15,17 @@ export function showReceiptModal(paymentIndex) {
     }
     
     const payment = paymentHistory[paymentIndex];
+    if (payment.status === 'voided') return;
     
     // Sort payments by date to get the chronological order
-    const sortedPayments = paymentHistory
-        .map((p, originalIndex) => ({ ...p, originalIndex }))
+    const sortedPayments = activePaymentEntries(paymentHistory)
         .sort((a, b) => new Date(a.date) - new Date(b.date));
     
     // Find the display index (chronological position) of the current payment
     const displayIndex = sortedPayments.findIndex(p => p.originalIndex === paymentIndex);
     
     const receiptNumber = `${state.session.id.substring(0, 8).toUpperCase()}-${displayIndex + 1}`;
-    const paymentDate = new Date(payment.date);
-    const formattedDate = paymentDate.toLocaleDateString('en-US', { 
+    const formattedDate = formatPaymentDate(payment, {
         year: 'numeric', 
         month: 'long', 
         day: 'numeric',
@@ -410,7 +410,7 @@ export function showReceiptModal(paymentIndex) {
                 <span class="label">Payment Amount:</span>
                 <span class="value">$${payment.amount.toFixed(2)}</span>
             </div>
-            ${payment.note ? `<div class="receipt-note">${payment.note}</div>` : ''}
+            ${payment.note ? `<div class="receipt-note">${escapeHtml(payment.note)}</div>` : ''}
             ${previousPayments.length > 0 ? `
             <div class="previous-payments-section">
                 <h3>Previous Payments:</h3>

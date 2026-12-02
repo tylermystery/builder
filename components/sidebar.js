@@ -11,6 +11,9 @@ import { parseOptions, getRecordPrice, getEffectiveMinQuantity, flattenOptionGro
 import { log } from '../utils/debug.js';
 import * as backgroundEngine from './backgroundEngine.js';
 import { showReceiptModal } from './receipt.js';
+import { activePaymentEntries } from '../utils/paymentHistory.mjs';
+import { mountManualPayments } from './manualPayments.js';
+import { updatePresentationHeaderTotal } from './presentation/headerSummary.js';
 import { syncPlanState, registerSyncCallback, updateMobileSummaryBar } from '../utils/planStateSync.js';
 import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils/imageOptimizer.js';
 import { resolvePlanVenueAddress } from '../utils/calendarExport.js';
@@ -621,11 +624,45 @@ export function initializeShareMenu() {
     const shareInviteBtn = document.getElementById('share-invite-btn');
     const sharePublishBtn = document.getElementById('share-publish-btn');
     const shareUpdatePublishedBtn = document.getElementById('share-update-published-btn');
+    const manualPaymentsBtn = document.getElementById('plan-manual-payments-btn');
 
     if (!shareMenuBtn || !shareMenuDropdown) {
         console.warn('[Share Menu] Share menu elements not found');
         return;
     }
+
+    manualPaymentsBtn?.addEventListener('click', () => {
+        const sessionId = state.session.id;
+        const storeId = manualPaymentStoreId();
+        if (!sessionId || !storeId) return;
+        shareMenuDropdown.style.display = 'none';
+        const dialog = document.createElement('dialog');
+        dialog.className = 'manual-payments-dialog';
+        dialog.setAttribute('aria-labelledby', 'manual-payments-title');
+        dialog.innerHTML = `<div class="manual-payments-dialog-header">
+            <h2 id="manual-payments-title">Manual payments</h2>
+            <button type="button" autofocus>Close</button>
+        </div><div class="manual-payments-dialog-body"></div>`;
+        document.body.append(dialog);
+        const manager = mountManualPayments(dialog.querySelector('.manual-payments-dialog-body'), {
+            sessionId, storeId,
+            onChange: async id => {
+                if (state.session.id !== id) return;
+                try {
+                    if (await api.refreshSessionPayments(id)) {
+                        updateTotalCost();
+                        updatePresentationHeaderTotal();
+                    }
+                } catch {
+                    if (state.session.id === id) throw new Error('Payment saved. Reload the plan to refresh its balance and receipts.');
+                }
+            },
+        });
+        dialog.querySelector('button').addEventListener('click', () => { if (!manager.saving) dialog.close(); });
+        dialog.addEventListener('cancel', event => { if (manager.saving) event.preventDefault(); });
+        dialog.addEventListener('close', () => { dialog.remove(); shareMenuBtn.focus(); });
+        dialog.showModal();
+    });
 
     // Toggle dropdown on button click
     shareMenuBtn.addEventListener('click', (e) => {
@@ -1506,12 +1543,22 @@ function isCurrentUserPlanCreator() {
  * Shows the right Manage options for the signed-in user:
  * creators can archive and delete; other collaborators can archive or leave.
  */
+function manualPaymentStoreId() {
+    const user = state.session.user;
+    if (!user.isAuthenticated || !user.id || !state.session.id) return null;
+    return (state.session.storeIds || []).find(storeId => {
+        const publishers = state.stores.all.find(store => store.id === storeId)?.fields?.PublishPermission;
+        return Array.isArray(publishers) && publishers.includes(user.id);
+    }) || null;
+}
+
 function updatePlanManageMenu() {
     const dropdown = document.getElementById('share-menu-dropdown');
     if (!dropdown) return;
     const archiveBtn = document.getElementById('plan-archive-btn');
     const deleteBtn = document.getElementById('plan-delete-btn');
     const leaveBtn = document.getElementById('plan-leave-btn');
+    const manualPaymentsBtn = document.getElementById('plan-manual-payments-btn');
     const archiveDivider = dropdown.querySelector('.archive-divider');
     const manageLabel = archiveDivider?.nextElementSibling?.classList.contains('plan-menu-section-label')
         ? archiveDivider.nextElementSibling : null;
@@ -1535,7 +1582,9 @@ function updatePlanManageMenu() {
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
 
-    const anyManage = isMember;
+    const canManagePayments = Boolean(manualPaymentStoreId());
+    if (manualPaymentsBtn) manualPaymentsBtn.style.display = canManagePayments ? '' : 'none';
+    const anyManage = isMember || canManagePayments;
     if (archiveDivider) archiveDivider.style.display = anyManage ? '' : 'none';
     if (manageLabel) manageLabel.style.display = anyManage ? '' : 'none';
 }
@@ -2215,14 +2264,13 @@ export function updateTotalCost() {
     }
     
     if (amountReceived > 0) {
-        const paymentHistory = state.session.user.paymentHistory || [];
+        const paymentHistory = activePaymentEntries(state.session.user.paymentHistory || []);
         
         if (paymentHistory.length === 1) {
-            amountPaidCostEl.innerHTML = `<a href="#" class="receipt-link" data-payment-index="0" title="View Receipt">-$${amountReceived.toFixed(2)}</a>`;
+            amountPaidCostEl.innerHTML = `<a href="#" class="receipt-link" data-payment-index="${paymentHistory[0].originalIndex}" title="View Receipt">-$${amountReceived.toFixed(2)}</a>`;
         } else if (paymentHistory.length > 1) {
             // Sort payments by date (oldest first) and create index mapping
             const sortedPayments = paymentHistory
-                .map((payment, originalIndex) => ({ ...payment, originalIndex }))
                 .sort((a, b) => new Date(a.date) - new Date(b.date));
             
             let paymentsHtml = '<div class="multiple-payments">';

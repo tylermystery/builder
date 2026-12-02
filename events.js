@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] events.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { state, setState, invalidateRecordsIndex } from './state.js';
+import { paymentTotal } from './utils/paymentHistory.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
@@ -600,10 +601,10 @@ async function handlePaymentFormSubmit(event) {
             };
             const updatedPaymentHistory = [...state.session.user.paymentHistory, newPayment];
 
-            await api.updatePaymentHistory(state.session.id, updatedPaymentHistory);
-
-            state.session.user.paymentHistory = updatedPaymentHistory;
-            state.session.user.amountReceived = updatedPaymentHistory.reduce((sum, p) => sum + p.amount, 0);
+            if (!await api.updatePaymentHistory(state.session.id, updatedPaymentHistory)) {
+                state.session.user.paymentHistory = updatedPaymentHistory;
+                state.session.user.amountReceived = paymentTotal(updatedPaymentHistory);
+            }
 
             ui.updateTotalCost();
             document.getElementById('payment-form').style.display = 'none';
