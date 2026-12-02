@@ -14,7 +14,7 @@ const unlinkedPublisher = 'recPublisher000002';
 const stripe = { paymentIntentId: 'pi_fixture', amount: 70, date: '2026-11-12T15:00:00Z', method: 'Card', status: 'succeeded' };
 const legacy = { paymentIntentId: null, amount: 25, date: '2026-11-20T19:18:00Z', method: 'Cash', status: 'succeeded', recordedBy: 'dashboard-fixture', recordedAt: '2026-11-20T19:18:00Z' };
 
-function fixture(context, initialHistory = [stripe, legacy]) {
+function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable = false } = {}) {
     const signingKey = randomUUID();
     const previousKey = process.env.JWT_SECRET;
     process.env.JWT_SECRET = signingKey;
@@ -42,7 +42,7 @@ function fixture(context, initialHistory = [stripe, legacy]) {
         return { ok: false, status: 404 };
     };
     const originals = Module._load;
-    delete require.cache[require.resolve('../netlify/functions/record-direct-payment')];
+    delete require.cache[require.resolve('../netlify/functions/utils/record-direct-payment')];
     delete require.cache[require.resolve('../netlify/functions/utils/payment-ledger-lock')];
     Module._load = function(request, parent, isMain) {
         if (request === 'node-fetch') return fetch;
@@ -50,29 +50,70 @@ function fixture(context, initialHistory = [stripe, legacy]) {
         if (request === '@netlify/database') return { getDatabase: () => ({ pool: { connect: async () => ({
             async query(statement, parameters) {
                 queries.push(statement);
-                if (statement.startsWith('INSERT')) audit.push(parameters);
+                if (statement.startsWith('INSERT')) {
+                    if (auditUnavailable) throw Object.assign(new Error('private database diagnostic'), { code: '42501' });
+                    audit.push(parameters);
+                }
             },
             release() {},
         }) } }) };
-        if (request === './utils/checkout-emails') {
+        if (request === './checkout-emails') {
             const templates = originals.call(this, request, parent, isMain);
             return { ...templates, loadCheckoutEmailDetails: async () => ({}) };
         }
         return originals.call(this, request, parent, isMain);
     };
     let handler;
-    try { ({ handler } = require('../netlify/functions/record-direct-payment')); }
+    try { ({ handleDirectPayment: handler } = require('../netlify/functions/utils/record-direct-payment')); }
     finally { Module._load = originals; }
     const call = async (method = 'GET', fields = {}, actor = publisher) => {
         const payload = { sessionId, ...fields };
-        const authorization = actor ? `Bearer ${jwt.sign({ userId: actor }, signingKey)}` : '';
-        const result = await handler({ httpMethod: method, headers: { authorization },
-            queryStringParameters: method === 'GET' ? payload : undefined,
-            body: method === 'GET' ? undefined : JSON.stringify(payload) });
-        return { status: result.statusCode, data: JSON.parse(result.body) };
+        const headers = actor ? { Authorization: `Bearer ${jwt.sign({ userId: actor }, signingKey)}` } : {};
+        const url = new URL('https://example.test/api/record-direct-payment');
+        if (method === 'GET') {
+            for (const [key, value] of Object.entries(payload)) {
+                if (value !== undefined) url.searchParams.set(key, value);
+            }
+        }
+        const result = await handler(new Request(url, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(payload) }));
+        return { status: result.status, data: await result.json() };
     };
     return { call, session, audit, queries, emails };
 }
+
+test('native manual payment entry point accepts web requests and rejects unsigned access', async () => {
+    const entry = await import('../netlify/functions/record-direct-payment.mjs');
+    assert.equal(entry.handler, undefined);
+    const response = await entry.default(new Request('https://example.test/api/record-direct-payment'));
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
+test('records the first manual payment on a new plan and edits it through web requests', async context => {
+    const { call, session, audit } = fixture(context, []);
+    const created = await call('POST', { amount: 13, method: 'direct-cash', paymentDate: '2026-12-02' });
+    assert.equal(created.status, 200);
+    assert.equal(created.data.newTotal, 13);
+    const [recorded] = created.data.payments;
+    const edited = await call('PATCH', { paymentId: recorded.id, version: recorded.version, amount: 19, method: 'direct-cash' });
+    assert.equal(edited.status, 200);
+    assert.equal(session.fields['Amount Received'], 19);
+    assert.equal(audit.length, 2);
+});
+
+test('an audit write failure rolls back without changing the plan or leaking the database error', async context => {
+    const { call, session, queries, emails } = fixture(context, [], { auditUnavailable: true });
+    const errors = context.mock.method(console, 'error', () => {});
+    const result = await call('POST', { amount: 13, method: 'direct-cash' });
+    assert.equal(result.status, 503);
+    assert.match(result.data.error, /No changes were made/);
+    assert.equal(session.fields['Amount Received'], 0);
+    assert.equal(session.fields.PaymentHistory, '[]');
+    assert.ok(queries.includes('ROLLBACK'));
+    assert.equal(emails.length, 0);
+    assert.deepEqual(errors.mock.calls[0].arguments[1], { action: 'record', stage: 'insert-audit', code: '42501' });
+    assert.equal(JSON.stringify(errors.mock.calls[0].arguments).includes('private database diagnostic'), false);
+});
 
 test('only a publisher of a linked store can access manual payments', async context => {
     const { call, audit } = fixture(context);

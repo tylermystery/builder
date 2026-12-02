@@ -2,24 +2,23 @@ const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const jwt = require('jsonwebtoken');
 const { randomUUID } = require('node:crypto');
-const { paymentTotal } = require('../../utils/paymentHistory.mjs');
-const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = require('./utils/manual-payments');
-const { withPaymentLedgerLock } = require('./utils/payment-ledger-lock');
-const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./utils/email-config');
-const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./utils/checkout-emails');
+const { paymentTotal } = require('../../../utils/paymentHistory.mjs');
+const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = require('./manual-payments');
+const { withPaymentLedgerLock } = require('./payment-ledger-lock');
+const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./email-config');
+const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
 
-const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
+const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL: NETLIFY_URL } = process.env;
 if (SENDGRID_API_KEY) sgMail.setApiKey(SENDGRID_API_KEY);
 
 const isRecordId = value => typeof value === 'string' && /^rec[A-Za-z0-9]{10,20}$/.test(value);
-const respond = (statusCode, data) => ({
-  statusCode,
-  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-  body: JSON.stringify(data),
+const respond = (status, data) => Response.json(data, {
+  status,
+  headers: { 'Cache-Control': 'no-store' },
 });
 
-function getActor(event) {
-  const authorization = event.headers?.authorization || event.headers?.Authorization || '';
+function getActor(request) {
+  const authorization = request.headers.get('authorization') || '';
   if (authorization.startsWith('Bearer ') && process.env.JWT_SECRET) {
     try {
       const actor = jwt.verify(authorization.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
@@ -64,16 +63,17 @@ async function recentSessions(storeId, actorId) {
   }));
 }
 
-exports.handler = async (event) => {
+exports.handleDirectPayment = async (request) => {
   const actions = { GET: 'list', POST: 'record', PATCH: 'edit', DELETE: 'void' };
-  const action = Object.hasOwn(actions, event.httpMethod) ? actions[event.httpMethod] : null;
+  const action = Object.hasOwn(actions, request.method) ? actions[request.method] : null;
   if (!action) return respond(405, { error: 'Method not allowed.' });
 
+  let stage = 'read-plan';
   try {
-    const actorId = getActor(event);
+    const actorId = getActor(request);
     let body;
     try {
-      body = action === 'list' ? event.queryStringParameters || {} : JSON.parse(event.body);
+      body = action === 'list' ? Object.fromEntries(new URL(request.url).searchParams) : await request.json();
     } catch {
       fail(400, 'Invalid payment request.');
     }
@@ -109,25 +109,31 @@ exports.handler = async (event) => {
     const { updated, previous, payment: newEntry } = changeManualPayment(history, action, body, actorId, store);
     const newTotal = paymentTotal(updated);
     const auditId = randomUUID();
+    stage = 'lock-ledger';
     await withPaymentLedgerLock(sessionId, async client => {
+      stage = 'check-ledger';
       const latest = await airtable(sessionPath);
       if ((latest?.fields?.PaymentHistory || '') !== (rawHistory || '') ||
           (latest?.fields?.['Amount Received'] || 0) !== (session.fields['Amount Received'] || 0)) {
         fail(409, 'Payment history just changed. Reload the payment list and try again.');
       }
       if (!latest?.fields?.Stores?.includes(store.id)) fail(403, 'This store is no longer linked to the plan.');
+      stage = 'insert-audit';
       await client.query(`INSERT INTO manual_payment_audit
         (id, session_id, payment_id, store_id, actor_id, action, previous_payment, next_payment)
         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`, [auditId, sessionId, newEntry.manualPaymentId, store.id, actorId, action,
         previous ? JSON.stringify(auditFields(previous)) : null, JSON.stringify(auditFields(newEntry))]);
+      stage = 'save-ledger';
       await airtable(sessionPath, {
         method: 'PATCH', body: JSON.stringify({ fields: { 'Amount Received': newTotal, PaymentHistory: JSON.stringify(updated, null, 2) } }),
       });
+      stage = 'commit-audit';
     });
+    stage = 'complete-payment';
     const result = { newTotal, payments: manualPayments(updated) };
     if (action !== 'record') return respond(200, result);
 
-    const baseUrl = SITE_URL || URL || 'https://whatthefun.wtf';
+    const baseUrl = SITE_URL || NETLIFY_URL || 'https://whatthefun.wtf';
     const amount = newEntry.amount;
     const receiptPayment = {
       amount,
@@ -221,7 +227,12 @@ exports.handler = async (event) => {
     return respond(200, result);
   } catch (error) {
     if (error instanceof PaymentRequestError) return respond(error.status, { error: error.message });
-    console.error('[record-direct-payment] Unexpected payment request failure.');
-    return respond(500, { error: 'Could not update manual payments. Reload the payment list before retrying.' });
+    const missingDatabase = error?.name === 'MissingDatabaseConnectionError';
+    const code = missingDatabase ? 'database-not-configured' : typeof error?.code === 'string' && /^[A-Z0-9_]{1,20}$/.test(error.code) ? error.code : 'unknown';
+    console.error('[record-direct-payment] Payment request failed.', { action, stage, code });
+    if (['lock-ledger', 'insert-audit'].includes(stage)) {
+      return respond(503, { error: 'The payment audit service is temporarily unavailable. No changes were made.' });
+    }
+    return respond(500, { error: 'Could not finish the payment request. Check the payment history before retrying.' });
   }
 };

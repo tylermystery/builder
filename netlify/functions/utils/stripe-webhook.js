@@ -1,16 +1,16 @@
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
-const { paymentTotal, preserveManualPayments } = require('../../utils/paymentHistory.mjs');
-const { withPaymentLedgerLock } = require('./utils/payment-ledger-lock');
+const { paymentTotal, preserveManualPayments } = require('../../../utils/paymentHistory.mjs');
+const { withPaymentLedgerLock } = require('./payment-ledger-lock');
 const sgMail = require('@sendgrid/mail');
-const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./utils/email-config');
-const { recordPromotionRedemption } = require('./utils/promotions-redeem');
+const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./email-config');
+const { recordPromotionRedemption } = require('./promotions-redeem');
 const {
   recordCrowdfundContribution,
   markCrowdfundContributionFailed,
   markCrowdfundContributionRefunded,
-} = require('./utils/crowdfund-contributions');
-const checkoutEmails = require('./utils/checkout-emails');
+} = require('./crowdfund-contributions');
+const checkoutEmails = require('./checkout-emails');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, STRIPE_WEBHOOK_SECRET, SITE_URL, URL } = process.env;
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -177,23 +177,24 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl) {
   };
 }
 
-exports.handler = async (event) => {
-  if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, body: 'Method Not Allowed' };
+exports.handleStripeWebhook = async (request) => {
+  if (request.method !== 'POST') {
+    return new Response('Method Not Allowed', { status: 405 });
   }
 
   if (!STRIPE_WEBHOOK_SECRET) {
     console.error('[stripe-webhook] STRIPE_WEBHOOK_SECRET not configured');
-    return { statusCode: 500, body: 'Webhook secret not configured' };
+    return new Response('Webhook secret not configured', { status: 500 });
   }
 
   let stripeEvent;
   try {
-    const sig = event.headers['stripe-signature'];
-    stripeEvent = stripe.webhooks.constructEvent(event.body, sig, STRIPE_WEBHOOK_SECRET);
+    const signature = request.headers.get('stripe-signature');
+    const payload = Buffer.from(await request.arrayBuffer());
+    stripeEvent = stripe.webhooks.constructEvent(payload, signature, STRIPE_WEBHOOK_SECRET);
   } catch (err) {
-    console.error('[stripe-webhook] Signature verification failed:', err.message);
-    return { statusCode: 400, body: `Webhook signature verification failed: ${err.message}` };
+    console.error('[stripe-webhook] Signature verification failed.');
+    return new Response('Webhook signature verification failed', { status: 400 });
   }
 
   const { type, data } = stripeEvent;
@@ -218,11 +219,12 @@ exports.handler = async (event) => {
         console.log(`[stripe-webhook] Unhandled event type: ${type}`);
     }
   } catch (err) {
-    console.error(`[stripe-webhook] Error processing ${type}:`, err);
-    return { statusCode: 500, body: `Error processing event: ${err.message}` };
+    const code = err?.name === 'MissingDatabaseConnectionError' ? 'database-not-configured' : typeof err?.code === 'string' && /^[A-Z0-9_]{1,20}$/.test(err.code) ? err.code : 'unknown';
+    console.error('[stripe-webhook] Error processing Stripe event.', { code });
+    return new Response('Error processing event', { status: 500 });
   }
 
-  return { statusCode: 200, body: JSON.stringify({ received: true }) };
+  return Response.json({ received: true });
 };
 
 async function resolveSession(paymentIntent) {
