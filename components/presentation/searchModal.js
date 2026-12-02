@@ -231,6 +231,7 @@ function showInitialSearchState() {
     // Get unique categories from catalog
     const categories = new Set();
     state.records.all.forEach(record => {
+        if (record.planSourceId) return;
         if (record.fields.Category) {
             categories.add(record.fields.Category);
         }
@@ -307,6 +308,7 @@ async function performPresentationSearch(searchTerm) {
     // Filter catalog items
     const searchLower = searchTerm.toLowerCase();
     const catalogMatches = state.records.all.filter(record => {
+        if (record.planSourceId) return false;
         const name = (record.fields.Name || '').toLowerCase();
         const description = (record.fields.Description || '').toLowerCase();
         const category = (record.fields.Category || '').toLowerCase();

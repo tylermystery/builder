@@ -20368,6 +20368,52 @@ hr.total-divider {
     font-weight: 600;
     color: #065f46;
 }
+.in-plan-instance-menu {
+    position: relative;
+    margin-inline-start: auto;
+    flex-shrink: 0;
+}
+.in-plan-instance-menu summary {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    border-radius: 8px;
+    color: #065f46;
+    background: #fff;
+    list-style: none;
+    font-weight: 700;
+    cursor: pointer;
+}
+.in-plan-instance-menu summary::-webkit-details-marker {
+    display: none;
+}
+.in-plan-instance-menu button {
+    position: absolute;
+    z-index: 2;
+    inset-inline-end: 0;
+    top: calc(100% + 4px);
+    padding: 10px 12px;
+    border: 1px solid #a7f3d0;
+    border-radius: 8px;
+    background: #fff;
+    color: #065f46;
+    box-shadow: 0 4px 14px rgba(6, 78, 59, 0.15);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.in-plan-instance-menu :is(summary, button):hover {
+    background: #ecfdf5;
+}
+.in-plan-instance-menu :is(summary, button):focus-visible {
+    outline: 2px solid #047857;
+    outline-offset: 2px;
+}
+.modal-in-plan-summary.in-plan-draft {
+    background: #f0fdfa;
+    border-style: dashed;
+}
 .modal-in-plan-summary .in-plan-react-btn {
     margin-left: auto;
     border: 1px solid rgba(16, 185, 129, 0.4);

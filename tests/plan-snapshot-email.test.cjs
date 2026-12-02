@@ -42,6 +42,23 @@ function fixture() {
 function response(data) { return { ok: true, json: async () => data }; }
 const options = f => ({ fetcher: f.fetcher, versions: [], now: new Date('2026-10-25T12:00:00Z') });
 
+test('additional instances appear as separate entries with their own selections and totals', async () => {
+  const fixtureData = fixture();
+  const instanceId = 'plan-instance-venue';
+  fixtureData.data.lockedInItems[instanceId] = { quantity: 3, selections: { group0: 0 } };
+  fixtureData.data.aiRecords[instanceId] = { ...fixtureData.record, id: instanceId, planSourceId: fixtureData.record.id };
+  fixtureData.session.fields['Items with Variations'] = JSON.stringify(fixtureData.data);
+
+  const snapshot = await loadPlanSnapshot('recPlan', options(fixtureData));
+  const copy = snapshot.items.find(item => item.id === instanceId);
+  const original = snapshot.items.find(item => item.id === fixtureData.record.id);
+  assert.equal(original.quantity, 2);
+  assert.deepEqual(original.optionLines, ['Package: Premium', 'Meal: Vegetarian']);
+  assert.equal(copy.quantity, 3);
+  assert.deepEqual(copy.optionLines, ['Package: Basic']);
+  assert.equal(snapshot.subtotal, 60);
+});
+
 test('snapshot loads persisted tasks across pages and nests every status, plan-wide and removed-item tasks', async () => {
   const f = fixture();
   const snapshot = await loadPlanSnapshot('recPlan', options(f));

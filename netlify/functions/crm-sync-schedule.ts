@@ -26,4 +26,4 @@ export default async () => {
   return new Response(null, { status: 204 });
 };
 
-export const config = { schedule: "*/10 * * * *" };
+export const config = { schedule: "*/15 * * * *" };

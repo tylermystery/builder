@@ -618,6 +618,7 @@ async function initializeInviteeView() {
 
         // Parse locked items from session
         const itemsJson = sessionData.fields['Items with Variations'];
+        const instanceRecords = new Map();
         console.log('[Invitee DEBUG] Raw Items with Variations field:', itemsJson);
         console.log('[Invitee DEBUG] Type of Items with Variations:', typeof itemsJson);
 
@@ -630,6 +631,10 @@ async function initializeInviteeView() {
 
                 if (parsedData.lockedInItems) {
                     inviteeState.lockedItems = new Map(Object.entries(parsedData.lockedInItems));
+                    for (const id of inviteeState.lockedItems.keys()) {
+                        const instance = parsedData.aiRecords?.[id];
+                        if (instance?.planSourceId && instance.id === id) instanceRecords.set(id, instance);
+                    }
                     console.log('[Invitee DEBUG] Locked items Map size:', inviteeState.lockedItems.size);
                     console.log('[Invitee DEBUG] Locked items entries:', Array.from(inviteeState.lockedItems.entries()));
                 } else {
@@ -647,7 +652,7 @@ async function initializeInviteeView() {
 
         // Fetch item details for locked items (excluding custom and AI items which aren't in Airtable)
         const itemIds = Array.from(inviteeState.lockedItems.keys()).filter(id =>
-            !id.startsWith('custom-') &&
+            !instanceRecords.has(id) && !id.startsWith('custom-') &&
             !id.startsWith('ai-child-') &&
             !id.startsWith('ai-search-') &&
             !id.startsWith('ai-presentation-')
@@ -662,6 +667,7 @@ async function initializeInviteeView() {
         } else {
             console.log('[Invitee DEBUG] No item IDs to fetch');
         }
+        inviteeState.itemRecords.push(...instanceRecords.values());
 
         // Render the view
         console.log('[Invitee DEBUG] Rendering event details...');
