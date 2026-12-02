@@ -42,6 +42,7 @@ export let state = {
         id: null,
         isOwned: false,
         storeId: null,
+        storeIds: [],
         user: {
             isAuthenticated: false,
             id: null,

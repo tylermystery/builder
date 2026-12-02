@@ -329,8 +329,9 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
 
   const shownAmount = unpaid ? amountDue : (payment.amount || 0);
   const amountStr = money(shownAmount || 0);
-  const dateStr = new Date(payment.date).toLocaleDateString('en-US', {
+  const dateStr = new Date(payment.paymentDate ? `${payment.paymentDate}T00:00:00Z` : payment.date).toLocaleDateString('en-US', {
     year: 'numeric', month: 'long', day: 'numeric',
+    ...(payment.paymentDate ? { timeZone: 'UTC' } : {}),
   });
 
   // Wording differs only for the "saved plan / no payment taken yet" case.

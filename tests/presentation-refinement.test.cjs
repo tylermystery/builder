@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { activePaymentEntries } = require('../utils/paymentHistory.mjs');
 
 function loadModule(path, globals) {
     const source = fs.readFileSync(path, 'utf8')
@@ -35,6 +36,7 @@ test('plan panel and presentation header price fractional quantities without rou
         getRecordById: () => ({ fields: {} }),
         getRecordPrice: () => 80,
         backgroundEngine: {},
+        activePaymentEntries,
         buildGoalBucket: () => ({}),
         calculateRecommendationScore: () => 0,
         updateMobileSummaryBar() {},

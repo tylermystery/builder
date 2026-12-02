@@ -1,115 +1,148 @@
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
+const jwt = require('jsonwebtoken');
+const { randomUUID } = require('node:crypto');
+const { paymentTotal } = require('../../utils/paymentHistory.mjs');
+const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = require('./utils/manual-payments');
+const { withPaymentLedgerLock } = require('./utils/payment-ledger-lock');
 const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./utils/email-config');
 const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./utils/checkout-emails');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
-sgMail.setApiKey(SENDGRID_API_KEY);
+if (SENDGRID_API_KEY) sgMail.setApiKey(SENDGRID_API_KEY);
 
-const SESSIONS_TABLE = 'Sessions';
-const STORES_TABLE = 'Stores';
+const isRecordId = value => typeof value === 'string' && /^rec[A-Za-z0-9]{10,20}$/.test(value);
+const respond = (statusCode, data) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  body: JSON.stringify(data),
+});
+
+function getActor(event) {
+  const authorization = event.headers?.authorization || event.headers?.Authorization || '';
+  if (authorization.startsWith('Bearer ') && process.env.JWT_SECRET) {
+    try {
+      const actor = jwt.verify(authorization.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      if (isRecordId(actor?.userId)) return actor.userId;
+    } catch {}
+  }
+  fail(401, 'Sign in as a store publisher to manage manual payments.');
+}
+
+async function airtable(path, options = {}) {
+  const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${path}`, {
+    ...options,
+    timeout: 8000,
+    headers: { Authorization: `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) {
+    if (response.status === 404 && !options.method) return null;
+    fail(502, 'Could not access the payment records. Try again shortly.');
+  }
+  return options.method === 'PATCH' ? null : response.json();
+}
+
+const canPublish = (store, actorId) => Array.isArray(store?.fields?.PublishPermission) &&
+  store.fields.PublishPermission.includes(actorId);
+
+async function resolveStore(storeIds, requestedStoreId, actorId) {
+  const candidates = requestedStoreId ? storeIds.filter(id => id === requestedStoreId) : storeIds;
+  for (const storeId of candidates) {
+    const store = await airtable(`Stores/${storeId}`);
+    if (canPublish(store, actorId)) return store;
+  }
+  fail(403, 'Only publishers for a store linked to this plan can manage manual payments.');
+}
+
+async function recentSessions(storeId, actorId) {
+  await resolveStore([storeId], storeId, actorId);
+  const query = new URLSearchParams({ pageSize: '100', maxRecords: '100' });
+  for (const field of ['Stores', 'Name', 'Amount Received']) query.append('fields[]', field);
+  const page = await airtable(`Sessions?${query}`);
+  return (page?.records || []).filter(record => record.fields.Stores?.includes(storeId)).map(record => ({
+    id: record.id, name: record.fields.Name || 'Untitled', amountReceived: record.fields['Amount Received'] || 0,
+  }));
+}
 
 exports.handler = async (event) => {
-  if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, body: 'Method Not Allowed' };
-  }
+  const actions = { GET: 'list', POST: 'record', PATCH: 'edit', DELETE: 'void' };
+  const action = Object.hasOwn(actions, event.httpMethod) ? actions[event.httpMethod] : null;
+  if (!action) return respond(405, { error: 'Method not allowed.' });
 
   try {
-    const body = JSON.parse(event.body);
-    const { sessionId, amount, method, note, storeOwnerId, sendReceipt, customerName, customerEmail } = body;
-
-    if (!sessionId || !amount || !storeOwnerId) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'sessionId, amount, and storeOwnerId are required.' }) };
-    }
-
-    if (typeof amount !== 'number' || amount <= 0) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'Amount must be a positive number.' }) };
-    }
-
-    const validMethods = ['direct-cash', 'direct-check', 'direct-etransfer', 'direct-other'];
-    const paymentMethod = validMethods.includes(method) ? method : 'direct-other';
-
-    // Escape single quotes so IDs containing them don't break the formula.
-    const safeStoreOwnerId = String(storeOwnerId).replace(/'/g, "\\'");
-    const storeFormula = `({OwnerDashboardID} = '${safeStoreOwnerId}')`;
-    const storeUrl = `https://api.airtable.com/v0/${BASE_ID}/${STORES_TABLE}?filterByFormula=${encodeURIComponent(storeFormula)}&maxRecords=1`;
-    const storeRes = await fetch(storeUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-    const storeData = await storeRes.json();
-
-    if (!storeData.records || storeData.records.length === 0) {
-      return { statusCode: 403, body: JSON.stringify({ error: 'Store not found for this owner.' }) };
-    }
-
-    const store = storeData.records[0];
-
-    const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE}/${sessionId}`;
-    const sessionRes = await fetch(sessionUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-    if (!sessionRes.ok) {
-      return { statusCode: 404, body: JSON.stringify({ error: 'Session not found.' }) };
-    }
-    const session = await sessionRes.json();
-
-    let paymentHistory = [];
+    const actorId = getActor(event);
+    let body;
     try {
-      paymentHistory = JSON.parse(session.fields.PaymentHistory || '[]');
-    } catch (e) {
-      paymentHistory = [];
+      body = action === 'list' ? event.queryStringParameters || {} : JSON.parse(event.body);
+    } catch {
+      fail(400, 'Invalid payment request.');
+    }
+    if (!body || typeof body !== 'object') fail(400, 'Invalid payment request.');
+    const { sessionId, storeId, sendReceipt, customerName, customerEmail } = body;
+    if (storeId !== undefined && !isRecordId(storeId)) fail(400, 'Invalid store ID.');
+    if (action === 'list' && !sessionId && storeId) {
+      return respond(200, { sessions: await recentSessions(storeId, actorId) });
+    }
+    if (!isRecordId(sessionId)) fail(400, 'Enter a valid session ID.');
+
+    const sessionPath = `Sessions/${sessionId}`;
+    const session = await airtable(sessionPath);
+    if (!session) fail(404, 'Plan not found.');
+    const storeIds = Array.isArray(session.fields.Stores) ? session.fields.Stores.filter(isRecordId) : [];
+    const store = await resolveStore(storeIds, storeId, actorId);
+
+    const rawHistory = session.fields.PaymentHistory;
+    let history;
+    try {
+      history = JSON.parse(rawHistory?.trim() || '[]');
+      if (!Array.isArray(history) || history.some(payment => !payment || typeof payment !== 'object')) throw new Error();
+    } catch {
+      fail(409, 'This plan has unreadable payment history. No changes were made.');
+    }
+    const storedTotal = !history.length ? Number(session.fields['Amount Received']) || 0 : 0;
+    if (action === 'list') return respond(200, { payments: manualPayments(history), newTotal: storedTotal || paymentTotal(history) });
+    if (storedTotal) fail(409, 'This plan has a payment balance but no payment history. No changes were made.');
+    if (action === 'record' && sendReceipt && (typeof customerEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))) {
+      fail(400, 'Enter a valid customer email to send a receipt.');
     }
 
-    const methodLabels = {
-      'direct-cash': 'Cash',
-      'direct-check': 'Check',
-      'direct-etransfer': 'E-Transfer',
-      'direct-other': 'Direct Payment',
-    };
-
-    const newEntry = {
-      paymentIntentId: null,
-      amount,
-      date: new Date().toISOString(),
-      note: note || `${methodLabels[paymentMethod]} recorded by ${store.fields.Name}`,
-      method: methodLabels[paymentMethod],
-      status: 'succeeded',
-      recordedBy: storeOwnerId,
-      recordedAt: new Date().toISOString(),
-    };
-
-    paymentHistory.push(newEntry);
-    const newTotal = paymentHistory.reduce((sum, p) => sum + (p.amount || 0), 0);
-
-    const updateRes = await fetch(sessionUrl, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${AIRTABLE_PAT}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        fields: {
-          'Amount Received': newTotal,
-          'PaymentHistory': JSON.stringify(paymentHistory, null, 2),
-        },
-      }),
+    const { updated, previous, payment: newEntry } = changeManualPayment(history, action, body, actorId, store);
+    const newTotal = paymentTotal(updated);
+    const auditId = randomUUID();
+    await withPaymentLedgerLock(sessionId, async client => {
+      const latest = await airtable(sessionPath);
+      if ((latest?.fields?.PaymentHistory || '') !== (rawHistory || '') ||
+          (latest?.fields?.['Amount Received'] || 0) !== (session.fields['Amount Received'] || 0)) {
+        fail(409, 'Payment history just changed. Reload the payment list and try again.');
+      }
+      if (!latest?.fields?.Stores?.includes(store.id)) fail(403, 'This store is no longer linked to the plan.');
+      await client.query(`INSERT INTO manual_payment_audit
+        (id, session_id, payment_id, store_id, actor_id, action, previous_payment, next_payment)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`, [auditId, sessionId, newEntry.manualPaymentId, store.id, actorId, action,
+        previous ? JSON.stringify(auditFields(previous)) : null, JSON.stringify(auditFields(newEntry))]);
+      await airtable(sessionPath, {
+        method: 'PATCH', body: JSON.stringify({ fields: { 'Amount Received': newTotal, PaymentHistory: JSON.stringify(updated, null, 2) } }),
+      });
     });
-
-    if (!updateRes.ok) {
-      const errText = await updateRes.text();
-      throw new Error(`Failed to update session: ${errText}`);
-    }
+    const result = { newTotal, payments: manualPayments(updated) };
+    if (action !== 'record') return respond(200, result);
 
     const baseUrl = SITE_URL || URL || 'https://whatthefun.wtf';
+    const amount = newEntry.amount;
     const receiptPayment = {
       amount,
-      method: methodLabels[paymentMethod],
+      method: newEntry.method,
       status: 'succeeded',
       date: newEntry.date,
-      customerEmail: customerEmail || null,
-      customerName: customerName || null,
+      paymentDate: newEntry.paymentDate,
+      customerEmail: typeof customerEmail === 'string' ? customerEmail : null,
+      customerName: typeof customerName === 'string' ? customerName : null,
     };
     let emailDetails = {};
     try {
       emailDetails = await loadCheckoutEmailDetails(session);
     } catch (emailErr) {
-      console.error('[record-direct-payment] Failed to load receipt details:', emailErr.message);
+      console.error('[record-direct-payment] Could not load receipt details.');
     }
 
     if (sendReceipt) {
@@ -121,7 +154,7 @@ exports.handler = async (event) => {
       // email entered at the dashboard (if any), plus any collaborator accounts
       // already linked to the session — de-duplicated so nobody is emailed twice.
       const recipients = new Map(); // lower-cased email -> display name
-      if (customerEmail) recipients.set(customerEmail.toLowerCase(), customerName || '');
+      if (receiptPayment.customerEmail) recipients.set(receiptPayment.customerEmail.toLowerCase(), receiptPayment.customerName || '');
 
       const collaboratorIds = session.fields.Collaborators || [];
       if (collaboratorIds.length > 0) {
@@ -139,7 +172,7 @@ exports.handler = async (event) => {
             }
           }
         } catch (lookupErr) {
-          console.error('[record-direct-payment] Failed to look up collaborators:', lookupErr.message);
+          console.error('[record-direct-payment] Could not load receipt recipients.');
         }
       }
 
@@ -158,9 +191,8 @@ exports.handler = async (event) => {
             { unpaid: false, amountDue: amount, ...emailDetails }
           );
           await sgMail.send({ to: email, from: receipt.from || emailFrom, subject: receipt.subject, html: receipt.html });
-          console.log(`[record-direct-payment] Receipt sent to ${email}`);
         } catch (emailErr) {
-          console.error(`[record-direct-payment] Failed to email ${email}:`, emailErr.message);
+          console.error('[record-direct-payment] Could not send a customer receipt.');
         }
       }
     }
@@ -181,27 +213,15 @@ exports.handler = async (event) => {
           subject: notification.subject,
           html: notification.html,
         });
-        console.log(`[record-direct-payment] Merchant receipt sent to ${merchantEmail}`);
       } catch (emailErr) {
-        console.error(`[record-direct-payment] Failed to email merchant receipt:`, emailErr.message);
+        console.error('[record-direct-payment] Could not send the merchant receipt.');
       }
     }
 
-    console.log(`[record-direct-payment] Recorded ${paymentMethod} payment of $${amount.toFixed(2)} for session ${sessionId}`);
-
-    return {
-      statusCode: 200,
-      body: JSON.stringify({
-        message: 'Direct payment recorded successfully.',
-        newTotal,
-        paymentCount: paymentHistory.length,
-      }),
-    };
+    return respond(200, result);
   } catch (error) {
-    console.error('[record-direct-payment] Error:', error);
-    return {
-      statusCode: 500,
-      body: JSON.stringify({ error: error.message }),
-    };
+    if (error instanceof PaymentRequestError) return respond(error.status, { error: error.message });
+    console.error('[record-direct-payment] Unexpected payment request failure.');
+    return respond(500, { error: 'Could not update manual payments. Reload the payment list before retrying.' });
   }
 };

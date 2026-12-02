@@ -1,6 +1,7 @@
 // FILE: api.js (REPLACE ENTIRE FILE)
 
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
+import { paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
 import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
@@ -891,6 +892,7 @@ export async function loadSessionFromAirtable(sessionId) {
         state.session.userProfiles = new Map();
         state.eventDetails.combined = new Map();
         state.session.storeId = null;
+        state.session.storeIds = Array.isArray(record.fields.Stores) ? record.fields.Stores : [];
         state.session.planActivity = null;
         state.session.contentFingerprint = null;
         state.session.syncBase = null;
@@ -946,23 +948,7 @@ export async function loadSessionFromAirtable(sessionId) {
             log('API', `Unauthenticated user. Access level (isOwned): false`);
         }
 
-        try {
-            state.session.user.paymentHistory = JSON.parse(record.fields.PaymentHistory || '[]');
-        } catch (e) {
-            state.session.user.paymentHistory = [];
-             console.warn(`Could not parse PaymentHistory for session ${sessionId}:`, record.fields.PaymentHistory);
-        }
-        // Derive the amount received from the payment history rather than trusting
-        // the stored "Amount Received" field. Every writer (Stripe webhook,
-        // direct-payment, updatePaymentHistory) keeps the field equal to the sum
-        // of history entries, so this matches existing behaviour — but it also
-        // means a payment added/edited directly in Airtable's PaymentHistory now
-        // correctly affects the remaining balance shown on the plan. Fall back to
-        // the stored field only when there is no usable history.
-        const history = state.session.user.paymentHistory;
-        state.session.user.amountReceived = Array.isArray(history) && history.length
-            ? history.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-            : (record.fields['Amount Received'] || 0);
+        applySessionPayments(record.fields);
         log('API', `Loaded Amount Received: ${state.session.user.amountReceived}`);
 
         const sessionDataString = record.fields['Items with Variations'];
@@ -1027,21 +1013,33 @@ export async function loadSessionFromAirtable(sessionId) {
 }
 
 
+function applySessionPayments(fields) {
+    let history = [];
+    try {
+        const entries = JSON.parse(fields.PaymentHistory || '[]');
+        if (Array.isArray(entries)) history = entries.filter(payment => payment && typeof payment === 'object');
+    } catch {}
+    state.session.user.paymentHistory = history;
+    state.session.user.amountReceived = history.length ? paymentTotal(history) : (fields['Amount Received'] || 0);
+}
+
+export async function refreshSessionPayments(sessionId) {
+    const record = await fetchLatestSessionRecord(sessionId);
+    if (!record || state.session.id !== sessionId) return false;
+    applySessionPayments(record.fields);
+    return true;
+}
+
 export async function updatePaymentHistory(sessionId, paymentHistory) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
     log('API', `Updating payment history for session ${sessionId}`);
 
-    const historyArray = Array.isArray(paymentHistory) ? paymentHistory : [];
-    const newTotal = historyArray.reduce((sum, p) => sum + (p.amount || 0), 0);
-
-    const payload = {
-        fields: {
-            'Amount Received': newTotal,
-            'PaymentHistory': JSON.stringify(historyArray, null, 2)
-        }
-    };
-
     try {
+        const latest = await fetchLatestSessionRecord(sessionId);
+        const latestHistory = JSON.parse(latest?.fields?.PaymentHistory || '[]');
+        const historyArray = preserveManualPayments(paymentHistory, latestHistory);
+        const newTotal = paymentTotal(historyArray);
+        const payload = { fields: { 'Amount Received': newTotal, PaymentHistory: JSON.stringify(historyArray, null, 2) } };
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
@@ -1055,7 +1053,9 @@ export async function updatePaymentHistory(sessionId, paymentHistory) {
             throw new Error(`Airtable API Error updating payment history: ${errorData?.error?.message || response.statusText}`);
         }
         log('API', `Successfully updated payment history for session ${sessionId}. New total: ${newTotal}`);
-        return await response.json();
+        const record = await response.json();
+        if (state.session.id === sessionId) applySessionPayments(record.fields);
+        return record;
     } catch (error) {
         console.error("Failed to update payment history:", error);
         log('API', `Failed to update payment history: ${error.message}`);
@@ -1606,6 +1606,7 @@ export async function saveSessionToAirtable() {
         state.session.planActivity = payloadData.planActivity || nextPlanActivity;
         state.session.contentFingerprint = contentFingerprint;
         state.session.loadedCollaborators = [...validCollaboratorIds];
+        state.session.storeIds = storesValue || [];
         await afterPlanSaved({ isCreateSave, syncBase, localSnapshot, payloadData, mergeOutcome, serializedSessionData });
 
         if (!isUpdate && result.records && result.records.length > 0) {

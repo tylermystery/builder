@@ -1,5 +1,7 @@
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
+const { paymentTotal, preserveManualPayments } = require('../../utils/paymentHistory.mjs');
+const { withPaymentLedgerLock } = require('./utils/payment-ledger-lock');
 const sgMail = require('@sendgrid/mail');
 const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./utils/email-config');
 const { recordPromotionRedemption } = require('./utils/promotions-redeem');
@@ -41,28 +43,22 @@ async function getStoreRecord(storeId) {
 
 async function updateSessionPayment(sessionId, paymentHistory, extraFields = {}) {
   const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE}/${sessionId}`;
-  const historyArray = Array.isArray(paymentHistory) ? paymentHistory : [];
-  const newTotal = historyArray.reduce((sum, p) => sum + (p.amount || 0), 0);
-
-  const fields = {
-    'Amount Received': newTotal,
-    'PaymentHistory': JSON.stringify(historyArray, null, 2),
-    ...extraFields,
-  };
-
-  const res = await fetch(url, {
-    method: 'PATCH',
-    headers: {
-      'Authorization': `Bearer ${AIRTABLE_PAT}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ fields }),
+  return withPaymentLedgerLock(sessionId, async () => {
+    const headers = { Authorization: `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' };
+    const latestResponse = await fetch(url, { headers, timeout: 8000 });
+    if (!latestResponse.ok) throw new Error('Could not reload the payment ledger');
+    const latest = await latestResponse.json();
+    const latestHistory = JSON.parse(latest.fields.PaymentHistory || '[]');
+    const historyArray = preserveManualPayments(paymentHistory, latestHistory);
+    const fields = {
+      'Amount Received': paymentTotal(historyArray),
+      PaymentHistory: JSON.stringify(historyArray, null, 2),
+      ...extraFields,
+    };
+    const response = await fetch(url, { method: 'PATCH', headers, timeout: 8000, body: JSON.stringify({ fields }) });
+    if (!response.ok) throw new Error(`Failed to update session ${sessionId}: ${response.status}`);
+    return response.json();
   });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to update session ${sessionId}: ${err}`);
-  }
-  return res.json();
 }
 
 function buildReceiptEmail(session, payment, store, baseUrl) {

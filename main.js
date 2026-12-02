@@ -31,6 +31,7 @@ import { initializeForumPanel, hideForumPanel, syncForumPanelWithUrl } from './c
 import { loadPublicIdeasForStore, whenPublicIdeasLoaded } from './components/publicCatalog.js';
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOptimizer.js';
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
+import { paymentTotal } from './utils/paymentHistory.mjs';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
 const imageCache = new Map();
@@ -290,17 +291,17 @@ async function handlePaymentRedirectReturn() {
             // Guard against double-recording: check if a payment with same amount was already recorded in the last 5 minutes
             const recentDuplicate = currentHistory.find(p => {
                 const timeDiff = Math.abs(new Date(p.date).getTime() - Date.now());
-                return p.amount === amountPaid && timeDiff < 5 * 60 * 1000;
+                return !p.recordedAt && p.status !== 'voided' && p.amount === amountPaid && timeDiff < 5 * 60 * 1000;
             });
 
             if (recentDuplicate) {
                 console.log('[ACH REDIRECT] Payment already recorded (duplicate guard). Skipping recording.');
             } else {
                 const updatedPaymentHistory = [...currentHistory, newPayment];
-                await api.updatePaymentHistory(state.session.id, updatedPaymentHistory);
-
-                state.session.user.paymentHistory = updatedPaymentHistory;
-                state.session.user.amountReceived = updatedPaymentHistory.reduce((sum, p) => sum + p.amount, 0);
+                if (!await api.updatePaymentHistory(state.session.id, updatedPaymentHistory)) {
+                    state.session.user.paymentHistory = updatedPaymentHistory;
+                    state.session.user.amountReceived = paymentTotal(updatedPaymentHistory);
+                }
 
                 ui.updateTotalCost();
                 console.log('[ACH REDIRECT] Payment recorded successfully. New total received:', state.session.user.amountReceived);

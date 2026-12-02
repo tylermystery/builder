@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] modal.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
+import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
@@ -11850,7 +11851,7 @@ export async function showCheckoutModal(shopSettings, scope = null) {
         fullTotalEl.dataset.total = finalTotal;
     }
     
-    const paymentHistory = state.session.user.paymentHistory || [];
+    const paymentHistory = activePaymentEntries(state.session.user.paymentHistory || []);
     const amountReceived = state.session.user.amountReceived || 0;
 
     // In single-item mode, skip payment history display
@@ -11864,11 +11865,10 @@ export async function showCheckoutModal(shopSettings, scope = null) {
         
         // Sort payments by date (oldest first) and create index mapping
         const sortedPayments = paymentHistory
-            .map((payment, originalIndex) => ({ ...payment, originalIndex }))
             .sort((a, b) => new Date(a.date) - new Date(b.date));
         
         sortedPayments.forEach((payment, displayIndex) => {
-            const paymentDate = new Date(payment.date).toLocaleDateString('en-US', { 
+            const paymentDate = formatPaymentDate(payment, {
                 month: 'short', 
                 day: 'numeric', 
                 year: 'numeric' 
