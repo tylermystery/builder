@@ -5,6 +5,7 @@ import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
+import { isPlanItemInstanceId } from './utils/planItemInstances.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
@@ -566,6 +567,12 @@ async function hydrateSessionState(savedState) {
 
     state.cart.items = new Map(Object.entries(savedState.ideasItems || savedState.favoritedItems || {}));
     state.cart.lockedItems = new Map(Object.entries(savedState.lockedInItems || {}));
+    const planRecords = state.records.all.filter(record => !isPlanItemInstanceId(record.id) ||
+        state.cart.items.has(record.id) || state.cart.lockedItems.has(record.id));
+    if (planRecords.length !== state.records.all.length) {
+        state.records.all = planRecords;
+        invalidateRecordsIndex();
+    }
 
     // Plans saved before item versions existed carry no variationId.
     // They were built from the original version of each item, so
@@ -738,6 +745,14 @@ async function hydrateSessionState(savedState) {
             }))
         });
         for (const customRecord of customRecordsToRestore) {
+            if (isPlanItemInstanceId(customRecord.id)) {
+                if (!state.cart.items.has(customRecord.id) && !state.cart.lockedItems.has(customRecord.id)) continue;
+                const recordIndex = state.records.all.findIndex(record => record.id === customRecord.id);
+                if (recordIndex === -1) state.records.all.push(customRecord);
+                else state.records.all[recordIndex] = customRecord;
+                invalidateRecordsIndex();
+                continue;
+            }
             // Only add if not already in state.records.all
             if (!state.records.all.some(r => r.id === customRecord.id)) {
                 // Preserve the isManual flag for manual items
@@ -1194,7 +1209,7 @@ function buildSessionData() {
     let customCategorizationCount = 0;
     for (const itemId of allCartItemIds) {
         // Custom items include AI-generated items, manually added items, and solution items
-        const isCustomItem = itemId.startsWith('ai-') || itemId.startsWith('manual-') || itemId.startsWith('solution-');
+        const isCustomItem = itemId.startsWith('ai-') || itemId.startsWith('manual-') || itemId.startsWith('solution-') || isPlanItemInstanceId(itemId);
         if (isCustomItem) {
             // Look in state.records.all first
             let customRecord = state.records.all.find(r => r.id === itemId);
@@ -1219,6 +1234,7 @@ function buildSessionData() {
                 customRecordsToSave[itemId] = {
                     id: customRecord.id,
                     fields: customRecord.fields,
+                    planSourceId: customRecord.planSourceId,
                     isAI: itemId.startsWith('ai-'),
                     isManual: itemId.startsWith('manual-') || customRecord.isManual === true,
                     isSolution: itemId.startsWith('solution-') || customRecord.isSolution === true,

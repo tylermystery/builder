@@ -15,6 +15,8 @@ import { resizeImageForUpload } from '../utils/imageResizer.js';
 import { triggerSave } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
+import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft } from '../utils/planItemInstances.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
@@ -42,7 +44,7 @@ async function decorateModalPriceWithPromo(record, basePriceCents) {
         await Promise.all(storeIds.map(s => ensureStorePromotionsLoaded(s)));
         const catRaw = fields[CONSTANTS.FIELD_NAMES.CATEGORIES];
         const categories = Array.isArray(catRaw) ? catRaw : (typeof catRaw === 'string' ? catRaw.split(',') : []);
-        const best = bestDisplayPromoForItem({ itemId: record.id, storeIds, categories, basePriceCents });
+        const best = bestDisplayPromoForItem({ itemId: record.planSourceId || record.id, storeIds, categories, basePriceCents });
         if (!best) return;
         // Remove a stale promo line from a previous open.
         document.getElementById('modal-promo-line')?.remove();
@@ -462,7 +464,7 @@ function buildPromotableCartLines(quoteStoreId) {
             const catRaw = fields[CONSTANTS.FIELD_NAMES.CATEGORIES];
             const categories = Array.isArray(catRaw) ? catRaw : (typeof catRaw === 'string' ? catRaw.split(',') : []);
             return {
-                itemId: record.id,
+                itemId: record.planSourceId || record.id,
                 storeId: primaryStore,
                 categories,
                 unitPriceCents: Math.round((Number(unitPrice) || 0) * 100),
@@ -2506,6 +2508,12 @@ function refreshInPlanReactButton(recordId) {
     }
 }
 
+let planInstanceDraft = null;
+
+export function getDetailModalPlanInstanceDraft(recordId) {
+    return planInstanceDraft?.record.id === recordId ? (planInstanceDraft?.record ?? null) : null;
+}
+
 /**
  * Render the "In your plan" summary block shown in the detail modal when the
  * item is already part of the plan. It replaces the bare "Update Plan" call to
@@ -2514,16 +2522,25 @@ function refreshInPlanReactButton(recordId) {
  * standard sentiment surface. The "Update plan" button is preserved beneath it
  * so editing options stays possible. Pass isLocked=false to clear the block.
  */
-function renderInPlanSummary(record, itemState, isLocked) {
+function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     const container = document.getElementById('modal-actions-container');
     if (!container) return;
     // The modal DOM is reused across opens — always clear any prior instance.
     const existing = document.getElementById('modal-in-plan-summary');
     if (existing) existing.remove();
+    if (isDraft) {
+        const draft = document.createElement('div');
+        draft.id = 'modal-in-plan-summary';
+        draft.className = 'modal-in-plan-summary in-plan-draft';
+        draft.innerHTML = '<div class="in-plan-title" tabindex="-1">New plan instance</div><div class="in-plan-details">Choose options and a quantity, then add this as a separate entry.</div>';
+        container.prepend(draft);
+        return;
+    }
     if (!isLocked || !record) return;
 
     const qty = (itemState && itemState.quantity) ? itemState.quantity : 1;
-    const optIndex = (itemState && itemState.selectedOptionIndex) || 0;
+    const optIndex = canAddPlanItemInstance(record) && Object.keys(itemState?.selections || {}).length
+        ? itemState.selections : (itemState?.selectedOptionIndex || 0);
     let unitPrice = 0;
     try { unitPrice = getRecordPrice(record, optIndex) || 0; } catch (_) {}
     const total = unitPrice * qty;
@@ -2551,7 +2568,7 @@ function renderInPlanSummary(record, itemState, isLocked) {
     block.innerHTML = `
         <div class="in-plan-head">
             <span class="in-plan-check">✓</span>
-            <span class="in-plan-title">In your plan</span>
+            <span class="in-plan-title">In your plan${record.planSourceId ? ' · Additional instance' : ''}</span>
         </div>
         <div class="in-plan-details">${details.join('<span class="in-plan-sep">·</span>')}</div>
         ${note ? `<div class="in-plan-note">${escapeHtml(note)}</div>` : ''}
@@ -2559,6 +2576,28 @@ function renderInPlanSummary(record, itemState, isLocked) {
     // Reactions are in the title superscript and the Collab section (one interface).
     void reactLabel; void reactTitle;
 
+    if (canAddPlanItemInstance(record) && !isPlanReadOnly()) {
+        const menu = document.createElement('details');
+        menu.className = 'in-plan-instance-menu';
+        menu.innerHTML = `
+            <summary aria-label="More plan item actions" title="More plan item actions">&hellip;</summary>
+            <button type="button">Add another instance</button>
+        `;
+        menu.querySelector('button').addEventListener('click', () => {
+            const savedItem = state.cart.lockedItems.get(record.id);
+            if (!savedItem || isModalRendering || blockIfReadOnly('add another item')) return;
+            menu.open = false;
+            const draft = createPlanItemInstanceDraft(record, savedItem);
+            showDetailModal(draft.record, 0, null, draft);
+        });
+        menu.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape' || !menu.open) return;
+            event.stopPropagation();
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        });
+        block.querySelector('.in-plan-head').appendChild(menu);
+    }
     container.insertBefore(block, container.firstChild);
 }
 
@@ -5846,13 +5885,14 @@ function resolvePlanComponentNames(linkedSession) {
     return names;
 }
 
-export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = null) {
+export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = null, draft = null) {
     // Prevent concurrent modal renders that could cause duplicate content
     if (isModalRendering) {
         log('Modal', 'Modal is already rendering, skipping duplicate call');
         return;
     }
     isModalRendering = true;
+    planInstanceDraft = draft;
     initializeDetailModalLayout();
     activateWorkspaceSurface('center');
     if (document.body.classList.contains('presentation-active') &&
@@ -5877,7 +5917,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     log('Modal', `Showing detail modal for \"${record.fields.Name}\"`);
     // Use the shareable id so the address bar can be copied as-is. A store-
     // published item seen from its publisher's draft record gets its public id.
-    const urlItemId = crowdfundKeyFor(record) || record.id;
+    const urlItemId = !draft && record.planSourceId ? record.id : (crowdfundKeyFor(record) || record.id);
     updateUrl({ openItem: urlItemId }, { itemName: record.fields.Name });
     const modalHeaderActions = document.getElementById('modal-header-actions');
     const modalItemName = document.getElementById('modal-item-name');
@@ -5893,6 +5933,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const modalBreadcrumbs = document.getElementById('modal-breadcrumbs');
     const modalAdditionalDetails = document.getElementById('modal-additional-details');
     const addToPlanBtn = document.getElementById('modal-add-to-plan-btn');
+    if (addToPlanBtn) addToPlanBtn.disabled = !!draft;
 
     const closeBtn = document.getElementById('modal-close-btn');
     closeBtn.onclick = closeDetailModal;
@@ -5986,7 +6027,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const isLocked = state.cart.lockedItems.has(record.id);
     modalOverlay.dataset.mode = isLocked ? 'edit-locked' : 'edit-favorite';
 
-    const itemState = isLocked ? state.cart.lockedItems.get(record.id) : ui.getItemState(record.id);
+    const itemState = draft?.itemState ?? (isLocked ? state.cart.lockedItems.get(record.id) : ui.getItemState(record.id));
 
     // Check if this is a package - packages have their own button handling later
     const isPackageItem = record.fields['Item Type'] === 'Package';
@@ -5994,7 +6035,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     if (addToPlanBtn) {
         // Show Add to Plan / Update Plan button for all items including free ones
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = isLocked ? 'Update plan' : 'Add to Plan';
+        addToPlanBtn.textContent = draft ? 'Add another to plan' : (isLocked ? 'Update plan' : 'Add to Plan');
         addToPlanBtn.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
     }
 
@@ -6002,7 +6043,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // (quantity, total, note) plus a reactions affordance, above the update button.
     // Always called so any stale block from a prior modal open is cleared; only
     // renders for non-package locked items (packages have their own button flow).
-    renderInPlanSummary(record, itemState, isLocked && !isPackageItem);
+    renderInPlanSummary(record, itemState, isLocked && !isPackageItem, !!draft);
 
     // Setup Price Action Row buttons (Rapid Pay + Chip In) next to price
     const rapidPayBtn = document.getElementById('modal-rapid-pay-btn');
@@ -6013,7 +6054,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const paymentOptions = getStorePaymentOptions();
     const hasPaymentOptions = paymentOptions && Object.keys(paymentOptions).length > 0;
 
-    if (hasPaymentOptions && !isPackageItem) {
+    if (hasPaymentOptions && !isPackageItem && !draft) {
         // Show price action buttons
         if (priceActionsContainer) priceActionsContainer.classList.remove('hidden');
 
@@ -6437,7 +6478,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     renderModalCollabSup(record.id, displayName);
     modalItemDescription.innerHTML = renderRichText(displayDescription);
     void renderSimilarOfferings(record);
-    renderItemVariations(document.getElementById('modal-item-variations'), record);
+    const variationsSection = document.getElementById('modal-item-variations');
+    if (record.planSourceId) {
+        if (variationsSection) variationsSection.style.display = 'none';
+    } else {
+        renderItemVariations(variationsSection, record);
+    }
 
     // Show "Combined from" indicator for hybrid merged items
     const existingMergeInfo = document.querySelector('.modal-merge-info');
@@ -7985,7 +8031,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const heartBtnContainer = document.createElement('div');
     heartBtnContainer.id = 'modal-heart-btn';
     heartBtnContainer.dataset.recordId = record.id;
-    modalHeaderActions.appendChild(heartBtnContainer);
+    if (!record.planSourceId) modalHeaderActions.appendChild(heartBtnContainer);
 
     // Add share button for sharing item URL (without session)
     const shareBtn = document.createElement('button');
@@ -8288,7 +8334,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // they are excluded here to avoid two competing edit controls.
     const isEventItemForEdit = record.fields?.['Item Type'] === 'Event';
     const userCanPublishForEdit = api.userHasPublishPermission();
-    const isEditableItem = isManuallyEditableItem || (userCanPublishForEdit && !isEventItemForEdit);
+    const isEditableItem = !record.planSourceId && (isManuallyEditableItem || (userCanPublishForEdit && !isEventItemForEdit));
 
     if (isEditableItem) {
         const editItemBtn = document.createElement('button');
@@ -8327,7 +8373,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // is stored in the public (Postgres) layer; Airtable catalog data is never
     // written to here, and curated "rec…" items already belong to the catalog so
     // they never show the control.
-    if (canOfferCatalogPublish(record)) {
+    if (!record.planSourceId && canOfferCatalogPublish(record)) {
         const catalogBtn = document.createElement('button');
         catalogBtn.className = 'card-action-btn add-to-catalog-btn';
         catalogBtn.id = 'modal-add-to-catalog-btn';
@@ -8369,7 +8415,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // The same control for everyone else: send the item to the store's
     // publishers as a suggestion. It stays visible only to its author and those
     // publishers until one of them approves it.
-    if (canOfferCatalogSuggestion(record)) {
+    if (!record.planSourceId && canOfferCatalogSuggestion(record)) {
         const suggestBtn = document.createElement('button');
         suggestBtn.className = 'card-action-btn suggest-to-catalog-btn';
         suggestBtn.id = 'modal-suggest-to-catalog-btn';
@@ -8740,7 +8786,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Solution items are drilled-down results of a concept's "Find Solutions" flow.
     // They are still custom/AI items, so all users should be able to estimate options on them.
     // (isSolutionItem is already computed earlier in this function for the "Dig Info" button.)
-    const showAiOptionsButton = userHasPublishPermissionForOptions || isManuallyCreatedItem || isAiDiscoveryItem || isCustomItem || isSolutionItem;
+    const showAiOptionsButton = !record.planSourceId && (userHasPublishPermissionForOptions || isManuallyCreatedItem || isAiDiscoveryItem || isCustomItem || isSolutionItem);
 
     // Create the AI top options button container
     const aiOptionsContainer = document.createElement('div');
@@ -10009,7 +10055,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             };
 
             if (applyAllBtn) {
-                applyAllBtn.onclick = () => {
+                applyAllBtn.hidden = !!draft;
+                applyAllBtn.onclick = draft ? null : () => {
                     const selDate = getSelectedModalDate();
                     if (!selDate || isNaN(selDate.getTime())) {
                         showApplyAllMsg('Select a date first.');
@@ -10406,10 +10453,14 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Initialize reactions & comments sections for this item
     const modalRecordId = modalOverlay.dataset.recordId;
-    if (modalRecordId) {
+    if (modalRecordId && !draft) {
         initModalReactions(modalRecordId);
         initModalComments(modalRecordId);
         updateModalSentimentChips(modalRecordId);
+    }
+    if (draft && planInstanceDraft === draft && modalOverlay.classList.contains('active')) {
+        if (addToPlanBtn) addToPlanBtn.disabled = false;
+        document.querySelector('#modal-in-plan-summary .in-plan-title')?.focus();
     }
 
     } catch (error) {
@@ -10747,6 +10798,7 @@ export async function showGroupDetailModal(group, allRecords) {
 }
 
 export function hideDetailModal() {
+    planInstanceDraft = null;
     console.log('[MODAL DEBUG] hideDetailModal called.', {
         wasActive: !!modalOverlay && modalOverlay.classList.contains('active'),
         recordId: modalOverlay?.dataset?.recordId || null,
@@ -12132,6 +12184,10 @@ export function getCheckoutChipInContext() {
  */
 export function crowdfundKeyFor(record) {
     if (!record || !record.id) return null;
+    if (record.planSourceId) {
+        const source = getRecordById(record.planSourceId);
+        return source && !source.planSourceId ? crowdfundKeyFor(source) : record.planSourceId;
+    }
     if (record.publicItemId != null && !String(record.id).startsWith('rec')) {
         return `public-${record.publicItemId}`;
     }

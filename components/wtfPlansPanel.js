@@ -848,7 +848,7 @@ function parsePlanItemsData(plan) {
 
             // Calculate total cost from locked items
             Object.entries(lockedInItems).forEach(([recordId, itemInfo]) => {
-                const record = state.records.all.find(r => r.id === recordId);
+                const record = state.records.all.find(r => r.id === recordId) || parsed.aiRecords?.[recordId];
                 if (!record) return;
 
                 // Get price - use override price if available, otherwise record price

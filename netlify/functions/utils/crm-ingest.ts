@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { db } from "../../../db/index.js";
 import {
   crmContactPlanLinks,
@@ -528,5 +528,10 @@ export async function purgeExpiredExcerpts() {
   await db
     .update(crmEmailMessages)
     .set({ redactedExcerpt: null })
-    .where(lte(crmEmailMessages.excerptExpiresAt, new Date()));
+    .where(
+      and(
+        isNotNull(crmEmailMessages.redactedExcerpt),
+        lte(crmEmailMessages.excerptExpiresAt, new Date()),
+      ),
+    );
 }

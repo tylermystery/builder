@@ -22,6 +22,7 @@ import { initializeProjectSelector, wasLongPress, resetLongPress } from './compo
 import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdates.js';
 import { showWtfPlansPanel, initializeWtfPlansPanel } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
+import { blockIfReadOnly } from './utils/planAccess.js';
 import { initializeUnifiedChatPanel, showUnifiedChatPanel, toggleUnifiedChatPanel, setUCPGetCurrentUser, setUCPSendMessage } from './components/unifiedChatPanel.js';
 
 console.log('[MODULE DEBUG] events.js imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -3192,7 +3193,11 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             addEnergy();
 
             // Check if this is Union Machine Works being added
-            let record = state.records.all.find(r => r.id === recordId);
+            const instanceDraft = addToPlanBtn.id === 'modal-add-to-plan-btn'
+                ? ui.getDetailModalPlanInstanceDraft(recordId)
+                : null;
+            if (instanceDraft && blockIfReadOnly('add another item')) return;
+            let record = instanceDraft || state.records.all.find(r => r.id === recordId);
 
             // DEBUG: Check if this is a solution item (not in state.records.all)
             const isSolutionItem = recordId?.startsWith('solution-');
@@ -3379,8 +3384,13 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             // Update itemInfo with enforced quantity
             itemInfo.quantity = quantityToSave;
 
+            if (instanceDraft) {
+                state.records.all.push(instanceDraft);
+                invalidateRecordsIndex();
+            }
             state.cart.lockedItems.set(recordId, itemInfo);
             state.cart.items.delete(recordId);
+            if (instanceDraft) ui.showToast('Added another instance to your plan.');
 
             console.log('[DEBUG Events] Successfully added item to lockedItems:', {
                 recordId,
@@ -3705,6 +3715,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         const container = target.closest('[data-record-id]');
         if (!container) return;
         const recordId = container.dataset.recordId;
+        if (ui.getDetailModalPlanInstanceDraft(recordId)) return;
         const isLocked = state.cart.lockedItems.has(recordId);
         const isInIdeas = state.cart.items.has(recordId);
         let updates = {};
