@@ -151,8 +151,8 @@ export function updatePresentationHeaderTotal() {
             }
         }
 
-        const effectiveQuantity = Math.max(parseFloat(itemInfo.quantity) || 1, 1);
-        subtotal += unitPrice * effectiveQuantity;
+        const quantity = parseFloat(itemInfo.quantity) || 1;
+        subtotal += unitPrice * quantity;
     });
 
     const amountReceived = state.session.user.amountReceived || 0;
