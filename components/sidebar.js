@@ -2200,12 +2200,8 @@ export function updateTotalCost() {
             }
         }
 
-        // Custom items don't have a min headcount, so default to 1
-        const minHeadcount = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
-        // Use itemInfo.quantity for all items
-        const effectiveQuantity = Math.max(parseFloat(itemInfo.quantity) || 1, 1);
-
-        subtotal += unitPrice * effectiveQuantity;
+        const quantity = parseFloat(itemInfo.quantity) || 1;
+        subtotal += unitPrice * quantity;
     });
     
     const amountReceived = state.session.user.amountReceived || 0;

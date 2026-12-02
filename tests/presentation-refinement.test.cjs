@@ -20,6 +20,50 @@ function element() {
         get innerHTML() { return this.html; }
     };
 }
+
+test('plan panel and presentation header price fractional quantities without rounding up to one', () => {
+    const elements = Object.fromEntries([
+        'subtotal-cost', 'amount-paid-cost', 'total-cost', 'presentation-header-total',
+        '.amount-paid-row', '.total-divider'
+    ].map(id => [id, element()]));
+    const state = {
+        cart: { lockedItems: new Map() },
+        session: { user: {} }
+    };
+    const globals = {
+        state,
+        getRecordById: () => ({ fields: {} }),
+        getRecordPrice: () => 80,
+        backgroundEngine: {},
+        buildGoalBucket: () => ({}),
+        calculateRecommendationScore: () => 0,
+        updateMobileSummaryBar() {},
+        document: {
+            getElementById: id => elements[id],
+            querySelector: selector => elements[selector],
+            body: element()
+        }
+    };
+    const sidebar = loadModule('components/sidebar.js', globals);
+    const header = loadModule('components/presentation/headerSummary.js', globals);
+
+    for (const { quantity, paid, subtotal, total } of [
+        { quantity: 0.5, paid: 0, subtotal: '$40.00', total: '$40.00' },
+        { quantity: '0.25', paid: 5, subtotal: '$20.00', total: '$15.00' },
+        { quantity: 1.5, paid: 0, subtotal: '$120.00', total: '$120.00' },
+        { quantity: 2, paid: 0, subtotal: '$160.00', total: '$160.00' },
+        { quantity: undefined, paid: 0, subtotal: '$80.00', total: '$80.00' }
+    ]) {
+        state.cart.lockedItems.set('item', { quantity });
+        state.session.user.amountReceived = paid;
+        sidebar('updateTotalCost()');
+        header('updatePresentationHeaderTotal()');
+        assert.equal(elements['subtotal-cost'].textContent, subtotal);
+        assert.equal(elements['total-cost'].textContent, total);
+        assert.equal(elements['presentation-header-total'].textContent, paid ? `${total} due` : subtotal);
+    }
+});
+
 function chatHarness() {
     const select = element();
     const state = {
