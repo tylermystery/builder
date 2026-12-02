@@ -11,17 +11,33 @@ function localDate(value = new Date()) {
         .map(part => String(part).padStart(2, '0')).join('-');
 }
 
-async function requestPayments(method, payload) {
+export async function requestPayments(method, payload) {
     const token = localStorage.getItem('jwt');
     if (!token) throw new Error('Sign in as a store publisher to manage manual payments.');
-    const headers = { Authorization: `Bearer ${token}` };
+    const requestId = crypto.randomUUID();
+    const operation = method === 'GET' ? (payload.sessionId ? 'load-payments' : 'load-plans') : method;
+    const headers = { Authorization: `Bearer ${token}`, 'X-Payment-Request-Id': requestId };
     const isGet = method === 'GET';
     if (!isGet) headers['Content-Type'] = 'application/json';
-    const response = await fetch(isGet ? `${endpoint}?${new URLSearchParams(payload)}` : endpoint, {
-        method, headers, body: isGet ? undefined : JSON.stringify(payload),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Could not manage manual payments.');
+    let response;
+    try {
+        response = await fetch(isGet ? `${endpoint}?${new URLSearchParams(payload)}` : endpoint, {
+            method, headers, body: isGet ? undefined : JSON.stringify(payload),
+        });
+    } catch {
+        console.warn('[manual-payments] Request failed before receiving a response.', { requestId, operation });
+        throw new Error(`Could not connect to manual payments. Reference: ${requestId}`);
+    }
+    const reachedHandler = response.headers.get('x-payment-request-id') === requestId;
+    const data = await response.json().catch(() => null);
+    const validData = operation === 'load-plans' ? Array.isArray(data?.sessions)
+        : Array.isArray(data?.payments) && Number.isFinite(data?.newTotal);
+    if (!response.ok || !validData) {
+        console.warn('[manual-payments] Request failed.', { requestId, operation, status: response.status, reachedHandler });
+        const message = reachedHandler && typeof data?.error === 'string'
+            ? data.error : `The manual payment request failed (HTTP ${response.status}).`;
+        throw new Error(`${message} Reference: ${requestId}`);
+    }
     return data;
 }
 

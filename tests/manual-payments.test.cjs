@@ -3,6 +3,7 @@ const test = require('node:test');
 const Module = require('node:module');
 const { randomUUID } = require('node:crypto');
 const jwt = require('jsonwebtoken');
+const loadPaymentEntry = require('./helpers/load-payment-entry.cjs');
 const { activePaymentEntries, formatPaymentDate, paymentTotal, preserveManualPayments } = require('../utils/paymentHistory.mjs');
 
 const sessionId = 'recPlan00000000001';
@@ -81,12 +82,31 @@ function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable 
     return { call, session, audit, queries, emails };
 }
 
-test('native manual payment entry point accepts web requests and rejects unsigned access', async () => {
-    const entry = await import('../netlify/functions/record-direct-payment.mjs');
+test('native manual payment entry point accepts web requests and rejects unsigned access', async context => {
+    context.mock.method(console, 'info', () => {});
+    context.mock.method(console, 'warn', () => {});
+    const entry = loadPaymentEntry('record-direct-payment');
     assert.equal(entry.handler, undefined);
     const response = await entry.default(new Request('https://example.test/api/record-direct-payment'));
     assert.equal(response.status, 401);
     assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('x-payment-request-id'), /^[a-f\d-]{36}$/i);
+});
+
+test('a module startup error returns a correlated response without exposing the error', async context => {
+    const log = context.mock.method(console, 'error', () => {});
+    context.mock.method(console, 'info', () => {});
+    const entry = loadPaymentEntry('record-direct-payment', {
+        './utils/record-direct-payment.js': () => { throw Object.assign(new Error('private module details'), { code: 'MODULE_NOT_FOUND' }); },
+    });
+    const requestId = randomUUID();
+    const response = await entry.default(new Request('https://example.test/api/record-direct-payment', {
+        headers: { 'X-Payment-Request-Id': requestId },
+    }));
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('x-payment-request-id'), requestId);
+    assert.doesNotMatch(await response.text(), /private module details/);
+    assert.deepEqual(log.mock.calls[0].arguments[1], { requestId, method: 'GET', code: 'MODULE_NOT_FOUND' });
 });
 
 test('records the first manual payment on a new plan and edits it through web requests', async context => {
@@ -111,7 +131,7 @@ test('an audit write failure rolls back without changing the plan or leaking the
     assert.equal(session.fields.PaymentHistory, '[]');
     assert.ok(queries.includes('ROLLBACK'));
     assert.equal(emails.length, 0);
-    assert.deepEqual(errors.mock.calls[0].arguments[1], { action: 'record', stage: 'insert-audit', code: '42501' });
+    assert.deepEqual(errors.mock.calls[0].arguments[1], { requestId: undefined, action: 'record', stage: 'insert-audit', code: '42501' });
     assert.equal(JSON.stringify(errors.mock.calls[0].arguments).includes('private database diagnostic'), false);
 });
 

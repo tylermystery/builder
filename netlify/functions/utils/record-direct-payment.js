@@ -63,14 +63,15 @@ async function recentSessions(storeId, actorId) {
   }));
 }
 
-exports.handleDirectPayment = async (request) => {
+exports.handleDirectPayment = async (request, requestId) => {
   const actions = { GET: 'list', POST: 'record', PATCH: 'edit', DELETE: 'void' };
   const action = Object.hasOwn(actions, request.method) ? actions[request.method] : null;
   if (!action) return respond(405, { error: 'Method not allowed.' });
 
-  let stage = 'read-plan';
+  let stage = 'authorize';
   try {
     const actorId = getActor(request);
+    stage = 'parse-request';
     let body;
     try {
       body = action === 'list' ? Object.fromEntries(new URL(request.url).searchParams) : await request.json();
@@ -81,16 +82,20 @@ exports.handleDirectPayment = async (request) => {
     const { sessionId, storeId, sendReceipt, customerName, customerEmail } = body;
     if (storeId !== undefined && !isRecordId(storeId)) fail(400, 'Invalid store ID.');
     if (action === 'list' && !sessionId && storeId) {
+      stage = 'list-store-plans';
       return respond(200, { sessions: await recentSessions(storeId, actorId) });
     }
     if (!isRecordId(sessionId)) fail(400, 'Enter a valid session ID.');
 
     const sessionPath = `Sessions/${sessionId}`;
+    stage = 'load-plan';
     const session = await airtable(sessionPath);
     if (!session) fail(404, 'Plan not found.');
     const storeIds = Array.isArray(session.fields.Stores) ? session.fields.Stores.filter(isRecordId) : [];
+    stage = 'check-store-access';
     const store = await resolveStore(storeIds, storeId, actorId);
 
+    stage = 'read-history';
     const rawHistory = session.fields.PaymentHistory;
     let history;
     try {
@@ -106,6 +111,7 @@ exports.handleDirectPayment = async (request) => {
       fail(400, 'Enter a valid customer email to send a receipt.');
     }
 
+    stage = 'validate-payment';
     const { updated, previous, payment: newEntry } = changeManualPayment(history, action, body, actorId, store);
     const newTotal = paymentTotal(updated);
     const auditId = randomUUID();
@@ -226,10 +232,13 @@ exports.handleDirectPayment = async (request) => {
 
     return respond(200, result);
   } catch (error) {
-    if (error instanceof PaymentRequestError) return respond(error.status, { error: error.message });
+    if (error instanceof PaymentRequestError) {
+      console.warn('[record-direct-payment] Request rejected.', { requestId, action, stage, status: error.status });
+      return respond(error.status, { error: error.message });
+    }
     const missingDatabase = error?.name === 'MissingDatabaseConnectionError';
     const code = missingDatabase ? 'database-not-configured' : typeof error?.code === 'string' && /^[A-Z0-9_]{1,20}$/.test(error.code) ? error.code : 'unknown';
-    console.error('[record-direct-payment] Payment request failed.', { action, stage, code });
+    console.error('[record-direct-payment] Payment request failed.', { requestId, action, stage, code });
     if (['lock-ledger', 'insert-audit'].includes(stage)) {
       return respond(503, { error: 'The payment audit service is temporarily unavailable. No changes were made.' });
     }
