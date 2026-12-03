@@ -19,6 +19,7 @@ import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils
 import { resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
+import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -832,6 +833,8 @@ function openInvitePopup() {
 
     // Show the popup
     popup.style.display = 'block';
+    renderPendingInvites();
+    void refreshPlanInviteRoster();
 
     // Clear any previous inputs and status
     // Scope to the popup: the presentation invite modal also has an #invite-status element.
@@ -871,6 +874,7 @@ function initializeInvitePopup() {
     const inviteBtn = document.getElementById('invite-btn');
 
     if (!popup) return;
+    document.addEventListener('planInviteRosterChanged', renderPendingInvites);
 
     // Close button handler
     if (closeBtn) {
@@ -903,6 +907,14 @@ function initializeInvitePopup() {
 
     invitePopupInitialized = true;
     log('Sidebar', 'Invite popup initialized');
+}
+
+function renderPendingInvites() {
+    const container = document.getElementById('plan-pending-invites');
+    if (!container) return;
+    const invitees = getPlanInviteRoster().filter(invitee => invitee.status !== 'joined');
+    container.replaceChildren(...invitees.map(createPendingInviteChip));
+    container.hidden = invitees.length === 0;
 }
 
 let inviteGuestPopupInitialized = false;
@@ -1951,26 +1963,31 @@ async function handleInvite() {
         const inviterName = state.session.user?.name || "A friend";
         const sessionName = state.eventDetails?.combined?.get?.('eventName') || state.eventDetails?.combined?.get?.('Event Name') || '';
 
-        const response = await fetch('/api/send-invite', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: email,
-                sessionId: state.session.id,
-                invitedBy: state.session.user?.id || '',
-                inviterName: inviterName,
-                role: role,
-                sessionName: sessionName,
-                view: 'plan',
-                storeId: state.session.storeId || ''
-            })
+        const response = await sendPlanInvite({
+            email,
+            sessionId: state.session.id,
+            invitedBy: state.session.user?.id || '',
+            inviterName,
+            role,
+            sessionName,
+            view: 'plan',
+            storeId: state.session.storeId || ''
         });
 
+        const data = await response.json().catch(() => ({}));
         if (response.ok) {
-            statusEl.textContent = "Invitation sent!";
+            void refreshPlanInviteRoster();
+            statusEl.textContent = data.rosterUpdated === false
+                ? 'Invitation sent, but the collaborator list could not be updated.'
+                : 'Invitation sent!';
             statusEl.style.color = "#28a745";
             emailInput.value = '';
             if (roleSelect) roleSelect.value = 'editor';
+            if (data.rosterUpdated === false) {
+                btn.textContent = 'Send Invite';
+                btn.disabled = false;
+                return;
+            }
             setTimeout(() => {
                  closeInvitePopup();
                  statusEl.textContent = "";
@@ -1978,8 +1995,7 @@ async function handleInvite() {
                  btn.disabled = false;
             }, 1500);
         } else {
-            const err = await response.json().catch(() => ({}));
-            throw new Error(err.error || 'Failed to send invitation. Please try again.');
+            throw new Error(data.error || 'Failed to send invitation. Please try again.');
         }
     } catch (e) {
         console.error(e);

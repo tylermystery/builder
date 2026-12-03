@@ -8,7 +8,7 @@ const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./plan-snapshot-e
 const { escapeHtml } = require('./checkout-emails');
 const { createInviteToken } = require('./invite-tokens');
 
-async function sendInvite(store, rawBody) {
+async function sendInvite(store, rawBody, recordSentInvite) {
     const { SENDGRID_API_KEY, SITE_URL, URL: NETLIFY_URL } = process.env;
     sgMail.setApiKey(SENDGRID_API_KEY);
 
@@ -32,7 +32,7 @@ async function sendInvite(store, rawBody) {
         const snapshotData = await loadPlanSnapshot(sessionId);
         const snapshot = buildSnapshotEmailParts(snapshotData);
 
-        const { token } = await createInviteToken(store, {
+        const { token, expiresAt } = await createInviteToken(store, {
             sessionId, email, role: assignedRole.toLowerCase(), invitedBy, inviterName, sessionName
         });
 
@@ -86,9 +86,19 @@ async function sendInvite(store, rawBody) {
 
         await sgMail.send(msg);
 
+        let rosterUpdated = true;
+        if (recordSentInvite) {
+            try {
+                await recordSentInvite({ sessionId, session: snapshotData.session, email, role: assignedRole.toLowerCase(), expiresAt });
+            } catch {
+                rosterUpdated = false;
+                console.error('[send-invite] Email sent but roster update failed.');
+            }
+        }
+
         console.log(`[send-invite] Invitation sent to ${email} for session ${sessionId} as ${assignedRole} by ${invitedBy || senderName}`);
 
-        return { statusCode: 200, body: { success: true, message: `Invitation sent to ${email}` } };
+        return { statusCode: 200, body: { success: true, rosterUpdated, message: `Invitation sent to ${email}` } };
     } catch (error) {
         console.error('[send-invite] Error:', error);
         return { statusCode: 500, body: { error: error.message } };

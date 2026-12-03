@@ -11,6 +11,7 @@ import { triggerSave } from '../../events.js';
 import { log } from '../../utils/debug.js';
 import { applyOnlineDots } from '../../utils/onlinePresence.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
+import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../../utils/planInviteRoster.js';
 
 // DOM element caches (set via init or lazy lookup)
 let collaboratorsListEl = null;
@@ -22,6 +23,7 @@ let presentationAccountBtn = null;
 
 // Dependencies
 let _updateAccountButton = null;
+let rosterListenerBound = false;
 
 /**
  * Initialize the collaborators module.
@@ -45,45 +47,55 @@ export function init({ updateAccountButton, elements }) {
         collaboratorsAddShareBtn = elements.collaboratorsAddShareBtn;
         presentationAccountBtn = elements.presentationAccountBtn;
     }
+    if (!rosterListenerBound) {
+        rosterListenerBound = true;
+        document.addEventListener('planInviteRosterChanged', () => {
+            renderCollaborators();
+            if (collaboratorsModal?.classList.contains('active')) showCollaboratorsModal();
+        });
+    }
+}
+
+function getDisplayRoster() {
+    const profiles = new Map(state.session.userProfiles);
+    const inviteIds = new Map();
+    const pending = [];
+    for (const invitee of getPlanInviteRoster()) {
+        if (invitee.status === 'joined') {
+            inviteIds.set(invitee.userId, invitee.id);
+            if (!profiles.has(invitee.userId)) profiles.set(invitee.userId, invitee.name || 'Collaborator');
+        } else {
+            pending.push(invitee);
+        }
+    }
+    return { profiles, inviteIds, pending };
 }
 
 /**
  * Render the collaborator list in the presentation header.
  */
 export function renderCollaborators() {
-    const userProfiles = state.session.userProfiles;
-
     // Update the account button with current user info
     if (_updateAccountButton) _updateAccountButton();
+    if (!collaboratorsListEl) return;
 
-    if (userProfiles.size === 0) {
-        if (collaboratorsListEl) {
-            collaboratorsListEl.innerHTML = '';
-        }
-        return;
+    const { profiles, inviteIds, pending } = getDisplayRoster();
+    const fragment = document.createDocumentFragment();
+    for (const [userId, name] of profiles) {
+        if (state.session.user.id === userId) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'collaborator-name-btn';
+        button.dataset.collaboratorId = userId;
+        button.dataset.collaboratorName = name;
+        if (inviteIds.has(userId)) button.dataset.planInviteId = inviteIds.get(userId);
+        button.title = name;
+        button.textContent = name;
+        fragment.append(button);
     }
-
-    const collaboratorsArray = [];
-    userProfiles.forEach((name, odId) => {
-        const isCurrentUser = state.session.user.id === odId;
-        if (!isCurrentUser) {
-            collaboratorsArray.push({ name, odId });
-        }
-    });
-
-    let html = '';
-    collaboratorsArray.forEach((collab) => {
-        html += `
-            <button class="collaborator-name-btn" data-collaborator-id="${collab.odId}" data-collaborator-name="${collab.name}" title="${collab.name}">
-                ${collab.name}
-            </button>
-        `;
-    });
-
-    if (collaboratorsListEl) {
-        collaboratorsListEl.innerHTML = html;
-        applyOnlineDots(collaboratorsListEl);
-    }
+    fragment.append(...pending.map(createPendingInviteChip));
+    collaboratorsListEl.replaceChildren(fragment);
+    applyOnlineDots(collaboratorsListEl);
 }
 
 /**
@@ -176,19 +188,15 @@ async function handleSendInvite() {
         const currentUser = getCurrentUser();
         const eventName = state.eventDetails?.combined?.get?.('Event Name') || 'Event Plan';
 
-        const response = await fetch('/api/send-invite', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email,
-                sessionId: state.session.id,
-                invitedBy: currentUser?.id,
-                inviterName: currentUser?.name || 'Someone',
-                role,
-                sessionName: eventName,
-                view: 'present',
-                storeId: state.session.storeId || ''
-            })
+        const response = await sendPlanInvite({
+            email,
+            sessionId: state.session.id,
+            invitedBy: currentUser?.id,
+            inviterName: currentUser?.name || 'Someone',
+            role,
+            sessionName: eventName,
+            view: 'present',
+            storeId: state.session.storeId || ''
         });
 
         const data = await response.json().catch(() => ({}));
@@ -196,9 +204,12 @@ async function handleSendInvite() {
         if (!response.ok) {
             throw new Error(data.error || 'Failed to send invitation');
         }
+        void refreshPlanInviteRoster();
 
         if (statusEl) {
-            statusEl.textContent = `Invitation sent to ${email}`;
+            statusEl.textContent = data.rosterUpdated === false
+                ? 'Invitation sent, but the collaborator list could not be updated.'
+                : `Invitation sent to ${email}`;
             statusEl.className = 'invite-status success';
         }
         if (emailInput) emailInput.value = '';
@@ -222,36 +233,44 @@ async function handleSendInvite() {
 export function showCollaboratorsModal() {
     if (!collaboratorsModal || !collaboratorsModalList) return;
 
-    const userProfiles = state.session.userProfiles;
+    const { profiles, pending } = getDisplayRoster();
     const currentUserIsAuthenticated = state.session.user.isAuthenticated;
 
-    let html = '';
-    userProfiles.forEach((name, odId) => {
-        const isCurrentUser = state.session.user.id === odId;
-        const badge = isCurrentUser ? '<span class="collaborator-badge">You</span>' : '';
-        const isUnauthenticatedCollaborator = !odId.startsWith('rec');
-        const showRemoveBtn = currentUserIsAuthenticated && isUnauthenticatedCollaborator && !isCurrentUser;
-        const removeBtn = showRemoveBtn
-            ? `<button class="collaborator-remove-btn" data-collaborator-id="${odId}" title="Remove this collaborator">&#10005;</button>`
-            : '';
-        html += `
-            <div class="collaborator-item${isUnauthenticatedCollaborator ? ' unauthenticated' : ''}">
-                <span class="collaborator-avatar">${name.charAt(0).toUpperCase()}</span>
-                <span class="collaborator-name">${name}${badge}</span>
-                ${removeBtn}
-            </div>
-        `;
-    });
-
-    collaboratorsModalList.innerHTML = html;
-
-    collaboratorsModalList.querySelectorAll('.collaborator-remove-btn').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const collaboratorId = btn.dataset.collaboratorId;
-            await removeUnauthenticatedCollaborator(collaboratorId);
-        });
-    });
+    const fragment = document.createDocumentFragment();
+    for (const [userId, name] of profiles) {
+        const isCurrentUser = state.session.user.id === userId;
+        const isGuest = !userId.startsWith('rec');
+        const item = document.createElement('div');
+        item.className = `collaborator-item${isGuest ? ' unauthenticated' : ''}`;
+        const avatar = document.createElement('span');
+        avatar.className = 'collaborator-avatar';
+        avatar.textContent = String(name || '?').charAt(0).toUpperCase();
+        const label = document.createElement('span');
+        label.className = 'collaborator-name';
+        label.textContent = name;
+        if (isCurrentUser) {
+            const badge = document.createElement('span');
+            badge.className = 'collaborator-badge';
+            badge.textContent = 'You';
+            label.append(badge);
+        }
+        item.append(avatar, label);
+        if (currentUserIsAuthenticated && isGuest && !isCurrentUser) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'collaborator-remove-btn';
+            button.title = 'Remove this collaborator';
+            button.textContent = '✕';
+            button.addEventListener('click', event => {
+                event.stopPropagation();
+                void removeUnauthenticatedCollaborator(userId);
+            });
+            item.append(button);
+        }
+        fragment.append(item);
+    }
+    fragment.append(...pending.map(createPendingInviteChip));
+    collaboratorsModalList.replaceChildren(fragment);
 
     collaboratorsModal.classList.add('active');
 }

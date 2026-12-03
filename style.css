@@ -4434,6 +4434,44 @@ body.presentation-active #chat-widget {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
+.plan-invite-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: min(100%, 280px);
+    padding: 5px 9px;
+    border: 1px solid #c6d2df;
+    border-radius: 16px;
+    background: #f5f8fb;
+    color: #34465a;
+    font-size: 0.85em;
+    line-height: 1.35;
+    box-sizing: border-box;
+}
+
+.plan-invite-chip > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plan-invite-badge {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 10px;
+    background: #e4ebf4;
+    color: #34465a;
+    font-size: 0.87em;
+    white-space: nowrap;
+}
+
+.plan-pending-invites:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+}
+
 /* Add/Share button at the end of the collaborators list */
 .add-share-btn {
     background: rgba(40, 167, 69, 0.1);
