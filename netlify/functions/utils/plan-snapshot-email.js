@@ -136,7 +136,7 @@ async function loadPlanSnapshot(sessionOrId, options = {}) {
   const itemIds = new Set(items.map(item => item.id));
   const planTasks = tasks.filter(task => !linkedItems.get(task.id).length);
   const otherTasks = tasks.filter(task => linkedItems.get(task.id).length && !linkedItems.get(task.id).some(id => itemIds.has(id)));
-  return { storeId: session.fields?.Stores?.[0] || null, plan: getPlanContext(session, data), items, tasks, planTasks, otherTasks,
+  return { session, storeId: session.fields?.Stores?.[0] || null, plan: getPlanContext(session, data), items, tasks, planTasks, otherTasks,
     createdAt: (options.now || new Date()).toISOString(),
     summary: data.eventDetails?.summary || data.eventDetails?.Summary || session.fields?.Summary || '',
     subtotal: items.filter(item => item.status === 'Included').reduce((sum, item) => sum + item.unitPrice * item.quantity, 0) };
