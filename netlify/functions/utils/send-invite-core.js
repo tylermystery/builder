@@ -13,7 +13,7 @@ async function sendInvite(store, rawBody) {
     sgMail.setApiKey(SENDGRID_API_KEY);
 
     try {
-        const { email, sessionId, invitedBy, inviterName, role, sessionName, storeId } = JSON.parse(rawBody);
+        const { email, sessionId, invitedBy, inviterName, role, sessionName, storeId, view } = JSON.parse(rawBody);
 
         if (!email || !sessionId) {
             return { statusCode: 400, body: { error: 'Email and sessionId are required.' } };
@@ -39,7 +39,11 @@ async function sendInvite(store, rawBody) {
         const baseUrl = SITE_URL || NETLIFY_URL;
         // Tokenized invite link — email and role stay server-side. The plan ID (already
         // public in share links) is included so the page opens the plan and reads the token.
-        const inviteLink = `${baseUrl}/?session=${encodeURIComponent(sessionId)}&invite_token=${token}`;
+        const inviteUrl = new URL('/', baseUrl);
+        inviteUrl.searchParams.set('session', sessionId);
+        inviteUrl.searchParams.set('invite_token', token);
+        inviteUrl.searchParams.set('view', view === 'present' ? 'present' : 'plan');
+        const inviteLink = inviteUrl.href;
         const planName = snapshotData.plan.name || sessionName || 'an event plan';
         const senderName = inviterName || 'Someone';
 

@@ -23,6 +23,7 @@ import { triggerSave } from '../events.js';
 import { showDetailModal, showGroupDetailModal, showCheckoutModal, getShopSettings } from './modal.js';
 import { showWtfPlansPanel } from './wtfPlansPanel.js';
 import { registerSyncCallback, unregisterSyncCallback } from '../utils/planStateSync.js';
+import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { showUserModal } from '../auth.js';
 import { showToast } from '../ui.js';
 import { applyCloudinaryTransform } from '../utils/imageOptimizer.js';
@@ -851,9 +852,7 @@ export function setupPresentationEventListeners() {
             if (state.session.user.isAuthenticated) {
                 collaboratorsModule.showInviteModal();
             } else {
-                const baseURL = window.location.origin + window.location.pathname;
-                const sessionID = state.session.id;
-                const shareURL = `${baseURL}?session=${sessionID}&view=present`;
+                const shareURL = buildPlanShareUrl(window.location.origin, state.session.id, 'present');
 
                 navigator.clipboard.writeText(shareURL).then(() => {
                     const originalHTML = collaboratorsAddShareBtn.innerHTML;
