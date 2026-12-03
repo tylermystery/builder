@@ -24,6 +24,7 @@ import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdate
 import { showWtfPlansPanel, initializeWtfPlansPanel } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
 import { blockIfReadOnly } from './utils/planAccess.js';
+import { buildPlanShareUrl } from './utils/planShareLinks.js';
 import { initializeUnifiedChatPanel, showUnifiedChatPanel, toggleUnifiedChatPanel, setUCPGetCurrentUser, setUCPSendMessage } from './components/unifiedChatPanel.js';
 
 console.log('[MODULE DEBUG] events.js imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -2955,7 +2956,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         }
         
         else if (saveShareBtn) {
-            navigator.clipboard.writeText(window.location.href).then(() => {
+            if (!state.session.id) {
+                ui.showToast('Please save the plan before sharing it.');
+                return;
+            }
+            const shareUrl = buildPlanShareUrl(window.location.origin, state.session.id, 'plan');
+            navigator.clipboard.writeText(shareUrl).then(() => {
                 const originalText = saveShareBtn.textContent;
                 saveShareBtn.textContent = 'Copied!';
                 setTimeout(() => { saveShareBtn.textContent = originalText; }, 1500);

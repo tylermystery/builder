@@ -176,15 +176,32 @@ test('update notifications include the snapshot while preserving preferences and
 
 test('invitations preserve their join link and role while including the saved snapshot', async () => {
   const f = fixture(); const sent = [];
-  const result = await handler('send-invite', f, sent)({ sessionId: 'recPlan', email: 'invitee@example.test', inviterName: 'Owner', role: 'viewer', sessionName: 'Outdated client title', storeId: 'recStore' });
+  const result = await handler('send-invite', f, sent)({ sessionId: 'recPlan', email: 'invitee@example.test', inviterName: 'Owner', role: 'viewer', sessionName: 'Outdated client title', storeId: 'recStore', view: 'plan' });
   assert.equal(result.statusCode, 200);
   assert.equal(sent.length, 1);
-  assert.ok(sent[0].html.includes('invite_token='));
-  assert.ok(sent[0].html.includes('?session=recPlan&invite_token='), 'link opens the invited plan so the page reads the token');
+  const inviteUrl = new URL(sent[0].html.match(/href="([^"]*invite_token=[^"]*)"/)[1]);
+  assert.equal(inviteUrl.searchParams.get('session'), 'recPlan');
+  assert.equal(inviteUrl.searchParams.get('view'), 'plan');
+  assert.ok(inviteUrl.searchParams.get('invite_token'));
+  assert.ok(sent[0].text.includes(inviteUrl.href));
   assert.ok(sent[0].html.includes('Viewer'));
   assert.ok(sent[0].html.includes('Book equipment'));
   assert.ok(sent[0].text.includes('Plan-wide tasks'));
   assert.ok(sent[0].subject.includes('Team <day>'));
+});
+
+test('presentation invitations open presentation and unsupported views fall back to the catalog plan', async () => {
+  const f = fixture(); const sent = [];
+  const sendInvite = handler('send-invite', f, sent);
+  for (const [view, expectedView] of [['present', 'present'], ['checkout', 'plan'], [undefined, 'plan']]) {
+    const result = await sendInvite({ sessionId: 'recPlan', email: 'invitee@example.test', view });
+    assert.equal(result.statusCode, 200);
+    const inviteUrl = new URL(sent.at(-1).html.match(/href="([^"]*invite_token=[^"]*)"/)[1]);
+    assert.equal(inviteUrl.searchParams.get('session'), 'recPlan');
+    assert.equal(inviteUrl.searchParams.get('view'), expectedView);
+    assert.ok(inviteUrl.searchParams.get('invite_token'));
+    assert.ok(sent.at(-1).text.includes(inviteUrl.href));
+  }
 });
 
 test('snapshot failures do not send a misleading partial invitation or update', async () => {

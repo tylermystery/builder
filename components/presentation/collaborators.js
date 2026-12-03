@@ -10,6 +10,7 @@ import { getCurrentUser } from '../../chat.js';
 import { triggerSave } from '../../events.js';
 import { log } from '../../utils/debug.js';
 import { applyOnlineDots } from '../../utils/onlinePresence.js';
+import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 
 // DOM element caches (set via init or lazy lookup)
 let collaboratorsListEl = null;
@@ -119,9 +120,7 @@ export function showInviteModal() {
         const copyBtn = document.getElementById('invite-copy-link-btn');
         if (copyBtn) {
             copyBtn.addEventListener('click', () => {
-                const baseURL = window.location.origin + window.location.pathname;
-                const sessionID = state.session.id;
-                const shareURL = `${baseURL}?session=${sessionID}&view=present`;
+                const shareURL = buildPlanShareUrl(window.location.origin, state.session.id, 'present');
 
                 navigator.clipboard.writeText(shareURL).then(() => {
                     copyBtn.textContent = 'Copied!';
@@ -187,6 +186,7 @@ async function handleSendInvite() {
                 inviterName: currentUser?.name || 'Someone',
                 role,
                 sessionName: eventName,
+                view: 'present',
                 storeId: state.session.storeId || ''
             })
         });

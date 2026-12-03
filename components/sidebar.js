@@ -18,6 +18,7 @@ import { syncPlanState, registerSyncCallback, updateMobileSummaryBar } from '../
 import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils/imageOptimizer.js';
 import { resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
+import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -693,7 +694,8 @@ export function initializeShareMenu() {
     // Copy Link handler
     if (shareCopyLinkBtn) {
         shareCopyLinkBtn.addEventListener('click', () => {
-            navigator.clipboard.writeText(window.location.href).then(() => {
+            const shareUrl = buildPlanShareUrl(window.location.origin, state.session.id, 'plan');
+            navigator.clipboard.writeText(shareUrl).then(() => {
                 const originalHTML = shareCopyLinkBtn.innerHTML;
                 shareCopyLinkBtn.innerHTML = '<span class="menu-item-icon">&#10003;</span> Copied!';
                 setTimeout(() => {
@@ -1959,6 +1961,7 @@ async function handleInvite() {
                 inviterName: inviterName,
                 role: role,
                 sessionName: sessionName,
+                view: 'plan',
                 storeId: state.session.storeId || ''
             })
         });
