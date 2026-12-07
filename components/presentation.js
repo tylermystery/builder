@@ -38,6 +38,7 @@ import { openActionMenu, closeActionMenu, isActionMenuOpen, registerActionHandle
 import * as backgroundEngine from './presentation/backgroundEngine.js';
 import * as rsvpSection from './presentation/rsvpSection.js';
 import * as collaboratorsModule from './presentation/collaborators.js';
+import { refreshPlanInviteRoster } from '../utils/planInviteRoster.js';
 import * as reactionRankings from './presentation/reactionRankings.js';
 import * as accordions from './presentation/accordions.js';
 import * as planFocus from './presentation/planFocus.js';
@@ -570,6 +571,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     // Render all sections
     headerSummary.renderEventHeader();
     collaboratorsModule.renderCollaborators();
+    void refreshPlanInviteRoster();
     await rsvpSection.renderRsvpSection();
     await itemRendering.renderAllItems();
 

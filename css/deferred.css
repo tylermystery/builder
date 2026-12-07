@@ -10235,7 +10235,9 @@ hr.total-divider {
     border-radius: 12px;
     font-size: 0.85em;
     color: #0d47a1;
-    white-space: nowrap;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .task-collaborator-remove {
@@ -10264,6 +10266,19 @@ hr.total-divider {
     min-width: 120px;
     font-size: 0.9em;
     background: transparent;
+}
+
+.task-collaborator-input:focus-visible {
+    outline: 2px solid #007bff !important;
+    outline-offset: 2px;
+}
+
+.task-move-assignment-choice {
+    margin: 6px 0 12px;
+}
+
+.task-move-assignment-choice button {
+    margin-bottom: 6px;
 }
 
 /* Linked Plan Item type badge */

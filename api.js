@@ -5743,11 +5743,17 @@ export async function fetchTaskMoveDestinations(sourcePlanId) {
     return data.plans;
 }
 
-export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId) {
+export function previewTaskMoveAssignments(taskId, sourcePlanId, destinationPlanId) {
+    return taskMoveRequest('/api/task-move', {
+        method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId, previewAssignments: true })
+    });
+}
+
+export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, assignmentChoice, assignmentPreview) {
     const links = state.session.id === sourcePlanId ? state.eventDetails.combined.get('_commentTaskLinks') || {} : {};
     const knownMessageIds = Object.keys(links).filter(messageId => links[messageId] === taskId);
     const { task, movedMessageIds } = await taskMoveRequest('/api/task-move', {
-        method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId, knownMessageIds })
+        method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId, knownMessageIds, assignmentChoice, assignmentPreview })
     });
     rehomeProjectTask(task, sourcePlanId, destinationPlanId);
     if (movedMessageIds?.length && state.session.id === sourcePlanId) {

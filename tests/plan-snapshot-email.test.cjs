@@ -131,7 +131,7 @@ test('long task descriptions are not truncated; a complete attachment protects a
   assert.ok(attachment.includes('Follow up on removed item'));
 });
 
-function handler(filename, f, sent, overrides = {}) {
+function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite } = {}) {
   // send-invite's logic lives in a shared helper; the function only supplies the Blobs store.
   const isInvite = filename === 'send-invite';
   const path = isInvite ? 'netlify/functions/utils/send-invite-core.js' : `netlify/functions/${filename}.js`;
@@ -141,7 +141,7 @@ function handler(filename, f, sent, overrides = {}) {
     exports: {}, module: {}, process: { env: { SITE_URL: 'https://example.test', SENDGRID_API_KEY: true } }, console: { log() {}, warn() {}, error() {} }, Buffer, URL, URLSearchParams,
     require: name => {
       if (name === 'node-fetch') return f.fetcher;
-      if (name === '@sendgrid/mail') return { setApiKey() {}, send: async message => { sent.push(message); } };
+      if (name === '@sendgrid/mail') return { setApiKey() {}, send: sendMail || (async message => { sent.push(message); }) };
       if (name === local('email-config')) return { buildFrom: () => ({ name: 'Store', email: 'store@example.test' }), fetchStoreName: async () => 'Store' };
       if (name === local('plan-snapshot-email')) return { loadPlanSnapshot: input => loadPlanSnapshot(input, options(f)), buildSnapshotEmailParts, ...overrides };
       if (name === local('checkout-emails')) return { ...require('../netlify/functions/utils/checkout-emails'), loadCheckoutEmailDetails: async () => ({ sessionData: f.data, itemRecords: [f.record] }) };
@@ -155,12 +155,40 @@ function handler(filename, f, sent, overrides = {}) {
   if (isInvite) {
     const store = { setJSON: async () => {} };
     return async body => {
-      const { statusCode, body: payload } = await context.module.exports.sendInvite(store, JSON.stringify(body));
+      const { statusCode, body: payload } = await context.module.exports.sendInvite(store, JSON.stringify(body), recordSentInvite);
       return { statusCode, body: JSON.stringify(payload) };
     };
   }
   return body => context.exports.handler({ httpMethod: 'POST', body: JSON.stringify(body) });
 }
+
+test('an invite enters the collaborator roster only after the provider accepts the email', async () => {
+  const f = fixture(); const sent = []; const recorded = [];
+  const body = { sessionId: 'recPlan', email: 'invitee@example.test', role: 'viewer' };
+  const recordSentInvite = async details => {
+    assert.equal(sent.length, 1);
+    recorded.push(details);
+  };
+  const rejected = await handler('send-invite', f, sent, {}, {
+    sendMail: async () => { throw new Error('Provider rejected email'); }, recordSentInvite
+  })(body);
+  assert.equal(rejected.statusCode, 500);
+  assert.equal(recorded.length, 0);
+  const delivered = await handler('send-invite', f, sent, {}, { recordSentInvite })(body);
+  assert.equal(delivered.statusCode, 200);
+  assert.equal(JSON.parse(delivered.body).rosterUpdated, true);
+  assert.deepEqual(recorded.map(({ sessionId, email, role }) => ({ sessionId, email, role })), [body]);
+});
+
+test('a roster storage failure does not report an accepted email as unsent', async () => {
+  const sent = [];
+  const delivered = await handler('send-invite', fixture(), sent, {}, {
+    recordSentInvite: async () => { throw new Error('Roster unavailable'); }
+  })({ sessionId: 'recPlan', email: 'invitee@example.test' });
+  assert.equal(sent.length, 1);
+  assert.equal(delivered.statusCode, 200);
+  assert.equal(JSON.parse(delivered.body).rosterUpdated, false);
+});
 
 test('update notifications include the snapshot while preserving preferences and sender exclusion', async () => {
   const f = fixture(); const sent = [];

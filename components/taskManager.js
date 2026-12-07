@@ -13,6 +13,8 @@ import { triggerSave } from '../events.js';
 import { showDetailModal } from './modal.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
+import { mountTaskCollaboratorPicker, readLegacyAssignees } from './taskCollaboratorPicker.js';
+import { getTaskCollaboratorLabels, loadTaskCollaborators, saveTaskCollaborators } from '../utils/taskCollaborators.js';
 import {
     initializeRealtimeUpdates,
     cleanupRealtimeUpdates,
@@ -30,6 +32,7 @@ let currentTasks = [];
 let editingTaskId = null;
 let sortableInstances = []; // Track SortableJS instances for cleanup
 let disposeTaskDiscussion = null;
+let disposeCollaboratorPicker = null;
 let sourceMessageId = null; // Track the message ID that triggered task creation from chat
 
 /**
@@ -68,7 +71,7 @@ export async function initTaskManager(containerId, projectId) {
         // Fetch tasks for this project
         console.log('[TaskManager DEBUG] Starting api.fetchTasks() call...');
         const fetchStartTime = performance.now();
-        const tasks = await loadProjectTasks(projectId, api.fetchTasks, { force: true });
+        const [tasks] = await Promise.all([loadProjectTasks(projectId, api.fetchTasks, { force: true }), loadTaskCollaborators(projectId).catch(() => null)]);
         const fetchEndTime = performance.now();
         console.log(`[TaskManager DEBUG] api.fetchTasks() completed in ${(fetchEndTime - fetchStartTime).toFixed(2)}ms`);
         console.log('[TaskManager DEBUG] Tasks fetched:', { count: tasks?.length ?? 'null/undefined', tasks });
@@ -367,8 +370,7 @@ function renderTaskCard(task) {
     const name = fields.Name || 'Untitled Task';
     const status = fields.Status || api.TASK_STATUS.PENDING;
     const dueDate = fields.DueDate ? formatDate(fields.DueDate) : '';
-    const assigneeRaw = fields.Assignee || '';
-    const collaborators = assigneeRaw ? assigneeRaw.split(',').map(c => c.trim()).filter(Boolean) : [];
+    const collaborators = [...readLegacyAssignees(fields.Assignee), ...getTaskCollaboratorLabels(currentProjectId, task.id)];
     const isCompleted = status === api.TASK_STATUS.COMPLETED;
     const linkedItemId = fields.LinkedItem ? fields.LinkedItem[0] : null;
 
@@ -686,6 +688,7 @@ async function handleCheckboxChange(e) {
  */
 export function showTaskModal(task = null, projectId = null, messageId = null) {
     disposeTaskDiscussion?.();
+    disposeCollaboratorPicker?.();
     document.getElementById('task-modal-overlay')?.remove();
     const previousFocus = document.activeElement;
     editingTaskId = task?.id || null;
@@ -714,11 +717,6 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     // Build plan items dropdown options (locked items + ideas from the current plan)
     const planItemsOptions = buildPlanItemsOptions(linkedItemId);
-
-    // Parse existing collaborators from comma-separated Assignee field
-    const existingCollaborators = fields.Assignee
-        ? fields.Assignee.split(',').map(c => c.trim()).filter(Boolean)
-        : [];
 
     // Create modal HTML
     const modalHtml = `
@@ -761,22 +759,12 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                         </div>
                     </div>
                     <div class="task-form-group">
-                        <label>Collaborators</label>
-                        <div class="task-collaborators-container" id="task-collaborators-container">
-                            <div class="task-collaborator-chips" id="task-collaborator-chips">
-                                ${existingCollaborators.map(name => `
-                                    <span class="task-collaborator-chip" data-name="${escapeHtml(name)}">
-                                        ${escapeHtml(name)}
-                                        <button type="button" class="task-collaborator-remove" title="Remove">&times;</button>
-                                    </span>
-                                `).join('')}
-                            </div>
-                            <input type="text" id="task-collaborator-input"
-                                   placeholder="${existingCollaborators.length > 0 ? 'Add another...' : 'Add collaborator name and press Enter'}"
-                                   class="task-collaborator-input"
-                                   autocomplete="off">
+                        <label for="task-collaborator-input">Collaborators</label>
+                        <div class="task-collaborators-container">
+                            <div class="task-collaborator-chips" id="task-collaborator-chips"></div>
+                            <select id="task-collaborator-input" class="task-collaborator-input" aria-describedby="task-collaborator-hint" disabled></select>
                         </div>
-                        <small class="task-form-hint">Press Enter or comma to add. Multiple collaborators can work on this task.</small>
+                        <small class="task-form-hint" id="task-collaborator-hint" role="status">Loading plan collaborators…</small>
                     </div>
                     <div class="task-form-group">
                         <label for="task-linked-item">${canMove ? 'Organize' : 'Link Plan Item'}</label>
@@ -795,6 +783,12 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                         <select id="task-move-destination" aria-describedby="task-move-hint task-move-status" disabled></select>
                         <small class="task-form-hint" id="task-move-hint">Item links are cleared. If this task came from a chat, that chat, its replies, and its reactions move with it and become visible to the destination plan’s collaborators. Community posts stay where they are.</small>
                         <p class="task-form-hint" id="task-move-status" role="status"></p>
+                        <div class="task-move-assignment-choice" hidden>
+                            <p id="task-move-assignment-prompt" role="status"></p>
+                            <ul id="task-move-assignment-people"></ul>
+                            <button type="button" class="task-save-btn" id="task-move-invite">Invite and Move</button>
+                            <button type="button" class="task-cancel-btn" id="task-move-unassign">Move Without Missing Collaborators</button>
+                        </div>
                         <button type="button" class="task-cancel-btn" id="task-move-cancel">Back</button>
                         <button type="button" class="task-save-btn" id="task-move-confirm" disabled>Move Task</button>
                     </div>` : ''}
@@ -817,8 +811,10 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     const cancelBtn = document.getElementById('task-cancel-btn');
     const form = document.getElementById('task-form');
 
-    // Setup collaborator chip input
-    setupCollaboratorInput();
+    const picker = mountTaskCollaboratorPicker(form, {
+        planId: sourcePlanId, taskId: task?.id, legacy: readLegacyAssignees(fields.Assignee), readOnly
+    });
+    disposeCollaboratorPicker = picker.dispose;
     if (readOnly) {
         form.querySelectorAll('input, textarea, select, button').forEach(el => {
             if (el !== cancelBtn) el.disabled = true;
@@ -837,6 +833,8 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
         if (moveInProgress) return;
         cleanupDiscussion?.();
         disposeTaskDiscussion = null;
+        picker.dispose();
+        disposeCollaboratorPicker = null;
         overlay.classList.remove('active');
         previousFocus?.focus();
         setTimeout(() => overlay.remove(), 300);
@@ -863,11 +861,11 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     // Form submit handler
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!readOnly && !moveInProgress) await handleTaskSubmit(form, closeModal);
+        if (!readOnly && !moveInProgress) await handleTaskSubmit(form, closeModal, picker, sourcePlanId);
     });
 
     if (canMove) {
-        setupTaskMove(form, task, sourcePlanId, closeModal, busy => { moveInProgress = busy; });
+        setupTaskMove(form, task, sourcePlanId, closeModal, busy => { moveInProgress = busy; }, picker);
     }
 
     // Setup status indicator color sync
@@ -896,7 +894,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     (readOnly ? closeBtn : document.getElementById('task-name')).focus();
 }
 
-function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy) {
+function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
     const organize = form.querySelector('#task-linked-item');
     const panel = form.querySelector('.task-move-panel');
     const destination = form.querySelector('#task-move-destination');
@@ -904,11 +902,24 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy) {
     const cancel = form.querySelector('#task-move-cancel');
     const move = form.querySelector('#task-move-confirm');
     const save = form.querySelector('button[type="submit"]');
-    const savedForm = JSON.stringify(getTaskFormData(form));
+    const choice = form.querySelector('.task-move-assignment-choice');
+    const prompt = form.querySelector('#task-move-assignment-prompt');
+    const people = form.querySelector('#task-move-assignment-people');
+    const invite = form.querySelector('#task-move-invite');
+    const unassign = form.querySelector('#task-move-unassign');
+    const savedForm = JSON.stringify(getTaskFormData(form, picker));
+    let assignmentPreview;
     let linkedItem = organize.value;
     let loading = false;
 
+    function resetChoice() {
+        choice.hidden = true;
+        move.hidden = false;
+        assignmentPreview = undefined;
+    }
+
     organize.addEventListener('change', async () => {
+        resetChoice();
         if (organize.value !== 'move-to-plan') {
             linkedItem = organize.value;
             panel.hidden = true;
@@ -939,15 +950,17 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy) {
     });
     cancel.addEventListener('click', () => {
         panel.hidden = true;
+        resetChoice();
         organize.focus();
     });
     destination.addEventListener('change', () => {
+        resetChoice();
         move.disabled = !destination.value;
         status.textContent = '';
     });
-    move.addEventListener('click', async () => {
-        if (!destination.value || save.disabled || move.disabled) return;
-        if (JSON.stringify(getTaskFormData(form)) !== savedForm) {
+    async function runMove(assignmentChoice) {
+        if (!destination.value || save.disabled || move.disabled || form.inert) return;
+        if (JSON.stringify(getTaskFormData(form, picker)) !== savedForm || picker.rosterChanges()) {
             status.textContent = 'Save or undo your edits before moving this task.';
             return;
         }
@@ -956,8 +969,28 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy) {
         move.textContent = 'Moving…';
         status.textContent = '';
         try {
+            if (!assignmentChoice) {
+                assignmentPreview = await api.previewTaskMoveAssignments(task.id, sourcePlanId, destination.value);
+                if (assignmentPreview.missing) {
+                    const { missing, invitable } = assignmentPreview;
+                    prompt.textContent = `${missing} ${missing === 1 ? 'assignee is' : 'assignees are'} not on the destination plan. ` +
+                        (invitable ? 'Send invitations and keep eligible assignments, or move without these assignees.' : 'You can move without these assignees, or go back.');
+                    if (invitable && invitable < missing) prompt.textContent += ' Assignees without an available email won’t carry over.';
+                    people.replaceChildren(...assignmentPreview.people.map(person => {
+                        const item = document.createElement('li');
+                        item.textContent = person.canInvite ? person.label : `${person.label} · Can’t invite`;
+                        return item;
+                    }));
+                    choice.hidden = false;
+                    move.hidden = true;
+                    invite.hidden = !invitable;
+                    return;
+                }
+            }
             const planName = destination.selectedOptions[0].textContent;
-            const result = await api.moveTaskToPlan(task.id, sourcePlanId, destination.value);
+            const result = await api.moveTaskToPlan(task.id, sourcePlanId, destination.value, assignmentChoice, assignmentPreview?.fingerprint);
+            void loadTaskCollaborators(sourcePlanId, { force: true }).catch(() => null);
+            void loadTaskCollaborators(destination.value, { force: true }).catch(() => null);
             broadcastTaskMoved(sourcePlanId, result);
             if (currentProjectId === sourcePlanId && state.session.id === sourcePlanId) {
                 handleRealtimeTaskUpdate('deleted', { id: task.id });
@@ -966,14 +999,19 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy) {
             if (form.isConnected) closeModal();
             showToast(`Task moved to ${planName}`, 3000);
         } catch (error) {
+            resetChoice();
             status.textContent = error.message || 'Unable to move the task. Please try again.';
         } finally {
             setBusy(false);
             form.inert = false;
             move.textContent = 'Move Task';
             if (status.textContent) move.focus();
+            else if (!choice.hidden) (invite.hidden ? unassign : invite).focus();
         }
-    });
+    }
+    move.addEventListener('click', () => void runMove());
+    invite.addEventListener('click', () => void runMove('invite'));
+    unassign.addEventListener('click', () => void runMove('remove'));
 }
 
 /**
@@ -1024,115 +1062,23 @@ function buildPlanItemsOptions(selectedItemId = '') {
     }).join('');
 }
 
-/**
- * Setup the collaborator chip input behavior
- * Handles adding/removing collaborator names as tags
- */
-function setupCollaboratorInput() {
-    const input = document.getElementById('task-collaborator-input');
-    const chipsContainer = document.getElementById('task-collaborator-chips');
-    if (!input || !chipsContainer) return;
-
-    // Add collaborator on Enter or comma
-    input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ',') {
-            e.preventDefault();
-            const name = input.value.replace(/,/g, '').trim();
-            if (name) {
-                addCollaboratorChip(chipsContainer, name, input);
-                input.value = '';
-            }
-        }
-        // Remove last chip on Backspace when input is empty
-        if (e.key === 'Backspace' && input.value === '') {
-            const lastChip = chipsContainer.querySelector('.task-collaborator-chip:last-of-type');
-            if (lastChip) {
-                lastChip.remove();
-            }
-        }
-    });
-
-    // Also add on blur (when user clicks away)
-    input.addEventListener('blur', () => {
-        const name = input.value.replace(/,/g, '').trim();
-        if (name) {
-            addCollaboratorChip(chipsContainer, name, input);
-            input.value = '';
-        }
-    });
-
-    // Handle remove button clicks on existing chips
-    chipsContainer.addEventListener('click', (e) => {
-        const removeBtn = e.target.closest('.task-collaborator-remove');
-        if (removeBtn) {
-            removeBtn.closest('.task-collaborator-chip').remove();
-        }
-    });
-}
-
-/**
- * Add a collaborator chip to the container
- * @param {HTMLElement} container - The chips container
- * @param {string} name - The collaborator name
- * @param {HTMLInputElement} input - The input element (to update placeholder)
- */
-function addCollaboratorChip(container, name, input) {
-    // Prevent duplicates
-    const existing = container.querySelectorAll('.task-collaborator-chip');
-    for (const chip of existing) {
-        if (chip.dataset.name.toLowerCase() === name.toLowerCase()) {
-            return; // Already exists
-        }
-    }
-
-    const chip = document.createElement('span');
-    chip.className = 'task-collaborator-chip';
-    chip.dataset.name = name;
-    chip.innerHTML = `${escapeHtml(name)}<button type="button" class="task-collaborator-remove" title="Remove">&times;</button>`;
-    container.appendChild(chip);
-
-    // Update placeholder
-    if (input) {
-        input.placeholder = 'Add another...';
-    }
-}
-
-/**
- * Get all collaborator names from the chips container
- * @returns {string[]} - Array of collaborator names
- */
-function getCollaboratorNames() {
-    const chips = document.querySelectorAll('#task-collaborator-chips .task-collaborator-chip');
-    return Array.from(chips).map(chip => chip.dataset.name).filter(Boolean);
-}
-
-function getTaskFormData(form) {
+function getTaskFormData(form, picker) {
     const formData = new FormData(form);
     const linkedItemValue = formData.get('linkedItem');
-
-    // Collect collaborators from chip input
-    const collaborators = getCollaboratorNames();
-    // Also check if there's text in the input that wasn't submitted as a chip
-    const pendingInput = document.getElementById('task-collaborator-input');
-    if (pendingInput && pendingInput.value.trim()) {
-        const pending = pendingInput.value.trim();
-        if (!collaborators.includes(pending)) {
-            collaborators.push(pending);
-        }
-    }
 
     return {
         Name: formData.get('name')?.trim(),
         Description: formData.get('description')?.trim(),
         Status: formData.get('status'),
         DueDate: formData.get('dueDate') || null,
-        Assignee: collaborators.length > 0 ? collaborators.join(', ') : null,
+        Assignee: picker.legacyValue(),
         LinkedItem: linkedItemValue || null
     };
 }
 
-async function handleTaskSubmit(form, closeModal) {
-    const taskData = getTaskFormData(form);
+async function handleTaskSubmit(form, closeModal, picker, planId) {
+    const taskData = getTaskFormData(form, picker);
+    const refs = picker.rosterChanges();
     if (!taskData.Name) {
         showToast('Task name is required', 3000);
         return;
@@ -1159,6 +1105,11 @@ async function handleTaskSubmit(form, closeModal) {
         }
 
         if (result) {
+            let assignmentError;
+            if (refs) {
+                try { await saveTaskCollaborators(planId, result.id, refs); }
+                catch (error) { assignmentError = error; }
+            }
             // Update local state
             state.tasks.all.set(result.id, result);
 
@@ -1226,6 +1177,13 @@ async function handleTaskSubmit(form, closeModal) {
                 }
             }
 
+            if (assignmentError) {
+                editingTaskId = result.id;
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Retry Saving Collaborators';
+                showToast(`Task saved. ${assignmentError.message}`, 5000);
+                return;
+            }
             const wasEditing = !!editingTaskId;
             closeModal();
             showToast(wasEditing ? 'Task updated!' : 'Task created!', 2000);

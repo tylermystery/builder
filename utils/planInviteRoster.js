@@ -1,0 +1,77 @@
+import { state } from '../state.js';
+
+let cached = { sessionId: null, userId: null, token: null, entries: [] };
+let latestRequest = 0;
+
+function context() {
+    const { id, user } = state.session;
+    const token = user?.isAuthenticated && id ? localStorage.getItem('jwt') : null;
+    return { sessionId: id, userId: user?.id, token };
+}
+
+function sameContext(left, right) {
+    return left.sessionId === right.sessionId && left.userId === right.userId && left.token === right.token;
+}
+
+export function getPlanInviteRoster() {
+    const current = context();
+    return current.token && sameContext(current, cached) ? cached.entries : [];
+}
+
+function announceChange() {
+    document.dispatchEvent(new Event('planInviteRosterChanged'));
+}
+
+export async function refreshPlanInviteRoster() {
+    const current = context();
+    const requestId = ++latestRequest;
+    if (!sameContext(current, cached)) {
+        cached = { ...current, entries: [] };
+        announceChange();
+    }
+    if (!current.token) return;
+
+    try {
+        const response = await fetch('/api/plan-email-invites', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${current.token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: current.sessionId })
+        });
+        if (!response.ok && response.status !== 401 && response.status !== 403) return;
+        const entries = response.ok ? (await response.json()).invitees : [];
+        if (requestId !== latestRequest || !sameContext(current, context())) return;
+        cached = { ...current, entries: Array.isArray(entries) ? entries : [] };
+        announceChange();
+    } catch {
+        return;
+    }
+}
+
+export function initializePlanInviteRoster() {
+    for (const event of ['sessionReady', 'userLoggedIn', 'userLoggedOut']) {
+        document.addEventListener(event, refreshPlanInviteRoster);
+    }
+}
+
+export function sendPlanInvite(details) {
+    const { token } = context();
+    return fetch('/api/send-invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(details)
+    });
+}
+
+export function createPendingInviteChip(invitee) {
+    const chip = document.createElement('span');
+    chip.className = 'plan-invite-chip';
+    chip.dataset.planInviteId = invitee.id;
+    const address = document.createElement('span');
+    address.textContent = invitee.email;
+    address.title = invitee.email;
+    const badge = document.createElement('span');
+    badge.className = 'plan-invite-badge';
+    badge.textContent = invitee.status === 'expired' ? 'Invite expired' : 'Invited';
+    chip.append(address, badge);
+    return chip;
+}

@@ -32,6 +32,7 @@ import { loadPublicIdeasForStore, whenPublicIdeasLoaded } from './components/pub
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOptimizer.js';
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
+import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
 const imageCache = new Map();
@@ -46,6 +47,7 @@ window.showReceiptModal = showReceiptModal;
 window.triggerSave = triggerSave;
 window.updateEventPlanSection = (...args) => ui.updateEventPlanSection(...args);
 window.showToast = (...args) => ui.showToast(...args);
+initializePlanInviteRoster();
 
 // ─── Invite Flow: Process pending invite after login ────────────────
 async function handlePendingInvite() {
@@ -78,6 +80,7 @@ async function handlePendingInvite() {
                 if (!known.includes(state.session.user.id)) known.push(state.session.user.id);
                 state.session.loadedCollaborators = known;
                 state.session.isOwned = true;
+                void refreshPlanInviteRoster();
             }
         } catch (err) {
             console.error('[Main] Could not add invitee to plan collaborators:', err.message);
