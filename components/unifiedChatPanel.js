@@ -8,6 +8,8 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
+import { readLegacyAssignees } from './taskCollaboratorPicker.js';
+import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
 import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope } from './collab/collabControl.js';
@@ -378,10 +380,11 @@ async function loadTaskData(force = false) {
     const projectId = state.session?.id;
     if (!projectId) return;
     try {
-        await loadProjectTasks(projectId, api.fetchTasks, { force });
+        await Promise.all([loadProjectTasks(projectId, api.fetchTasks, { force }), loadTaskCollaborators(projectId, { force }).catch(() => null)]);
     } catch {
         // The task tab renders its own retry state; conversations remain usable.
     }
+    if (panelOpen && currentFilter === 'tasks' && state.session.id === projectId) renderContent();
 }
 
 async function loadPanelData() {
@@ -1164,6 +1167,9 @@ function createTaskLinkBadge(message) {
  */
 function setupTaskCreationListener() {
     window.addEventListener('task-discussion-updated', () => refreshUnifiedChatPanel());
+    document.addEventListener('task-collaborators-changed', ({ detail }) => {
+        if (panelOpen && currentFilter === 'tasks' && state.session.id === detail.planId) renderContent();
+    });
     window.addEventListener('task-conversation-moved', ({ detail }) => {
         conversationMoveRevision++;
         const removed = new Set(detail.movedMessageIds);
@@ -1634,7 +1640,7 @@ function createTaskTabCard(task, statusDef) {
     const name = fields.Name || 'Untitled Task';
     const status = fields.Status || 'pending';
     const dueDate = fields.DueDate;
-    const assignee = fields.Assignee;
+    const assignees = [...readLegacyAssignees(fields.Assignee), ...getTaskCollaboratorLabels(state.session.id, task.id)];
     const isCompleted = status === 'completed';
 
     const card = document.createElement('div');
@@ -1648,10 +1654,7 @@ function createTaskTabCard(task, statusDef) {
         const isPast = dateObj < new Date() && !isCompleted;
         metaHtml += `<span class="ucp-task-card-due${isPast ? ' overdue' : ''}">${formatted}</span>`;
     }
-    if (assignee) {
-        const names = assignee.split(',').map(n => n.trim()).filter(Boolean);
-        metaHtml += names.map(n => `<span class="ucp-task-card-assignee">${escapeHtml(n)}</span>`).join('');
-    }
+    metaHtml += assignees.map(name => `<span class="ucp-task-card-assignee">${escapeHtml(name)}</span>`).join('');
 
     card.innerHTML = `
         <div class="ucp-task-card-status-bar" style="background:${statusDef.color}"></div>

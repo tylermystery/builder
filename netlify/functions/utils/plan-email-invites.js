@@ -11,7 +11,7 @@ function getActor(req) {
     try {
         const claims = jwt.verify(header.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
         if (!isRecordId(claims?.userId)) return null;
-        return { id: claims.userId, email: normalizeEmail(claims.email), name: typeof claims.name === 'string' ? claims.name : '' };
+        return { id: claims.userId, email: normalizeEmail(claims.email), name: typeof claims.name === 'string' ? claims.name : '', isOwner: claims.isOwner === true };
     } catch {
         return null;
     }
@@ -63,7 +63,7 @@ async function loadPlanTeam(sessionId) {
     return getPlanTeam(await response.json());
 }
 
-async function readInviteRoster(sessionId, actor, { pool = getDatabase().pool, loadTeam = loadPlanTeam } = {}) {
+async function readInviteRoster(sessionId, actor, { pool = getDatabase().pool, loadTeam = loadPlanTeam, includeJoinedEmail = false } = {}) {
     const existing = await pool.query('SELECT 1 FROM plan_email_invites WHERE session_id = $1 LIMIT 1', [sessionId]);
     if (!existing.rows.length) return [];
     const team = await loadTeam(sessionId);
@@ -81,7 +81,7 @@ async function readInviteRoster(sessionId, actor, { pool = getDatabase().pool, l
         ORDER BY sent_at, id`, [sessionId, isTeamMember, actor.id]);
     return result.rows.filter(row => !row.joined_user_id || team.members.includes(row.joined_user_id)).map(row => ({
         id: row.id,
-        email: row.joined_user_id ? undefined : row.email,
+        email: row.joined_user_id && !includeJoinedEmail ? undefined : row.email,
         role: row.role,
         status: row.joined_user_id ? 'joined' : new Date(row.expires_at) <= new Date() ? 'expired' : 'invited',
         userId: row.joined_user_id,

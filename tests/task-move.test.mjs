@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import handler from '../netlify/functions/task-move.mjs';
+import { createTaskMoveHandler } from '../netlify/functions/task-move.mjs';
+
+const handler = createTaskMoveHandler({ readAssignments: async () => [], saveAssignments: async () => {} });
 
 const userId = 'rec00000000000001';
 const sourcePlanId = 'rec00000000000002';
@@ -73,6 +75,7 @@ test('task moves enforce plan access and preserve converted chats, replies and r
             }
             return Response.json({ records: url.searchParams.has('offset') ? records.slice(1) : records });
         }
+        if (table === 'Users') return Response.json({ records: [] });
         assert.equal(table, 'Tasks');
         assert.equal(id, taskId);
         if (options.method === 'PATCH') {
@@ -154,4 +157,30 @@ test('task moves enforce plan access and preserve converted chats, replies and r
     const returned = await handler(makeRequest({ ...move, sourcePlanId: destinationPlanId, destinationPlanId: sourcePlanId }));
     assert.equal(returned.status, 200, 'The saved root marker keeps the conversation linked for future moves');
     assert.deepEqual(new Set((await returned.json()).movedMessageIds), new Set([rootId, replyId, nestedId]));
+
+    const assignmentRows = new Map([[sourcePlanId, ['invite:source']]]);
+    const invitees = [];
+    const handlerWithAssignments = createTaskMoveHandler({
+        readAssignments: async (id, planId) => assignmentRows.get(planId) || [],
+        saveAssignments: async (id, planId, refs) => { assignmentRows.set(planId, refs); },
+        loadCollaborators: async plan => plan.id === sourcePlanId
+            ? [{ key: 'invite:source', label: 'Pending', email: 'pending@example.test', status: 'invited' }]
+            : invitees.map(email => ({ key: 'invite:destination', label: 'Pending', email, status: 'invited' })),
+        sendInvite: async (actor, plan, person) => { invitees.push(person.email); return true; }
+    });
+    const assignmentPreview = await handlerWithAssignments(makeRequest({ ...move, previewAssignments: true }));
+    assert.equal(assignmentPreview.status, 200);
+    const review = await assignmentPreview.json();
+    assert.equal(review.missing, 1);
+    assert.equal(review.invitable, 1);
+    assert.equal(task.fields.ProjectId[0], sourcePlanId);
+    assert.equal(invitees.length, 0);
+    assert.equal((await handlerWithAssignments(makeRequest(move))).status, 409);
+    assert.equal(invitees.length, 0);
+    const confirmed = await handlerWithAssignments(makeRequest({ ...move, assignmentChoice: 'invite', assignmentPreview: review.fingerprint }));
+    assert.equal(confirmed.status, 200);
+    assert.deepEqual(invitees, ['pending@example.test']);
+    assert.deepEqual(assignmentRows.get(destinationPlanId), ['invite:destination']);
+    assert.deepEqual(assignmentRows.get(sourcePlanId), []);
+    assert.equal(task.fields.Assignee, 'Jules');
 });

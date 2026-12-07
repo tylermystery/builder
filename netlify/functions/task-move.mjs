@@ -1,6 +1,9 @@
 import jwt from 'jsonwebtoken';
+import { createHmac } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ConversationConflict, getConversationChanges } from './utils/task-move-conversation.mjs';
+import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators } from './utils/task-collaborators.mjs';
+import roster from './utils/plan-email-invites.js';
 
 const recordId = /^rec[A-Za-z0-9]{10,20}$/;
 const isRecordId = value => typeof value === 'string' && recordId.test(value);
@@ -19,7 +22,7 @@ function getUser(request) {
     }
 }
 
-async function airtable(path, options = {}) {
+export async function airtable(path, options = {}) {
     const wait = Math.max(0, nextAirtableRequest - Date.now());
     nextAirtableRequest = Date.now() + wait + 250;
     if (wait) await delay(wait);
@@ -58,11 +61,19 @@ async function getOwnedStore(user) {
     return store?.fields?.OwnerDashboardID ? storeId : null;
 }
 
-function canEditPlan(plan, userId, storeId, permissions) {
+export function canEditPlan(plan, userId, storeId, permissions) {
     if (!plan) return false;
     const roles = permissions.filter(row => row.fields?.ProjectId?.includes(plan.id));
     if (roles.length) return roles.every(row => ['owner', 'editor'].includes(String(row.fields.Role || 'editor').toLowerCase()));
     return Boolean(plan.fields?.Collaborators?.includes(userId) || (storeId && plan.fields?.Stores?.includes(storeId)));
+}
+
+export async function readTaskPlanAccess(user, planId) {
+    const [plan, storeId, permissions] = await Promise.all([
+        airtable(`Sessions/${planId}`), getOwnedStore(user),
+        listRecords('Collaborator_Permissions', `FIND('${user.userId}', ARRAYJOIN({UserId}))`, ['UserId', 'ProjectId', 'Role'])
+    ]);
+    return { plan, storeId, permissions: permissions.filter(row => row.fields?.UserId?.includes(user.userId)) };
 }
 
 async function getPlanMessages(planId) {
@@ -150,7 +161,17 @@ async function moveTaskAndConversation(task, sourcePlanId, destinationPlanId, ch
     }
 }
 
-export default async function handler(request) {
+async function sendMoveInvite(actor, plan, { email, role }) {
+    const [{ getStore }, { default: inviteModule }] = await Promise.all([import('@netlify/blobs'), import('./utils/send-invite-core.js')]);
+    const store = getStore({ name: 'invite-tokens', consistency: 'strong' });
+    const response = await inviteModule.sendInvite(store, JSON.stringify({
+        sessionId: plan.id, email, role, invitedBy: actor.id, inviterName: actor.name
+    }), details => roster.recordSentInvite(actor, details));
+    return response.statusCode === 200 && response.body.rosterUpdated !== false;
+}
+
+async function handleTaskMove(request, { readAssignments = readTaskAssignments, saveAssignments = saveTaskAssignments,
+    loadCollaborators = loadTaskCollaborators, sendInvite = sendMoveInvite }) {
     if (!['GET', 'POST'].includes(request.method)) return json(405, { error: 'Method not allowed' });
     const user = getUser(request);
     if (!user) return json(401, { error: 'Sign in to move tasks.' });
@@ -163,12 +184,7 @@ export default async function handler(request) {
     }
 
     try {
-        const [source, storeId, permissionRows] = await Promise.all([
-            airtable(`Sessions/${sourcePlanId}`),
-            getOwnedStore(user),
-            listRecords('Collaborator_Permissions', `FIND('${user.userId}', ARRAYJOIN({UserId}))`, ['UserId', 'ProjectId', 'Role'])
-        ]);
-        const permissions = permissionRows.filter(row => row.fields?.UserId?.includes(user.userId));
+        const { plan: source, storeId, permissions } = await readTaskPlanAccess(user, sourcePlanId);
         if (!canEditPlan(source, user.userId, storeId, permissions)) {
             return json(403, { error: 'You need edit access to the original plan.' });
         }
@@ -200,20 +216,66 @@ export default async function handler(request) {
         if (taskPlans?.length !== 1 || taskPlans[0] !== sourcePlanId) {
             return json(409, { error: 'This task no longer belongs only to the original plan. Reopen the task and try again.' });
         }
+        const refs = await readAssignments(taskId, sourcePlanId);
+        const actor = roster.getActor(request);
+        let transfer = { keep: [], missing: [] };
+        let sourceRoster;
+        if (refs.length) {
+            sourceRoster = await loadCollaborators(source, actor, airtable);
+            transfer = await matchMovedCollaborators(refs, sourceRoster, await loadCollaborators(destination, actor, airtable), destination, airtable);
+        }
+        const counts = { missing: transfer.missing.length, invitable: transfer.missing.filter(person => person.email).length };
+        const fingerprint = createHmac('sha256', process.env.JWT_SECRET).update(JSON.stringify([
+            user.userId, sourcePlanId, destinationPlanId, taskId,
+            transfer.missing.map(({ ref, email, role }) => [ref, email, role]).sort()
+        ])).digest('hex');
+        if (input.previewAssignments === true) return json(200, { ...counts, fingerprint, people: transfer.missing.map(({ label, email }) => ({ label, canInvite: Boolean(email) })) });
+        if (counts.missing && !['invite', 'remove'].includes(input.assignmentChoice)) {
+            return json(409, { ...counts, error: 'Choose what to do with collaborators who are not on the destination plan.' });
+        }
+        if (input.assignmentChoice === 'invite' && input.assignmentPreview !== fingerprint) {
+            return json(409, { error: 'The destination roster changed. Review the collaborator options again.' });
+        }
         const knownMessageIds = Array.isArray(input.knownMessageIds) ? input.knownMessageIds.slice(0, 100).filter(isRecordId) : [];
         const sourceData = JSON.parse(source.fields?.['Items with Variations'] || '{}');
         const links = sourceData?.eventDetails?._commentTaskLinks || {};
         const messages = await getPlanMessages(sourcePlanId);
         const changes = await readConversationChanges(messages, { links, taskId, sourcePlanId, destinationPlanId, knownMessageIds });
-        const moved = await moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes);
+        if (input.assignmentChoice === 'invite' && counts.invitable) {
+            const recipients = new Map(transfer.missing.filter(person => person.email).map(person => [person.email, person]));
+            for (const person of recipients.values()) {
+                if (!await sendInvite(actor, destination, person)) {
+                    return json(502, { error: 'Not all invitations could be saved. The task was not moved. You can retry or move without the missing collaborators.' });
+                }
+            }
+            transfer = await matchMovedCollaborators(refs, sourceRoster, await loadCollaborators(destination, actor, airtable), destination, airtable);
+            if (transfer.missing.some(person => person.email)) {
+                return json(409, { error: 'The destination roster could not confirm every invitation. The task was not moved.' });
+            }
+        }
+        await saveAssignments(taskId, destinationPlanId, transfer.keep);
+        let moved;
+        try {
+            moved = await moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes);
+        } catch (error) {
+            if (refs.length) await saveAssignments(taskId, destinationPlanId, []).catch(() => {});
+            throw error;
+        }
         if (!moved) {
             return json(502, { error: 'The move could not be verified. Reload both plans before trying again.' });
         }
+        if (refs.length) await saveAssignments(taskId, sourcePlanId, []).catch(() => {});
         return json(200, { task: moved, movedMessageIds: changes.map(change => change.id) });
     } catch (error) {
         if (error instanceof ConversationConflict) return json(409, { error: error.message });
         return json(502, { error: 'Task storage is unavailable. Please try again.' });
     }
 }
+
+export function createTaskMoveHandler(dependencies = {}) {
+    return request => handleTaskMove(request, dependencies);
+}
+
+export default createTaskMoveHandler();
 
 export const config = { path: '/api/task-move' };
