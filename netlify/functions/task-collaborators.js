@@ -1,4 +1,4 @@
-import { airtable, canEditPlan, readTaskPlanAccess } from './task-move.mjs';
+import { airtable, canEditPlan, readTaskPlanAccess } from './task-move.js';
 import { loadTaskCollaborators, readAssignmentMap, readTaskAssignments, resolveAssignmentRefs, saveTaskAssignments } from './utils/task-collaborators.mjs';
 import roster from './utils/plan-email-invites.js';
 
