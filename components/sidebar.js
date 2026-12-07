@@ -1550,6 +1550,17 @@ function manualPaymentStoreId() {
     }) || null;
 }
 
+/**
+ * Gets the plan options (☰) menu ready to be mirrored elsewhere (the presentation
+ * header): wires its actions and brings the Manage section up to date. Returns a
+ * promise for the slower publish-state refresh.
+ */
+export function preparePlanOptionsMenu() {
+    initializeShareMenu();
+    updatePlanManageMenu();
+    return updateShareMenuState().catch(() => { /* publish options just stay as they were */ });
+}
+
 function updatePlanManageMenu() {
     const dropdown = document.getElementById('share-menu-dropdown');
     if (!dropdown) return;
