@@ -99,6 +99,7 @@ export let state = {
         // components/planAtmosphere.js. Persisted with the session so the background is
         // already correct on load, before chat history has been fetched.
         chatThreads: new Set(),
+        invitesSent: false,
     },
     calendar: {
         busyTimes: new Map(),

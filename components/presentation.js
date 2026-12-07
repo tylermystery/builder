@@ -72,6 +72,7 @@ import * as reactions from './presentation/reactions.js';
 import * as presState from './presentation/presState.js';
 import * as headerSummary from './presentation/headerSummary.js';
 import * as openConversationBadges from './presentation/openConversationBadges.js';
+import * as planMenu from './presentation/planMenu.js';
 
 // Task status constants (re-exported from taskStatusManagement)
 const { ELEMENT_TASK_STATUS, TASK_STATUS_CONFIG } = taskStatusManagement;
@@ -562,6 +563,9 @@ export async function showPresentationView(listType, startRecordId = null) {
     // Render presentation header
     headerSummary.renderPresentationHeader();
 
+    // Plan options (☰) menu, the same options as the plan panel's menu
+    planMenu.init();
+
     // Initialize click handler for sentiment popup on emoji indicator
     sentimentPopup.initializeEventEmojiClickHandler();
 
@@ -665,6 +669,9 @@ export function hidePresentationView() {
 
     // Hide collaborators modal if open
     collaboratorsModule.hideCollaboratorsModal();
+
+    // Close the plan options menu if open
+    planMenu.cleanup();
 
     // Cleanup drag-drop functionality
     dragAndDrop.cleanup();

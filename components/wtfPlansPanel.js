@@ -10,6 +10,7 @@ import { showDetailModal } from './modal.js';
 import { CONSTANTS } from '../config.js';
 import { registerSyncCallback, getPlanSummary } from '../utils/planStateSync.js';
 import { getOpenConversationSnapshot, readSavedOpenConversations, describeOpenCounts } from '../utils/openConversations.js';
+import { isPlanDataBlank, isSavedPlanBlank } from '../utils/planBlank.js';
 
 // Filter types for the WTF Plans panel
 export const WTF_PLAN_TYPES = {
@@ -252,12 +253,40 @@ function normalizeDateToYYYYMMDD(dateValue) {
 }
 
 /**
+ * Whether the open plan is still blank (no items, details, other collaborators,
+ * invites, chats or tasks), judged from live state.
+ */
+function isCurrentSessionBlank() {
+    if (hasChatParticipation(state.session.id)) return false;
+    const liveOpen = getOpenConversationSnapshot() || state.session.openConversationsSnapshot;
+    return isPlanDataBlank({
+        ideasItems: state.cart.items,
+        lockedInItems: state.cart.lockedItems,
+        eventDetails: state.eventDetails.combined,
+        background: { chatThreads: state.session.chatThreads },
+        openConversations: liveOpen,
+        invitesSent: !!state.session.invitesSent
+    }, { collaborators: state.session.loadedCollaborators });
+}
+
+/** Whether a fetched plan should stay out of the lists because nobody has used it yet. */
+function isHiddenBlankPlan(plan) {
+    if (!plan || plan.id === state.session.id) return false; // the open plan is judged live
+    if (hasChatParticipation(plan.id)) return false;
+    // A project other plans sit under is in use even if it holds nothing itself.
+    if ((wtfPlansData.projects || []).some(p => (p.fields?.Parent_Session || []).includes(plan.id))) return false;
+    return isSavedPlanBlank(plan);
+}
+
+/**
  * Build a plan item from the current live session state
  * @returns {Object|null} Plan item representing current session, or null if no session active
  */
 function buildCurrentSessionItem() {
     const currentSessionId = state.session.id;
     if (!currentSessionId) return null;
+    // A plan nobody has used yet stays out of the list until something is added.
+    if (isCurrentSessionBlank()) return null;
 
     // Get live plan summary from state
     const summary = getPlanSummary();
@@ -704,6 +733,8 @@ async function loadWtfPlansData() {
         // Plans the user left are gone from their lists; archived plans only show under Archived.
         allUserPlans = allUserPlans.filter(plan => {
             if (plan.id !== state.session.id && hasLeftPlan(plan, signedInUserId)) return false;
+            // Plans nobody has added anything to yet aren't listed anywhere.
+            if (isHiddenBlankPlan(plan)) return false;
             if (plan.fields?.Archived) {
                 wtfPlansData.archived.push(plan);
                 return false;
@@ -1007,6 +1038,7 @@ function getCombinedItems() {
         wtfPlansData.projects.forEach(project => {
             if (knownIds.has(project.id)) return;
             if (currentSessionId && project.id === currentSessionId) return;
+            if (isHiddenBlankPlan(project)) return;
 
             items.push({
                 type: 'project',
@@ -1417,7 +1449,7 @@ function updateFilterCounts() {
 
     // Projects that aren't already listed in a plan section
     const knownIds = getKnownSessionIds();
-    const projectCount = wtfPlansData.projects.filter(p => !knownIds.has(p.id)).length;
+    const projectCount = wtfPlansData.projects.filter(p => !knownIds.has(p.id) && p.id !== state.session.id && !isHiddenBlankPlan(p)).length;
 
     const totalCount = planCount + draftCount + rsvpCount + favoriteCount + projectCount;
 
@@ -1823,6 +1855,14 @@ async function handleBulkArchive() {
         }
     }
 
+    // Archiving the open plan leaves it for a blank start, like the plan menu does.
+    if (!restoring && succeeded.some(i => i.id === state.session.id)) {
+        if (failed > 0) alert(`${pluralPlans(succeeded.length)} archived; ${pluralPlans(failed)} couldn't be archived. Please try again.`);
+        const query = currentStoreQuery();
+        window.location.href = `${window.location.pathname}${query ? `?${query}` : ''}`;
+        return;
+    }
+
     exitSelectMode();
     renderWtfPlansList();
 
@@ -1901,15 +1941,7 @@ async function handleBulkDelete() {
     if (removedCurrent) {
         if (failed > 0) alert(`${summary || 'Nothing changed'}; ${pluralPlans(failed)} couldn't be removed. Please try again.`);
         const query = currentStoreQuery();
-        const currentWasDeleted = deleted.some(i => i.id === state.session.id);
-        if (currentWasDeleted) {
-            // Same as deleting the open plan from its menu: start a fresh plan.
-            const newSessionId = await api.createNewSession(state.ui.activeShopId, user.id, 'New Plan');
-            if (newSessionId) {
-                window.location.href = `${window.location.pathname}?session=${newSessionId}${query ? `&${query}` : ''}`;
-                return;
-            }
-        }
+        // Same as deleting the open plan from its menu: go to a blank start.
         window.location.href = `${window.location.pathname}${query ? `?${query}` : ''}`;
         return;
     }

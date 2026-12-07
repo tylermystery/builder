@@ -437,3 +437,50 @@ body.workspace-ready .presentation-search-content {
     .ucp-header-left .ucp-title { max-width: none; }
     .ucp-close-btn { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
 }
+
+/* Plan options (☰) menu in the presentation summary header. Mirrors the plan panel's menu. */
+#presentation-header.plan-context-bar .presentation-plan-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgb(255 255 255 / 30%);
+    background: rgb(255 255 255 / 15%);
+    color: rgb(255 255 255 / 95%);
+    font-size: 1.15em;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: background-color 0.2s ease;
+}
+#presentation-header.plan-context-bar .presentation-plan-menu-btn[hidden] { display: none; }
+#presentation-header.plan-context-bar .presentation-plan-menu-btn:hover,
+#presentation-header.plan-context-bar .presentation-plan-menu-btn[aria-expanded="true"] { background: rgb(255 255 255 / 28%); }
+#presentation-header.plan-context-bar .presentation-plan-menu-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.presentation-plan-menu.hamburger-dropdown {
+    position: fixed;
+    margin: 0;
+    z-index: 1150; /* above the presentation view, below confirm dialogs and modals opened from it */
+    min-width: 220px;
+    max-width: min(300px, calc(100vw - 20px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 0;
+    box-sizing: border-box;
+}
+.presentation-plan-menu[hidden] { display: none; }
+.presentation-plan-menu .plan-menu-section-label {
+    padding: 10px 18px 4px;
+    font-size: 0.72em;
+    font-weight: 600;
+    color: #6c757d;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+.presentation-plan-menu .hamburger-dropdown-item { padding: 11px 18px; font-size: 0.95em; }
+.presentation-plan-menu .hamburger-dropdown-item:disabled { opacity: 0.55; cursor: default; }
+.presentation-plan-menu .menu-item-icon { width: 1.4em; text-align: center; flex-shrink: 0; }
+.presentation-plan-menu .hamburger-dropdown-divider { margin: 4px 0; border: none; border-top: 1px solid #eee; }

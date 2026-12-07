@@ -1510,20 +1510,8 @@ async function handleSaveAndNew() {
         await api.saveSessionToAirtable();
         log('Sidebar', 'Current session saved');
 
-        // Create a new session
-        const newSessionId = await api.createNewSession(
-            state.ui.activeShopId,
-            state.session.user.id,
-            'New Plan'
-        );
-
-        if (newSessionId) {
-            // Navigate to the new session
-            const newUrl = `${window.location.pathname}?session=${newSessionId}${state.ui.activeShopId ? `&${getShopUrlParam(state.ui.activeShopId, state.stores.all)}` : ''}`;
-            window.location.href = newUrl;
-        } else {
-            throw new Error('Failed to create new session');
-        }
+        // Go to a blank start. The new plan is only listed once something is added to it.
+        window.location.href = storeRootUrl();
     } catch (error) {
         console.error('Error in Save & New:', error);
         alert('Failed to create new session. Please try again.');
@@ -1535,10 +1523,6 @@ function storeRootUrl() {
     return `${window.location.pathname}${state.ui.activeShopId ? `?${getShopUrlParam(state.ui.activeShopId, state.stores.all)}` : ''}`;
 }
 
-/** URL that opens the given plan in the current store. */
-function sessionUrl(sessionId) {
-    return `${window.location.pathname}?session=${sessionId}${state.ui.activeShopId ? `&${getShopUrlParam(state.ui.activeShopId, state.stores.all)}` : ''}`;
-}
 
 /**
  * Whether the signed-in user created the open plan. Older plans without activity data
@@ -1564,6 +1548,17 @@ function manualPaymentStoreId() {
         const publishers = state.stores.all.find(store => store.id === storeId)?.fields?.PublishPermission;
         return Array.isArray(publishers) && publishers.includes(user.id);
     }) || null;
+}
+
+/**
+ * Gets the plan options (☰) menu ready to be mirrored elsewhere (the presentation
+ * header): wires its actions and brings the Manage section up to date. Returns a
+ * promise for the slower publish-state refresh.
+ */
+export function preparePlanOptionsMenu() {
+    initializeShareMenu();
+    updatePlanManageMenu();
+    return updateShareMenuState().catch(() => { /* publish options just stay as they were */ });
 }
 
 function updatePlanManageMenu() {
@@ -1641,9 +1636,13 @@ async function handleArchivePlan() {
         window.dispatchEvent(new CustomEvent('plan-archived-changed', {
             detail: { sessionId: state.session.id, archived: state.session.archived }
         }));
-        ui.showToast(restoring
-            ? 'Plan restored. It\'s back in your plan lists.'
-            : 'Plan archived. Find it under My Plans → Archived.', 4000, 'success');
+        if (!restoring) {
+            // Leave the archived plan for a blank start (nothing is listed until it's used).
+            ui.showToast('Plan archived. Find it under My Plans → Archived.', 1500, 'success');
+            setTimeout(() => { window.location.href = storeRootUrl(); }, 1200);
+            return;
+        }
+        ui.showToast('Plan restored. It\'s back in your plan lists.', 4000, 'success');
     } catch (error) {
         console.error('Error archiving plan:', error);
         alert(restoring ? 'Failed to restore plan. Please try again.' : 'Failed to archive plan. Please try again.');
@@ -1674,7 +1673,7 @@ async function handleDeletePlan() {
     const hasOthers = (state.session.loadedCollaborators || []).some(id => id && id !== state.session.user.id);
     const confirmed = await showConfirmDialog(
         'Permanently Delete Plan?',
-        `This permanently deletes this plan and everything in it${hasOthers ? ' for every collaborator' : ''}, then starts a fresh plan. This can't be undone. To just hide it, archive it instead.`,
+        `This permanently deletes this plan and everything in it${hasOthers ? ' for every collaborator' : ''}, then takes you to a fresh start. This can't be undone. To just hide it, archive it instead.`,
         'Delete Permanently',
         true
     );
@@ -1692,13 +1691,8 @@ async function handleDeletePlan() {
             untrackRecentPlan(deletedId);
         } catch (e) { /* non-critical */ }
 
-        // Start a fresh plan (previously the separate "Delete & New" option)
-        const newSessionId = await api.createNewSession(
-            state.ui.activeShopId,
-            state.session.user.id,
-            'New Plan'
-        );
-        window.location.href = newSessionId ? sessionUrl(newSessionId) : storeRootUrl();
+        // Go to a blank start. No new plan is listed until something is added to it.
+        window.location.href = storeRootUrl();
     } catch (error) {
         console.error('Error deleting plan:', error);
         alert('Failed to delete plan. Please try again.');

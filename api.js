@@ -7,6 +7,7 @@ import { getOpenConversationSnapshotForSave } from './utils/openConversations.js
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
 import { isPlanItemInstanceId } from './utils/planItemInstances.js';
+import { isSavedPlanBlank } from './utils/planBlank.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
@@ -366,8 +367,14 @@ export async function fetchProjectHierarchy(userId) {
         // Sort by creation time, newest first
         data.records.sort((a, b) => new Date(b.createdTime) - new Date(a.createdTime));
 
-        log('API', `Fetched ${data.records.length} projects for user ${userId}`);
-        return data.records;
+        // Plans nobody has added anything to yet stay out of plan lists (the open plan and
+        // projects that other plans sit under are always kept).
+        const parentIds = new Set(data.records.flatMap(r => r.fields?.Parent_Session || []));
+        const records = data.records.filter(r =>
+            r.id === state.session.id || parentIds.has(r.id) || !isSavedPlanBlank(r));
+
+        log('API', `Fetched ${records.length} projects for user ${userId} (${data.records.length - records.length} blank hidden)`);
+        return records;
     } catch (error) {
         console.error("Error fetching project hierarchy:", error);
         return [];
@@ -679,6 +686,8 @@ async function hydrateSessionState(savedState) {
     state.session.openConversationsSnapshot =
         savedState.openConversations && typeof savedState.openConversations === 'object'
             ? savedState.openConversations : null;
+    // Set once someone sends an email invite, so the plan counts as in use.
+    state.session.invitesSent = !!savedState.invitesSent;
 
     // Restore combined items: Object<targetId, { sources: Array, hybridData: Object }> -> Map<targetId, { sources: Set, hybridData: Object }>
     if (savedState.combinedItems && typeof savedState.combinedItems === 'object') {
@@ -975,6 +984,7 @@ export async function loadSessionFromAirtable(sessionId) {
                 state.session.backgroundSeed = null;
                 state.session.chatThreads = new Set();
                 state.session.openConversationsSnapshot = null;
+                state.session.invitesSent = false;
             }
         } else {
              log('API', `Session ${sessionId} has no 'Items with Variations' data.`);
@@ -1318,6 +1328,8 @@ function buildSessionData() {
     const selfId = state.session.user.isAuthenticated ? state.session.user.id : null;
     const leftCollaborators = (state.session.leftCollaborators || []).filter(id => id && id !== selfId);
     if (leftCollaborators.length > 0) sessionData.leftCollaborators = leftCollaborators;
+    // Only written once an invite has gone out (keeps the plan in the plans list).
+    if (state.session.invitesSent) sessionData.invitesSent = true;
     return sessionData;
 }
 
@@ -1432,8 +1444,9 @@ export async function saveSessionToAirtable() {
     const hasDetails = state.eventDetails.combined.size > 0;
     const hasReactions = state.session.reactions.size > 0;
     const needsInitialSave = !state.session.id;
+    const hasInvites = !!state.session.invitesSent;
 
-    if (!hasPlanData && !hasDetails && !hasReactions && !needsInitialSave) {
+    if (!hasPlanData && !hasDetails && !hasReactions && !needsInitialSave && !hasInvites) {
         log('API', 'saveSessionToAirtable: No changes or data to save, skipping.');
         state.ui.saveState = 'SAVED';
         // Check if ui.updateSaveShareButton exists before calling
