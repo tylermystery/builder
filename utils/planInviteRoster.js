@@ -59,6 +59,14 @@ export function sendPlanInvite(details) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(details)
+    }).then(response => {
+        // Inviting someone means the plan is in use: remember that on the plan so it
+        // shows in the plans list even before anything else is added.
+        if (response.ok && state.session.id && !state.session.invitesSent) {
+            state.session.invitesSent = true;
+            if (typeof window.triggerSave === 'function') window.triggerSave();
+        }
+        return response;
     });
 }
 
