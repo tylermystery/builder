@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { createTaskMoveHandler } from '../netlify/functions/task-move.mjs';
+import { createTaskMoveHandler } from '../netlify/functions/task-move.js';
 
 const handler = createTaskMoveHandler({ readAssignments: async () => [], saveAssignments: async () => {} });
 
