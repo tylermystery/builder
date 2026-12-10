@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { mergeSessionData } from '../utils/planMerge.js';
 
 test('only standard bookable items support additional plan instances', () => {
@@ -49,4 +49,47 @@ test('separate instances and their records survive concurrent plan saves', () =>
     assert.deepEqual(merged.lockedInItems[remote.record.id], remote.itemState);
     assert.equal(merged.aiRecords[local.record.id].planSourceId, source.id);
     assert.equal(merged.aiRecords[remote.record.id].planSourceId, source.id);
+});
+
+test('instances refresh catalog options without changing their own selections or other fields', () => {
+    const source = { id: 'recOriginal', fields: { Name: 'Kayak', Options: 'One seat' } };
+    const first = createPlanItemInstanceDraft(source, { quantity: 2, selections: { group0: 0 } });
+    const second = createPlanItemInstanceDraft(source, { quantity: 3, selections: { group0: 1 } });
+    source.fields.Name = 'Renamed kayak';
+    source.fields.Options = 'One seat\nTwo seats';
+
+    for (const { record, itemState } of [first, second]) refreshPlanItemInstanceOptions(record, source, itemState);
+
+    assert.equal(first.record.fields.Options, source.fields.Options);
+    assert.equal(second.record.fields.Options, source.fields.Options);
+    assert.equal(second.record.fields.Name, 'Kayak');
+    assert.equal(second.itemState.quantity, 3);
+    assert.deepEqual(second.itemState.selections, { group0: 1 });
+    assert.notEqual(first.record.id, second.record.id);
+
+    delete source.fields.Options;
+    refreshPlanItemInstanceOptions(second.record, source, second.itemState);
+    assert.equal('Options' in second.record.fields, false);
+});
+
+test('refresh uses catalog options, preserves plan-only overrides, and falls back if the source is missing', () => {
+    const source = { id: 'recOriginal', fields: { Options: 'Catalog options' } };
+    const instance = createPlanItemInstanceDraft(source, {});
+
+    setPlanOnlyOptions(source, 'Plan-only options');
+    setPlanOnlyOptions(source, 'Edited plan-only options');
+    const draft = createPlanItemInstanceDraft(source, { generatedOptions: 'Edited plan-only options' });
+    assert.equal(draft.record._locallyGeneratedOptions, 'Edited plan-only options');
+    refreshPlanItemInstanceOptions(instance.record, source, instance.itemState);
+    assert.equal(instance.record.fields.Options, 'Catalog options');
+
+    setCatalogOptions(source, 'Published options');
+    refreshPlanItemInstanceOptions(instance.record, source, instance.itemState);
+    refreshPlanItemInstanceOptions(instance.record, undefined, instance.itemState);
+    assert.equal(instance.record.fields.Options, 'Published options');
+
+    instance.itemState.generatedOptions = 'Instance options';
+    setPlanOnlyOptions(instance.record, instance.itemState.generatedOptions);
+    refreshPlanItemInstanceOptions(instance.record, source, instance.itemState);
+    assert.equal(instance.record.fields.Options, 'Instance options');
 });

@@ -6,7 +6,7 @@ import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
-import { isPlanItemInstanceId } from './utils/planItemInstances.js';
+import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from './utils/planItemInstances.js';
 import { isSavedPlanBlank } from './utils/planBlank.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
@@ -758,8 +758,9 @@ async function hydrateSessionState(savedState) {
             if (isPlanItemInstanceId(customRecord.id)) {
                 if (!state.cart.items.has(customRecord.id) && !state.cart.lockedItems.has(customRecord.id)) continue;
                 const recordIndex = state.records.all.findIndex(record => record.id === customRecord.id);
-                if (recordIndex === -1) state.records.all.push(customRecord);
-                else state.records.all[recordIndex] = customRecord;
+                const instance = { ...customRecord, fields: { ...customRecord.fields } };
+                if (recordIndex === -1) state.records.all.push(instance);
+                else state.records.all[recordIndex] = instance;
                 invalidateRecordsIndex();
                 continue;
             }
@@ -792,16 +793,25 @@ async function hydrateSessionState(savedState) {
         ...Array.from(state.cart.lockedItems.keys()),
         ...Array.from(state.cart.items.keys())
     ];
-    const missingItemIds = allItemIds.filter(id =>
-        !state.records.all.some(r => r.id === id) &&
+    const instanceRecords = allItemIds.filter(isPlanItemInstanceId).map(getRecordById).filter(Boolean);
+    const sourceIds = instanceRecords.map(record => record.planSourceId).filter(Boolean);
+    const missingItemIds = [...new Set([...allItemIds, ...sourceIds])].filter(id =>
+        !getRecordById(id) &&
         id.startsWith('rec') // Only fetch real Airtable IDs, not custom items (ai-*, manual-*)
     );
 
+    let ghostItems = [];
     if (missingItemIds.length > 0) {
         log('API', `Found ${missingItemIds.length} ghost items in session, fetching...`);
-        const ghostItems = await fetchGhostItems(missingItemIds);
+        ghostItems = await fetchGhostItems(missingItemIds);
         setState({ records: { ...state.records, archive: ghostItems } });
         log('API', `Stored ${ghostItems.length} ghost items in state.records.archive`);
+    }
+
+    for (const instance of instanceRecords) {
+        const source = getRecordById(instance.planSourceId) || ghostItems.find(record => record.id === instance.planSourceId);
+        const itemInfo = state.cart.lockedItems.get(instance.id) || state.cart.items.get(instance.id);
+        refreshPlanItemInstanceOptions(instance, source, itemInfo);
     }
 
     // Restore generated options to record objects from itemInfo
@@ -815,7 +825,7 @@ async function hydrateSessionState(savedState) {
                     record = state.records.archive?.find(r => r.id === recordId);
                 }
                 if (record) {
-                    record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] = itemInfo.generatedOptions;
+                    setPlanOnlyOptions(record, itemInfo.generatedOptions);
                     log('API', `Restored generated options for item ${recordId}`);
                 }
             }
@@ -6712,7 +6722,12 @@ export async function updateItemOptions(itemId, optionsString) {
         // Update the record in local state if present
         const localRecord = state.records.all.find(r => r.id === itemId);
         if (localRecord) {
-            localRecord.fields[CONSTANTS.FIELD_NAMES.OPTIONS] = optionsString;
+            setCatalogOptions(localRecord, optionsString);
+        }
+        for (const record of state.records.all) {
+            if (record.planSourceId !== itemId) continue;
+            const itemInfo = state.cart.lockedItems.get(record.id) || state.cart.items.get(record.id);
+            refreshPlanItemInstanceOptions(record, result, itemInfo);
         }
 
         return result;

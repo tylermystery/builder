@@ -147,6 +147,7 @@ export async function moveToIdeas(recordId) {
         // Move from lockedItems to items
         state.cart.lockedItems.delete(recordId);
         state.cart.items.set(recordId, itemInfo);
+        state.session.completedItems?.delete(recordId);
 
         // Get item name for toast
         const record = _deps.getRecordById(recordId);
@@ -182,6 +183,7 @@ export async function lockItem(recordId) {
         // Move from items to lockedItems
         state.cart.items.delete(recordId);
         state.cart.lockedItems.set(recordId, itemInfo);
+        state.session.completedItems?.delete(recordId);
 
         const record = _deps.getRecordById(recordId);
         const itemName = record?.fields?.Name || 'Item';
