@@ -17,7 +17,7 @@ import { triggerSave } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
@@ -9248,7 +9248,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             }
 
             // Store options on the record object locally
-            record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] = optionsText;
+            setPlanOnlyOptions(record, optionsText);
             // Mark that these options were locally generated (for persistence when adding to plan)
             record._locallyGeneratedOptions = optionsText;
 
@@ -9397,7 +9397,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 return;
             }
 
-            record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] = optionsText;
+            setPlanOnlyOptions(record, optionsText);
             record._locallyGeneratedOptions = optionsText;
 
             const isLocked = state.cart.lockedItems.has(record.id);

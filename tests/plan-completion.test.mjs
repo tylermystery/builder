@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calculatePlanCompletion } from '../utils/planCompletion.js';
+import { cleanup, init, lockItem, moveToIdeas } from '../components/presentation/itemActions.js';
 
 test('items start open and require their own completion plus every linked conversation', () => {
     const itemIds = ['venue', 'food'];
@@ -57,4 +58,36 @@ test('empty and archive-only plans are not complete, but standalone chats can co
     assert.equal(calculatePlanCompletion(itemIds, completed, archived, [chat]).status, 'open');
     chat.done = true;
     assert.equal(calculatePlanCompletion(itemIds, completed, archived, [chat]).status, 'complete');
+});
+
+test('moving a completed item between Ideas and Locked In reopens just that item before rendering and saving', async (context) => {
+    context.after(cleanup);
+    const itemInfo = { quantity: 2, selections: { group0: 1 } };
+    const state = {
+        cart: { items: new Map(), lockedItems: new Map([['item', itemInfo]]) },
+        session: { completedItems: new Set(['item', 'other']), archivedItems: new Set(['archived']) }
+    };
+    const observed = [];
+    const observe = () => observed.push(state.session.completedItems.has('item'));
+    init({
+        getState: () => state,
+        getRecordById: () => ({ fields: { Name: 'Item' } }),
+        renderAllItems: observe,
+        generateItemsSummary() {},
+        updatePresentationHeaderTotal() {},
+        showToast() {},
+        triggerSave: observe
+    });
+
+    await moveToIdeas('item');
+    assert.equal(state.cart.items.get('item'), itemInfo);
+    assert.equal(state.cart.lockedItems.has('item'), false);
+
+    state.session.completedItems.add('item');
+    await lockItem('item');
+    assert.equal(state.cart.lockedItems.get('item'), itemInfo);
+    assert.equal(state.cart.items.has('item'), false);
+    assert.deepEqual(state.session.completedItems, new Set(['other']));
+    assert.deepEqual(state.session.archivedItems, new Set(['archived']));
+    assert.deepEqual(observed, [false, false, false, false]);
 });
