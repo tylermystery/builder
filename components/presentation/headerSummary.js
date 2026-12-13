@@ -9,10 +9,12 @@
 
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
-import { getRecordPrice, formatEventTimeRange } from '../../utils.js';
+import { formatEventTimeRange } from '../../utils.js';
 import { getCurrentUser } from '../../chat.js';
 import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
+import { getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
+import { setCurrentPlanBalance } from './planPackages.js';
 
 // Dependencies injected via init()
 let _deps = null;
@@ -132,31 +134,23 @@ export function updatePresentationHeaderTotal() {
     if (!totalEl) return;
 
     let subtotal = 0;
+    let complete = true;
     state.cart.lockedItems.forEach((itemInfo, recordId) => {
         const record = getRecordById(recordId);
-        if (!record) return;
-
-        const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
-            ? itemInfo.selections
-            : itemInfo.selectedOptionIndex;
-
-        let unitPrice = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
-        if (isNaN(unitPrice)) return;
-
-        // Apply package discount
-        if (itemInfo.packageId && state.session.activePackages) {
-            const packageInfo = state.session.activePackages.get(itemInfo.packageId);
-            if (packageInfo && packageInfo.discount > 0) {
-                unitPrice = unitPrice * (1 - packageInfo.discount / 100);
-            }
+        if (!record) {
+            complete = false;
+            return;
         }
 
-        const quantity = parseFloat(itemInfo.quantity) || 1;
-        subtotal += unitPrice * quantity;
+        const discount = state.session.activePackages?.get(itemInfo.packageId)?.discount;
+        const lineTotal = getPlanLineTotal(record, itemInfo, discount);
+        if (Number.isFinite(lineTotal)) subtotal += lineTotal;
+        else complete = false;
     });
 
     const amountReceived = state.session.user.amountReceived || 0;
     const totalDue = subtotal - amountReceived;
+    setCurrentPlanBalance(state.session.id, complete ? remainingCents(subtotal, amountReceived) : null);
 
     if (subtotal > 0) {
         if (amountReceived > 0) {

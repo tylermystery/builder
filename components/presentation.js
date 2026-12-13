@@ -73,6 +73,7 @@ import * as presState from './presentation/presState.js';
 import * as headerSummary from './presentation/headerSummary.js';
 import * as openConversationBadges from './presentation/openConversationBadges.js';
 import * as planMenu from './presentation/planMenu.js';
+import { initPlanPackages, showPlanPackages, stopPlanPackages } from './presentation/planPackages.js';
 
 // Task status constants (re-exported from taskStatusManagement)
 const { ELEMENT_TASK_STATUS, TASK_STATUS_CONFIG } = taskStatusManagement;
@@ -598,6 +599,8 @@ export async function showPresentationView(listType, startRecordId = null) {
     document.body.classList.add('modal-open');
     document.body.classList.add('presentation-active');
     document.documentElement.classList.add('presentation-active');
+    initPlanPackages(itemRendering.scheduleRenderAllItems);
+    showPlanPackages();
 
     installHeaderSearchBridge();
     parkCatalogHeaderSearch();
@@ -650,6 +653,7 @@ export function hidePresentationView() {
 
     // Unregister sync callback
     unregisterSyncCallback('presentation');
+    stopPlanPackages();
 
     // Clean up Vitality UI
     cleanupVitalityUI();
@@ -730,6 +734,7 @@ export function setupPresentationEventListeners() {
     document.addEventListener('userLoggedOut', () => headerSummary.updatePresentationAccountButton());
     document.addEventListener('sessionReady', () => {
         if (!modal.classList.contains('active')) return;
+        headerSummary.updatePresentationHeaderTotal();
         loadProjectTasks(state.session.id, api.fetchTasks).catch(() => {});
         openConversationBadges.refresh();
     });
