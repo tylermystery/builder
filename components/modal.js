@@ -250,7 +250,7 @@ function buildItemShareUrl(record, extraParams = {}) {
 
 /**
  * Copies share text to clipboard and provides visual feedback on the button.
- * @param {string} text - The item name, optional description, and share URL.
+ * @param {string} text - The share URL, optionally with accompanying text.
  * @param {HTMLButtonElement} buttonEl - The button element to show feedback on.
  */
 async function copyShareTextToClipboard(text, buttonEl) {
@@ -8038,7 +8038,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const shareBtn = document.createElement('button');
     shareBtn.className = 'card-action-btn modal-share-btn';
     shareBtn.id = 'modal-share-btn';
-    shareBtn.title = 'Share this item';
+    shareBtn.title = 'Copy item link';
     shareBtn.innerHTML = '<span class="share-icon">&#x1F517;</span> Share';
     shareBtn.dataset.recordId = record.id;
     shareBtn.dataset.itemName = record.fields.Name || '';
@@ -8047,40 +8047,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Share button click handler
     shareBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-
-        const shareUrl = buildItemShareUrl(record);
-
-        const itemName = record.fields.Name || 'WTFun item';
-        const description = String(record.fields.Description || '').trim();
-        const descriptionExcerpt = description.length > 120 ? `${description.substring(0, 117)}...` : description;
-        const shareDescription = descriptionExcerpt || 'Discover this offering on WTFun.';
-        const shareText = `${itemName}\n${shareDescription}\n${shareUrl.toString()}`;
-        const shareData = {
-            title: itemName,
-            text: shareText
-        };
-
-        // Keep the complete share in one text field. Some share targets discard
-        // text and URLs whenever a file attachment is included, which can result
-        // in an image-only share. The URL can still produce the item's Open Graph
-        // image preview in destinations that support link unfurling.
-        if (navigator.share) {
-            try {
-                if (navigator.canShare && !navigator.canShare(shareData)) {
-                    await copyShareTextToClipboard(shareText, shareBtn);
-                    return;
-                }
-                await navigator.share(shareData);
-                log('Modal', `Shared item via Web Share API: ${record.fields.Name}`);
-            } catch (err) {
-                if (err.name !== 'AbortError') {
-                    console.error('Share failed:', err);
-                    await copyShareTextToClipboard(shareText, shareBtn);
-                }
-            }
-        } else {
-            await copyShareTextToClipboard(shareText, shareBtn);
-        }
+        await copyShareTextToClipboard(buildItemShareUrl(record).toString(), shareBtn);
     });
 
     // Add "Dig Info" button for AI-generated solution items, AI items, and manually added items
