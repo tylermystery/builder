@@ -11,6 +11,7 @@ import { CONSTANTS } from '../config.js';
 import { registerSyncCallback, getPlanSummary } from '../utils/planStateSync.js';
 import { getOpenConversationSnapshot, readSavedOpenConversations, describeOpenCounts } from '../utils/openConversations.js';
 import { isPlanDataBlank, isSavedPlanBlank } from '../utils/planBlank.js';
+import { showLinkPlanDialog } from './linkPlanDialog.js';
 
 // Filter types for the WTF Plans panel
 export const WTF_PLAN_TYPES = {
@@ -1568,6 +1569,7 @@ function initPlanSelection() {
     });
     document.getElementById('wtf-plans-select-cancel')?.addEventListener('click', exitSelectMode);
     document.getElementById('wtf-plans-bulk-archive')?.addEventListener('click', handleBulkArchive);
+    document.getElementById('wtf-plans-bulk-link')?.addEventListener('click', handleBulkLink);
     document.getElementById('wtf-plans-bulk-delete')?.addEventListener('click', handleBulkDelete);
 
     // Escape leaves selection mode first (before anything else closes the panel).
@@ -1637,6 +1639,7 @@ function updateSelectionUi() {
     const bar = document.getElementById('wtf-plans-select-bar');
     const countEl = document.getElementById('wtf-plans-select-count');
     const archiveBtn = document.getElementById('wtf-plans-bulk-archive');
+    const linkBtn = document.getElementById('wtf-plans-bulk-link');
     const deleteBtn = document.getElementById('wtf-plans-bulk-delete');
 
     if (toggle) {
@@ -1660,6 +1663,20 @@ function updateSelectionUi() {
         archiveBtn.disabled = count === 0 || bulkActionInProgress;
     }
     if (deleteBtn) deleteBtn.disabled = count === 0 || bulkActionInProgress;
+    if (linkBtn) linkBtn.disabled = count === 0 || bulkActionInProgress;
+}
+
+async function handleBulkLink(event) {
+    if (bulkActionInProgress || !selectedPlans.size) return;
+    const trigger = event.currentTarget;
+    const planIds = [...selectedPlans.keys()];
+    setBulkBusy(true);
+    try {
+        await showLinkPlanDialog(planIds, trigger);
+    } finally {
+        setBulkBusy(false);
+        trigger.focus();
+    }
 }
 
 /** Long-press (touch or mouse) a plan row to start selecting, with that plan ticked. */

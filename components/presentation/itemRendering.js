@@ -11,6 +11,7 @@ import { renderCollabBoard, isCollabBoardToggled, initCollabBoardToggle } from '
 import { collabSupHTML } from '../collab/collabControl.js';
 import { getOpenConversationCounts, getOpenCountsForItems, describeOpenCounts } from '../../utils/openConversations.js';
 import { updateCompletionStatus } from './completionStatus.js';
+import { createPlanPackageCard, getPlanPackages } from './planPackages.js';
 
 // Track loaded images for each item
 const itemImagesCache = new Map();
@@ -25,6 +26,7 @@ let showCompletedItems = true;
 
 // Debounce timer for coalescing rapid successive render calls
 let renderDebounceTimer = null;
+let renderVersion = 0;
 
 // Dependencies injected via init()
 let _deps = null;
@@ -946,6 +948,8 @@ export function scheduleRenderAllItems() {
 
 export async function renderAllItems() {
     const state = _deps.getState();
+    const planId = state.session.id;
+    const version = ++renderVersion;
     const PRES_DEBUG = typeof window !== 'undefined' && window.__PRES_DEBUG__;
 
     const itineraryItemsListEl = _deps.getItineraryItemsListEl();
@@ -953,7 +957,9 @@ export async function renderAllItems() {
 
     const favorites = Array.from(state.cart.items.keys()).map(id => ({ recordId: id, type: 'favorites' }));
     const locked = Array.from(state.cart.lockedItems.keys()).map(id => ({ recordId: id, type: 'locked' }));
-    let combinedList = [...locked, ...favorites];
+    const packages = getPlanPackages(planId);
+    const bundles = packages.map((pack, bundleIndex) => ({ recordId: `bundle:${pack.id}`, bundleIndex, type: 'locked' }));
+    let combinedList = [...locked, ...bundles, ...favorites];
 
     const archivedItems = state.session.archivedItems || new Set();
     const completedItems = state.session.completedItems || new Set();
@@ -1026,6 +1032,7 @@ export async function renderAllItems() {
     // Collect all record IDs that need image fetching (items + group lead images)
     const seenGroupIds = new Set();
     for (const item of combinedList) {
+        if (item.bundleIndex !== undefined) continue;
         const group = itemToGroupMap.get(item.recordId);
         if (group && group.id && !seenGroupIds.has(group.id)) {
             seenGroupIds.add(group.id);
@@ -1107,7 +1114,9 @@ export async function renderAllItems() {
             lastSection = currentSection;
         }
 
-        if (itemGroup && itemGroup.id && !renderedGroupIds.has(itemGroup.id)) {
+        if (item.bundleIndex !== undefined) {
+            itemsHTML.push(`<template data-bundle-slot="${item.bundleIndex}"></template>`);
+        } else if (itemGroup && itemGroup.id && !renderedGroupIds.has(itemGroup.id)) {
             renderedGroupIds.add(itemGroup.id);
             try {
                 const html = await renderCompactGroupCard(itemGroup);
@@ -1138,7 +1147,8 @@ export async function renderAllItems() {
         `);
     }
 
-    const welcomeTipKey = `welcomeTipShown_${state.session.id}`;
+    if (version !== renderVersion || planId !== _deps?.getState().session.id) return;
+    const welcomeTipKey = `welcomeTipShown_${planId}`;
     const hasShownWelcomeTip = sessionStorage.getItem(welcomeTipKey);
     if (!hasShownWelcomeTip && combinedList.length > 0) {
         sessionStorage.setItem(welcomeTipKey, 'true');
@@ -1156,7 +1166,15 @@ export async function renderAllItems() {
         `);
     }
 
+    const focusedBundle = itineraryItemsListEl.contains(document.activeElement) && document.activeElement?.dataset.bundleId;
     itineraryItemsListEl.innerHTML = itemsHTML.join('');
+    for (const slot of itineraryItemsListEl.querySelectorAll('template[data-bundle-slot]')) {
+        const pack = packages[Number(slot.dataset.bundleSlot)];
+        if (!pack) continue;
+        const card = createPlanPackageCard(pack);
+        slot.replaceWith(card);
+        if (pack.id === focusedBundle) card.querySelector('button').focus();
+    }
 
     // Use rAF to defer the settled class until after paint, then apply with stagger
     requestAnimationFrame(() => {

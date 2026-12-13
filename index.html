@@ -1588,6 +1588,7 @@ body.modal-open {
 .wtf-plans-more-divider { height: 1px; margin: 4px 6px; background: #e9ecef; }
 .wtf-plans-select-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 10px 16px;
@@ -5552,6 +5553,7 @@ body.plan-view-readonly #radial-menu-container {
 
     <link rel="stylesheet" href="/css/workspace.css">
     <link rel="stylesheet" href="/css/manual-payments.css">
+    <link rel="stylesheet" href="/css/plan-packages.css">
     </head>
 <body>
     <!-- The canvas is now our one and only background element -->
@@ -5671,6 +5673,7 @@ body.plan-view-readonly #radial-menu-container {
         </div>
         <div id="wtf-plans-select-bar" class="wtf-plans-select-bar" role="toolbar" aria-label="Selected plans" hidden>
             <span id="wtf-plans-select-count" class="wtf-plans-select-count" aria-live="polite">0 selected</span>
+            <button type="button" id="wtf-plans-bulk-link" class="wtf-plans-bulk-btn" disabled>Add to plan</button>
             <button type="button" id="wtf-plans-bulk-archive" class="wtf-plans-bulk-btn" disabled>Archive</button>
             <button type="button" id="wtf-plans-bulk-delete" class="wtf-plans-bulk-btn danger" disabled>Delete</button>
             <button type="button" id="wtf-plans-select-cancel" class="wtf-plans-bulk-btn subtle">Cancel</button>
@@ -5884,6 +5887,9 @@ body.plan-view-readonly #radial-menu-container {
                             <hr class="hamburger-dropdown-divider archive-divider">
                             <!-- Archive Section -->
                             <div class="plan-menu-section-label">Manage</div>
+                            <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
+                                <span class="menu-item-icon" aria-hidden="true">&#128279;</span> Add to another plan
+                            </button>
                             <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
                                 <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
                             </button>
@@ -6798,7 +6804,10 @@ body.plan-view-readonly #radial-menu-container {
                                 </div>
                             </div>
 
-                            <button id="presentation-header-total" class="presentation-header-total" title="View checkout" aria-label="View checkout summary"></button>
+                            <div class="presentation-totals">
+                                <span id="presentation-bundle-total" role="status" title="Includes linked plans. Each plan is paid separately." hidden></span>
+                                <button id="presentation-header-total" class="presentation-header-total" title="View checkout for this plan only" aria-label="View checkout for this plan only"></button>
+                            </div>
                         </div>
                         <!-- Hidden elements for logo/shop-title (kept for JS compatibility) -->
                         <div id="presentation-logo-container" class="presentation-logo-container" style="display:none;"></div>
@@ -6874,6 +6883,7 @@ body.plan-view-readonly #radial-menu-container {
                         <span class="add-icon">+</span>
                         <span class="add-text">Add</span>
                     </button>
+                    <button id="presentation-link-plans" type="button" class="presentation-link-plans" hidden>Link plans</button>
                     <button id="presentation-collab-board-toggle" class="presentation-status-toggle presentation-collab-toggle" title="See the community's collab ideas" aria-pressed="false" style="display: none;">
                         <span class="toggle-icon">💡</span>
                         <span class="toggle-label">Collab board</span>

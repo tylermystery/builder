@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { activePaymentEntries } = require('../utils/paymentHistory.mjs');
+const { combinedPackageCents, getPlanLineTotal, remainingCents } = require('../utils/planPackageTotals.mjs');
 
 function loadModule(path, globals) {
     const source = fs.readFileSync(path, 'utf8')
@@ -22,6 +23,21 @@ function element() {
     };
 }
 
+test('the shared Plan Options menu exposes linking for a signed-in saved plan before ownership is resolved', () => {
+    const link = element();
+    const dropdown = { querySelector: () => null };
+    const state = { session: { id: 'recSaved111111111', user: { isAuthenticated: true, id: 'recUser1111111111' } } };
+    const run = loadModule('components/sidebar.js', {
+        state,
+        document: { getElementById: id => ({ 'share-menu-dropdown': dropdown, 'plan-link-package-btn': link })[id] }
+    });
+    run('updatePlanManageMenu()');
+    assert.equal(link.style.display, '');
+    state.session.id = null;
+    run('updatePlanManageMenu()');
+    assert.equal(link.style.display, 'none');
+});
+
 test('plan panel and presentation header price fractional quantities without rounding up to one', () => {
     const elements = Object.fromEntries([
         'subtotal-cost', 'amount-paid-cost', 'total-cost', 'presentation-header-total',
@@ -29,12 +45,16 @@ test('plan panel and presentation header price fractional quantities without rou
     ].map(id => [id, element()]));
     const state = {
         cart: { lockedItems: new Map() },
-        session: { user: {} }
+        session: { id: 'recParentPlan', user: {} }
     };
+    let bundleBalance;
     const globals = {
         state,
-        getRecordById: () => ({ fields: {} }),
+        getRecordById: () => ({ fields: { Price: 80 } }),
         getRecordPrice: () => 80,
+        getPlanLineTotal,
+        remainingCents,
+        setCurrentPlanBalance: (id, cents) => { bundleBalance = { id, cents }; },
         backgroundEngine: {},
         activePaymentEntries,
         buildGoalBucket: () => ({}),
@@ -63,7 +83,56 @@ test('plan panel and presentation header price fractional quantities without rou
         assert.equal(elements['subtotal-cost'].textContent, subtotal);
         assert.equal(elements['total-cost'].textContent, total);
         assert.equal(elements['presentation-header-total'].textContent, paid ? `${total} due` : subtotal);
+        assert.deepEqual(bundleBalance, { id: 'recParentPlan', cents: Number(total.slice(1)) * 100 });
     }
+});
+
+test('presentation totals include linked balances without increasing the parent checkout amount', () => {
+    const state = {
+        cart: { lockedItems: new Map([['item', { quantity: 1 }]]) },
+        session: { id: 'parent', user: { amountReceived: 10 } }
+    };
+    const checkout = element();
+    const total = { parentElement: { classList: { toggle() {} } } };
+    const packages = loadModule('components/presentation/planPackages.js', { state, combinedPackageCents });
+    packages("view = { id: 'parent', packages: [{ dueCents: 2250 }, { dueCents: 1500 }] }");
+    const bundleTotalSetter = packages('(node) => { total = node; }');
+    bundleTotalSetter(total);
+    const header = loadModule('components/presentation/headerSummary.js', {
+        state, getRecordById: () => ({ fields: { Price: 60 } }), getPlanLineTotal, remainingCents,
+        setCurrentPlanBalance: packages('setCurrentPlanBalance'), document: { getElementById: () => checkout }
+    });
+
+    header('updatePresentationHeaderTotal()');
+    assert.equal(total.hidden, false);
+    assert.equal(total.textContent, 'Plan total: $87.50 due');
+    assert.equal(checkout.textContent, '$50.00 due');
+
+    packages('view.stale = true; updateBalance()');
+    assert.equal(total.textContent, 'Plan total unavailable');
+    assert.equal(checkout.textContent, '$50.00 due');
+});
+
+test('a presentation with only a linked package shows that card instead of the empty board', async () => {
+    const pack = { id: 'link', name: 'Weekend itinerary' };
+    const state = { session: { id: 'parent' }, cart: { items: new Map(), lockedItems: new Map() } };
+    const grid = element();
+    let renderedPackage;
+    Object.assign(grid, {
+        closest: () => null, contains: () => false, setAttribute() {},
+        querySelectorAll: selector => selector === 'template[data-bundle-slot]' && grid.html.includes('data-bundle-slot="0"')
+            ? [{ dataset: { bundleSlot: '0' }, replaceWith: card => { renderedPackage = card; } }] : []
+    });
+    const run = loadModule('components/presentation/itemRendering.js', {
+        state, grid, document: { getElementById: () => null }, sessionStorage: { getItem: () => 'true' },
+        initCollabBoardToggle() {}, isCollabBoardToggled: () => false, renderCollabBoard: () => assert.fail('Plan is not empty'),
+        getPlanPackages: () => [pack], createPlanPackageCard: bundle => bundle,
+        requestAnimationFrame() {}
+    });
+    run('init({ getState: () => state, getItineraryItemsListEl: () => grid, onAfterRenderAllItems() {} })');
+    await run('renderAllItems()');
+    assert.equal(renderedPackage, pack);
+    assert.equal(state.cart.lockedItems.size, 0);
 });
 
 function chatHarness() {

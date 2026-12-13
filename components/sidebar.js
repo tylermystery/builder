@@ -13,6 +13,7 @@ import * as backgroundEngine from './backgroundEngine.js';
 import { showReceiptModal } from './receipt.js';
 import { activePaymentEntries } from '../utils/paymentHistory.mjs';
 import { mountManualPayments } from './manualPayments.js';
+import { showLinkPlanDialog } from './linkPlanDialog.js';
 import { updatePresentationHeaderTotal } from './presentation/headerSummary.js';
 import { syncPlanState, registerSyncCallback, updateMobileSummaryBar } from '../utils/planStateSync.js';
 import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils/imageOptimizer.js';
@@ -627,11 +628,21 @@ export function initializeShareMenu() {
     const sharePublishBtn = document.getElementById('share-publish-btn');
     const shareUpdatePublishedBtn = document.getElementById('share-update-published-btn');
     const manualPaymentsBtn = document.getElementById('plan-manual-payments-btn');
+    const linkPackageBtn = document.getElementById('plan-link-package-btn');
 
     if (!shareMenuBtn || !shareMenuDropdown) {
         console.warn('[Share Menu] Share menu elements not found');
         return;
     }
+
+    linkPackageBtn?.addEventListener('click', () => {
+        const { id } = state.session;
+        if (!id || !state.session.user.isAuthenticated) return;
+        const focused = document.activeElement;
+        const trigger = !focused || focused === document.body || shareMenuDropdown.contains(focused) ? shareMenuBtn : focused;
+        shareMenuDropdown.style.display = 'none';
+        void showLinkPlanDialog([id], trigger);
+    });
 
     manualPaymentsBtn?.addEventListener('click', () => {
         const sessionId = state.session.id;
@@ -1567,6 +1578,7 @@ function updatePlanManageMenu() {
     const archiveBtn = document.getElementById('plan-archive-btn');
     const deleteBtn = document.getElementById('plan-delete-btn');
     const leaveBtn = document.getElementById('plan-leave-btn');
+    const linkPackageBtn = document.getElementById('plan-link-package-btn');
     const manualPaymentsBtn = document.getElementById('plan-manual-payments-btn');
     const archiveDivider = dropdown.querySelector('.archive-divider');
     const manageLabel = archiveDivider?.nextElementSibling?.classList.contains('plan-menu-section-label')
@@ -1589,11 +1601,12 @@ function updatePlanManageMenu() {
             : 'Hide this plan from everyone\'s plan lists (you can restore it later)';
     }
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
+    if (linkPackageBtn) linkPackageBtn.style.display = signedIn ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
 
     const canManagePayments = Boolean(manualPaymentStoreId());
     if (manualPaymentsBtn) manualPaymentsBtn.style.display = canManagePayments ? '' : 'none';
-    const anyManage = isMember || canManagePayments;
+    const anyManage = isMember || canManagePayments || !!(linkPackageBtn && signedIn);
     if (archiveDivider) archiveDivider.style.display = anyManage ? '' : 'none';
     if (manageLabel) manageLabel.style.display = anyManage ? '' : 'none';
 }
