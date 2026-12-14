@@ -11,7 +11,7 @@ const json = (status, data) => Response.json(data, { status, headers: { 'Cache-C
 const messageFields = ['SessionID', 'ParentMessageID', 'Item Link', 'Content'];
 let nextAirtableRequest = 0;
 
-function getUser(request) {
+export function getUser(request) {
     const authorization = request.headers.get('Authorization') || '';
     if (!authorization.startsWith('Bearer ') || !process.env.JWT_SECRET) return null;
     try {

@@ -9670,6 +9670,20 @@ hr.total-divider {
     color: #868e96;
 }
 
+.task-archived-group > summary,
+details.ucp-tasks-group > summary {
+    cursor: pointer;
+}
+
+details.ucp-tasks-group > summary::after {
+    content: '▸';
+    margin-inline-start: auto;
+}
+
+details.ucp-tasks-group[open] > summary::after {
+    content: '▾';
+}
+
 .task-group-list {
     display: flex;
     flex-direction: column;
@@ -9773,6 +9787,11 @@ hr.total-divider {
 .status-completed {
     background-color: #d4edda;
     color: #155724;
+}
+
+.task-status-badge.status-archived {
+    background-color: #e9eef4;
+    color: #475569;
 }
 
 /* Status select wrapper with color indicator */
@@ -12998,6 +13017,54 @@ hr.total-divider {
 .item-edit-name-input {
     font-size: 1.1em;
     font-weight: 600;
+}
+
+.item-edit-maturity-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.item-draft-paper {
+    --item-draft-grid-ink: rgba(100, 139, 165, 0.15);
+    --item-draft-grid:
+        repeating-linear-gradient(to bottom, var(--item-draft-grid-ink) 0 1px, transparent 1px 20px),
+        repeating-linear-gradient(to right, var(--item-draft-grid-ink) 0 1px, transparent 1px 20px);
+    background-image: var(--item-draft-grid);
+}
+
+#detail-modal-overlay .modal-content.item-draft-paper :is(#modal-main-image, #modal-thumbnail-strip) {
+    background-color: transparent;
+}
+
+.item-edit-maturity output {
+    color: #245d83;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.item-edit-maturity input {
+    display: block;
+    width: 100%;
+    min-height: 32px;
+    margin: 0;
+    accent-color: #2980b9;
+}
+
+.item-edit-maturity small,
+.modal-shared-maturity {
+    color: #666;
+    font-size: 0.85em;
+}
+
+.modal-shared-maturity {
+    margin: 6px 0 12px;
+    font-weight: 600;
+}
+
+.item-edit-desc-container ~ .modal-shared-maturity {
+    display: none;
 }
 
 .item-edit-desc-input {

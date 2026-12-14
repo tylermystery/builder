@@ -21,6 +21,7 @@ import { resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
+import { applyItemDraftPaper } from './itemDraftPaper.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -69,6 +70,7 @@ async function createFavoriteCardElement(record, itemInfo, imageCache) {
             theme: 'light',
         });
     }
+    applyItemDraftPaper(itemCard.querySelector('.favorite-item-overlay'), record);
     return itemCard;
 }
 
@@ -435,6 +437,7 @@ async function createLockedInItemElement(record, itemInfo) {
     console.log('[DIG-INFO DEBUG] createLockedInItemElement COMPLETE for:', record.id);
     // === DIG INFO DEBUG END ===
 
+    applyItemDraftPaper(itemElement.querySelector('.locked-item-details'), record);
     return itemElement;
 }
 

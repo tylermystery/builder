@@ -27,10 +27,18 @@ import {
   boolean,
   timestamp,
   jsonb,
+  check,
   index,
   uniqueIndex,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+export const itemMaturity = pgTable("item_maturity", {
+  itemId: text("item_id").primaryKey(),
+  maturity: integer().notNull(),
+  ownerPlanId: text("owner_plan_id"),
+}, (table) => [check("item_maturity_range", sql`${table.maturity} BETWEEN 0 AND 100`)]);
 
 // A public item: a promoted AI / custom / solution item, visible to everyone
 // browsing its originating store.

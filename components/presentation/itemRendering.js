@@ -12,6 +12,7 @@ import { collabSupHTML } from '../collab/collabControl.js';
 import { getOpenConversationCounts, getOpenCountsForItems, describeOpenCounts } from '../../utils/openConversations.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { createPlanPackageCard, getPlanPackages } from './planPackages.js';
+import { applyItemDraftPaper } from '../itemDraftPaper.js';
 
 // Track loaded images for each item
 const itemImagesCache = new Map();
@@ -1168,6 +1169,9 @@ export async function renderAllItems() {
 
     const focusedBundle = itineraryItemsListEl.contains(document.activeElement) && document.activeElement?.dataset.bundleId;
     itineraryItemsListEl.innerHTML = itemsHTML.join('');
+    for (const card of itineraryItemsListEl.querySelectorAll('.compact-card[data-record-id], .itinerary-item[data-record-id]')) {
+        applyItemDraftPaper(card.querySelector('.compact-card-body, .item-accordion-header'), _deps.getRecordById(card.dataset.recordId));
+    }
     for (const slot of itineraryItemsListEl.querySelectorAll('template[data-bundle-slot]')) {
         const pack = packages[Number(slot.dataset.bundleSlot)];
         if (!pack) continue;

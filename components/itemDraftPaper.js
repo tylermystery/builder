@@ -1,0 +1,90 @@
+import { getSharedItemMaturities } from '../api.js';
+import { MATURITY_BATCH_SIZE, isDraftMaturity, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
+import { getMaturityScore } from './refinementHandler.js';
+
+const bindings = new WeakMap();
+const scores = new Map();
+const pending = new Map();
+let timer;
+let revision = 0;
+
+function paint(element, binding, shared) {
+    if (bindings.get(element) !== binding) return;
+    const automatic = Math.round(100 * getMaturityScore(binding.recordId));
+    element.classList.toggle('item-draft-paper', isDraftMaturity(shared, automatic));
+}
+
+function flush() {
+    timer = undefined;
+    const now = Date.now();
+    for (const [itemId, stored] of scores) {
+        if (stored.expires <= now) scores.delete(itemId);
+    }
+    const queued = [...pending];
+    pending.clear();
+    const startedAt = revision;
+    for (let offset = 0; offset < queued.length; offset += MATURITY_BATCH_SIZE) {
+        const batch = queued.slice(offset, offset + MATURITY_BATCH_SIZE);
+        getSharedItemMaturities(batch.map(([itemId]) => itemId)).then(result => {
+            if (startedAt !== revision) return;
+            for (const [itemId, targets] of batch) {
+                const shared = result[itemId] ?? null;
+                scores.set(itemId, { shared, expires: Date.now() + 30_000 });
+                for (const [element, binding] of targets) paint(element, binding, shared);
+            }
+        }).catch(() => {
+            if (startedAt !== revision) return;
+            for (const [, targets] of batch) {
+                for (const [element, binding] of targets) paint(element, binding, null);
+            }
+        });
+    }
+}
+
+export function applyItemDraftPaper(element, record) {
+    if (!element || !record?.id) return;
+    const itemId = record.planSourceId || record.id;
+    const binding = { recordId: record.id, itemId };
+    bindings.set(element, binding);
+    element.setAttribute('data-item-draft-paper', '');
+    if (!sharedMaturityItemId.test(itemId)) {
+        paint(element, binding, null);
+        return;
+    }
+    const stored = scores.get(itemId);
+    if (stored?.expires > Date.now()) {
+        paint(element, binding, stored.shared);
+        return;
+    }
+    if (!pending.has(itemId)) pending.set(itemId, new Map());
+    pending.get(itemId).set(element, binding);
+    timer ??= setTimeout(flush, 35);
+}
+
+export function clearItemDraftPaper(element) {
+    if (!element) return;
+    bindings.delete(element);
+    element.removeAttribute('data-item-draft-paper');
+    element.classList.remove('item-draft-paper');
+}
+
+export function refreshItemDraftPaper(itemId, maturity) {
+    revision += 1;
+    scores.clear();
+    scores.set(itemId, { shared: maturity, expires: Date.now() + 30_000 });
+    for (const element of document.querySelectorAll('[data-item-draft-paper]')) {
+        const binding = bindings.get(element);
+        if (binding) applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId });
+    }
+}
+
+if (typeof document !== 'undefined') {
+    document.addEventListener('iterationAdded', ({ detail }) => {
+        for (const element of document.querySelectorAll('[data-item-draft-paper]')) {
+            const binding = bindings.get(element);
+            if (binding?.recordId === detail.recordId) {
+                applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId });
+            }
+        }
+    });
+}

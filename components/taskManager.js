@@ -311,7 +311,8 @@ function renderTaskList(tasks) {
         [api.TASK_STATUS.PENDING]: [],
         [api.TASK_STATUS.IN_PROGRESS]: [],
         [api.TASK_STATUS.BLOCKED]: [],
-        [api.TASK_STATUS.COMPLETED]: []
+        [api.TASK_STATUS.COMPLETED]: [],
+        archived: []
     };
 
     sortedTasks.forEach(task => {
@@ -357,6 +358,13 @@ function renderTaskList(tasks) {
         `;
     }
 
+    if (statusGroups.archived.length) {
+        html += `<details class="task-group task-archived-group">
+            <summary class="task-group-header">Archived Tasks (${statusGroups.archived.length})</summary>
+            <div class="task-group-list">${statusGroups.archived.map(task => renderTaskCard(task)).join('')}</div>
+        </details>`;
+    }
+
     return html;
 }
 
@@ -372,6 +380,7 @@ function renderTaskCard(task) {
     const dueDate = fields.DueDate ? formatDate(fields.DueDate) : '';
     const collaborators = [...readLegacyAssignees(fields.Assignee), ...getTaskCollaboratorLabels(currentProjectId, task.id)];
     const isCompleted = status === api.TASK_STATUS.COMPLETED;
+    const isArchived = status === 'archived';
     const linkedItemId = fields.LinkedItem ? fields.LinkedItem[0] : null;
 
     // Phase 4: Check user permissions for task actions
@@ -390,7 +399,7 @@ function renderTaskCard(task) {
     const linkedItemHtml = linkedItemId ? renderLinkedItemSnippet(linkedItemId) : '';
 
     // Only show drag handle and actions if user can edit
-    const dragHandleHtml = canUserEdit ? `
+    const dragHandleHtml = canUserEdit && !isArchived ? `
             <div class="task-card-drag-handle">
                 <span class="drag-icon">⋮⋮</span>
             </div>` : '';
@@ -409,13 +418,13 @@ function renderTaskCard(task) {
         <div class="task-card ${isCompleted ? 'task-completed' : ''} ${canUserEdit ? '' : 'task-card-readonly'}" data-task-id="${task.id}" data-status="${status}">
             ${dragHandleHtml}
             <div class="task-card-main">
-                <div class="task-checkbox">
+                ${isArchived ? '' : `<div class="task-checkbox">
                     <input type="checkbox"
                            class="task-complete-checkbox"
                            data-task-id="${task.id}"
                            ${isCompleted ? 'checked' : ''}
                            ${canUserEdit ? '' : 'disabled'}>
-                </div>
+                </div>`}
                 <div class="task-card-content">
                     <span class="task-name ${isCompleted ? 'task-name-completed' : ''}">${escapeHtml(name)}</span>
                     <div class="task-card-meta">
@@ -483,6 +492,8 @@ function getStatusBadgeClass(status) {
             return 'status-blocked';
         case api.TASK_STATUS.COMPLETED:
             return 'status-completed';
+        case 'archived':
+            return 'status-archived';
         default:
             return 'status-pending';
     }
@@ -503,6 +514,8 @@ function getStatusLabel(status) {
             return 'Blocked';
         case api.TASK_STATUS.COMPLETED:
             return 'Completed';
+        case 'archived':
+            return 'Archived';
         default:
             return 'Pending';
     }
@@ -749,6 +762,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                                     <option value="${api.TASK_STATUS.IN_PROGRESS}" ${fields.Status === api.TASK_STATUS.IN_PROGRESS ? 'selected' : ''}>In Progress</option>
                                     <option value="${api.TASK_STATUS.BLOCKED}" ${fields.Status === api.TASK_STATUS.BLOCKED ? 'selected' : ''}>Blocked</option>
                                     <option value="${api.TASK_STATUS.COMPLETED}" ${fields.Status === api.TASK_STATUS.COMPLETED ? 'selected' : ''}>Completed</option>
+                                    ${isEditing ? `<option value="archived" ${fields.Status === 'archived' ? 'selected' : ''} ${!state.session.user?.isAuthenticated && fields.Status !== 'archived' ? 'disabled' : ''}>Archived</option>` : ''}
                                 </select>
                             </div>
                         </div>
@@ -876,7 +890,8 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
             'pending': '#ffc107',
             'in_progress': '#007bff',
             'blocked': '#dc3545',
-            'completed': '#28a745'
+            'completed': '#28a745',
+            'archived': '#64748b'
         };
         const updateIndicator = () => {
             statusIndicator.style.background = STATUS_COLORS[statusSelect.value] || STATUS_COLORS['pending'];
@@ -1079,6 +1094,11 @@ function getTaskFormData(form, picker) {
 async function handleTaskSubmit(form, closeModal, picker, planId) {
     const taskData = getTaskFormData(form, picker);
     const refs = picker.rosterChanges();
+    const previousStatus = editingTaskId && state.tasks.all.get(editingTaskId)?.fields?.Status;
+    if (editingTaskId && (previousStatus === 'archived') !== (taskData.Status === 'archived') && !state.session.user?.isAuthenticated) {
+        showToast('Sign in to archive or restore tasks.', 3000);
+        return;
+    }
     if (!taskData.Name) {
         showToast('Task name is required', 3000);
         return;
@@ -1186,7 +1206,9 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
             }
             const wasEditing = !!editingTaskId;
             closeModal();
-            showToast(wasEditing ? 'Task updated!' : 'Task created!', 2000);
+            showToast(result.fields?.Status === 'archived' && previousStatus !== 'archived' ? 'Task archived.'
+                : previousStatus === 'archived' && result.fields?.Status !== 'archived' ? 'Task restored.'
+                : wasEditing ? 'Task updated!' : 'Task created!', 2000);
         } else {
             throw new Error('Failed to save task');
         }
@@ -1562,7 +1584,12 @@ function handleRealtimeTaskUpdate(action, data) {
             if (data && data.id) {
                 const taskIndex = currentTasks.findIndex(t => t.id === data.id);
                 if (taskIndex >= 0) {
+                    const archiveChanged = (currentTasks[taskIndex].fields?.Status === 'archived') !== (data.fields?.Status === 'archived');
                     currentTasks[taskIndex] = data;
+                    if (archiveChanged) {
+                        rerenderTaskListSmooth(listContainer);
+                        break;
+                    }
                     // Update just the specific task card if possible
                     updateTaskCardInPlace(data.id, data);
                 }

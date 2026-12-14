@@ -588,7 +588,7 @@ function isThreadDone(message) {
     const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
     const taskId = links[message.id];
     const task = getTaskInProject(taskId, state.session.id);
-    if (task) return task.fields?.Status === 'completed';
+    if (task) return ['completed', 'archived'].includes(task.fields?.Status);
     return isThreadResolved(message.id);
 }
 
@@ -1566,7 +1566,8 @@ function renderTasksTab(container) {
         { key: 'in_progress', label: 'In Progress', color: '#007bff' },
         { key: 'pending', label: 'Pending', color: '#ffc107' },
         { key: 'blocked', label: 'Blocked', color: '#dc3545' },
-        { key: 'completed', label: 'Completed', color: '#28a745' }
+        { key: 'completed', label: 'Completed', color: '#28a745' },
+        { key: 'archived', label: 'Archived', color: '#64748b' }
     ];
 
     const grouped = {};
@@ -1598,7 +1599,7 @@ function renderTasksTab(container) {
     const totalCompleted = grouped['completed'].length;
     summaryEl.innerHTML = `
         <div class="ucp-tasks-summary-stats">
-            <span class="ucp-tasks-stat"><strong>${projectTasks.length}</strong> total</span>
+            <span class="ucp-tasks-stat"><strong>${totalActive + totalCompleted}</strong> total</span>
             <span class="ucp-tasks-stat ucp-tasks-stat-active"><strong>${totalActive}</strong> active</span>
             <span class="ucp-tasks-stat ucp-tasks-stat-done"><strong>${totalCompleted}</strong> done</span>
         </div>
@@ -1610,14 +1611,15 @@ function renderTasksTab(container) {
         const tasks = grouped[statusDef.key];
         if (tasks.length === 0) return;
 
-        const groupEl = document.createElement('div');
+        const isArchived = statusDef.key === 'archived';
+        const groupEl = document.createElement(isArchived ? 'details' : 'div');
         groupEl.className = 'ucp-tasks-group';
         // Hide completed group when toggle is active
         if (statusDef.key === 'completed' && hideCompleted) {
             groupEl.classList.add('ucp-completed-group-hidden');
         }
 
-        const headerEl = document.createElement('div');
+        const headerEl = document.createElement(isArchived ? 'summary' : 'div');
         headerEl.className = 'ucp-tasks-group-header';
         headerEl.innerHTML = `
             <span class="ucp-tasks-group-dot" style="background:${statusDef.color}"></span>
@@ -1656,7 +1658,7 @@ function createTaskTabCard(task, statusDef) {
     if (dueDate) {
         const dateObj = new Date(dueDate);
         const formatted = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        const isPast = dateObj < new Date() && !isCompleted;
+        const isPast = dateObj < new Date() && !isCompleted && status !== 'archived';
         metaHtml += `<span class="ucp-task-card-due${isPast ? ' overdue' : ''}">${formatted}</span>`;
     }
     metaHtml += assignees.map(name => `<span class="ucp-task-card-assignee">${escapeHtml(name)}</span>`).join('');

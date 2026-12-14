@@ -5360,8 +5360,28 @@ export const TASK_STATUS = {
     PENDING: 'pending',
     IN_PROGRESS: 'in_progress',
     BLOCKED: 'blocked',
-    COMPLETED: 'completed'
+    COMPLETED: 'completed',
+    ARCHIVED: 'archived'
 };
+
+async function applyTaskArchives(tasks) {
+    const ids = tasks.map(task => task.id).filter(id => /^rec[A-Za-z0-9]{10,20}$/.test(id));
+    const archived = new Set();
+    for (let offset = 0; offset < ids.length; offset += 80) {
+        const params = new URLSearchParams(ids.slice(offset, offset + 80).map(id => ['taskId', id]));
+        const response = await fetchWithTimeout(`/api/task-archives?${params}`);
+        if (!response.ok) throw new Error('Unable to load task archives');
+        for (const id of (await response.json()).archived) archived.add(id);
+    }
+    return tasks.map(task => archived.has(task.id) ? { ...task, fields: { ...task.fields, Status: TASK_STATUS.ARCHIVED } } : task);
+}
+
+async function setTaskArchived(taskId, planId, archived) {
+    const headers = publicCatalogAuthHeaders();
+    if (!headers) throw new Error('Sign in to archive or restore tasks.');
+    const response = await fetch('/api/task-archives', { method: 'PUT', headers, body: JSON.stringify({ taskId, planId, archived }) });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'Unable to update task archive');
+}
 
 // Airtable returns tasks in pages, including on the client-side filter fallback.
 async function appendTaskPages(url, data) {
@@ -5473,7 +5493,7 @@ export async function fetchTasks(projectId, { throwOnError = false } = {}) {
             // Tasks land in state after this resolves; re-derive so a plan opened with open
             // tasks shows the right background from the start.
             scheduleAtmosphereRefresh('tasks-loaded');
-            return data.records;
+            return await applyTaskArchives(data.records);
         }
 
         // If server-side filter returned 0 results, try client-side filtering
@@ -5548,7 +5568,7 @@ async function fetchTasksWithClientSideFilter(projectId, fieldsQuery, throwOnErr
         console.log('[TASK PERSISTENCE DEBUG] ================================================');
         log('API', `Fetched ${filteredTasks.length} tasks for project ${projectId} (client-side filter)`);
         scheduleAtmosphereRefresh('tasks-loaded');
-        return filteredTasks;
+        return await applyTaskArchives(filteredTasks);
 
     } catch (error) {
         console.error('[TASK PERSISTENCE DEBUG] Client-side filter error:', error);
@@ -5686,7 +5706,11 @@ export async function updateTask(taskId, taskData) {
     if (taskData.Description !== undefined) {
         fields.Description = taskData.Description;
     }
-    if (taskData.Status !== undefined) {
+    const previousTask = state.tasks.all.get(taskId);
+    const wasArchived = previousTask?.fields?.Status === 'archived';
+    const archiveChange = taskData.Status === 'archived' ? !wasArchived : wasArchived && taskData.Status !== undefined;
+    const nextArchived = taskData.Status === 'archived' || (wasArchived && taskData.Status === undefined);
+    if (taskData.Status !== undefined && taskData.Status !== 'archived') {
         fields.Status = taskData.Status;
     }
     if (taskData.DueDate !== undefined) {
@@ -5729,8 +5753,9 @@ export async function updateTask(taskId, taskData) {
         }
 
         const data = await response.json();
+        if (archiveChange) await setTaskArchived(taskId, data.fields?.ProjectId?.[0], nextArchived);
+        if (nextArchived) data.fields.Status = 'archived';
         log('API', `Updated task: ${data.id}`);
-        const previousTask = state.tasks.all.get(data.id);
         upsertProjectTask(data);
         scheduleAtmosphereRefresh('task-updated');
         const previousStatus = previousTask?.fields?.Status || 'pending';
@@ -5773,11 +5798,13 @@ export function previewTaskMoveAssignments(taskId, sourcePlanId, destinationPlan
 }
 
 export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, assignmentChoice, assignmentPreview) {
+    const wasArchived = state.tasks.all.get(taskId)?.fields?.Status === 'archived';
     const links = state.session.id === sourcePlanId ? state.eventDetails.combined.get('_commentTaskLinks') || {} : {};
     const knownMessageIds = Object.keys(links).filter(messageId => links[messageId] === taskId);
     const { task, movedMessageIds } = await taskMoveRequest('/api/task-move', {
         method: 'POST', body: JSON.stringify({ taskId, sourcePlanId, destinationPlanId, knownMessageIds, assignmentChoice, assignmentPreview })
     });
+    if (wasArchived) task.fields.Status = 'archived';
     rehomeProjectTask(task, sourcePlanId, destinationPlanId);
     if (movedMessageIds?.length && state.session.id === sourcePlanId) {
         window.dispatchEvent(new CustomEvent('task-conversation-moved', { detail: { movedMessageIds } }));
@@ -7393,6 +7420,34 @@ function publicCatalogAuthHeaders() {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
     };
+}
+
+export async function getSharedItemMaturity(itemId) {
+    const response = await fetch(`/api/item-maturity?${new URLSearchParams({ itemId })}`, {
+        headers: publicCatalogAuthHeaders() || {}
+    });
+    if (!response.ok) throw new Error('Shared maturity is unavailable. Reopen Edit Item to retry.');
+    return (await response.json()).maturity;
+}
+
+export async function getSharedItemMaturities(itemIds) {
+    const params = new URLSearchParams(itemIds.map(itemId => ['itemIds', itemId]));
+    const response = await fetch(`/api/item-maturity?${params}`, { headers: publicCatalogAuthHeaders() || {} });
+    if (!response.ok) throw new Error('Shared maturity is unavailable.');
+    return (await response.json()).maturities;
+}
+
+export async function saveSharedItemMaturity(itemId, maturity, planId) {
+    const headers = publicCatalogAuthHeaders();
+    if (!headers) throw new Error('Sign in to change shared maturity.');
+    const response = await fetch(`/api/item-maturity?${new URLSearchParams({ itemId })}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ maturity, planId })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Shared maturity could not be saved. Please try again.');
+    return result.maturity;
 }
 
 export async function getSimilarOfferingIds(storeId, itemId) {

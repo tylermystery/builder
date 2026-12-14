@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] card.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { collabSupHTML } from './collab/collabControl.js';
+import { applyItemDraftPaper } from './itemDraftPaper.js';
 import { state } from '../state.js';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
@@ -449,6 +450,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             </div>
         `;
 
+        applyItemDraftPaper(groupingCard.querySelector('.event-card-content'), record);
         return groupingCard;
     }
 
@@ -519,6 +521,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         `;
 
         wireSentimentChip(eventCard, record);
+        applyItemDraftPaper(eventCard.querySelector('.event-card-content'), record);
 
         return eventCard;
     }
@@ -752,6 +755,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             });
         });
 
+        applyItemDraftPaper(packageCard.querySelector('.event-card-content'), record);
         return packageCard;
     }
 
@@ -848,6 +852,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     // in ui.js renderRecords() for better performance (avoids per-card listeners)
 
     wireSentimentChip(eventCard, record);
+    applyItemDraftPaper(eventCard.querySelector('.event-card-content'), record);
 
     return eventCard;
 }

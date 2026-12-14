@@ -111,15 +111,45 @@ test('empty results finish loading, failed reads remain retryable, and refreshin
 function apiHarness(fetchWithTimeout) {
     const h = harness();
     Object.assign(h.context, { fetchWithTimeout, fetch: fetchWithTimeout, BASE_ID: 'test-base', TASKS_TABLE_NAME: 'Tasks',
-        PERSONAL_ACCESS_TOKEN: '', TASK_STATUS: { PENDING: 'pending' }, log() {}, scheduleAtmosphereRefresh() {},
+        PERSONAL_ACCESS_TOKEN: '', URLSearchParams, log() {}, scheduleAtmosphereRefresh() {},
         console: { log() {}, warn() {}, error() {} }, performance });
     const source = fs.readFileSync('api.js', 'utf8');
-    const start = source.indexOf('async function appendTaskPages(');
+    const start = source.indexOf('export const TASK_STATUS =');
     const end = source.indexOf('export async function updateTaskOrder(', start);
     vm.runInContext(source.slice(start, end).replace(/^export /gm, ''), h.context);
     return h;
 }
 const response = data => ({ ok: true, status: 200, json: async () => data });
+
+test('task status saves archive separately and reloads it without altering the base status', async () => {
+    const taskId = 'recTask1111111111';
+    const planId = 'recPlan1111111111';
+    let archived = false;
+    let fields = { Status: 'blocked', ProjectId: [planId], Name: 'Keep me' };
+    const { run, context } = apiHarness(async (url, options = {}) => {
+        if (url.startsWith('/api/task-archives?')) return response({ archived: archived ? [taskId] : [] });
+        if (url === '/api/task-archives') {
+            const payload = JSON.parse(options.body);
+            assert.equal(payload.taskId, taskId);
+            assert.equal(payload.planId, planId);
+            archived = payload.archived;
+            return response({ archived });
+        }
+        if (options.method === 'PATCH') {
+            const patch = JSON.parse(options.body).fields;
+            assert.notEqual(patch.Status, 'archived');
+            fields = { ...fields, ...patch };
+            return response({ id: taskId, fields: { ...fields } });
+        }
+        return response({ records: [{ id: taskId, fields: { ...fields } }] });
+    });
+    Object.assign(context, { taskId, planId, publicCatalogAuthHeaders: () => ({}) });
+    assert.equal((await run("updateTask(taskId, { Status: 'archived' })")).fields.Status, 'archived');
+    assert.equal(fields.Status, 'blocked');
+    assert.equal((await run('fetchTasks(planId, { throwOnError: true })'))[0].fields.Status, 'archived');
+    assert.equal((await run("updateTask(taskId, { Status: 'pending' })")).fields.Status, 'pending');
+    assert.equal(archived, false);
+});
 
 test('task loading follows every server-filtered result page', async () => {
     const requests = [];
