@@ -71,10 +71,13 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
                 isOwner: payload.ownerData.isOwner,
                 ownerDashboardId: payload.ownerData.ownerDashboardId,
                 ownedStoreId: payload.ownerData.ownedStoreId,
-                likedItemIds: new Set(initialLikedItemIdsFromPayload)
+                likedItemIds: new Set(initialLikedItemIdsFromPayload),
+                manualFavoriteRecords: new Map()
             }
         }
     });
+
+    await api.loadManualFavorites();
 
     // Sync temporary likes from localStorage
     const currentLikedItemIds = state.session.user.likedItemIds;
@@ -645,7 +648,8 @@ export function handleSignOut() {
                 rsvps: new Set(),
                 isOwner: false,
                 ownerDashboardId: null,
-                likedItemIds: new Set() // Clear liked items
+                likedItemIds: new Set(),
+                manualFavoriteRecords: new Map()
             }
         }
     });

@@ -2,7 +2,7 @@
 // WTF Plans Panel - Master view for all user's plans, RSVPs, favorites, and projects
 // Similar UX to chat lists with sorting by most recent
 
-import { state, setState } from '../state.js';
+import { state, setState, getFavoriteRecords } from '../state.js';
 import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { getTempLikes, updateUrl, getShopUrlParam } from '../utils.js';
@@ -795,7 +795,7 @@ async function loadWtfPlansData() {
         } else {
             likedIds = getTempLikes();
         }
-        wtfPlansData.favorites = state.records.all.filter(record => likedIds.has(record.id));
+        wtfPlansData.favorites = getFavoriteRecords(likedIds);
 
         isLoading = false;
         loadCreatorNames();
@@ -856,6 +856,13 @@ function isPlanShared(plan, currentUserId) {
  */
 export async function refreshWtfPlansData() {
     await loadWtfPlansData();
+}
+
+export function refreshWtfFavorites() {
+    if (!isWtfPlansPanelOpen() || isLoading) return;
+    const likedIds = state.session.user.isAuthenticated ? state.session.user.likedItemIds : getTempLikes();
+    wtfPlansData.favorites = getFavoriteRecords(likedIds);
+    renderWtfPlansList();
 }
 
 /**

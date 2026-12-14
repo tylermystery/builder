@@ -4337,6 +4337,23 @@ export async function toggleUserLike(itemId) {
     }
 
     log('API', `Toggling like for item ${itemId} via update-user-prefs`);
+    const user = state.session.user;
+    const isManual = /^manual-[\w-]{1,140}$/.test(itemId);
+    const liked = !user.likedItemIds.has(itemId);
+    const fields = isManual && liked ? getRecordById(itemId)?.fields : null;
+    const record = fields ? {
+        id: itemId,
+        fields: {
+            Name: fields.Name,
+            Description: fields.Description,
+            Price: fields.Price,
+            'Pricing Type': fields['Pricing Type'],
+            Stores: fields.Stores
+        }
+    } : undefined;
+    const payload = isManual
+        ? { action: 'manual-favorites', itemId, liked, record }
+        : { action: 'toggle-like', itemId };
 
     try {
         // Call the KNOWN-WORKING endpoint
@@ -4346,11 +4363,7 @@ export async function toggleUserLike(itemId) {
                 'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json'
             },
-            // Send the 'action' and 'itemId'
-            body: JSON.stringify({ 
-                action: 'toggle-like',
-                itemId: itemId 
-            }) 
+            body: JSON.stringify(payload)
         });
 
         if (!response.ok) {
@@ -4367,6 +4380,12 @@ export async function toggleUserLike(itemId) {
         }
 
         const result = await response.json();
+        if (isManual && result.success && localStorage.getItem('jwt') === token) {
+            const currentUser = state.session.user;
+            currentUser.manualFavoriteRecords ||= new Map();
+            if (result.liked) currentUser.manualFavoriteRecords.set(itemId, result.record);
+            else currentUser.manualFavoriteRecords.delete(itemId);
+        }
         log('API', `Successfully toggled like for item ${itemId}. New status: ${result.liked ? 'Liked' : 'Unliked'}`);
         return result; // Should return { success: true, liked: boolean }
 
@@ -4374,6 +4393,26 @@ export async function toggleUserLike(itemId) {
         console.error("Error toggling like:", error);
         log('API', `Failed to toggle like: ${error.message}`);
         throw error; // Re-throw the error to be caught by the caller
+    }
+}
+
+export async function loadManualFavorites() {
+    const token = localStorage.getItem('jwt');
+    if (!state.session.user.isAuthenticated || !token) return;
+
+    try {
+        const response = await fetch('/api/update-user-prefs?action=manual-favorites', {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const { records } = await response.json();
+        if (localStorage.getItem('jwt') !== token || !state.session.user.isAuthenticated) return;
+        const user = state.session.user;
+        for (const id of user.manualFavoriteRecords?.keys() || []) user.likedItemIds.delete(id);
+        user.manualFavoriteRecords = new Map(records.map(record => [record.id, record]));
+        for (const id of user.manualFavoriteRecords.keys()) user.likedItemIds.add(id);
+    } catch (error) {
+        log('API', `Could not load manual favorites: ${error.message}`);
     }
 }
 
