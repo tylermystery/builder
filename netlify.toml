@@ -21,6 +21,9 @@
 [functions."task-move"]
   node_bundler = "esbuild"
 
+[functions."task-archives"]
+  node_bundler = "esbuild"
+
 # Invite-token functions share a CommonJS helper with send-invite.
 [functions."validate-invite-token"]
   node_bundler = "esbuild"

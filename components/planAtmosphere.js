@@ -68,11 +68,14 @@ function countPlanTasks() {
         tasks = Array.from(state.tasks.all.values());
     }
 
+    let total = 0;
     let done = 0;
     for (const task of tasks) {
+        if (task?.fields?.Status === 'archived') continue;
+        total++;
         if ((task?.fields?.Status || '') === TASK_STATUS_COMPLETED) done++;
     }
-    return { total: tasks.length, done };
+    return { total, done };
 }
 
 // --- Conversation threads ----------------------------------------------------------------

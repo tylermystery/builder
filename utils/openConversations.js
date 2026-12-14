@@ -130,7 +130,7 @@ export function getPlanConversationStatuses() {
 
     const tasks = projectTasks();
     const { roots, itemIdsByTask } = getTaskThreadRoots(tasks);
-    const entries = tasks.map(task => ({
+    const entries = tasks.filter(task => task.fields?.Status !== 'archived').map(task => ({
         type: 'tasks',
         done: task.fields?.Status === 'completed',
         itemIds: task.fields?.LinkedItem?.length ? task.fields.LinkedItem : itemIdsByTask.get(task.id) || []
@@ -182,7 +182,7 @@ export function getOpenConversationCounts() {
     }
 
     for (const task of tasks) {
-        if ((task.fields?.Status || 'pending') === 'completed') continue;
+        if (['completed', 'archived'].includes(task.fields?.Status)) continue;
         plan.tasks++;
         for (const itemId of new Set(task.fields?.LinkedItem || [])) bucket(byItem, itemId).tasks++;
     }
@@ -317,7 +317,7 @@ export function getOpenCountsForItems(itemIds = []) {
         if (c) { counts.chats += c.chats; counts.comments += c.comments; }
     }
     for (const task of projectTasks()) {
-        if ((task.fields?.Status || 'pending') === 'completed') continue;
+        if (['completed', 'archived'].includes(task.fields?.Status)) continue;
         if ((task.fields?.LinkedItem || []).some(id => ids.has(id))) counts.tasks++;
     }
     counts.total = counts.chats + counts.tasks;

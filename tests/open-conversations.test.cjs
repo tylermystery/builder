@@ -102,6 +102,10 @@ test('completion uses saved task and thread statuses, counting converted threads
     assert.equal(updated[0].done, true);
     assert.deepEqual([...updated[0].itemIds], ['new-venue']);
     assert.equal(updated[1].done, false);
+    state.tasks.all.set('t1', { ...task, fields: { ...task.fields, Status: 'archived' } });
+    assert.equal(run('getOpenConversationCounts().plan.tasks'), 0);
+    assert.equal(run('getOpenConversationCounts().plan.chats'), 1);
+    assert.equal(run('getPlanConversationStatuses().entries.length'), 1);
     state.session.id = 'plan-b';
     assert.equal(run('getPlanConversationStatuses().ready'), false);
 });
