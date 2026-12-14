@@ -162,6 +162,13 @@ export function initializeUnifiedChatPanel() {
         historyCache.fetchedAt = 0;
         if (panelOpen && currentFilter === 'history') loadPlanHistory(true);
     });
+    for (const eventName of ['userLoggedOut', 'userLoggedIn']) {
+        document.addEventListener(eventName, () => {
+            historyRequest = null;
+            historyCache = { sessionId: null, entries: null, fetchedAt: 0 };
+            if (panelOpen && currentFilter === 'history') renderContent();
+        });
+    }
     document.getElementById('ucp-attach-clear')?.addEventListener('click', () => setUCPItemScope(null));
     window.addEventListener('open-conversations-updated', updateTabCounts);
     document.addEventListener('click', (event) => {
@@ -1421,25 +1428,41 @@ const HISTORY_TTL_MS = 30 * 1000;
 let historyCache = { sessionId: null, entries: null, fetchedAt: 0, error: false };
 let historyRequest = null;
 
-function loadPlanHistory(force = false) {
+function loadPlanHistory(force = false, more = false) {
     const sessionId = state.session?.id;
     if (!sessionId) return Promise.resolve();
-    const fresh = historyCache.sessionId === sessionId && Date.now() - historyCache.fetchedAt < HISTORY_TTL_MS;
-    if (!force && fresh) return Promise.resolve();
-    if (historyRequest) return historyRequest;
-    historyRequest = fetch(`/api/plan-history?sessionId=${encodeURIComponent(sessionId)}&limit=150`)
+    const token = localStorage.getItem('jwt');
+    if (!token) return Promise.resolve();
+    const sameHistory = historyCache.sessionId === sessionId && historyCache.token === token;
+    if (!sameHistory) historyCache = { sessionId, token, entries: null, fetchedAt: 0 };
+    const fresh = Date.now() - historyCache.fetchedAt < HISTORY_TTL_MS;
+    if (!force && !more && fresh) return Promise.resolve();
+    if (historyRequest?.sessionId === sessionId && historyRequest.token === token) return historyRequest.promise;
+    const params = new URLSearchParams({ sessionId });
+    if (more && historyCache.nextCursor) params.set('cursor', historyCache.nextCursor);
+    const active = { sessionId, token };
+    const isActive = () => historyRequest === active && state.session?.id === sessionId && localStorage.getItem('jwt') === token;
+    active.promise = fetch(`/api/plan-history?${params}`, { headers: { Authorization: `Bearer ${token}` } })
         .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
         .then(data => {
-            historyCache = { sessionId, entries: Array.isArray(data.entries) ? data.entries : [], fetchedAt: Date.now(), error: false };
+            if (!isActive()) return;
+            const entries = Array.isArray(data.entries) ? data.entries : [];
+            historyCache = { sessionId, token, entries: more ? [...(historyCache.entries || []), ...entries] : entries,
+                fetchedAt: Date.now(), coverage: data.coverage, nextCursor: data.nextCursor };
         })
-        .catch(() => {
-            historyCache = { sessionId, entries: historyCache.sessionId === sessionId ? historyCache.entries : null, fetchedAt: Date.now(), error: true };
+        .catch(error => {
+            if (!isActive()) return;
+            const denied = ['401', '403'].includes(error.message);
+            historyCache = { sessionId, token, entries: denied ? null : historyCache.entries,
+                fetchedAt: Date.now(), error: true, denied };
         })
         .finally(() => {
+            if (historyRequest !== active) return;
             historyRequest = null;
             if (panelOpen && currentFilter === 'history' && state.session?.id === sessionId) renderContent();
         });
-    return historyRequest;
+    historyRequest = active;
+    return active.promise;
 }
 
 
@@ -1453,11 +1476,17 @@ function renderHistoryTab(container) {
         showEmptyState('No active plan');
         return;
     }
-    const cached = historyCache.sessionId === sessionId ? historyCache.entries : null;
+    const token = localStorage.getItem('jwt');
+    if (!token) {
+        historyCache = { sessionId: null, entries: null, fetchedAt: 0 };
+        container.innerHTML = '<div class="ucp-empty">Sign in to see plan history.</div>';
+        return;
+    }
+    const cached = historyCache.sessionId === sessionId && historyCache.token === token ? historyCache.entries : null;
     loadPlanHistory();
     if (!cached) {
         container.innerHTML = historyCache.error && historyCache.sessionId === sessionId
-            ? '<div class="ucp-empty">Unable to load plan history.</div>'
+            ? `<div class="ucp-empty">${historyCache.denied ? 'Plan history is only available to authorized collaborators.' : 'Unable to load plan history.'}</div>`
             : '<div class="ucp-loading">Loading plan history...</div>';
         return;
     }
@@ -1473,16 +1502,23 @@ function renderHistoryTab(container) {
     const intro = document.createElement('div');
     intro.className = 'ucp-history-intro';
     intro.textContent = selectedItemId
-        ? 'Changes to this item by signed-in collaborators, newest first.'
-        : 'Changes to this plan by signed-in collaborators, newest first.';
+        ? 'Recorded changes to this item, newest first.'
+        : 'Recorded changes to this plan, newest first.';
     container.appendChild(intro);
+
+    const coverage = document.createElement('div');
+    coverage.className = 'ucp-history-intro';
+    coverage.textContent = historyCache.coverage === 'unverified'
+        ? 'One or more saves could not be verified. This history may have gaps.'
+        : historyCache.coverage === 'legacy' ? 'Older summaries are incomplete and cannot rebuild the plan.'
+            : 'Replay covers recorded changes from the starting snapshot. Some activity may not be included.';
+    container.appendChild(coverage);
 
     if (entries.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
-        empty.innerHTML = `<span class="ucp-empty-icon">🕘</span><div>${selectedItemId ? 'No recorded changes for this item yet.' : 'No recorded changes yet. Edits by signed-in collaborators show up here.'}</div>`;
+        empty.innerHTML = `<span class="ucp-empty-icon">🕘</span><div>${selectedItemId ? 'No changes for this item on the loaded pages.' : 'No recorded changes yet.'}</div>`;
         container.appendChild(empty);
-        return;
     }
 
     let lastDateLabel = '';
@@ -1507,9 +1543,37 @@ function renderHistoryTab(container) {
             <ul class="ucp-history-changes">
                 ${entry.changes.map(change => `<li class="ucp-history-change ucp-history-${escapeHtml(change.type || 'item')}">${escapeHtml(change.text)}</li>`).join('')}
             </ul>
+            ${entry.kind === 'legacy' ? '<div class="ucp-history-merged">Legacy summary · not replayable</div>' : ''}
             ${entry.merged ? '<div class="ucp-history-merged" title="Saved on top of newer changes from another device">Merged with other recent changes</div>' : ''}
         `;
+        for (const revision of entry.revisions || []) {
+            if (!revision.previousText || (selectedItemId && revision.itemId !== selectedItemId)) continue;
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = 'Previous message text';
+            const text = document.createElement('div');
+            text.textContent = revision.previousText;
+            text.style.whiteSpace = 'pre-wrap';
+            details.append(summary, text);
+            el.appendChild(details);
+        }
+        for (const message of entry.liveMessages || []) {
+            const text = document.createElement('div');
+            text.textContent = message;
+            el.appendChild(text);
+        }
         container.appendChild(el);
+    }
+    if (historyCache.nextCursor) {
+        const loadMore = document.createElement('button');
+        loadMore.type = 'button';
+        loadMore.className = 'ucp-action-btn';
+        loadMore.textContent = 'Load older history';
+        loadMore.addEventListener('click', () => {
+            loadMore.disabled = true;
+            loadPlanHistory(false, true);
+        });
+        container.appendChild(loadMore);
     }
 }
 

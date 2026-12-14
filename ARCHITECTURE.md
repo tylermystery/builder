@@ -42,6 +42,12 @@ The application is built on a modular architecture to ensure maintainability and
 - **utils/imageResizer.js:** Client-side image resizing.
 - **utils/calendarExport.js:** Calendar export (iCal) functionality.
 
+## Plan History
+
+The History tab reads server-generated changes. New plans begin with their creation event; existing plans get a starting snapshot before their first journaled write. Older summaries remain visible but are not replay inputs. The timeline requires current plan access and either an existing collaborator relationship at the snapshot or an explicit role. Merely joining through a shared plan link does not grant access to prior private history.
+
+An authorized `GET /api/plan-history?sessionId=<id>&view=replay` returns structured events in ascending sequence order. Page using `nextCursor` until it is empty; apply each record's `after` image by table and ID, or remove the record when `after` is null. Replay reconstructs recorded data without resending messages or invites. An `unverified` coverage value means Airtable's outcome could not be established. The journal does not cover direct Airtable edits, public catalog activity, payment webhooks, or all older integrations. Treat it as history for covered changes rather than a full backup.
+
 ## Vitality System (`vitality/`)
 - **vitalityEngine.js:** Universal Vitality system core logic — four-realm scoring (cosmological, planetary, collective, internal) with synergy detection.
 - **vitalityUI.js:** Vitality UI components for rendering scores and flow lines.

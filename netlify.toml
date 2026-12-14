@@ -15,6 +15,9 @@
 [functions."plan-email-invites"]
   node_bundler = "esbuild"
 
+[functions."viewer-chat"]
+  node_bundler = "esbuild"
+
 [functions."task-collaborators"]
   node_bundler = "esbuild"
 

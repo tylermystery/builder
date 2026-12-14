@@ -1,6 +1,10 @@
-const { randomUUID } = require('node:crypto');
-const jwt = require('jsonwebtoken');
-const { getDatabase } = require('@netlify/database');
+import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+
+async function openPool() {
+    const { getDatabase } = await import('@netlify/database');
+    return getDatabase().pool;
+}
 
 const isRecordId = value => typeof value === 'string' && /^rec[A-Za-z0-9]{10,20}$/.test(value);
 const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -38,7 +42,8 @@ async function canReadTeamInvites(pool, sessionId, team, actor) {
     return result.rows.length > 0;
 }
 
-async function recordSentInvite(actor, { sessionId, session, email, role, expiresAt }, pool = getDatabase().pool) {
+async function recordSentInvite(actor, { sessionId, session, email, role, expiresAt }, pool) {
+    pool ??= await openPool();
     const team = getPlanTeam(session);
     if (actor && team.creatorId === actor.id && team.members.includes(actor.id)) {
         await pool.query(`INSERT INTO plan_email_invite_owners (session_id, user_id)
@@ -63,7 +68,8 @@ async function loadPlanTeam(sessionId) {
     return getPlanTeam(await response.json());
 }
 
-async function readInviteRoster(sessionId, actor, { pool = getDatabase().pool, loadTeam = loadPlanTeam, includeJoinedEmail = false } = {}) {
+async function readInviteRoster(sessionId, actor, { pool, loadTeam = loadPlanTeam, includeJoinedEmail = false } = {}) {
+    pool ??= await openPool();
     const existing = await pool.query('SELECT 1 FROM plan_email_invites WHERE session_id = $1 LIMIT 1', [sessionId]);
     if (!existing.rows.length) return [];
     const team = await loadTeam(sessionId);
@@ -89,4 +95,4 @@ async function readInviteRoster(sessionId, actor, { pool = getDatabase().pool, l
     }));
 }
 
-module.exports = { getActor, isRecordId, getPlanTeam, recordSentInvite, readInviteRoster };
+export default { getActor, isRecordId, getPlanTeam, recordSentInvite, readInviteRoster };

@@ -13,6 +13,8 @@
  *   wtfun_airtable_status  - Last known Airtable health status
  */
 
+import { planWriteFetch } from './planWriteFetch.js';
+
 const CACHE_KEYS = {
     ITEMS: 'wtfun_cache_items',
     STORES: 'wtfun_cache_stores',
@@ -251,14 +253,24 @@ export async function flushWriteQueue() {
 
     console.log(`[AirtableCache] Flushing ${queue.length} queued write operations...`);
     const remaining = [];
+    const currentActor = () => {
+        try {
+            const payload = localStorage.getItem('jwt')?.split('.')[1];
+            return payload ? JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))).userId || null : null;
+        } catch { return null; }
+    };
 
     for (const op of queue) {
+        if (Object.hasOwn(op, 'actorId') && op.actorId !== currentActor()) {
+            remaining.push(op);
+            continue;
+        }
         try {
-            const response = await fetch(op.url, {
+            const response = await planWriteFetch(op.url, {
                 method: op.method,
                 headers: op.headers,
                 body: op.body
-            });
+            }, op.operationId);
 
             if (response.ok) {
                 console.log(`[AirtableCache] ✅ Flushed queued ${op.type} (queued ${_timeSince(op.timestamp)} ago)`);

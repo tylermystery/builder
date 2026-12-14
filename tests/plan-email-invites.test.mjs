@@ -1,6 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { getPlanTeam, recordSentInvite, readInviteRoster } = require('../netlify/functions/utils/plan-email-invites');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import roster from '../netlify/functions/utils/plan-email-invites.mjs';
+
+const { getPlanTeam, recordSentInvite, readInviteRoster } = roster;
 
 const sessionId = 'recTestPlan000000';
 const owner = { id: 'recTestOwner00000', email: 'owner@example.test' };
