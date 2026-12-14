@@ -2,6 +2,7 @@
 
 import { state, getRecordById, getFavoriteRecords } from './state.js';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
+import { getLinkedStoreCategoryRecords, getStoreCatalogRecords } from './utils/storeTaxonomy.mjs';
 import * as ui from './ui.js';
 import * as api from './api.js';
 import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from './utils.js';
@@ -423,9 +424,7 @@ export async function applyFiltersAndSort(imageCache) {
 
     const goalBucket = buildGoalBucket(sortBy);
 
-    let baseRecordsToFilter = state.records.all.filter(record =>
-        !record.planSourceId && record.fields.Stores && record.fields.Stores.includes(state.ui.activeShopId)
-    );
+    let baseRecordsToFilter = getStoreCatalogRecords(state.ui.activeShopId, state.records.all);
 
     let recordsToDisplay;
 
@@ -594,23 +593,11 @@ export async function applyFiltersAndSort(imageCache) {
     } else {
          // Standard filtering path
          const activeShop = state.stores.all.find(s => s.id === state.ui.activeShopId);
-         const hasStoreCategories = activeShop && activeShop.fields && activeShop.fields.Items && activeShop.fields.Items.length > 0;
 
          // If on landing page (no category selected), include Grouping records for carousel display
          if (selectedCategory === 'all') {
-             let storeCategoryRecords = [];
-
-             if (hasStoreCategories) {
-                 const storeItemIds = Array.isArray(activeShop.fields.Items)
-                     ? activeShop.fields.Items
-                     : activeShop.fields.Items.split(',').map(id => id.trim());
-
-                 // Get the actual category (Grouping) records that the store defines
-                 storeCategoryRecords = storeItemIds
-                     .filter(id => id.startsWith('rec'))
-                     .map(id => state.records.all.find(r => r.id === id))
-                     .filter(r => r && r.fields['Item Type'] === 'Grouping');
-             }
+             let storeCategoryRecords = getLinkedStoreCategoryRecords(activeShop, state.records.all)
+                 .filter(record => record.fields?.['Item Type'] === 'Grouping');
 
              // Also include any Grouping-type records from the base store items
              // that aren't already in storeCategoryRecords

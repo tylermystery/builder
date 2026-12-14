@@ -3,6 +3,7 @@ console.log('[MODULE DEBUG] events.js module starting to load...', performance.n
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
+import { getLinkedStoreCategoryRecords } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
@@ -1913,23 +1914,16 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
     const categoryFiltersRoot = document.getElementById('category-filters');
     if (categoryFiltersRoot) {
         const activeShop = state.stores.all.find(s => s.id === state.ui.activeShopId);
-        const hasStoreCategories = activeShop && activeShop.fields && activeShop.fields.Items && activeShop.fields.Items.length > 0;
+        const categoryRecords = getLinkedStoreCategoryRecords(activeShop, state.records.all);
 
         // NO "All" button - user wants category-organized carousels on landing
         // If store has categories, they will be shown as carousels in renderRecords
         // Clicking a category filters to just that category's items
 
-        if (hasStoreCategories) {
-            const itemRecordIds = Array.isArray(activeShop.fields.Items)
-                ? activeShop.fields.Items
-                : activeShop.fields.Items.split(',').map(id => id.trim());
-
+        if (categoryRecords.length) {
             // First category button should be active by default for landing page
             let isFirst = true;
-            itemRecordIds.forEach(recordId => {
-                if (!recordId.startsWith('rec')) return;
-
-                const categoryRecord = state.records.all.find(r => r.id === recordId);
+            categoryRecords.forEach(categoryRecord => {
                 if (categoryRecord && categoryRecord.fields && categoryRecord.fields.Name) {
                     const categoryName = categoryRecord.fields.Name;
                     const categoryBtn = document.createElement('button');

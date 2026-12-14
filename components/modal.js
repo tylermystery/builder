@@ -3,6 +3,7 @@ console.log('[MODULE DEBUG] modal.js module starting to load...', performance.no
 
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
 import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
+import { getItemTaxonomySelection, getStoreTaxonomy, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
@@ -3823,11 +3824,20 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
     const categorizeEditContainer = document.createElement('div');
     categorizeEditContainer.className = 'item-edit-container item-edit-categorize-container';
 
-    // Track selected categories and tags
-    const selectedCategories = new Set(record._categorization?.baseCategories || []);
-    const selectedTags = new Set(record._categorization?.tags || []);
+    const activeStoreId = state.ui.activeShopId || state.session.storeId;
+    const activeStore = state.stores.all.find(store => store.id === activeStoreId);
+    const storeTaxonomy = getStoreTaxonomy(activeStore, state.records.all);
+    const hasStoreTaxonomy = storeTaxonomy.categories.length > 0 || storeTaxonomy.tags.length > 0;
+    const categoryNames = storeTaxonomy.categories.length ? storeTaxonomy.categories : BASE_CATEGORIES.map(category => category.id);
+    const tagGroups = hasStoreTaxonomy ? [{ label: 'Store tags', tags: storeTaxonomy.tags }] : TAG_GROUPS;
+    const tagNames = tagGroups.flatMap(group => group.tags);
+    const { selectedCategories, selectedTags } = getItemTaxonomySelection(record, categoryNames, tagNames);
     const originalCategories = new Set(selectedCategories);
     const originalTags = new Set(selectedTags);
+    const categoryDefinitions = new Map([...new Set([...categoryNames, ...selectedCategories])].map(label => [
+        label,
+        BASE_CATEGORIES.find(category => category.id === label) || { id: label, label, color: '#1565c0', bg: '#e3f2fd' }
+    ]));
 
     categorizeEditContainer.innerHTML = `<label class="item-edit-label">Categories & Tags</label>`;
 
@@ -3842,13 +3852,13 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
     const catChipsRow = document.createElement('div');
     catChipsRow.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px;';
 
-    BASE_CATEGORIES.forEach(catDef => {
+    categoryDefinitions.forEach(catDef => {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'cat-editor-chip';
         chip.dataset.catId = catDef.id;
         applyCategoryChipStyle(chip, catDef, selectedCategories.has(catDef.id));
-        chip.innerHTML = `<span>${catDef.icon}</span> ${catDef.label}`;
+        chip.textContent = catDef.icon ? `${catDef.icon} ${catDef.label}` : catDef.label;
         chip.addEventListener('click', (evt) => {
             evt.preventDefault();
             evt.stopPropagation();
@@ -3881,7 +3891,30 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
     const tagPickerContainer = document.createElement('div');
     tagPickerContainer.style.cssText = 'display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; padding-right: 4px;';
 
-    TAG_GROUPS.forEach(group => {
+    const tagChips = new Map();
+    function addTagChip(tag, row) {
+        const key = taxonomyKey(tag);
+        const existingChip = tagChips.get(key);
+        if (existingChip) return existingChip;
+        const tagChip = document.createElement('button');
+        tagChip.type = 'button';
+        tagChip.className = 'tag-editor-chip';
+        tagChip.dataset.tag = tag;
+        applyTagChipStyle(tagChip, selectedTags.has(tag));
+        tagChip.textContent = tag;
+        tagChip.addEventListener('click', (evt) => {
+            evt.preventDefault();
+            evt.stopPropagation();
+            if (selectedTags.has(tag)) selectedTags.delete(tag);
+            else selectedTags.add(tag);
+            applyTagChipStyle(tagChip, selectedTags.has(tag));
+        });
+        row.appendChild(tagChip);
+        tagChips.set(key, tagChip);
+        return tagChip;
+    }
+
+    tagGroups.filter(group => group.tags.length).forEach(group => {
         const groupDiv = document.createElement('div');
         const groupLabel = document.createElement('div');
         groupLabel.style.cssText = 'font-size: 0.7em; color: #999; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
@@ -3891,29 +3924,16 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
         const tagsRow = document.createElement('div');
         tagsRow.style.cssText = 'display: flex; flex-wrap: wrap; gap: 4px;';
 
-        group.tags.forEach(tag => {
-            const tagChip = document.createElement('button');
-            tagChip.type = 'button';
-            tagChip.className = 'tag-editor-chip';
-            tagChip.dataset.tag = tag;
-            applyTagChipStyle(tagChip, selectedTags.has(tag));
-            tagChip.textContent = tag;
-            tagChip.addEventListener('click', (evt) => {
-                evt.preventDefault();
-                evt.stopPropagation();
-                if (selectedTags.has(tag)) {
-                    selectedTags.delete(tag);
-                } else {
-                    selectedTags.add(tag);
-                }
-                applyTagChipStyle(tagChip, selectedTags.has(tag));
-            });
-            tagsRow.appendChild(tagChip);
-        });
+        group.tags.forEach(tag => addTagChip(tag, tagsRow));
 
         groupDiv.appendChild(tagsRow);
         tagPickerContainer.appendChild(groupDiv);
     });
+
+    const customTagsRow = document.createElement('div');
+    customTagsRow.style.cssText = 'display: flex; flex-wrap: wrap; gap: 4px;';
+    selectedTags.forEach(tag => addTagChip(tag, customTagsRow));
+    tagPickerContainer.appendChild(customTagsRow);
 
     // Custom tag input row
     const customTagRow = document.createElement('div');
@@ -3930,25 +3950,10 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
 
     function addCustomTagInEditMode() {
         const val = customTagInput.value.trim();
-        if (val && val.length <= 30 && !selectedTags.has(val)) {
-            selectedTags.add(val);
-            const customChip = document.createElement('button');
-            customChip.type = 'button';
-            customChip.className = 'tag-editor-chip';
-            customChip.dataset.tag = val;
-            applyTagChipStyle(customChip, true);
-            customChip.textContent = val;
-            customChip.addEventListener('click', (evt) => {
-                evt.preventDefault();
-                evt.stopPropagation();
-                if (selectedTags.has(val)) {
-                    selectedTags.delete(val);
-                } else {
-                    selectedTags.add(val);
-                }
-                applyTagChipStyle(customChip, selectedTags.has(val));
-            });
-            customTagRow.before(customChip);
+        if (val && val.length <= 30) {
+            const chip = addTagChip(val, customTagsRow);
+            selectedTags.add(chip.dataset.tag);
+            applyTagChipStyle(chip, true);
             customTagInput.value = '';
         }
     }
@@ -4004,14 +4009,19 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
 
             const result = await api.categorizeItem(itemRecord);
             if (result.success && result.categorization) {
-                selectedCategories.clear();
-                (result.categorization.baseCategories || []).forEach(c => selectedCategories.add(c));
-                selectedTags.clear();
-                (result.categorization.tags || []).forEach(t => selectedTags.add(t));
+                const suggested = getItemTaxonomySelection({ _categorization: result.categorization }, categoryNames, tagNames);
+                const suggestedCategories = [...suggested.selectedCategories].filter(category => categoryNames.includes(category));
+                const suggestedTags = [...suggested.selectedTags].filter(tag => !hasStoreTaxonomy || storeTaxonomy.tags.includes(tag));
+                if (!hasStoreTaxonomy) {
+                    if (suggestedCategories.length) selectedCategories.clear();
+                    selectedTags.clear();
+                }
+                suggestedCategories.forEach(category => selectedCategories.add(category));
+                suggestedTags.forEach(tag => selectedTags.add(addTagChip(tag, customTagsRow).dataset.tag));
 
                 // Re-apply styles to category chips
                 catChipsRow.querySelectorAll('.cat-editor-chip').forEach(chip => {
-                    const catDef = BASE_CATEGORIES.find(c => c.id === chip.dataset.catId);
+                    const catDef = categoryDefinitions.get(chip.dataset.catId);
                     if (catDef) applyCategoryChipStyle(chip, catDef, selectedCategories.has(catDef.id));
                 });
                 // Re-apply styles to tag chips
@@ -4020,7 +4030,9 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
                 });
 
                 if (typeof ui !== 'undefined' && ui.showToast) {
-                    ui.showToast('AI suggestions applied! Adjust as needed.');
+                    ui.showToast(suggestedCategories.length || suggestedTags.length
+                        ? 'AI suggestions applied! Adjust as needed.'
+                        : 'AI suggestions did not match the store’s categories or tags.');
                 }
             }
         } catch (err) {
@@ -4035,10 +4047,6 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
     });
     aiSuggestRow.appendChild(aiSuggestBtn);
     categorizeEditContainer.appendChild(aiSuggestRow);
-
-    // Store selected sets on the container for the save handler to access
-    categorizeEditContainer._selectedCategories = selectedCategories;
-    categorizeEditContainer._selectedTags = selectedTags;
 
     // Insert categorize section after photos container
     if (photosContainer && photosContainer.parentNode) {
@@ -4109,12 +4117,13 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
         saveBtn.textContent = 'Saving...';
 
         let sharedMaturitySaved = false;
+        const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
+        const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
-            const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
             const maturityOnly = newName === originalName.trim() && newDesc === originalDescription.trim() &&
                 newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
                 pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
-                sameSet(selectedCategories, originalCategories) && sameSet(selectedTags, originalTags);
+                !categorizationChanged;
             maturityInput.disabled = true;
             try {
                 initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
@@ -4497,46 +4506,30 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
             // ============================================================
             // SAVE CATEGORIZATION: Save categories & tags from edit mode
             // ============================================================
-            const categorizeEl = document.querySelector('.item-edit-categorize-container');
-            if (categorizeEl && categorizeEl._selectedCategories && categorizeEl._selectedTags) {
-                const selCats = Array.from(categorizeEl._selectedCategories);
-                const selTags = Array.from(categorizeEl._selectedTags);
+            if (categorizationChanged) {
+                const selCats = [...selectedCategories];
+                const selTags = [...selectedTags];
+                const newCategorization = {
+                    ...(record._categorization || {}),
+                    baseCategories: selCats,
+                    tags: selTags,
+                    categorizedAt: new Date().toISOString(),
+                    _manuallyEdited: true,
+                };
 
-                // Only save if user has selected at least one category
-                if (selCats.length > 0 || selTags.length > 0) {
-                    console.log('[CATEGORIZATION DEBUG] Saving categorization (edit mode)', {
-                        recordId: record.id,
-                        recordName: record.fields?.Name,
-                        selectedCategories: selCats,
-                        selectedTags: selTags,
-                        fieldsCategories: record.fields?.Categories,
-                        fieldsCategory: record.fields?.Category,
-                        isCustom: record.id?.startsWith('ai-') || record.id?.startsWith('manual-') || record.id?.startsWith('solution-')
-                    });
-                    const newCategorization = {
-                        ...(record._categorization || {}),
-                        baseCategories: selCats,
-                        tags: selTags,
-                        categorizedAt: new Date().toISOString(),
-                        _manuallyEdited: true,
-                    };
+                record._categorization = newCategorization;
 
-                    record._categorization = newCategorization;
-
-                    // Update solution registry if applicable
-                    if (record.id?.startsWith('solution-') && window._solutionRecords) {
-                        const sr = window._solutionRecords.get(record.id);
-                        if (sr) sr._categorization = newCategorization;
-                    }
-
-                    // Update in state.records.all if present
-                    const catStateIndex = state.records.all.findIndex(r => r.id === record.id);
-                    if (catStateIndex !== -1) {
-                        state.records.all[catStateIndex]._categorization = newCategorization;
-                    }
-
-                    log('Modal', `Saved categorization for item ${record.id}: ${selCats.length} categories, ${selTags.length} tags`);
+                // Update solution registry if applicable
+                if (record.id?.startsWith('solution-') && window._solutionRecords) {
+                    const solutionRecord = window._solutionRecords.get(record.id);
+                    if (solutionRecord) solutionRecord._categorization = newCategorization;
                 }
+
+                // Update in state.records.all if present
+                const stateRecord = getRecordById(record.id);
+                if (stateRecord) stateRecord._categorization = newCategorization;
+
+                log('Modal', `Saved categorization for item ${record.id}: ${selCats.length} categories, ${selTags.length} tags`);
             }
 
             // Update solutionData on the record if this is a solution item
