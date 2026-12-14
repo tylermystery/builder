@@ -2,7 +2,7 @@
 
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
-const { isManualFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite } = require('./utils/manual-item-favorites');
+const { isSnapshotFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite } = require('./utils/manual-item-favorites');
 
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
 
@@ -12,91 +12,34 @@ const LIKED_BY_FIELD = 'Liked By Users';
 const NAME_FIELD = 'Name';
 
 // --- Helper: Toggle Like Logic ---
-async function handleToggleLike(userId, itemId) {
-    if (!itemId) {
-        throw new Error('Missing itemId for toggle-like action.');
-    }
-    console.log(`[func-combo] handleToggleLike: User ${userId} toggling like for item ${itemId}`);
-    // Environment variable check logs (kept for safety)
-    console.log(`[func-combo] handleToggleLike: Using ITEMS_TABLE: ${ITEMS_TABLE}`);
-    console.log(`[func-combo] handleToggleLike: Using LIKED_BY_FIELD: ${LIKED_BY_FIELD}`);
-    if (!AIRTABLE_PAT || !BASE_ID) console.error("[func-combo] CRITICAL: AIRTABLE_PAT or BASE_ID environment variable is missing!");
-
-    // --- FIX: Fetch the full item record (no fields[] parameter) ---
-    const getItemUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}/${itemId}`;
-    console.log(`[func-combo] handleToggleLike: Fetching item URL (all fields): ${getItemUrl}`);
-    // --- END FIX ---
-
-    let itemRes;
+async function requestCatalogFavorites(url, stage, options = {}) {
     try {
-        itemRes = await fetch(getItemUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-    } catch (fetchError) {
-        console.error(`[func-combo] handleToggleLike: Network error during fetch item: ${fetchError.message}`);
-        throw new Error(`Network error fetching item ${itemId} from Airtable: ${fetchError.message}`);
-    }
-
-    if (!itemRes.ok) {
-        const errorStatus = itemRes.status;
-        const errorBody = await itemRes.text(); // Log full body for unexpected errors
-        console.error(`[func-combo] handleToggleLike: Airtable fetch item failed. Status: ${errorStatus}, Body: ${errorBody}`);
-        throw new Error(`Failed to fetch item ${itemId} from Airtable. Status: ${errorStatus}`);
-    }
-
-    // --- Restore Original Logic ---
-    console.log(`[func-combo] handleToggleLike: Successfully fetched item ${itemId}. Status: ${itemRes.status}`);
-    const itemRecord = await itemRes.json();
-    // Safely access the field from the full record, defaulting to an empty array
-    const likedUserIds = itemRecord.fields?.[LIKED_BY_FIELD] || [];
-    console.log(`[func-combo] handleToggleLike: Current likedUserIds for item ${itemId}:`, likedUserIds); // Log current likes
-    const userIndex = likedUserIds.indexOf(userId);
-    let updatedUserIds;
-    let liked = false;
-
-    if (userIndex > -1) {
-        // User already liked it, remove them (unlike)
-        updatedUserIds = likedUserIds.filter(id => id !== userId);
-        liked = false;
-        console.log(`[func-combo] handleToggleLike: User ${userId} unliking item ${itemId}.`);
-    } else {
-        // User hasn't liked it, add them (like)
-        updatedUserIds = [...likedUserIds, userId];
-        liked = true;
-        console.log(`[func-combo] handleToggleLike: User ${userId} liking item ${itemId}.`);
-    }
-    console.log(`[func-combo] handleToggleLike: New updatedUserIds for item ${itemId}:`, updatedUserIds); // Log the list to be patched
-
-    // 3. Update the Item record
-    const patchUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}/${itemId}`;
-    console.log(`[func-combo] handleToggleLike: Patching item URL: ${patchUrl}`);
-    const payload = { fields: { [LIKED_BY_FIELD]: updatedUserIds } };
-    console.log(`[func-combo] handleToggleLike: Patch payload:`, JSON.stringify(payload));
-
-    let patchRes;
-    try {
-        patchRes = await fetch(patchUrl, {
-            method: 'PATCH',
-            headers: {
-                'Authorization': `Bearer ${AIRTABLE_PAT}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
+        const response = await fetch(url, {
+            ...options,
+            headers: { Authorization: `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' }
         });
-    } catch (fetchError) {
-        console.error(`[func-combo] handleToggleLike: Network error during patch item: ${fetchError.message}`);
-        throw new Error(`Network error patching item ${itemId} in Airtable: ${fetchError.message}`);
+        if (!response.ok) throw Object.assign(new Error('Catalog request failed'), { upstreamStatus: response.status });
+        return await response.json();
+    } catch (error) {
+        console.error('[Favorites] Catalog request failed', { stage, status: error.upstreamStatus || 'network-or-response' });
+        throw error;
     }
+}
 
-    if (!patchRes.ok) {
-        const errorStatus = patchRes.status;
-        const errorBody = await patchRes.text();
-        console.error(`[func-combo] handleToggleLike: Airtable patch item failed. Status: ${errorStatus}, Body: ${errorBody}`);
-        throw new Error(`Failed to update likes for item ${itemId} in Airtable. Status: ${errorStatus}`);
+async function handleToggleLike(userId, itemId, desiredState) {
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}/${itemId}`;
+    const item = await requestCatalogFavorites(url, 'read-item');
+    const likedUserIds = item.fields?.[LIKED_BY_FIELD] || [];
+    const previouslyLiked = likedUserIds.includes(userId);
+    const liked = desiredState ?? !previouslyLiked;
+    if (liked !== previouslyLiked) {
+        const updatedUserIds = liked ? [...likedUserIds, userId] : likedUserIds.filter(id => id !== userId);
+        await requestCatalogFavorites(url, 'write-item', {
+            method: 'PATCH',
+            body: JSON.stringify({ fields: { [LIKED_BY_FIELD]: updatedUserIds } })
+        });
     }
-
-    console.log(`[func-combo] handleToggleLike: Successfully patched likes for item ${itemId}. New status: ${liked ? 'Liked' : 'Unliked'}`);
-
-    return { success: true, liked: liked }; // Return the actual new liked status
-     // --- End Original Logic ---
+    return { success: true, liked };
 }
 
 // --- Helper: Update Prefs Logic ---
@@ -161,27 +104,21 @@ async function handleUpdatePrefs(userId, phone, frequency) {
 
 // --- NEW HELPER: Get User Data (Likes) ---
 async function handleGetUserData(userId) {
-    console.log(`[func-combo] handleGetUserData: Fetching liked items for user ${userId}`);
-    
-    let likedItemIds = [];
-    const likedItemsFormula = `FIND('${userId}', ARRAYJOIN({${LIKED_BY_FIELD}}))`;
-    const likedItemsUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}?filterByFormula=${encodeURIComponent(likedItemsFormula)}&fields[]=`; // Only get record IDs
-
-    console.log(`[func-combo] handleGetUserData: Fetching URL: ${likedItemsUrl}`);
-    const likedItemsRes = await fetch(likedItemsUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-
-    if (likedItemsRes.ok) {
-        const likedItemsData = await likedItemsRes.json();
-        likedItemIds = likedItemsData.records ? likedItemsData.records.map(rec => rec.id) : [];
-        console.log(`[func-combo] handleGetUserData: Found ${likedItemIds.length} liked items for user ${userId}.`);
-    } else {
-        const errorBody = await likedItemsRes.text();
-        console.warn(`[func-combo] handleGetUserData: Failed to fetch liked items for user ${userId}. Status: ${likedItemsRes.status}, Body: ${errorBody}`);
-        // Don't fail the request, just return empty list
-    }
-    
-    // Return the payload expected by the client
-    return { likedItemIds: likedItemIds };
+    const likedItemIds = [];
+    const query = new URLSearchParams({ 'fields[]': LIKED_BY_FIELD, filterByFormula: `COUNTA({${LIKED_BY_FIELD}})>0` });
+    let pages = 0;
+    do {
+        const page = await requestCatalogFavorites(`https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}?${query}`, 'list');
+        pages++;
+        for (const record of page.records) {
+            const linkedUserIds = record.fields?.[LIKED_BY_FIELD];
+            if (Array.isArray(linkedUserIds) && linkedUserIds.includes(userId)) likedItemIds.push(record.id);
+        }
+        if (page.offset) query.set('offset', page.offset);
+        else query.delete('offset');
+    } while (query.has('offset'));
+    console.log('[Favorites] Catalog favorites loaded', { count: likedItemIds.length, pages });
+    return { likedItemIds };
 }
 // --- END NEW HELPER ---
 
@@ -225,7 +162,6 @@ exports.handler = async (event) => {
     const decoded = jwt.verify(token, JWT_SECRET);
     userId = decoded.userId;
     if (!userId) throw new Error('Invalid token payload (missing userId).');
-    console.log(`[func-combo] User authenticated: ${userId}`);
   } catch (error) {
     console.error('[func-combo] JWT Verification Error:', error.message);
     return { statusCode: 401, body: JSON.stringify({ error: 'Unauthorized: Invalid or expired token.' }) };
@@ -247,18 +183,22 @@ exports.handler = async (event) => {
 
     if (action === 'toggle-like') {
       if (event.httpMethod !== 'POST') throw new Error('toggle-like action requires POST method.');
-      const { itemId } = body;
-      if (!itemId) throw new Error('Missing itemId for toggle-like action.');
-      result = await handleToggleLike(userId, itemId);
+      const { itemId, liked } = body;
+      if (typeof itemId !== 'string' || !/^rec[\w]{1,80}$/.test(itemId) || (liked !== undefined && typeof liked !== 'boolean')) {
+        return { statusCode: 400, body: JSON.stringify({ error: 'Invalid catalog favorite.' }) };
+      }
+      result = await handleToggleLike(userId, itemId, liked);
 
     } else if (action === 'manual-favorites' && event.httpMethod === 'GET') {
       result = { records: await listManualFavorites(userId) };
 
     } else if (action === 'manual-favorites' && event.httpMethod === 'POST') {
       const { itemId, liked, record } = body;
-      const snapshot = liked === true && isManualFavoriteId(itemId) ? manualFavoriteSnapshot(itemId, record) : null;
-      if (!isManualFavoriteId(itemId) || typeof liked !== 'boolean' || (liked && !snapshot)) {
-        return { statusCode: 400, body: JSON.stringify({ error: 'Invalid manual favorite.' }) };
+      const validId = isSnapshotFavoriteId(itemId);
+      const snapshot = liked === true && validId ? manualFavoriteSnapshot(itemId, record) : null;
+      if (!validId || typeof liked !== 'boolean' || (liked && !snapshot)) {
+        console.warn('[Favorites] Rejected snapshot favorite', { validId, hasSnapshot: !!snapshot });
+        return { statusCode: 400, body: JSON.stringify({ error: 'Invalid item snapshot.' }) };
       }
       result = await setManualFavorite(userId, itemId, liked, snapshot);
 
@@ -286,14 +226,19 @@ exports.handler = async (event) => {
       statusCode: 200,
       headers: {
         'Content-Type': 'application/json',
-        ...(action === 'manual-favorites' && { 'Cache-Control': 'private, no-store' })
+        ...(['manual-favorites', 'get-user-data', 'toggle-like'].includes(action) && { 'Cache-Control': 'private, no-store' })
       },
       body: JSON.stringify(result)
     };
 
   } catch (error) {
-    if ((body?.action || event.queryStringParameters?.action) === 'manual-favorites') {
-      console.error('[func-combo] Manual favorites request failed.');
+    const action = body?.action || event.queryStringParameters?.action;
+    if (['manual-favorites', 'get-user-data', 'toggle-like'].includes(action)) {
+      const code = typeof error.code === 'string' && /^[A-Z0-9_]{1,30}$/.test(error.code) ? error.code : undefined;
+      console.error('[Favorites] Request failed', {
+        action, method: event.httpMethod, code,
+        ...(action === 'manual-favorites' && { databaseConfigured: Boolean(process.env.NETLIFY_DB_URL) })
+      });
       return { statusCode: 500, body: JSON.stringify({ error: 'Could not update or load your favorites. Please try again.' }) };
     }
     console.error(`[func-combo] Handler Error processing action '${body?.action || event.queryStringParameters?.action || 'unknown'}':`, error);

@@ -12,6 +12,7 @@ import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
+import { debugLog } from './utils/debug-panel.js';
 import { serializeIterations, deserializeIterations } from './components/refinementHandler.js';
 // Conversations are components of a plan, so the background needs to know which ones exist.
 // planAtmosphere pulls in nothing from api.js, so this import introduces no cycle.
@@ -4325,6 +4326,10 @@ export async function fetchUserNamesByIds(userIds) {
 
 // --- FUNCTION TO TOGGLE USER LIKE (Using combined endpoint) ---
 export async function toggleUserLike(itemId) {
+    return setUserLike(itemId, !state.session.user.likedItemIds.has(itemId));
+}
+
+export async function setUserLike(itemId, liked, sourceRecord) {
     if (!state.session.user.isAuthenticated || !state.session.user.id) {
         log('API', 'User not authenticated. Cannot toggle like.');
         throw new Error('You must be logged in to like items.');
@@ -4336,11 +4341,12 @@ export async function toggleUserLike(itemId) {
         throw new Error('Authentication token missing.');
     }
 
-    log('API', `Toggling like for item ${itemId} via update-user-prefs`);
-    const user = state.session.user;
-    const isManual = /^manual-[\w-]{1,140}$/.test(itemId);
-    const liked = !user.likedItemIds.has(itemId);
-    const fields = isManual && liked ? getRecordById(itemId)?.fields : null;
+    const userId = state.session.user.id;
+    const useSnapshot = !/^rec[\w]{1,80}$/.test(itemId);
+    const kind = itemId.startsWith('manual-') ? 'manual' : useSnapshot ? 'snapshot' : 'catalog';
+    const fields = useSnapshot && liked
+        ? (sourceRecord || getRecordById(itemId) || globalThis._solutionRecords?.get(itemId))?.fields
+        : null;
     const record = fields ? {
         id: itemId,
         fields: {
@@ -4351,12 +4357,12 @@ export async function toggleUserLike(itemId) {
             Stores: fields.Stores
         }
     } : undefined;
-    const payload = isManual
+    const payload = useSnapshot
         ? { action: 'manual-favorites', itemId, liked, record }
-        : { action: 'toggle-like', itemId };
+        : { action: 'toggle-like', itemId, liked };
+    logFavoriteDiagnostic('Saving', { kind, liked, hasSnapshot: !!record });
 
     try {
-        // Call the KNOWN-WORKING endpoint
         const response = await fetch('/api/update-user-prefs', { 
             method: 'POST',
             headers: {
@@ -4366,54 +4372,87 @@ export async function toggleUserLike(itemId) {
             body: JSON.stringify(payload)
         });
 
-        if (!response.ok) {
-            // Try to parse error JSON, but handle empty/non-JSON responses
-            let errorText = response.statusText;
-            try {
-                const errorData = await response.json(); // This is line 981
-                errorText = errorData.error || errorText;
-            } catch (e) {
-                // This catch block handles the "Unexpected end of JSON input"
-                log('API', 'Could not parse error response as JSON.');
-            }
-            throw new Error(errorText || `Failed to toggle like (Status: ${response.status})`);
-        }
+        checkFavoritesResponse(response, 'save', kind);
 
         const result = await response.json();
-        if (isManual && result.success && localStorage.getItem('jwt') === token) {
-            const currentUser = state.session.user;
+        if (result.success !== true || result.liked !== liked || (useSnapshot && liked && result.record?.id !== itemId)) {
+            throw new Error('Unexpected favorite save response');
+        }
+        if (!isCurrentFavoriteSession(token, userId)) return { success: false };
+        const currentUser = state.session.user;
+        if (result.liked) currentUser.likedItemIds.add(itemId);
+        else currentUser.likedItemIds.delete(itemId);
+        if (useSnapshot) {
             currentUser.manualFavoriteRecords ||= new Map();
             if (result.liked) currentUser.manualFavoriteRecords.set(itemId, result.record);
             else currentUser.manualFavoriteRecords.delete(itemId);
         }
-        log('API', `Successfully toggled like for item ${itemId}. New status: ${result.liked ? 'Liked' : 'Unliked'}`);
-        return result; // Should return { success: true, liked: boolean }
+        logFavoriteDiagnostic('Saved', { kind, liked }, 'success');
+        return result;
 
     } catch (error) {
-        console.error("Error toggling like:", error);
-        log('API', `Failed to toggle like: ${error.message}`);
-        throw error; // Re-throw the error to be caught by the caller
+        logFavoriteDiagnostic('Save failed', { kind, liked, status: error.status || 'network-or-response' }, 'error');
+        throw new Error(error.status === 401 ? 'Sign in again to save favorites.' : 'Could not save your favorite. Please try again.');
     }
 }
 
-export async function loadManualFavorites() {
+function isCurrentFavoriteSession(token, userId) {
+    const user = state.session.user;
+    return user.isAuthenticated && user.id === userId && localStorage.getItem('jwt') === token;
+}
+
+function logFavoriteDiagnostic(message, data, type = 'info') {
+    log('Favorites', message, data);
+    debugLog(`Favorites: ${message}`, data, type);
+}
+
+function checkFavoritesResponse(response, operation, kind) {
+    if (response.ok) return;
+    logFavoriteDiagnostic('Request rejected', {
+        operation, kind, status: response.status, requestId: response.headers?.get('x-nf-request-id')
+    }, 'error');
+    throw Object.assign(new Error('Favorite request failed'), { status: response.status });
+}
+
+export async function loadUserFavorites() {
     const token = localStorage.getItem('jwt');
     if (!state.session.user.isAuthenticated || !token) return;
+    const userId = state.session.user.id;
 
-    try {
-        const response = await fetch('/api/update-user-prefs?action=manual-favorites', {
-            headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!response.ok) throw new Error(`Request failed (${response.status})`);
-        const { records } = await response.json();
-        if (localStorage.getItem('jwt') !== token || !state.session.user.isAuthenticated) return;
-        const user = state.session.user;
-        for (const id of user.manualFavoriteRecords?.keys() || []) user.likedItemIds.delete(id);
-        user.manualFavoriteRecords = new Map(records.map(record => [record.id, record]));
-        for (const id of user.manualFavoriteRecords.keys()) user.likedItemIds.add(id);
-    } catch (error) {
-        log('API', `Could not load manual favorites: ${error.message}`);
+    async function load(action, kind, applyResult) {
+        logFavoriteDiagnostic('Loading', { kind });
+        try {
+            const response = await fetch(`/api/update-user-prefs?action=${action}`, {
+                cache: 'no-store',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            checkFavoritesResponse(response, 'load', kind);
+            const data = await response.json();
+            if (!isCurrentFavoriteSession(token, userId)) return;
+            const count = applyResult(state.session.user, data);
+            logFavoriteDiagnostic('Loaded', { kind, count }, 'success');
+        } catch (error) {
+            logFavoriteDiagnostic('Load failed', { kind, status: error.status || 'network-or-response' }, 'error');
+        }
     }
+
+    await Promise.all([
+        load('get-user-data', 'catalog', (user, { likedItemIds }) => {
+            if (!Array.isArray(likedItemIds)) throw new Error('Missing catalog favorites');
+            for (const id of user.likedItemIds) {
+                if (/^rec[\w]{1,80}$/.test(id)) user.likedItemIds.delete(id);
+            }
+            for (const id of likedItemIds) user.likedItemIds.add(id);
+            return likedItemIds.length;
+        }),
+        load('manual-favorites', 'snapshot', (user, { records }) => {
+            const favorites = new Map(records.map(record => [record.id, record]));
+            for (const id of user.manualFavoriteRecords?.keys() || []) user.likedItemIds.delete(id);
+            user.manualFavoriteRecords = favorites;
+            for (const id of favorites.keys()) user.likedItemIds.add(id);
+            return favorites.size;
+        })
+    ]);
 }
 
 /**

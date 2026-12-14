@@ -14,8 +14,9 @@ import { updateEventPlanSection, updateIdeasCarousel } from '../sidebar.js';
 import { syncPlanState } from '../../utils/planStateSync.js';
 import { triggerSave } from '../../events.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
-import { showToast } from '../../ui.js';
+import { showToast, updateCardIcon } from '../../ui.js';
 import { publishItemToPublicLayer } from '../publicCatalog.js';
+import { refreshWtfFavorites } from '../wtfPlansPanel.js';
 
 // Module-level DOM element references
 let presentationAddBtn = null;
@@ -1248,13 +1249,20 @@ async function handleQuickAdd(record, button, isAI) {
             log('Presentation', `Added ${record.fields.Name} to cart.items (ideas)`);
         }
 
-        // Also add to liked items for authenticated users (persists across sessions)
-        if (state.session.user.isAuthenticated && !state.session.user.likedItemIds.has(record.id)) {
-            state.session.user.likedItemIds.add(record.id);
-        }
-
         // Trigger save to persist changes
         await triggerSave();
+
+        if (state.session.user.isAuthenticated && !state.session.user.likedItemIds.has(record.id)) {
+            try {
+                const result = await api.setUserLike(record.id, true, record);
+                if (result.success) {
+                    updateCardIcon(record.id);
+                    refreshWtfFavorites();
+                }
+            } catch {
+                showToast('Item added to your plan, but the favorite could not be saved.');
+            }
+        }
 
         // Update the presentation view items list in real-time
         await _renderAllItems();
