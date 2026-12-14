@@ -3132,7 +3132,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             addEnergy(); 
             const recordId = heartIcon.closest('[data-record-id]')?.dataset.recordId;
             if (!recordId) return;
-            const isManual = recordId.startsWith('manual-');
             const isLikesView = new URLSearchParams(window.location.search).get('view') === 'likes';
 
             if (state.session.user.isAuthenticated) {
@@ -3146,16 +3145,9 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                     if (state.session.user.id !== userId) return;
 
                     if (result.success) {
-                        if (result.liked) {
-                            state.session.user.likedItemIds.add(recordId);
-                            log('Events', `User liked item ${recordId}.`);
-                        } else {
-                            state.session.user.likedItemIds.delete(recordId);
-                            log('Events', `User unliked item ${recordId}.`);
-                        }
                         ui.updateCardIcon(recordId);
 
-                        if (isManual) refreshWtfFavorites();
+                        refreshWtfFavorites();
                         if (isLikesView || document.getElementById('liked-items-filter-btn')?.classList.contains('active')) {
                             applyFiltersAndSort(imageCache);
                         }
@@ -3187,7 +3179,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 if (currentlyLiked) {
                      ui.showLoginPromptForLikes();
                 }
-                if (isManual) refreshWtfFavorites();
+                refreshWtfFavorites();
                 if (isLikesView || document.getElementById('liked-items-filter-btn')?.classList.contains('active')) {
                       applyFiltersAndSort(imageCache);
                  }

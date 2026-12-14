@@ -77,7 +77,8 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
         }
     });
 
-    await api.loadManualFavorites();
+    await api.loadUserFavorites();
+    if (localStorage.getItem('jwt') !== payload.token || state.session.user.id !== payload.user.id) return;
 
     // Sync temporary likes from localStorage
     const currentLikedItemIds = state.session.user.likedItemIds;
@@ -92,12 +93,7 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
                 tempLikes.forEach(itemId => {
                     if (!currentLikedItemIds.has(itemId)) {
                         syncPromises.push(
-                            api.toggleUserLike(itemId)
-                                .then(result => {
-                                    if (result.success && result.liked) {
-                                        state.session.user.likedItemIds.add(itemId);
-                                    }
-                                })
+                            api.setUserLike(itemId, true)
                                 .catch(err => console.error(`[Auth] Error syncing like for item ${itemId}:`, err.message))
                         );
                     }

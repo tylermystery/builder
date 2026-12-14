@@ -1,6 +1,6 @@
 const { getDatabase } = require('@netlify/database');
 
-const isManualFavoriteId = itemId => typeof itemId === 'string' && /^manual-[\w-]{1,140}$/.test(itemId);
+const isSnapshotFavoriteId = itemId => typeof itemId === 'string' && /^(?:(?:manual|ai|solution)-[\w-]{1,140}|public-\d{1,20})$/.test(itemId);
 
 function manualFavoriteSnapshot(id, record) {
     const fields = record?.fields;
@@ -18,7 +18,7 @@ function manualFavoriteSnapshot(id, record) {
     if (['flat rate', 'per person', 'per hour'].includes(fields['Pricing Type'])) {
         snapshot['Pricing Type'] = fields['Pricing Type'];
     }
-    return { id, fields: snapshot, isManual: true };
+    return { id, fields: snapshot, isManual: id.startsWith('manual-') };
 }
 
 async function listManualFavorites(userId) {
@@ -43,4 +43,4 @@ async function setManualFavorite(userId, itemId, liked, snapshot) {
     return { success: true, liked: true, record: rows[0].record };
 }
 
-module.exports = { isManualFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite };
+module.exports = { isSnapshotFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite };

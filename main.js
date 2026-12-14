@@ -606,12 +606,13 @@ function syncUiWithUrl() {
             const findRecordToOpen = () => state.records.all.find(r => r.id === openItemId) ||
                 (/^public-\d+$/.test(openItemId)
                     ? state.records.all.find(r => r.publicItemId != null && `public-${r.publicItemId}` === openItemId)
-                    : getSavedManualFavorite(openItemId));
+                    : undefined);
             let recordToOpen = findRecordToOpen();
             if (!recordToOpen && /^public-\d+$/.test(openItemId)) {
                 await whenPublicIdeasLoaded();
                 recordToOpen = findRecordToOpen();
             }
+            recordToOpen ||= getSavedManualFavorite(openItemId);
             if (recordToOpen) {
                 if (!cssResult.loaded || !cssResult.rulesApplied) {
                     // Force a layout recalculation by triggering a reflow
@@ -763,7 +764,7 @@ async function initialize() {
 
     document.addEventListener('userLoggedOut', () => {
         const modalId = document.getElementById('modal-heart-btn')?.dataset.recordId;
-        if (modalId?.startsWith('manual-') && !state.records.all.some(record => record.id === modalId)) {
+        if (/^(?:manual|ai|solution|public)-/.test(modalId || '') && !state.records.all.some(record => record.id === modalId)) {
             updateUrl({ openItem: null });
             ui.hideDetailModal();
         }
@@ -773,6 +774,9 @@ async function initialize() {
 
      document.addEventListener('userLoggedIn', () => {
          log('Main', "'userLoggedIn' event caught, reapplying filters and reinitializing chat.");
+         refreshWtfFavorites();
+         const modalId = document.getElementById('modal-heart-btn')?.dataset.recordId;
+         if (modalId) ui.batchUpdateCardIcons([modalId]);
 
          // Process any pending invite (Phase 1b: auto-associate invitee with plan)
          handlePendingInvite();
@@ -1030,7 +1034,8 @@ async function initialize() {
     const jwt = localStorage.getItem('jwt');
     if (jwt) {
         try {
-            const payload = JSON.parse(atob(jwt.split('.')[1]));
+            const encodedPayload = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encodedPayload), char => char.charCodeAt(0))));
             if (payload.exp * 1000 > Date.now()) {
                 setState({
                     session: {
@@ -1405,42 +1410,11 @@ async function initialize() {
                  handleSignOut(); 
             }
         
-        } else if (state.session.user.isAuthenticated && state.session.user.likedItemIds.size === 0) {
-            log('Main', 'User authenticated by JWT, but no likes found. Fetching full user data from /api/update-user-prefs?action=get-user-data...');
-            const storedJwt = localStorage.getItem('jwt');
-            try {
-                const response = await fetch('/api/update-user-prefs?action=get-user-data', {
-                    method: 'GET',
-                    headers: { 'Authorization': `Bearer ${storedJwt}` }
-                });
-                if (!response.ok) {
-                    const errorData = await response.json();
-                    throw new Error(errorData.error || `Failed to fetch user data (Status: ${response.status})`);
-                }
-                const userData = await response.json();
-                if (userData.likedItemIds) {
-                    setState({
-                        session: {
-                            ...state.session,
-                            user: {
-                                ...state.session.user,
-                                likedItemIds: new Set(userData.likedItemIds),
-                                rsvps: new Set(userData.rsvpdItemIds || [])
-                            }
-                        }
-                    });
-                    log('Main', `Successfully fetched and set ${userData.likedItemIds.length} liked items and ${userData.rsvpdItemIds?.length || 0} RSVPs.`);
-                    const recordIds = Array.from(document.querySelectorAll('.event-card[data-record-id]')).map(card => card.dataset.recordId);
-                    if (recordIds.length > 0) ui.batchUpdateCardIcons(recordIds);
-                }
-            } catch (error) {
-                console.error('[Main] Error fetching user data on reload:', error);
-            }
-        } else {
-            log('Main', 'User state restored or not authenticated.');
+        } else if (state.session.user.isAuthenticated) {
+            await api.loadUserFavorites();
+            const recordIds = Array.from(document.querySelectorAll('.event-card[data-record-id]')).map(card => card.dataset.recordId);
+            ui.batchUpdateCardIcons(recordIds);
         }
-
-        if (!loginToken && state.session.user.isAuthenticated) await api.loadManualFavorites();
 
         if (sessionId && state.session.id !== sessionId) {
               log('Main', `Session ID ${sessionId} detected, loading session data now.`);
