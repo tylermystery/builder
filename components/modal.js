@@ -21,6 +21,7 @@ import { canAddPlanItemInstance, createPlanItemInstanceDraft, setPlanOnlyOptions
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
+import { getMaturityScore } from './refinementHandler.js';
 import { showGoodnessReport, updateModalVitalityBadge, isVitalityUIDormant } from '../vitality/vitalityUI.js';
 import { openActionMenu } from './actionMenu.js';
 import { collabSupHTML } from './collab/collabControl.js';
@@ -3495,7 +3496,7 @@ function resetModalState() {
     }
 
     // Remove dynamically created event-specific sections that persist between modal opens
-    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section');
+    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity');
     dynamicSections.forEach(section => section.remove());
 
     // Undo the published-event RSVP restructure and the Donation chip-in
@@ -3592,7 +3593,7 @@ function updateModalAIImageIndicator(isAIGenerated) {
  * @param {HTMLElement} nameEl - The modal item name element
  * @param {HTMLElement} descEl - The modal item description element
  */
-function enableItemEditMode(record, nameEl, descEl) {
+function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
     // Store original values for cancel functionality
@@ -3620,6 +3621,51 @@ function enableItemEditMode(record, nameEl, descEl) {
     `;
     descEl.style.display = 'none';
     descEl.parentNode.insertBefore(descContainer, descEl);
+
+    const maturityContainer = document.createElement('div');
+    maturityContainer.className = 'item-edit-container item-edit-maturity';
+    const automaticMaturity = Math.round(100 * getMaturityScore(record.id));
+    maturityContainer.innerHTML = `
+        <div class="item-edit-maturity-heading">
+            <label class="item-edit-label" for="item-edit-maturity">Maturity</label>
+            <output for="item-edit-maturity">${automaticMaturity}%</output>
+        </div>
+        <input id="item-edit-maturity" type="range" min="0" max="100" step="1" value="${automaticMaturity}" aria-describedby="item-edit-maturity-hint" disabled />
+        <small id="item-edit-maturity-hint" role="status">Loading shared maturity…</small>
+    `;
+    descContainer.after(maturityContainer);
+    const maturityInput = maturityContainer.querySelector('input');
+    const maturityOutput = maturityContainer.querySelector('output');
+    const maturityHint = maturityContainer.querySelector('small');
+    const sharedMaturityHint = 'A manual value applies wherever this item appears.';
+    const planId = state.session.id;
+    const isCustomMaturityItem = /^(manual|ai|solution)-/.test(record.id);
+    let initialMaturity = automaticMaturity;
+    const updateMaturityLabel = () => {
+        maturityOutput.value = `${maturityInput.value}%`;
+        maturityInput.setAttribute('aria-valuetext', maturityOutput.value);
+    };
+    maturityInput.addEventListener('input', () => {
+        updateMaturityLabel();
+        maturityHint.textContent = sharedMaturityHint;
+    });
+    api.getSharedItemMaturity(record.id).then(savedMaturity => {
+        initialMaturity = savedMaturity ?? automaticMaturity;
+        maturityInput.value = initialMaturity;
+        updateMaturityLabel();
+        if (!state.session.user?.isAuthenticated) {
+            maturityHint.textContent = 'Sign in to change shared maturity.';
+        } else if (isCustomMaturityItem && !planId && savedMaturity === null) {
+            maturityHint.textContent = 'Save the custom item in your plan before setting its maturity.';
+        } else {
+            maturityInput.disabled = false;
+            maturityHint.textContent = savedMaturity === null
+                ? `Based on refinements until you set a value. ${sharedMaturityHint}`
+                : sharedMaturityHint;
+        }
+    }).catch(() => {
+        maturityHint.textContent = 'Shared maturity is unavailable. Reopen Edit Item to retry.';
+    });
 
     // Add price editor
     const priceEl = document.getElementById('modal-item-price');
@@ -3650,6 +3696,8 @@ function enableItemEditMode(record, nameEl, descEl) {
             ${pricingTypeOptions.map(opt => `<option value="${opt.value}"${originalPricingType.toLowerCase() === opt.value ? ' selected' : ''}>${opt.label}</option>`).join('')}
         </select>
     `;
+    const pricingTypeInput = pricingTypeContainer.querySelector('.item-edit-pricing-type-select');
+    const initialPricingType = pricingTypeInput.value;
     if (priceEl && priceEl.parentNode) {
         priceEl.parentNode.insertBefore(pricingTypeContainer, priceContainer.nextSibling);
     } else {
@@ -3776,6 +3824,8 @@ function enableItemEditMode(record, nameEl, descEl) {
     // Track selected categories and tags
     const selectedCategories = new Set(record._categorization?.baseCategories || []);
     const selectedTags = new Set(record._categorization?.tags || []);
+    const originalCategories = new Set(selectedCategories);
+    const originalTags = new Set(selectedTags);
 
     categorizeEditContainer.innerHTML = `<label class="item-edit-label">Categories & Tags</label>`;
 
@@ -4031,7 +4081,7 @@ function enableItemEditMode(record, nameEl, descEl) {
         const newName = nameContainer.querySelector('.item-edit-name-input').value.trim();
         const newDesc = descContainer.querySelector('.item-edit-desc-input').value.trim();
         const newPrice = parseFloat(priceContainer.querySelector('.item-edit-price-input').value) || 0;
-        const newPricingType = pricingTypeContainer.querySelector('.item-edit-pricing-type-select').value;
+        const newPricingType = pricingTypeInput.value;
 
         if (!newName) {
             alert('Please enter an item name.');
@@ -4055,6 +4105,37 @@ function enableItemEditMode(record, nameEl, descEl) {
 
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving...';
+
+        let sharedMaturitySaved = false;
+        if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
+            const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
+            const maturityOnly = newName === originalName.trim() && newDesc === originalDescription.trim() &&
+                newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
+                pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
+                sameSet(selectedCategories, originalCategories) && sameSet(selectedTags, originalTags);
+            maturityInput.disabled = true;
+            try {
+                initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
+                sharedMaturitySaved = true;
+                if (maturityReadout) {
+                    maturityReadout.textContent = `Maturity: ${initialMaturity}%`;
+                    maturityReadout.hidden = false;
+                }
+                if (maturityOnly) {
+                    if (saveBtn.isConnected) disableItemEditMode(record, nameEl, descEl);
+                    ui.showToast('Shared maturity saved.');
+                    return;
+                }
+            } catch (error) {
+                maturityHint.textContent = error.message;
+                saveBtn.disabled = false;
+                saveBtn.textContent = '💾 Save Changes';
+                return;
+            } finally {
+                maturityInput.disabled = false;
+            }
+            if (!saveBtn.isConnected) return;
+        }
 
         try {
             // Collect photos to save - combine existing kept photos with newly added ones
@@ -4582,13 +4663,6 @@ function enableItemEditMode(record, nameEl, descEl) {
             // Exit edit mode
             disableItemEditMode(record, nameEl, descEl);
 
-            // Reset the edit button state
-            const editBtn = document.getElementById('modal-edit-item-btn');
-            if (editBtn) {
-                editBtn.innerHTML = '✏️ Edit Item';
-                editBtn.classList.remove('editing');
-            }
-
             // Update presentation view if visible
             if (typeof renderAllItems === 'function') {
                 await renderAllItems();
@@ -4605,7 +4679,8 @@ function enableItemEditMode(record, nameEl, descEl) {
             console.error('Failed to save item changes:', error);
             saveBtn.disabled = false;
             saveBtn.textContent = '💾 Save Changes';
-            alert('Failed to save changes. Please try again.');
+            alert(sharedMaturitySaved ? 'Shared maturity was saved, but the other changes could not be saved. Please try again.'
+                : 'Failed to save changes. Please try again.');
         }
     });
 }
@@ -4622,6 +4697,12 @@ function disableItemEditMode(record, nameEl, descEl) {
     // Remove edit containers
     const editContainers = document.querySelectorAll('.item-edit-container, .item-edit-save-container');
     editContainers.forEach(container => container.remove());
+
+    const editBtn = document.getElementById('modal-edit-item-btn');
+    if (editBtn) {
+        editBtn.innerHTML = '✏️ Edit Item';
+        editBtn.classList.remove('editing');
+    }
 
     // Restore original elements
     nameEl.style.display = '';
@@ -8286,6 +8367,21 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Categorization UI (Categories & Tags) is now only accessible from Edit Mode
     // See the Categories & Tags section in enableItemEditMode()
 
+    const maturityItemId = record.planSourceId || record.id;
+    let maturityReadout;
+    if (/^(?:rec[A-Za-z0-9]{10,20}|public-[1-9]\d{0,9}|(?:manual|ai|solution)-[\w-]{1,140})$/.test(maturityItemId)) {
+        maturityReadout = document.createElement('p');
+        maturityReadout.className = 'modal-shared-maturity';
+        maturityReadout.hidden = true;
+        modalItemDescription.after(maturityReadout);
+        api.getSharedItemMaturity(maturityItemId).then(maturity => {
+            if (maturity !== null && maturityReadout.hidden) {
+                maturityReadout.textContent = `Maturity: ${maturity}%`;
+                maturityReadout.hidden = false;
+            }
+        }).catch(() => {});
+    }
+
     // Add Edit Item button for manual/custom items, AI discovery items, and AI-generated solutions
     const isManuallyEditableItem = record.isManual === true ||
                          record.id?.startsWith('manual-add-') ||
@@ -8314,22 +8410,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         editItemBtn.style.marginRight = '10px';
         modalHeaderActions.appendChild(editItemBtn);
 
-        // Track edit mode state
-        let isEditMode = false;
-
         editItemBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            isEditMode = !isEditMode;
-
-            if (isEditMode) {
+            if (!editItemBtn.classList.contains('editing')) {
                 // Enter edit mode
                 editItemBtn.innerHTML = '❌ Cancel Edit';
                 editItemBtn.classList.add('editing');
-                enableItemEditMode(record, modalItemName, modalItemDescription);
+                enableItemEditMode(record, modalItemName, modalItemDescription, maturityReadout);
             } else {
                 // Exit edit mode without saving
-                editItemBtn.innerHTML = '✏️ Edit Item';
-                editItemBtn.classList.remove('editing');
                 disableItemEditMode(record, modalItemName, modalItemDescription);
             }
         });

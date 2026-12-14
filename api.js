@@ -7395,6 +7395,27 @@ function publicCatalogAuthHeaders() {
     };
 }
 
+export async function getSharedItemMaturity(itemId) {
+    const response = await fetch(`/api/item-maturity?${new URLSearchParams({ itemId })}`, {
+        headers: publicCatalogAuthHeaders() || {}
+    });
+    if (!response.ok) throw new Error('Shared maturity is unavailable. Reopen Edit Item to retry.');
+    return (await response.json()).maturity;
+}
+
+export async function saveSharedItemMaturity(itemId, maturity, planId) {
+    const headers = publicCatalogAuthHeaders();
+    if (!headers) throw new Error('Sign in to change shared maturity.');
+    const response = await fetch(`/api/item-maturity?${new URLSearchParams({ itemId })}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ maturity, planId })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Shared maturity could not be saved. Please try again.');
+    return result.maturity;
+}
+
 export async function getSimilarOfferingIds(storeId, itemId) {
     if (!storeId || !itemId) return [];
     try {
