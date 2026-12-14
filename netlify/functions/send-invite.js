@@ -5,6 +5,7 @@
 import { getStore } from '@netlify/blobs';
 import inviteModule from './utils/send-invite-core.js';
 import roster from './utils/plan-email-invites.js';
+import { journalSentInvite } from './plan-write.mjs';
 
 const json = (statusCode, body) => new Response(JSON.stringify(body), {
     status: statusCode,
@@ -17,6 +18,6 @@ export default async (req) => {
     }
     const store = getStore({ name: 'invite-tokens', consistency: 'strong' });
     const actor = roster.getActor(req);
-    const { statusCode, body } = await inviteModule.sendInvite(store, await req.text(), details => roster.recordSentInvite(actor, details));
+    const { statusCode, body } = await inviteModule.sendInvite(store, await req.text(), details => journalSentInvite(actor, details));
     return json(statusCode, body);
 };

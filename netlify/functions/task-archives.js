@@ -1,4 +1,6 @@
 import { getDatabase } from '@netlify/database';
+import { appendPlanRecords } from './utils/plan-replay.mjs';
+import { withPlanHistory } from './plan-write.mjs';
 import { airtable, canEditPlan, getUser, readTaskPlanAccess } from './task-move.js';
 import { isRecordId } from './utils/plan-packages.mjs';
 
@@ -26,9 +28,17 @@ export function createTaskArchivesHandler({ getPool = () => getDatabase().pool, 
             if (!task?.fields?.ProjectId?.includes(planId)) return json(404, { error: 'Task not found in this plan.' });
             const { plan, storeId, permissions } = await readAccess(user, planId);
             if (!canEditPlan(plan, user.userId, storeId, permissions)) return json(403, { error: 'You do not have permission to change this task.' });
-            await getPool().query(archived
-                ? 'INSERT INTO task_archives (task_id) VALUES ($1) ON CONFLICT DO NOTHING'
-                : 'DELETE FROM task_archives WHERE task_id = $1', [taskId]);
+            const pool = getPool();
+            const save = async client => {
+                const result = await client.query(archived
+                    ? 'INSERT INTO task_archives (task_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING task_id'
+                    : 'DELETE FROM task_archives WHERE task_id = $1 RETURNING task_id', [taskId]);
+                if (!result.rows.length) return;
+                const record = { id: taskId, fields: { id: taskId } };
+                await appendPlanRecords(client, planId, user, [{ type: 'task', text: archived ? 'Archived a task' : 'Restored a task', itemId: task.fields?.LinkedItem?.[0] }],
+                    [{ table: 'TaskArchives', id: taskId, before: archived ? null : record, after: archived ? record : null }]);
+            };
+            await (pool.connect ? withPlanHistory(pool, plan, save) : save(pool));
             return json(200, { archived });
         } catch {
             return json(503, { error: 'Task archives are temporarily unavailable.' });

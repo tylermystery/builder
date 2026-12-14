@@ -34,19 +34,6 @@ function broadcast(event, data) {
     }
 }
 
-async function recordHistory({ sessionId, changes, merged }) {
-    const token = localStorage.getItem('jwt');
-    if (!token || !state.session.user?.isAuthenticated || !sessionId || !changes?.length) return;
-    try {
-        const response = await fetch('/api/plan-history', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-            body: JSON.stringify({ sessionId, changes, merged: !!merged, userName: state.session.user.name || null })
-        });
-        if (response.ok) window.dispatchEvent(new CustomEvent('plan-history-changed', { detail: { sessionId } }));
-    } catch { /* history is best-effort; the plan itself is already saved */ }
-}
-
 export function updateReadOnlyUI() {
     const readOnly = isPlanReadOnly();
     document.body.classList.toggle('plan-view-readonly', readOnly);
@@ -90,7 +77,6 @@ export function initializePlanSync() {
                 hasChanges: (detail.changes || []).length > 0
             });
         }
-        recordHistory(detail);
     });
 
     window.addEventListener('plan-remote-applied', (event) => {

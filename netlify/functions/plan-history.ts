@@ -1,107 +1,70 @@
-// netlify/functions/plan-history.ts
-//
-// Plan History (read-only timeline in the conversation panel).
-//
-//   GET  /api/plan-history?sessionId=<airtablePlanId>[&limit=100]
-//          Newest first. Readable by anyone who has the plan link, like the plan itself.
-//
-//   POST /api/plan-history   (signed-in users only; Bearer JWT)
-//          { sessionId, userName, changes: [{ type, text, itemId? }], merged }
-//          Records one save's changes. The author comes from the token, never the body.
+import { getDatabase } from '@netlify/database';
+import { readHistoryAccess } from './plan-write.mjs';
+import invites from './utils/plan-email-invites.js';
+import { recordId } from './utils/plan-replay.mjs';
 
-import jwt from "jsonwebtoken";
-import { desc, eq } from "drizzle-orm";
-import { db } from "../../db/index.js";
-import { planHistory } from "../../db/schema.js";
+const json = (status: number, data: unknown) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
-const json = (status: number, payload: unknown) =>
-  new Response(JSON.stringify(payload), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-  });
-
-const SESSION_ID = /^rec[A-Za-z0-9]{10,20}$/;
-const MAX_CHANGES = 50;
-const MAX_TEXT = 200;
-const TYPES = new Set(["item", "status", "details", "chat", "order", "group", "task"]);
-
-function getUserId(req: Request): string | null {
-  const authHeader = req.headers.get("authorization") || "";
-  if (!authHeader.startsWith("Bearer ")) return null;
-  const secret = process.env.JWT_SECRET;
-  if (!secret) return null;
-  try {
-    const decoded = jwt.verify(authHeader.slice(7), secret) as { userId?: string };
-    return decoded && decoded.userId ? decoded.userId : null;
-  } catch {
-    return null;
-  }
-}
-
-function cleanChanges(input: unknown) {
-  if (!Array.isArray(input)) return [];
-  return input
-    .slice(0, MAX_CHANGES)
-    .map((c) => {
-      const change = (c || {}) as Record<string, unknown>;
-      const text = typeof change.text === "string" ? change.text.trim().slice(0, MAX_TEXT) : "";
-      if (!text) return null;
-      const type = typeof change.type === "string" && TYPES.has(change.type) ? change.type : "item";
-      const itemId = typeof change.itemId === "string" ? change.itemId.slice(0, 120) : undefined;
-      return itemId ? { type, text, itemId } : { type, text };
-    })
-    .filter(Boolean);
-}
-
-export default async (req: Request) => {
-  const url = new URL(req.url);
-
-  if (req.method === "GET") {
-    const sessionId = url.searchParams.get("sessionId") || "";
-    if (!SESSION_ID.test(sessionId)) return json(400, { error: "A valid sessionId is required" });
-    const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "100", 10) || 100, 1), 300);
-    const rows = await db
-      .select()
-      .from(planHistory)
-      .where(eq(planHistory.sessionId, sessionId))
-      .orderBy(desc(planHistory.createdAt), desc(planHistory.id))
-      .limit(limit);
-    return json(200, {
-      entries: rows.map((r) => ({
-        id: r.id,
-        userId: r.userId,
-        userName: r.userName,
-        changes: r.changes,
-        merged: r.merged,
-        createdAt: r.createdAt,
-      })),
-    });
-  }
-
-  if (req.method === "POST") {
-    const userId = getUserId(req);
-    if (!userId) return json(401, { error: "Sign in to record plan changes" });
-    let body: Record<string, unknown>;
-    try {
-      body = await req.json();
-    } catch {
-      return json(400, { error: "Invalid JSON" });
+export default async (request: Request) => {
+    if (request.method !== 'GET') return json(405, { error: 'Method not allowed' });
+    const actor = invites.getActor(request);
+    if (!actor) return json(401, { error: 'Sign in to see plan history' });
+    const params = new URL(request.url).searchParams;
+    const planId = params.get('sessionId') || '';
+    const cursor = params.get('cursor') || '';
+    const replay = params.get('view') === 'replay';
+    const size = Math.min(Math.max(Number.parseInt(params.get('limit') || '50', 10) || 50, 1), 150);
+    if (!recordId.test(planId) || (cursor && !/^(?:\d{1,18}|legacy:\d{1,9})$/.test(cursor)) || (replay && cursor.startsWith('legacy:'))) {
+        return json(400, { error: 'Invalid history request' });
     }
-    const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
-    if (!SESSION_ID.test(sessionId)) return json(400, { error: "A valid sessionId is required" });
-    const changes = cleanChanges(body.changes);
-    if (changes.length === 0) return json(400, { error: "No changes to record" });
-    const userName = typeof body.userName === "string" ? body.userName.trim().slice(0, 80) || null : null;
-    const [row] = await db
-      .insert(planHistory)
-      .values({ sessionId, userId, userName, changes, merged: body.merged === true })
-      .returning({ id: planHistory.id, createdAt: planHistory.createdAt });
-    return json(201, row);
-  }
-
-  return json(405, { error: "Method not allowed" });
+    try {
+        const pool = getDatabase().pool;
+        const access = await readHistoryAccess(actor, planId);
+        const deleted = !access && (await pool.query(`SELECT 1 FROM plan_replay_events WHERE plan_id = $1 AND actor_id = $2
+            AND records @> '[{"table":"Sessions","after":null}]'::jsonb LIMIT 1`, [planId, actor.id])).rows.length > 0;
+        if (!access?.member && !deleted) return json(403, { error: 'Plan history is only available to authorized collaborators' });
+        const [baseline, pending] = await Promise.all([
+            pool.query(`SELECT actor_id, records->0->'after'->'fields'->'Collaborators' AS collaborators
+                FROM plan_replay_events WHERE plan_id = $1 AND kind = 'baseline'`, [planId]),
+            pool.query(`SELECT EXISTS(SELECT 1 FROM plan_replay_operations WHERE outcome = 'pending' AND plan_ids @> ARRAY[$1::text]) AS pending`, [planId])
+        ]);
+        const start = baseline.rows[0];
+        if (start && !deleted && !access?.owner && !access?.explicit && !start.collaborators?.includes(actor.id)) {
+            return json(403, { error: 'Plan history is only available to authorized collaborators' });
+        }
+        const coverage = pending.rows[0]?.pending ? 'unverified' : start ? 'tracked' : 'legacy';
+        if (cursor.startsWith('legacy:')) {
+            const offset = Number(cursor.slice(7));
+            const legacy = await pool.query(`SELECT id, user_id AS "userId", user_name AS "userName", changes, merged,
+                created_at AS "createdAt" FROM plan_history WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+                [planId, size + 1, offset]);
+            return json(200, { coverage, entries: legacy.rows.slice(0, size).map(row => ({ ...row, kind: 'legacy' })),
+                nextCursor: legacy.rows.length > size ? `legacy:${offset + size}` : null });
+        }
+        const { rows } = await pool.query(`SELECT sequence::text AS sequence, kind, actor_id AS "userId", actor_name AS "userName",
+            changes, records, created_at AS "createdAt" FROM plan_replay_events WHERE plan_id = $1
+            AND ($2::bigint IS NULL OR sequence ${replay ? '>' : '<'} $2)
+            ORDER BY sequence ${replay ? 'ASC' : 'DESC'} LIMIT $3`, [planId, cursor || null, size + 1]);
+        const entries = rows.slice(0, size);
+        const legacy = !replay && rows.length <= size && await pool.query('SELECT 1 FROM plan_history WHERE session_id = $1 LIMIT 1', [planId]);
+        if (!entries.length && legacy && legacy.rows.length && !cursor) {
+            const oldest = await pool.query(`SELECT id, user_id AS "userId", user_name AS "userName", changes, merged,
+                created_at AS "createdAt" FROM plan_history WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`, [planId, size + 1]);
+            return json(200, { coverage, entries: oldest.rows.slice(0, size).map(row => ({ ...row, kind: 'legacy' })),
+                nextCursor: oldest.rows.length > size ? `legacy:${size}` : null });
+        }
+        return json(200, { coverage, entries: replay ? entries : entries.map(({ records, ...entry }) => ({
+            ...entry,
+            liveMessages: entry.kind === 'baseline' ? [] : records.filter(change => change.table === 'LiveChat').map(change => change.after?.fields?.content),
+            revisions: entry.kind === 'baseline' ? [] : records.filter(change => change.table === 'Messages' && change.before &&
+                (!change.after || change.before.fields.Content !== change.after.fields.Content ||
+                 (!change.before.fields.IsDeleted && change.after.fields.IsDeleted))).map(change => ({
+                itemId: change.before.fields['Item Link']?.[0], previousText: change.before.fields.Content || ''
+            }))
+        })), nextCursor: rows.length > size ? entries.at(-1)?.sequence : legacy && legacy.rows.length ? 'legacy:0' : null });
+    } catch {
+        return json(503, { error: 'Plan history is temporarily unavailable' });
+    }
 };
 
-export const config = {
-  path: "/api/plan-history",
-};
+export const config = { path: '/api/plan-history' };

@@ -8,6 +8,7 @@ import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaning
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
 import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from './utils/planItemInstances.js';
 import { isSavedPlanBlank } from './utils/planBlank.js';
+import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
@@ -1610,6 +1611,7 @@ export async function saveSessionToAirtable() {
     const isUpdate = state.session.id !== null;
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}` + (isUpdate ? `/${state.session.id}` : '');
     const method = isUpdate ? 'PATCH' : 'POST';
+    const operationId = crypto.randomUUID();
     console.log(`[SESSION-SAVE] Mode: ${isUpdate ? 'UPDATE' : 'CREATE'}, SessionId: ${state.session.id}, Collaborators: [${validCollaboratorIds}]`);
 
     try {
@@ -1617,12 +1619,9 @@ export async function saveSessionToAirtable() {
             method: method,
             headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
             body: JSON.stringify(isUpdate ? payload : { records: [payload] })
-        });
+        }, operationId);
 
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(`Airtable API Error saving session: ${errorData?.error?.message || response.statusText}`);
-        }
+        if (!response.ok) throw await planWriteError(response);
 
         const result = await response.json();
 
@@ -1661,19 +1660,18 @@ export async function saveSessionToAirtable() {
         log('API', `Failed to save session: ${error.message}`);
 
         // If this is a server error or network error, queue the write for later
-        const isServerOrNetworkError = error.message.includes('500') ||
-            error.message.includes('502') || error.message.includes('503') ||
-            error.message.includes('Failed to fetch') || error.message.includes('NetworkError') ||
-            error.message.includes('timed out');
+        const isServerOrNetworkError = error.status >= 500 || /failed to fetch|networkerror|timed out/i.test(error.message);
 
         if (isUpdate && isServerOrNetworkError) {
             // Queue the session update for when Airtable comes back
             const requestBody = JSON.stringify(payload);
             enqueueWrite({
                 type: 'session_save',
+                operationId,
+                actorId: state.session.user?.isAuthenticated ? state.session.user.id : null,
                 url: url,
                 method: method,
-                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json' },
                 body: requestBody
             });
             setAirtableStatus(false);
@@ -1686,7 +1684,7 @@ export async function saveSessionToAirtable() {
 
         state.ui.saveState = 'ERROR';
         if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
-        alert(`Error saving your plan: ${error.message}. Please try refreshing the page and trying again.`);
+        alert(`Could not save your plan: ${error.message}.`);
         return false;
     }
 }
@@ -2974,10 +2972,7 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
             },
             body: JSON.stringify(payload)
         });
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(`Airtable API Error posting message: ${errorData?.error?.message || response.statusText}`);
-        }
+        if (!response.ok) throw await planWriteError(response);
 
         const result = await response.json();
         const newMessageRecordId = result.records[0].id;

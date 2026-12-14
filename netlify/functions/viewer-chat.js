@@ -25,6 +25,15 @@ const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW_MS = 1000; // 1 message per second per IP
 const REACTION_COOLDOWN_MS = 500;  // reactions can be slightly faster
 
+async function recordActivity(sessionId, type, content, timestamp) {
+    try {
+        const { journalLiveActivity } = await import('./plan-write.mjs');
+        await journalLiveActivity(sessionId, type, { content, timestamp });
+    } catch {
+        console.error('[viewer-chat] Could not record delivered activity');
+    }
+}
+
 exports.handler = async (event) => {
     const headers = {
         'Access-Control-Allow-Origin': '*',
@@ -88,6 +97,7 @@ exports.handler = async (event) => {
                 pusher.trigger(publicChannel, 'viewer-reaction', payload),
                 pusher.trigger(presenceChannel, 'viewer-reaction', payload),
             ]);
+            await recordActivity(sessionId, 'reaction', safeContent, timestamp);
 
             return { statusCode: 200, headers, body: JSON.stringify({ ok: true, type: 'reaction' }) };
         }
@@ -118,6 +128,7 @@ exports.handler = async (event) => {
             pusher.trigger(publicChannel, 'viewer-message', payload),
             pusher.trigger(presenceChannel, 'viewer-message', payload),
         ]);
+        await recordActivity(sessionId, 'message', safeContent, timestamp);
 
         return { statusCode: 200, headers, body: JSON.stringify({ ok: true, type: 'message' }) };
 

@@ -2,6 +2,8 @@
 // Simplified invitee view for event guests
 // Shows: Event Details, Components Carousel, and Chat
 
+import { planWriteFetch as fetch } from '../utils/planWriteFetch.js';
+
 // Immediate execution debug - this runs as soon as the bundle loads
 console.log('[Invitee DEBUG] ========================================');
 console.log('[Invitee DEBUG] invitee.bundle.js LOADED SUCCESSFULLY');

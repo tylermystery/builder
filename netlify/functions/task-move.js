@@ -1,15 +1,16 @@
 import jwt from 'jsonwebtoken';
 import { createHmac } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { ConversationConflict, getConversationChanges } from './utils/task-move-conversation.mjs';
 import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators } from './utils/task-collaborators.mjs';
+import { airtable, listRecords, readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import roster from './utils/plan-email-invites.js';
+
+export { airtable, readTaskPlanAccess };
 
 const recordId = /^rec[A-Za-z0-9]{10,20}$/;
 const isRecordId = value => typeof value === 'string' && recordId.test(value);
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const messageFields = ['SessionID', 'ParentMessageID', 'Item Link', 'Content'];
-let nextAirtableRequest = 0;
 
 export function getUser(request) {
     const authorization = request.headers.get('Authorization') || '';
@@ -22,58 +23,11 @@ export function getUser(request) {
     }
 }
 
-export async function airtable(path, options = {}) {
-    const wait = Math.max(0, nextAirtableRequest - Date.now());
-    nextAirtableRequest = Date.now() + wait + 250;
-    if (wait) await delay(wait);
-    const response = await fetch(`https://api.airtable.com/v0/${process.env.BASE_ID}/${path}`, {
-        ...options,
-        headers: {
-            Authorization: `Bearer ${process.env.AIRTABLE_PAT}`,
-            'Content-Type': 'application/json'
-        },
-        signal: AbortSignal.timeout(8000)
-    });
-    if (response.status === 404 && !options.method) return null;
-    if (!response.ok) throw Object.assign(new Error('Task storage request failed'), { status: response.status });
-    return response.json();
-}
-
-async function listRecords(table, formula, fields) {
-    const query = new URLSearchParams(formula ? { filterByFormula: formula } : {});
-    fields.forEach(field => query.append('fields[]', field));
-    const records = [];
-    do {
-        const page = await airtable(`${table}?${query}`);
-        if (!Array.isArray(page?.records)) throw new Error('Task storage query failed');
-        records.push(...page.records);
-        if (!page.offset) return records;
-        query.set('offset', page.offset);
-    } while (true);
-}
-
-async function getOwnedStore(user) {
-    if (!user.isOwner) return null;
-    const account = await airtable(`Users/${user.userId}`);
-    const storeId = account?.fields?.OwnedStore?.[0];
-    if (!isRecordId(storeId)) return null;
-    const store = await airtable(`Stores/${storeId}`);
-    return store?.fields?.OwnerDashboardID ? storeId : null;
-}
-
 export function canEditPlan(plan, userId, storeId, permissions) {
     if (!plan) return false;
     const roles = permissions.filter(row => row.fields?.ProjectId?.includes(plan.id));
     if (roles.length) return roles.every(row => ['owner', 'editor'].includes(String(row.fields.Role || 'editor').toLowerCase()));
     return Boolean(plan.fields?.Collaborators?.includes(userId) || (storeId && plan.fields?.Stores?.includes(storeId)));
-}
-
-export async function readTaskPlanAccess(user, planId) {
-    const [plan, storeId, permissions] = await Promise.all([
-        airtable(`Sessions/${planId}`), getOwnedStore(user),
-        listRecords('Collaborator_Permissions', `FIND('${user.userId}', ARRAYJOIN({UserId}))`, ['UserId', 'ProjectId', 'Role'])
-    ]);
-    return { plan, storeId, permissions: permissions.filter(row => row.fields?.UserId?.includes(user.userId)) };
 }
 
 async function getPlanMessages(planId) {
@@ -162,16 +116,17 @@ async function moveTaskAndConversation(task, sourcePlanId, destinationPlanId, ch
 }
 
 async function sendMoveInvite(actor, plan, { email, role }) {
-    const [{ getStore }, { default: inviteModule }] = await Promise.all([import('@netlify/blobs'), import('./utils/send-invite-core.js')]);
+    const [{ getStore }, { default: inviteModule }, { journalSentInvite }] = await Promise.all([
+        import('@netlify/blobs'), import('./utils/send-invite-core.js'), import('./plan-write.mjs')]);
     const store = getStore({ name: 'invite-tokens', consistency: 'strong' });
     const response = await inviteModule.sendInvite(store, JSON.stringify({
         sessionId: plan.id, email, role, invitedBy: actor.id, inviterName: actor.name
-    }), details => roster.recordSentInvite(actor, details));
+    }), details => journalSentInvite(actor, details));
     return response.statusCode === 200 && response.body.rosterUpdated !== false;
 }
 
 async function handleTaskMove(request, { readAssignments = readTaskAssignments, saveAssignments = saveTaskAssignments,
-    loadCollaborators = loadTaskCollaborators, sendInvite = sendMoveInvite }) {
+    loadCollaborators = loadTaskCollaborators, sendInvite = sendMoveInvite, recordMove }) {
     if (!['GET', 'POST'].includes(request.method)) return json(405, { error: 'Method not allowed' });
     const user = getUser(request);
     if (!user) return json(401, { error: 'Sign in to move tasks.' });
@@ -253,18 +208,23 @@ async function handleTaskMove(request, { readAssignments = readTaskAssignments, 
                 return json(409, { error: 'The destination roster could not confirm every invitation. The task was not moved.' });
             }
         }
-        await saveAssignments(taskId, destinationPlanId, transfer.keep);
-        let moved;
-        try {
-            moved = await moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes);
-        } catch (error) {
-            if (refs.length) await saveAssignments(taskId, destinationPlanId, []).catch(() => {});
-            throw error;
-        }
+        const move = async () => {
+            await saveAssignments(taskId, destinationPlanId, transfer.keep);
+            let result;
+            try {
+                result = await moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes);
+            } catch (error) {
+                if (refs.length) await saveAssignments(taskId, destinationPlanId, []).catch(() => {});
+                throw error;
+            }
+            if (result && refs.length) await saveAssignments(taskId, sourcePlanId, []).catch(() => {});
+            return result;
+        };
+        const moved = recordMove ? await recordMove({ source, destination, task, actor, messageIds: changes.map(change => change.id),
+            beforeAssignments: refs, afterAssignments: transfer.keep, move }) : await move();
         if (!moved) {
             return json(502, { error: 'The move could not be verified. Reload both plans before trying again.' });
         }
-        if (refs.length) await saveAssignments(taskId, sourcePlanId, []).catch(() => {});
         return json(200, { task: moved, movedMessageIds: changes.map(change => change.id) });
     } catch (error) {
         if (error instanceof ConversationConflict) return json(409, { error: error.message });
@@ -276,6 +236,6 @@ export function createTaskMoveHandler(dependencies = {}) {
     return request => handleTaskMove(request, dependencies);
 }
 
-export default createTaskMoveHandler();
+export default createTaskMoveHandler({ recordMove: async input => (await import('./plan-write.mjs')).journalTaskMove(input) });
 
 export const config = { path: '/api/task-move' };

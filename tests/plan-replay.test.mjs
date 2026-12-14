@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { buildPlanChanges, projectRecord, replayPlan } from '../netlify/functions/utils/plan-replay.mjs';
+import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
+import { planWriteError } from '../utils/planWriteFetch.js';
+
+const planId = 'recPlan1111111111';
+const otherPlan = 'recPlan2222222222';
+const messageId = 'recMessage1111111';
+const taskId = 'recTask1111111111';
+const chat = fields => ({ id: messageId, fields: { SessionID: [planId], Content: 'First version', ...fields } });
+const event = (table, previous, current, id = planId) => buildPlanChanges(table, [{ previous, current }], id);
+
+test('the write function starts without the CommonJS database entry point', () => {
+    const endpoint = new URL('../netlify/functions/plan-write.mjs', import.meta.url).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+        import assert from 'node:assert/strict';
+        import { registerHooks } from 'node:module';
+        registerHooks({ resolve(specifier, context, resolve) {
+            if (specifier === '@netlify/database' && new Set(context.conditions).has('require')) {
+                throw new Error('CommonJS database entry unavailable');
+            }
+            return resolve(specifier, context);
+        } });
+        const { default: handler } = await import(${JSON.stringify(endpoint)});
+        const response = await handler(new Request('https://example.test/api/plan-write'));
+        assert.equal(response.status, 405);
+    `], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+});
+
+test('replays creation, message edits, reaction removal and deletion in order', () => {
+    const initial = { id: planId, fields: { Name: 'Picnic' } };
+    const posted = chat({});
+    const edited = chat({ Content: 'Edited version' });
+    const reacted = chat({ ...edited.fields, Reactions: JSON.stringify({ '👍': ['guest'] }) });
+    const cleared = chat({ ...edited.fields, Reactions: '{}' });
+    const deletion = event('Messages', cleared, null);
+    const revision = event('Messages', posted, edited);
+    const removal = event('Messages', reacted, cleared);
+    const history = [event('Sessions', null, initial), event('Messages', null, posted), revision, event('Messages', edited, reacted), removal];
+    assert.equal(revision.records[0].before.fields.Content, 'First version');
+    assert.equal(revision.changes[0].text, 'Edited a message');
+    assert.equal(removal.changes[0].text, 'Removed 👍 from a message');
+    assert.equal(replayPlan(history).get(`Messages/${messageId}`).fields.Content, 'Edited version');
+    assert.equal(deletion.records[0].before.fields.Content, 'Edited version');
+    assert.deepEqual([...replayPlan([...history, deletion])], [[`Sessions/${planId}`, initial]]);
+});
+
+test('move records reconstruct each plan without exposing the other plan identifier', () => {
+    const previous = { id: taskId, fields: { ProjectId: [planId], Name: 'Book venue' } };
+    const current = { ...previous, fields: { ...previous.fields, ProjectId: [otherPlan] } };
+    const source = event('Tasks', previous, current);
+    const destination = event('Tasks', previous, current, otherPlan);
+    assert.equal(source.records[0].after, null);
+    assert.equal(destination.records[0].before, null);
+    assert.doesNotMatch(JSON.stringify(source), new RegExp(otherPlan));
+    assert.doesNotMatch(JSON.stringify(destination), new RegExp(planId));
+});
+
+test('captures item reactions and omits credential-bearing and unrelated fields', () => {
+    const oldPlan = { id: planId, fields: { 'Items with Variations': '{}' } };
+    const current = { id: planId, fields: { 'Items with Variations': JSON.stringify({
+        itemReactions: { sample: { guest: ['👍'] } }, integrations: { accessToken: 'not stored', active: true }
+    }), Agora_Token: 'not stored', UnrelatedLookup: 'not stored' } };
+    const projected = projectRecord('Sessions', current, planId);
+    assert.doesNotMatch(JSON.stringify(projected), /not stored/);
+    assert.deepEqual(projected.fields['Items with Variations'].integrations, { active: true });
+    assert.ok(event('Sessions', oldPlan, current).changes.some(change => change.itemId === 'sample' && change.text.includes('Added 👍')));
+    assert.deepEqual(event('Sessions', current, current), { records: [], changes: [] });
+});
+
+test('journals a creation before calling Airtable and reuses the result on retry', async (context) => {
+    const calls = [];
+    let stored;
+    const query = async (sql, params) => {
+        if (sql.startsWith('SELECT * FROM plan_replay_operations')) return { rows: stored ? [stored] : [] };
+        if (sql.startsWith('INSERT INTO plan_replay_operations')) {
+            calls.push('pending');
+            stored = { fingerprint: params[1], outcome: 'pending' };
+        }
+        if (sql.startsWith('INSERT INTO plan_replay_events')) {
+            calls.push('event');
+            assert.equal(params[2], 'baseline');
+            assert.equal(params[4], 'Anonymous');
+        }
+        if (sql.startsWith('UPDATE plan_replay_operations')) {
+            calls.push('response');
+            stored = { ...stored, outcome: 'committed', response_status: params[2], response_body: JSON.parse(params[3]) };
+        }
+        if (sql === 'COMMIT') calls.push('commit');
+        return { rows: [] };
+    };
+    const pool = { connect: async () => ({ query, release() {} }), query };
+    const plan = { id: planId, fields: { Name: 'Picnic' } };
+    context.mock.method(globalThis, 'fetch', async () => {
+        calls.push('write');
+        return Response.json(plan);
+    });
+    const write = () => new Request('https://example.test/api/plan-write', { method: 'POST', body: JSON.stringify({
+        table: 'Sessions', operationId: '877caea7-011c-4412-affa-7e38f675d819', data: { fields: plan.fields }
+    }) });
+    assert.deepEqual(await (await handlePlanWrite(write(), pool)).json(), plan);
+    assert.deepEqual(await (await handlePlanWrite(write(), pool)).json(), plan);
+    assert.deepEqual(calls, ['pending', 'write', 'event', 'response', 'commit']);
+});
+
+test('saves changes to an existing plan and posts chat through the same journal', async (context) => {
+    let plan = { id: planId, fields: { Name: 'Picnic' } };
+    const entries = [];
+    const query = async (sql, params) => {
+        if (sql.startsWith('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
+        if (sql.startsWith('INSERT INTO plan_replay_events')) entries.push(JSON.parse(params[6])[0]);
+        return { rows: [] };
+    };
+    const pool = { connect: async () => ({ query, release() {} }), query };
+    context.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url.endsWith(`/Sessions/${planId}`)) {
+            if (options.method === 'PATCH') plan = { ...plan, fields: { ...plan.fields, ...JSON.parse(options.body).fields } };
+            return Response.json(plan);
+        }
+        assert.equal(options.method, 'POST');
+        assert.match(url, /\/Messages$/);
+        return Response.json({ records: [{ id: messageId, fields: JSON.parse(options.body).records[0].fields }] });
+    });
+    const request = (method, operation) => new Request('https://example.test/api/plan-write', { method, body: JSON.stringify(operation) });
+    const save = await handlePlanWrite(request('PATCH', { table: 'Sessions', record: planId,
+        operationId: '877caea7-011c-4412-affa-7e38f675d820', data: { fields: { Name: 'Lunch' } } }), pool);
+    const message = await handlePlanWrite(request('POST', { table: 'Messages',
+        operationId: '877caea7-011c-4412-affa-7e38f675d821', data: { records: [{ fields: { SessionID: [planId], Content: 'See you!' } }] } }), pool);
+    assert.equal(save.status, 200);
+    assert.equal((await save.json()).fields.Name, 'Lunch');
+    assert.equal(message.status, 200);
+    assert.equal((await message.json()).records[0].id, messageId);
+    assert.equal(entries[0].after.fields.Name, 'Lunch');
+    assert.equal(entries[1].after.fields.Content, 'See you!');
+});
+
+test('reports a database connection failure as JSON without calling Airtable', async (context) => {
+    const fetch = context.mock.method(globalThis, 'fetch');
+    const request = new Request('https://example.test/api/plan-write', { method: 'POST', body: JSON.stringify({
+        table: 'Sessions', operationId: '877caea7-011c-4412-affa-7e38f675d822', data: { fields: { Name: 'Lunch' } }
+    }) });
+    const response = await handlePlanWrite(request, { connect: async () => { throw new Error('Connection refused'); } });
+    assert.equal(response.status, 503);
+    assert.equal(typeof (await response.json()).error, 'string');
+    assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('save failures handle string errors, empty HTTP reason phrases, and non-JSON responses', async () => {
+    const rejected = await planWriteError(Response.json({ error: 'Sign in again to save changes' }, { status: 401 }));
+    assert.equal(rejected.message, 'Sign in again to save changes');
+    const gateway = await planWriteError(new Response('platform failure', { status: 502 }));
+    assert.match(gateway.message, /temporarily unavailable.*502/);
+    assert.equal(gateway.status, 502);
+    assert.match((await planWriteError(new Response('', { status: 404 }))).message, /HTTP 404/);
+});
