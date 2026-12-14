@@ -393,6 +393,7 @@ body.presentation-active #header-search-wrapper #filter-toggle-btn { display: no
     display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 10px;
     background: rgba(14, 165, 233, 0.12); color: #0369a1; font-size: 0.72em; font-weight: 600;
 }
+.ucp-community-label { margin: 0 4px 0 0; }
 
 /* Conversations panel header: view dropdown (Open · Tasks · All · History) */
 .ucp-view-select-wrap { display: inline-flex; align-items: center; }

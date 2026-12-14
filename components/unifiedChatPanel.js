@@ -72,6 +72,7 @@ function validateItemScope() {
     if (scopeSessionId !== sessionId || (selectedItemId && scopeWasPlanItem && !planIncludesItem(selectedItemId))) {
         selectedItemId = null;
         scopeSessionId = sessionId;
+        sourceFilter = 'all';
         cancelReply();
     }
 }
@@ -672,18 +673,22 @@ function renderContent() {
     items = items.filter(messageMatchesScope);
     const scopedCount = items.length;
     if (chatView === 'open') items = items.filter(msg => !isThreadDone(msg));
-    // One combined timeline: this plan's chat plus the item's community comments
-    // (a plan message shared with the community appears once, as the plan message).
-    const community = selectedItemId && sourceFilter !== 'plan' ? communityEntries(selectedItemId) : [];
+    const communityComments = selectedItemId ? communityCommentsForRecord(getRecordById(selectedItemId)) : [];
+    const community = communityComments.length && sourceFilter !== 'plan'
+        ? communityEntries(selectedItemId, communityComments, items) : [];
     prependPanelTop(container, scopedCount - items.length);
-    if (selectedItemId && communityEntries(selectedItemId).length > 0) container.appendChild(buildSourceFilter());
+    if (communityComments.length > 0 || (selectedItemId && sourceFilter !== 'all')) container.appendChild(buildSourceFilter());
     items = [...items, ...community].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
         const text = scopedCount > 0
             ? 'No open chats. Everything here is resolved or done — choose “All” to see it.'
-            : (selectedItemId ? 'No conversations for this item yet.' : getEmptyMessage());
+            : selectedItemId && sourceFilter === 'community'
+                ? 'No community comments for this item yet.'
+                : selectedItemId && sourceFilter === 'plan'
+                    ? 'No plan chats here. Choose “All” to include community comments.'
+                    : (selectedItemId ? 'No conversations for this item yet.' : getEmptyMessage());
         empty.innerHTML = `<span class="ucp-empty-icon">💬</span><div>${escapeHtml(text)}</div>`;
         container.appendChild(empty);
         return;
@@ -777,7 +782,7 @@ function buildSourceFilter() {
     row.className = 'ucp-source-filter';
     row.setAttribute('role', 'radiogroup');
     row.setAttribute('aria-label', 'Show comments from');
-    for (const [value, label] of [['all', 'All'], ['plan', '👥 This plan'], ['community', '🌐 Community']]) {
+    for (const [value, label] of [['all', 'Both sources'], ['plan', '👥 This plan'], ['community', '🌐 Community']]) {
         const lab = document.createElement('label');
         lab.innerHTML = `<input type="radio" name="ucp-source-filter" value="${value}"${sourceFilter === value ? ' checked' : ''}> ${label}`;
         lab.querySelector('input').addEventListener('change', () => { sourceFilter = value; renderContent(); });
@@ -786,15 +791,15 @@ function buildSourceFilter() {
     return row;
 }
 
-function communityEntries(recordId) {
-    const record = getRecordById(recordId);
-    if (!record) return [];
-    const all = communityCommentsForRecord(record);
-    const tops = all.filter(c => c.parentId == null && !c.linkedMessageId);
-    return tops.map(c => ({
+function communityEntries(recordId, comments, visibleMessages) {
+    const visibleIds = new Set(visibleMessages
+        .filter(message => message.componentId === recordId && !message.parentMessageId && !message.isDeleted)
+        .map(message => message.id));
+    return comments.filter(comment => comment.parentId == null &&
+        (!comment.linkedMessageId || !visibleIds.has(comment.linkedMessageId))).map(c => ({
         isCommunity: true, recordId, id: c.id, senderName: c.author, content: c.text,
         timestamp: c.at || new Date(0).toISOString(),
-        replies: all.filter(r => r.parentId === c.id)
+        replies: comments.filter(r => r.parentId === c.id)
     }));
 }
 
@@ -805,7 +810,7 @@ function createCommunityEntry(entry) {
     const supFor = (c) => collabSupHTML('ccomment', `${entry.recordId}::${c.id}`, `${c.senderName || c.author}'s comment`);
     el.innerHTML = `
         <div class="ucp-msg-header">
-            <span class="ucp-msg-scope" title="Community">🌐</span>
+            <span class="ucp-shared-badge ucp-community-label">Community</span>
             <span class="ucp-msg-sender">${escapeHtml(entry.senderName)}</span>${supFor(entry)}
             <span class="ucp-msg-time">${formatTime(entry.timestamp)}</span>
         </div>
@@ -911,7 +916,7 @@ function createTimelineMessage(message) {
 
     // Shared with the community: one linked comment, visible in both places.
     const sharedComment = message.componentId && !message.parentMessageId ? findSharedComment(message.componentId, message.id) : null;
-    if (sharedComment) {
+    if (sharedComment && !message.isDeleted && (!selectedItemId || sourceFilter !== 'plan')) {
         const badge = document.createElement('div');
         badge.className = 'ucp-shared-badge';
         badge.textContent = '🌐 Shared with community';
@@ -2782,6 +2787,12 @@ function setupChatMenuActions() {
 }
 
 function setPanelView(value) {
+    if (value === 'toggle-community') {
+        if (selectedItemId && currentFilter === 'all') sourceFilter = sourceFilter === 'plan' ? 'all' : 'plan';
+        renderContent();
+        return;
+    }
+    if (value === 'all') sourceFilter = 'all';
     if (value === 'open' || value === 'all') { currentFilter = 'all'; chatView = value; }
     else currentFilter = value === 'tasks' ? 'tasks' : 'history';
     if (value === 'tasks') loadTaskData(true);
@@ -2802,10 +2813,17 @@ function syncViewSelect() {
         open: `Open${counts.chats + counts.tasks ? ` (${counts.chats + counts.tasks})` : ''}`,
         tasks: `Tasks${counts.tasks ? ` (${counts.tasks})` : ''}`,
         all: 'All',
-        history: 'History'
+        history: 'History',
+        'filtered-all': sourceFilter === 'plan' ? 'All · this plan' : 'All · community',
+        'toggle-community': sourceFilter === 'plan' ? 'Show community' : 'Hide community'
     };
-    for (const opt of select.options) opt.textContent = labels[opt.value] || opt.textContent;
-    select.value = currentViewChip();
+    const view = currentViewChip();
+    const isFilteredAll = selectedItemId && view === 'all' && sourceFilter !== 'all';
+    for (const opt of select.options) {
+        opt.textContent = labels[opt.value] || opt.textContent;
+        if (opt.value === 'toggle-community') opt.hidden = !selectedItemId || currentFilter !== 'all';
+    }
+    select.value = isFilteredAll ? 'filtered-all' : view;
 }
 
 

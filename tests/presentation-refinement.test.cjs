@@ -244,3 +244,73 @@ test('chat Open view hides resolved threads and threads whose task is done', () 
     assert.equal(run("isThreadDone({ id: 'm4' })"), false);  // plain open chat
     assert.equal(run("isThreadDone({ id: 'm5' })"), false);
 });
+
+test('item chat shows linked community comments once and All restores hidden community content', () => {
+    const container = element();
+    const select = { options: ['open', 'all', 'toggle-community', 'filtered-all'].map(value => ({ value })) };
+    const record = { id: 'item-a', fields: { Name: 'Item A' } };
+    const at = '2026-12-10T12:00:00Z';
+    const comments = [
+        { id: 1, parentId: null, linkedMessageId: 'own-message', author: 'A', text: 'Published text', at },
+        { id: 2, parentId: 1, author: 'B', text: 'Public reply', at },
+        { id: 3, parentId: null, linkedMessageId: 'different-plan', author: 'C', text: 'Another plan shared this', at }
+    ];
+    const run = loadModule('components/unifiedChatPanel.js', {
+        state: { session: { id: 'plan-a' }, eventDetails: { combined: new Map() } },
+        document: {
+            getElementById: id => ({ 'ucp-content': container, 'ucp-view-select': select })[id],
+            createElement: () => ({ ...element(), dataset: {}, setAttribute() {} })
+        },
+        getRecordById: () => record,
+        communityCommentsForRecord: () => comments,
+        findSharedComment: (_recordId, id) => comments.find(comment => comment.linkedMessageId === id),
+        getOpenConversationCounts: () => ({ byItem: new Map() }),
+        getTaskInProject: () => null,
+        getResolvedThreads: () => ({})
+    });
+    run(`
+        selectedItemId = 'item-a';
+        scopeSessionId = messagesSessionId = 'plan-a';
+        ucpMessages = [{ id: 'own-message', componentId: 'item-a', senderName: 'A',
+            content: 'Plan text', timestamp: '${at}' }];
+        updateUCPTabLabels = updateScopeChip = () => {};
+        prependPanelTop = () => syncViewSelect();
+        buildSourceFilter = () => ({ className: 'source-filter' });
+        getCurrentUser = () => ({ id: 'reader' });
+        createTaskLinkBadge = () => null;
+        createActionsRow = () => ({});
+        isThreadResolved = () => false;
+        escapeHtml = text => text;
+        renderContent();
+    `);
+    const communityRows = () => container.children.filter(child => child.className === 'ucp-msg ucp-msg-community');
+    const planRow = () => container.children.find(child => child.dataset?.messageId === 'own-message');
+    const hasChild = (row, className) => row.children.some(child => child.className === className);
+
+    assert.equal(communityRows().length, 1);
+    assert.match(communityRows()[0].innerHTML, /Another plan shared this/);
+    assert.equal(hasChild(planRow(), 'ucp-shared-badge'), true);
+    assert.equal(hasChild(planRow(), 'ucp-community-reply'), true);
+
+    run("isThreadResolved = () => true; renderContent();");
+    assert.equal(planRow(), undefined);
+    assert.equal(communityRows().length, 2);
+    assert.match(communityRows()[0].innerHTML, /Published text/);
+    assert.equal(hasChild(communityRows()[0], 'ucp-community-reply'), true);
+
+    run("setPanelView('all'); setPanelView('toggle-community');");
+    assert.equal(communityRows().length, 0);
+    assert.equal(hasChild(planRow(), 'ucp-shared-badge'), false);
+    assert.equal(hasChild(planRow(), 'ucp-community-reply'), false);
+    assert.equal(select.value, 'filtered-all');
+    assert.equal(select.options.find(option => option.value === 'toggle-community').textContent, 'Show community');
+
+    run("setPanelView('all');");
+    assert.equal(select.value, 'all');
+    assert.equal(communityRows().length, 1);
+    assert.equal(hasChild(planRow(), 'ucp-shared-badge'), true);
+
+    run("sourceFilter = 'community'; renderContent();");
+    assert.equal(planRow(), undefined);
+    assert.equal(communityRows().length, 2);
+});
