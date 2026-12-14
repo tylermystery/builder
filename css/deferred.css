@@ -13008,14 +13008,15 @@ hr.total-divider {
 }
 
 .item-draft-paper {
-    background-image: repeating-linear-gradient(
-        to bottom,
-        transparent 0,
-        transparent calc(1.45em - 1px),
-        color-mix(in srgb, currentColor 8%, transparent) calc(1.45em - 1px),
-        color-mix(in srgb, currentColor 8%, transparent) 1.45em
-    );
-    background-position: 0 0.2em;
+    --item-draft-grid-ink: rgba(100, 139, 165, 0.15);
+    --item-draft-grid:
+        repeating-linear-gradient(to bottom, var(--item-draft-grid-ink) 0 1px, transparent 1px 20px),
+        repeating-linear-gradient(to right, var(--item-draft-grid-ink) 0 1px, transparent 1px 20px);
+    background-image: var(--item-draft-grid);
+}
+
+#detail-modal-overlay .modal-content.item-draft-paper :is(#modal-main-image, #modal-thumbnail-strip) {
+    background-color: transparent;
 }
 
 .item-edit-maturity output {

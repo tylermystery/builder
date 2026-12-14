@@ -3467,7 +3467,7 @@ function showImageLightbox(imageUrl, label = 'Item image') {
 }
 
 function resetModalState() {
-    clearItemDraftPaper(document.getElementById('modal-item-description'));
+    clearItemDraftPaper(modalOverlay.querySelector('.modal-content'));
     console.log('[MODAL DEBUG] resetModalState called.');
     const elements = {
         modalHeaderActions: document.getElementById('modal-header-actions'),
@@ -6059,9 +6059,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     `;
     const modalContentElEarly = modalOverlay.querySelector('.modal-content');
     if (modalContentElEarly) {
+        applyItemDraftPaper(modalContentElEarly, record);
         const isMobileEarly = window.innerWidth <= 768;
         modalContentElEarly.style.cssText = `
-            background: #fff;
+            background: var(--item-draft-grid, none) #fff;
             border-radius: 12px;
             box-shadow: 0 5px 15px rgba(0,0,0,0.3);
             width: 90%;
@@ -8371,7 +8372,6 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // See the Categories & Tags section in enableItemEditMode()
 
     const maturityItemId = record.planSourceId || record.id;
-    applyItemDraftPaper(modalItemDescription, record);
     let maturityReadout;
     if (/^(?:rec[A-Za-z0-9]{10,20}|public-[1-9]\d{0,9}|(?:manual|ai|solution)-[\w-]{1,140})$/.test(maturityItemId)) {
         maturityReadout = document.createElement('p');
@@ -10795,7 +10795,7 @@ export async function showGroupDetailModal(group, allRecords) {
         const isMobile = window.innerWidth <= 768;
         if (isMobile) {
             modalContentEl.style.cssText = `
-                background: #fff;
+                background: var(--item-draft-grid, none) #fff;
                 border-radius: 12px;
                 box-shadow: 0 5px 15px rgba(0,0,0,0.3);
                 width: 90%;
@@ -10813,7 +10813,7 @@ export async function showGroupDetailModal(group, allRecords) {
             `;
         } else {
             modalContentEl.style.cssText = `
-                background: #fff;
+                background: var(--item-draft-grid, none) #fff;
                 border-radius: 12px;
                 box-shadow: 0 5px 15px rgba(0,0,0,0.3);
                 width: 90%;
