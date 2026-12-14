@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createItemMaturityHandler } from '../netlify/functions/item-maturity.js';
+import { isDraftMaturity } from '../utils/itemMaturity.mjs';
 
 const catalogId = 'recCatalog1111111';
 const storeId = 'recStore111111111';
@@ -18,10 +19,14 @@ function fixture() {
         getPool: () => ({
             query: async (sql, [id, maturity, ownerPlan]) => {
                 if (sql.includes('FROM public_items')) {
-                    if (id === 1) return { rows: [{ store_id: storeId, catalog_item_id: catalogId, catalog_status: 'none' }] };
-                    if (id === 2 || id === 4) return { rows: [{ store_id: storeId, catalog_item_id: null, catalog_status: id === 2 ? 'published' : 'pending' }] };
-                    return { rows: [] };
+                    const lookup = publicId => {
+                        if (publicId === 1) return { id: publicId, store_id: storeId, catalog_item_id: catalogId, catalog_status: 'none' };
+                        if (publicId === 2 || publicId === 4) return { id: publicId, store_id: storeId, catalog_item_id: null, catalog_status: publicId === 2 ? 'published' : 'pending' };
+                        return null;
+                    };
+                    return { rows: (Array.isArray(id) ? id : [id]).map(lookup).filter(Boolean) };
                 }
+                if (Array.isArray(id)) return { rows: id.filter(itemId => values.has(itemId)).map(itemId => ({ item_id: itemId, ...values.get(itemId) })) };
                 const current = values.get(id);
                 if (sql.startsWith('SELECT')) return { rows: current ? [current] : [] };
                 assert.match(sql, /ON CONFLICT \(item_id\)/);
@@ -43,7 +48,8 @@ function fixture() {
     });
     return async (id, { user, maturity, plan } = {}) => {
         const writing = maturity !== undefined;
-        const response = await request(new Request(`https://example.test/api/item-maturity?${new URLSearchParams({ itemId: id })}`, {
+        const params = new URLSearchParams(Array.isArray(id) ? id.map(itemId => ['itemIds', itemId]) : { itemId: id });
+        const response = await request(new Request(`https://example.test/api/item-maturity?${params}`, {
             method: writing ? 'PUT' : 'GET',
             headers: user ? { Authorization: user } : {},
             body: writing ? JSON.stringify({ maturity, planId: plan }) : undefined
@@ -51,6 +57,24 @@ function fixture() {
         return { status: response.status, ...await response.json() };
     };
 }
+
+test('draft rules stop at 80% and shared maturity overrides the refinement score', () => {
+    assert.equal(isDraftMaturity(79, 100), true);
+    assert.equal(isDraftMaturity(80, 0), false);
+    assert.equal(isDraftMaturity(0, 100), true);
+    assert.equal(isDraftMaturity(null, 79), true);
+    assert.equal(isDraftMaturity(null, 80), false);
+});
+
+test('batch maturity resolves aliases and omits suggestions the viewer cannot access', async () => {
+    const request = fixture();
+    await request(catalogId, { user: publisher, maturity: 80 });
+    await request('public-4', { user: publisher, maturity: 79 });
+    const ids = [catalogId, 'public-1', 'public-4', customId, 'public-3'];
+    assert.deepEqual(await request(ids), { status: 200, maturities: { [catalogId]: 80, 'public-1': 80, [customId]: null } });
+    assert.deepEqual((await request(ids, { user: publisher })).maturities, { [catalogId]: 80, 'public-1': 80, 'public-4': 79, [customId]: null });
+    assert.equal((await request(Array(31).fill(catalogId))).status, 400);
+});
 
 test('catalog maturity is shared with its public alias, including an explicit zero', async () => {
     const request = fixture();

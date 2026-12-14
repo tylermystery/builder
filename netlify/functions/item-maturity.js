@@ -1,5 +1,6 @@
 import { getDatabase } from '@netlify/database';
 import jwt from 'jsonwebtoken';
+import { MATURITY_BATCH_SIZE, sharedMaturityItemId } from '../../utils/itemMaturity.mjs';
 import { canManagePackages as isPlanOwner, isRecordId, requestAirtable, savedPlan } from './utils/plan-packages.mjs';
 
 const publicItemId = /^public-([1-9]\d{0,9})$/;
@@ -39,10 +40,45 @@ async function canPublish(storeIds, userId, load) {
     return false;
 }
 
+async function getMaturityBatch(pool, itemIds, userId, load) {
+    const publicIds = itemIds.filter(itemId => publicItemId.test(itemId))
+        .map(itemId => Number(itemId.slice(7))).filter(id => id <= 2147483647);
+    const publicItems = publicIds.length ? (await pool.query(`SELECT id, store_id, catalog_item_id, catalog_status
+        FROM public_items WHERE id = ANY($1::integer[]) AND NOT hidden`, [publicIds])).rows : [];
+    const primaryIds = new Map(itemIds.filter(itemId => !publicItemId.test(itemId)).map(itemId => [itemId, itemId]));
+    const permissions = new Map();
+    for (const row of publicItems) {
+        if (!['none', 'recommended', 'published'].includes(row.catalog_status)) {
+            if (!userId) continue;
+            if (!permissions.has(row.store_id)) permissions.set(row.store_id, await canPublish([row.store_id], userId, load));
+            if (!permissions.get(row.store_id)) continue;
+        }
+        const publicKey = `public-${row.id}`;
+        primaryIds.set(publicKey, isRecordId(row.catalog_item_id) ? row.catalog_item_id : publicKey);
+    }
+    if (!primaryIds.size) return {};
+    const { rows } = await pool.query('SELECT item_id, maturity FROM item_maturity WHERE item_id = ANY($1::text[])', [[...new Set(primaryIds.values())]]);
+    const stored = new Map(rows.map(row => [row.item_id, row.maturity]));
+    return Object.fromEntries([...primaryIds].map(([itemId, primaryId]) => [itemId, stored.get(primaryId) ?? null]));
+}
+
 export function createItemMaturityHandler({ getPool = () => getDatabase().pool, load = requestAirtable, getUserId = authenticate } = {}) {
     return async request => {
         if (!['GET', 'PUT'].includes(request.method)) return json(405, { error: 'Method not allowed.' });
-        const itemId = new URL(request.url).searchParams.get('itemId');
+        const params = new URL(request.url).searchParams;
+        const itemIds = params.getAll('itemIds');
+        if (request.method === 'GET' && itemIds.length) {
+            if (itemIds.length > MATURITY_BATCH_SIZE || itemIds.some(itemId => !sharedMaturityItemId.test(itemId))) {
+                return json(400, { error: 'Invalid item list.' });
+            }
+            try {
+                const maturities = await getMaturityBatch(getPool(), [...new Set(itemIds)], getUserId(request), load);
+                return json(200, { maturities });
+            } catch {
+                return json(503, { error: 'Shared maturity is temporarily unavailable. Please try again.' });
+            }
+        }
+        const itemId = params.get('itemId');
         if (!itemId || !(isRecordId(itemId) || publicItemId.test(itemId) || customItemId.test(itemId))) {
             return json(400, { error: 'Invalid item.' });
         }

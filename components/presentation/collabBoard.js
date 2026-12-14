@@ -15,6 +15,7 @@ import {
 import { showDetailModal } from '../modal.js';
 import { collabSupHTML } from '../collab/collabControl.js';
 import { optimizeImageUrl } from '../../utils/imageOptimizer.js';
+import { applyItemDraftPaper } from '../itemDraftPaper.js';
 
 let showingBoard = false;      // board toggled on while the plan has items
 let awaitedLoad = null; // the ideas load we've already scheduled a redraw for
@@ -115,7 +116,9 @@ export function renderCollabBoard(container, { planIsEmpty = false, onRerender =
             ${body}
         </section>`;
 
+    const recordsById = new Map(ideas.map(record => [record.id, record]));
     container.querySelectorAll('[data-collab-record]').forEach(btn => {
+        applyItemDraftPaper(btn.querySelector('.collab-board-body'), recordsById.get(btn.dataset.collabRecord));
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const record = (state.records?.all || []).find(r => r.id === btn.dataset.collabRecord);

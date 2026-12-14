@@ -13007,6 +13007,17 @@ hr.total-divider {
     gap: 8px;
 }
 
+.item-draft-paper {
+    background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent calc(1.45em - 1px),
+        color-mix(in srgb, currentColor 8%, transparent) calc(1.45em - 1px),
+        color-mix(in srgb, currentColor 8%, transparent) 1.45em
+    );
+    background-position: 0 0.2em;
+}
+
 .item-edit-maturity output {
     color: #245d83;
     font-weight: 600;

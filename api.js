@@ -7403,6 +7403,13 @@ export async function getSharedItemMaturity(itemId) {
     return (await response.json()).maturity;
 }
 
+export async function getSharedItemMaturities(itemIds) {
+    const params = new URLSearchParams(itemIds.map(itemId => ['itemIds', itemId]));
+    const response = await fetch(`/api/item-maturity?${params}`, { headers: publicCatalogAuthHeaders() || {} });
+    if (!response.ok) throw new Error('Shared maturity is unavailable.');
+    return (await response.json()).maturities;
+}
+
 export async function saveSharedItemMaturity(itemId, maturity, planId) {
     const headers = publicCatalogAuthHeaders();
     if (!headers) throw new Error('Sign in to change shared maturity.');

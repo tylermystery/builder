@@ -22,6 +22,7 @@ import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 import { getMaturityScore } from './refinementHandler.js';
+import { applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
 import { showGoodnessReport, updateModalVitalityBadge, isVitalityUIDormant } from '../vitality/vitalityUI.js';
 import { openActionMenu } from './actionMenu.js';
 import { collabSupHTML } from './collab/collabControl.js';
@@ -3466,6 +3467,7 @@ function showImageLightbox(imageUrl, label = 'Item image') {
 }
 
 function resetModalState() {
+    clearItemDraftPaper(document.getElementById('modal-item-description'));
     console.log('[MODAL DEBUG] resetModalState called.');
     const elements = {
         modalHeaderActions: document.getElementById('modal-header-actions'),
@@ -4117,6 +4119,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
             try {
                 initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
                 sharedMaturitySaved = true;
+                refreshItemDraftPaper(record.id, initialMaturity);
                 if (maturityReadout) {
                     maturityReadout.textContent = `Maturity: ${initialMaturity}%`;
                     maturityReadout.hidden = false;
@@ -8368,6 +8371,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // See the Categories & Tags section in enableItemEditMode()
 
     const maturityItemId = record.planSourceId || record.id;
+    applyItemDraftPaper(modalItemDescription, record);
     let maturityReadout;
     if (/^(?:rec[A-Za-z0-9]{10,20}|public-[1-9]\d{0,9}|(?:manual|ai|solution)-[\w-]{1,140})$/.test(maturityItemId)) {
         maturityReadout = document.createElement('p');
