@@ -1,5 +1,5 @@
 import { getDatabase } from '@netlify/database';
-import inviteRoster from './plan-email-invites.js';
+import inviteRoster from './plan-email-invites.mjs';
 
 const pool = () => getDatabase().pool;
 const inviteKey = id => `invite:${id}`;

@@ -1,5 +1,5 @@
-const { randomUUID } = require('node:crypto');
-const jwt = require('jsonwebtoken');
+import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
 
 async function openPool() {
     const { getDatabase } = await import('@netlify/database');
@@ -95,4 +95,4 @@ async function readInviteRoster(sessionId, actor, { pool, loadTeam = loadPlanTea
     }));
 }
 
-module.exports = { getActor, isRecordId, getPlanTeam, recordSentInvite, readInviteRoster };
+export default { getActor, isRecordId, getPlanTeam, recordSentInvite, readInviteRoster };

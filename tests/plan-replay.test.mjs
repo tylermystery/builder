@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
+import jwt from 'jsonwebtoken';
 import { buildPlanChanges, projectRecord, replayPlan } from '../netlify/functions/utils/plan-replay.mjs';
 import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
 import { planWriteError } from '../utils/planWriteFetch.js';
@@ -12,14 +14,14 @@ const taskId = 'recTask1111111111';
 const chat = fields => ({ id: messageId, fields: { SessionID: [planId], Content: 'First version', ...fields } });
 const event = (table, previous, current, id = planId) => buildPlanChanges(table, [{ previous, current }], id);
 
-test('the write function starts without the CommonJS database entry point', () => {
+test('the write function loads database and JWT dependencies through ESM', () => {
     const endpoint = new URL('../netlify/functions/plan-write.mjs', import.meta.url).href;
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
         import assert from 'node:assert/strict';
         import { registerHooks } from 'node:module';
         registerHooks({ resolve(specifier, context, resolve) {
-            if (specifier === '@netlify/database' && new Set(context.conditions).has('require')) {
-                throw new Error('CommonJS database entry unavailable');
+            if (['@netlify/database', 'jsonwebtoken'].includes(specifier) && new Set(context.conditions).has('require')) {
+                throw new Error('CommonJS dependency entry unavailable');
             }
             return resolve(specifier, context);
         } });
@@ -106,16 +108,29 @@ test('journals a creation before calling Airtable and reuses the result on retry
     assert.deepEqual(calls, ['pending', 'write', 'event', 'response', 'commit']);
 });
 
-test('saves changes to an existing plan and posts chat through the same journal', async (context) => {
-    let plan = { id: planId, fields: { Name: 'Picnic' } };
+test('attributes a signed-in collaborator’s plan save and chat to the same journal', async (context) => {
+    const actorId = 'recWriter11111111';
+    const previousSecret = process.env.JWT_SECRET;
+    const signingKey = randomBytes(32).toString('hex');
+    process.env.JWT_SECRET = signingKey;
+    context.after(() => {
+        if (previousSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = previousSecret;
+    });
+    const token = jwt.sign({ userId: actorId, name: 'Sam' }, signingKey, { algorithm: 'HS256' });
+    let plan = { id: planId, fields: { Name: 'Picnic', Collaborators: [actorId] } };
     const entries = [];
     const query = async (sql, params) => {
         if (sql.startsWith('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
-        if (sql.startsWith('INSERT INTO plan_replay_events')) entries.push(JSON.parse(params[6])[0]);
+        if (sql.startsWith('INSERT INTO plan_replay_events')) {
+            assert.deepEqual(params.slice(3, 5), [actorId, 'Sam']);
+            entries.push(JSON.parse(params[6])[0]);
+        }
         return { rows: [] };
     };
     const pool = { connect: async () => ({ query, release() {} }), query };
     context.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url.includes('/Collaborator_Permissions?')) return Response.json({ records: [] });
         if (url.endsWith(`/Sessions/${planId}`)) {
             if (options.method === 'PATCH') plan = { ...plan, fields: { ...plan.fields, ...JSON.parse(options.body).fields } };
             return Response.json(plan);
@@ -124,11 +139,13 @@ test('saves changes to an existing plan and posts chat through the same journal'
         assert.match(url, /\/Messages$/);
         return Response.json({ records: [{ id: messageId, fields: JSON.parse(options.body).records[0].fields }] });
     });
-    const request = (method, operation) => new Request('https://example.test/api/plan-write', { method, body: JSON.stringify(operation) });
+    const request = (method, operation) => new Request('https://example.test/api/plan-write', {
+        method, headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(operation)
+    });
     const save = await handlePlanWrite(request('PATCH', { table: 'Sessions', record: planId,
         operationId: '877caea7-011c-4412-affa-7e38f675d820', data: { fields: { Name: 'Lunch' } } }), pool);
     const message = await handlePlanWrite(request('POST', { table: 'Messages',
-        operationId: '877caea7-011c-4412-affa-7e38f675d821', data: { records: [{ fields: { SessionID: [planId], Content: 'See you!' } }] } }), pool);
+        operationId: '877caea7-011c-4412-affa-7e38f675d821', data: { records: [{ fields: { SessionID: [planId], Content: 'See you!', SenderID: actorId } }] } }), pool);
     assert.equal(save.status, 200);
     assert.equal((await save.json()).fields.Name, 'Lunch');
     assert.equal(message.status, 200);
@@ -139,13 +156,20 @@ test('saves changes to an existing plan and posts chat through the same journal'
 
 test('reports a database connection failure as JSON without calling Airtable', async (context) => {
     const fetch = context.mock.method(globalThis, 'fetch');
+    const warn = context.mock.method(console, 'warn', () => {});
     const request = new Request('https://example.test/api/plan-write', { method: 'POST', body: JSON.stringify({
         table: 'Sessions', operationId: '877caea7-011c-4412-affa-7e38f675d822', data: { fields: { Name: 'Lunch' } }
     }) });
-    const response = await handlePlanWrite(request, { connect: async () => { throw new Error('Connection refused'); } });
+    const response = await handlePlanWrite(request, { connect: async () => {
+        throw Object.assign(new Error('Internal connection details'), { code: 'ECONNREFUSED' });
+    } });
     assert.equal(response.status, 503);
     assert.equal(typeof (await response.json()).error, 'string');
     assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(warn.mock.callCount(), 1);
+    assert.deepEqual(warn.mock.calls[0].arguments, ['[plan-write] Storage operation failed', {
+        stage: 'database-connect', method: 'POST', table: 'Sessions', upstreamStatus: undefined, code: 'ECONNREFUSED'
+    }]);
 });
 
 test('save failures handle string errors, empty HTTP reason phrases, and non-JSON responses', async () => {

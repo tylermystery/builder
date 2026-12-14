@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { ConversationConflict, getConversationChanges } from './utils/task-move-conversation.mjs';
 import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators } from './utils/task-collaborators.mjs';
 import { airtable, listRecords, readTaskPlanAccess } from './utils/task-plan-access.mjs';
-import roster from './utils/plan-email-invites.js';
+import roster from './utils/plan-email-invites.mjs';
 
 export { airtable, readTaskPlanAccess };
 

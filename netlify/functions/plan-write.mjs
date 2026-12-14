@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { getDatabase } from '@netlify/database';
-import invites from './utils/plan-email-invites.js';
+import invites from './utils/plan-email-invites.mjs';
 import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
 
@@ -15,6 +15,16 @@ const validFields = (table, fields) => fields && typeof fields === 'object' && !
 const planData = (plan) => {
     try { return JSON.parse(plan?.fields?.['Items with Variations'] || '{}') || {}; } catch { return {}; }
 };
+
+function logWriteFailure(stage, method, table, error, status = error?.status) {
+    const code = error?.code || error?.cause?.code;
+    const knownCodes = ['42P01', '42703', '42501', '23505', '40001', '40P01', '57014', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'];
+    console.warn('[plan-write] Storage operation failed', {
+        stage, method, table,
+        upstreamStatus: Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined,
+        code: knownCodes.includes(code) ? code : error?.name === 'TimeoutError' ? 'TIMEOUT' : undefined
+    });
+}
 
 export async function readHistoryAccess(actor, planId) {
     const { plan, storeId, permissions } = await readTaskPlanAccess({ userId: actor.id, isOwner: actor.isOwner }, planId);
@@ -283,7 +293,7 @@ export async function handlePlanWrite(request, pool) {
     const guestId = guest && /^[a-z0-9_-]{6,100}$/i.test(guest) && !validId(guest) && guest !== 'system' ? guest : null;
     const operation = await request.json().catch(() => null);
     const { table, record, operationId, data, ids } = operation || {};
-    if (!Object.hasOwn(planTables, table) || !uuid.test(operationId || '') || (record != null && !validId(record))) return json(400, { error: 'Invalid plan write' });
+    if (typeof table !== 'string' || !Object.hasOwn(planTables, table) || !uuid.test(operationId || '') || (record != null && !validId(record))) return json(400, { error: 'Invalid plan write' });
     const entries = method === 'DELETE' ? (record ? [{ id: record }] : Array.isArray(ids) ? ids.map(id => ({ id })) : [])
         : Array.isArray(data?.records) && !record ? data.records : data?.fields && (record || method === 'POST') ? [{ id: record, fields: data.fields }] : [];
     if (!entries.length || entries.length > 10 || entries.some(entry => !entry || (method !== 'POST' && !validId(entry.id)) ||
@@ -291,9 +301,11 @@ export async function handlePlanWrite(request, pool) {
         (method !== 'POST' && new Set(entries.map(entry => entry.id)).size !== entries.length)) return json(400, { error: 'Invalid plan records' });
     const fingerprint = createHash('sha256').update(JSON.stringify([method, operation, actor?.id || guestId])).digest('hex');
     let client;
+    let stage = 'database-connect';
     try {
         pool ??= getDatabase().pool;
         client = await pool.connect();
+        stage = 'operation-lock';
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 319))', [operationId]);
         const prior = (await client.query('SELECT * FROM plan_replay_operations WHERE id = $1', [operationId])).rows[0];
@@ -301,6 +313,7 @@ export async function handlePlanWrite(request, pool) {
             if (prior.fingerprint !== fingerprint || prior.outcome === 'pending') return json(409, { error: 'This write could not be verified. Refresh before trying again.' });
             return json(prior.response_status, prior.response_body);
         }
+        stage = 'source-read';
         const old = method === 'POST' ? entries.map(() => null) : await Promise.all(entries.map(entry => read(`${table}/${entry.id}`)));
         const proposed = entries.map((entry, index) => method === 'DELETE' ? null : ({ id: entry.id, fields: { ...old[index]?.fields, ...entry.fields } }));
         const planIds = [...new Set([...old, ...proposed].flatMap(row => linkedPlans(table, row)))].sort();
@@ -308,6 +321,7 @@ export async function handlePlanWrite(request, pool) {
         for (const planId of planIds) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 320))', [planId]);
         const previous = method === 'POST' ? old : await Promise.all(old.map(row => read(`${table}/${row.id}`)));
         if (previous.some(row => linkedPlans(table, row).some(planId => !planIds.includes(planId)))) return json(409, { error: 'The record moved. Refresh before trying again.' });
+        stage = 'access-check';
         const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId) : { plan: await read(`Sessions/${planId}`) }])));
         const invited = new Map();
         if (table === 'Collaborator_Permissions' && method === 'POST' && actor?.email) {
@@ -326,37 +340,49 @@ export async function handlePlanWrite(request, pool) {
                 return json(403, { error: 'You do not have permission to make this plan change' });
             }
         }
+        stage = 'history-baseline';
         for (const [planId, { plan }] of accesses) await ensureBaseline(client, planId, plan);
+        stage = 'operation-journal';
         await pool.query(`INSERT INTO plan_replay_operations (id, fingerprint, plan_ids, outcome) VALUES ($1, $2, $3, 'pending')`, [operationId, fingerprint, planIds]);
         const query = !record && method === 'DELETE' ? `?${new URLSearchParams(entries.map(entry => ['records[]', entry.id]))}` : '';
         const payload = method === 'DELETE' ? undefined : JSON.stringify(record || !Array.isArray(data.records)
             ? { fields: entries[0].fields } : { records: entries.map(({ id, fields }) => ({ id, fields })) });
         let response;
         let body;
+        stage = 'upstream-write';
         try {
             response = await upstream(`${table}${record ? `/${record}` : ''}${query}`, { method, body: payload });
             body = await response.json();
-        } catch {
+            if (!response.ok) logWriteFailure(stage, method, table, null, response.status);
+        } catch (error) {
+            logWriteFailure(stage, method, table, error, response?.status);
             if (response?.status >= 400 && response.status < 500) body = { error: 'The plan change was rejected by storage' };
         }
         if (!body || !response || response.status >= 500) {
+            stage = 'write-confirmation';
             body = await confirmUncertainWrite(table, method, entries, record);
-            if (!body) return json(503, { error: 'Unable to verify the plan write. Refresh before trying again.' });
+            if (!body) {
+                logWriteFailure(stage, method, table);
+                return json(503, { error: 'Unable to verify the plan write. Refresh before trying again.' });
+            }
             response = Response.json(body);
         }
         if (!response.ok) {
             if (response.status >= 400 && response.status < 500 && ![408, 409, 429].includes(response.status)) {
                 await client.query(`UPDATE plan_replay_operations SET outcome = 'rejected', response_status = $2, response_body = $3 WHERE id = $1`,
                     [operationId, response.status, JSON.stringify({ error: 'The plan change was rejected by storage' })]);
+                stage = 'history-commit';
                 await client.query('COMMIT');
             }
             return json(response.status, body);
         }
+        stage = 'response-validation';
         const returned = rowsOf(body);
         if (returned.length !== entries.length) throw new Error('Could not verify saved records');
         const byId = new Map(returned.map(row => [row.id, row]));
         if (returned.some(row => !validId(row.id) || (method === 'DELETE' ? row.deleted !== true : !row.fields)) ||
             (method !== 'POST' && entries.some(entry => !byId.has(entry.id)))) throw new Error('Unexpected saved records');
+        stage = 'history-write';
         const pairs = entries.map((entry, index) => ({ previous: previous[index], current: method === 'DELETE' ? null : entry.id ? byId.get(entry.id) : returned[index] }));
         const confirmedPlans = [...new Set([...planIds, ...returned.flatMap(row => linkedPlans(table, row))])];
         for (const planId of confirmedPlans) {
@@ -372,9 +398,11 @@ export async function handlePlanWrite(request, pool) {
         const output = reactionsOnly ? { ok: true } : storedResponse(table, body);
         await client.query(`UPDATE plan_replay_operations SET outcome = 'committed', plan_ids = $2, response_status = $3, response_body = $4 WHERE id = $1`,
             [operationId, confirmedPlans, response.status, JSON.stringify(output)]);
+        stage = 'history-commit';
         await client.query('COMMIT');
         return json(response.status, reactionsOnly ? output : body);
     } catch (error) {
+        logWriteFailure(stage, method, table, error);
         return json(error?.status === 404 ? 404 : 503, { error: 'Unable to verify the plan write. Refresh before trying again.' });
     } finally {
         if (client) {

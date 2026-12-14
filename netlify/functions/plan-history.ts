@@ -1,6 +1,6 @@
 import { getDatabase } from '@netlify/database';
 import { readHistoryAccess } from './plan-write.mjs';
-import invites from './utils/plan-email-invites.js';
+import invites from './utils/plan-email-invites.mjs';
 import { recordId } from './utils/plan-replay.mjs';
 
 const json = (status: number, data: unknown) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });

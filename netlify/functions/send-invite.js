@@ -4,7 +4,7 @@
 // (tokens are readable the moment an invite is sent).
 import { getStore } from '@netlify/blobs';
 import inviteModule from './utils/send-invite-core.js';
-import roster from './utils/plan-email-invites.js';
+import roster from './utils/plan-email-invites.mjs';
 import { journalSentInvite } from './plan-write.mjs';
 
 const json = (statusCode, body) => new Response(JSON.stringify(body), {

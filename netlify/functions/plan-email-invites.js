@@ -1,4 +1,4 @@
-import roster from './utils/plan-email-invites.js';
+import roster from './utils/plan-email-invites.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
     status,
