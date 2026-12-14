@@ -2,6 +2,7 @@
 
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
+const { isManualFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite } = require('./utils/manual-item-favorites');
 
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
 
@@ -17,11 +18,8 @@ async function handleToggleLike(userId, itemId) {
     }
     console.log(`[func-combo] handleToggleLike: User ${userId} toggling like for item ${itemId}`);
     // Environment variable check logs (kept for safety)
-    console.log(`[func-combo] handleToggleLike: Using BASE_ID: ${BASE_ID}`);
     console.log(`[func-combo] handleToggleLike: Using ITEMS_TABLE: ${ITEMS_TABLE}`);
     console.log(`[func-combo] handleToggleLike: Using LIKED_BY_FIELD: ${LIKED_BY_FIELD}`);
-    const maskedPAT = AIRTABLE_PAT ? `${AIRTABLE_PAT.substring(0, 5)}...${AIRTABLE_PAT.substring(AIRTABLE_PAT.length - 5)}` : 'undefined/missing!';
-    console.log(`[func-combo] handleToggleLike: Using AIRTABLE_PAT (masked): ${maskedPAT}`);
     if (!AIRTABLE_PAT || !BASE_ID) console.error("[func-combo] CRITICAL: AIRTABLE_PAT or BASE_ID environment variable is missing!");
 
     // --- FIX: Fetch the full item record (no fields[] parameter) ---
@@ -237,7 +235,7 @@ exports.handler = async (event) => {
     // --- MODIFICATION: Get action from query param for GET, body for POST ---
     let action;
     if (event.httpMethod === 'GET') {
-        action = event.queryStringParameters.action;
+        action = event.queryStringParameters?.action;
     } else {
         action = body.action;
     }
@@ -252,6 +250,17 @@ exports.handler = async (event) => {
       const { itemId } = body;
       if (!itemId) throw new Error('Missing itemId for toggle-like action.');
       result = await handleToggleLike(userId, itemId);
+
+    } else if (action === 'manual-favorites' && event.httpMethod === 'GET') {
+      result = { records: await listManualFavorites(userId) };
+
+    } else if (action === 'manual-favorites' && event.httpMethod === 'POST') {
+      const { itemId, liked, record } = body;
+      const snapshot = liked === true && isManualFavoriteId(itemId) ? manualFavoriteSnapshot(itemId, record) : null;
+      if (!isManualFavoriteId(itemId) || typeof liked !== 'boolean' || (liked && !snapshot)) {
+        return { statusCode: 400, body: JSON.stringify({ error: 'Invalid manual favorite.' }) };
+      }
+      result = await setManualFavorite(userId, itemId, liked, snapshot);
 
     } else if (action === 'update-prefs') {
       if (event.httpMethod !== 'POST') throw new Error('update-prefs action requires POST method.');
@@ -275,12 +284,19 @@ exports.handler = async (event) => {
     console.log(`[func-combo] Action '${action}' processed successfully. Sending response.`);
     return {
       statusCode: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(action === 'manual-favorites' && { 'Cache-Control': 'private, no-store' })
+      },
       body: JSON.stringify(result)
     };
 
   } catch (error) {
-    console.error(`[func-combo] Handler Error processing action '${body?.action || event.queryStringParameters.action || 'unknown'}':`, error);
+    if ((body?.action || event.queryStringParameters?.action) === 'manual-favorites') {
+      console.error('[func-combo] Manual favorites request failed.');
+      return { statusCode: 500, body: JSON.stringify({ error: 'Could not update or load your favorites. Please try again.' }) };
+    }
+    console.error(`[func-combo] Handler Error processing action '${body?.action || event.queryStringParameters?.action || 'unknown'}':`, error);
     return {
       statusCode: 500,
       headers: { 'Content-Type': 'application/json' },

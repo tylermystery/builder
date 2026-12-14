@@ -55,6 +55,7 @@ export let state = {
             ownerDashboardId: null,
             ownedStoreId: null,
             likedItemIds: new Set(), // ADDED: Stores persistent liked item IDs
+            manualFavoriteRecords: new Map(),
         },
         userProfiles: new Map(),
         reactions: new Map(),
@@ -172,6 +173,22 @@ export function getRecordById(id) {
         }
     }
     return state.records._byId.get(id);
+}
+
+export function getSavedManualFavorite(id) {
+    return state.session.user.isAuthenticated ? state.session.user.manualFavoriteRecords?.get(id) : undefined;
+}
+
+export function getFavoriteRecords(likedIds, records = state.records.all, storeId = null) {
+    const favorites = new Map(records.filter(record => likedIds.has(record.id)).map(record => [record.id, record]));
+    if (state.session.user.isAuthenticated) {
+        for (const [id, record] of state.session.user.manualFavoriteRecords || []) {
+            if (likedIds.has(id) && !favorites.has(id) && (!storeId || record.fields.Stores.includes(storeId))) {
+                favorites.set(id, record);
+            }
+        }
+    }
+    return [...favorites.values()];
 }
 
 /**

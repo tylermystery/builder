@@ -3,7 +3,7 @@
 
 console.log('[MODULE DEBUG] main.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
-import { state, setState } from './state.js';
+import { state, setState, getSavedManualFavorite } from './state.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY } from './config.js';
 import * as api from './api.js';
 import * as ui from './ui.js';
@@ -24,7 +24,7 @@ import { initializePlanSync } from './components/planSync.js';
 import { initializeCollab } from './components/collab.js';
 import { initCollabControl } from './components/collab/collabControl.js';
 import './components/collab/communityComments.js';
-import { initializeWtfPlansPanel, showWtfPlansPanel, hideWtfPlansPanel, syncWtfPlansPanelWithUrl, refreshWtfPlansData, isWtfPlansPanelOpen, trackRecentPlan } from './components/wtfPlansPanel.js';
+import { initializeWtfPlansPanel, showWtfPlansPanel, hideWtfPlansPanel, syncWtfPlansPanelWithUrl, refreshWtfPlansData, isWtfPlansPanelOpen, trackRecentPlan, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { initializeWorkspace } from './utils/workspace.js';
 import { hideUnifiedChatPanel, exitFullscreen, getUCPWorkspacePreferences, restoreUCPWorkspacePreferences } from './components/unifiedChatPanel.js';
 import { initializeForumPanel, hideForumPanel, syncForumPanelWithUrl } from './components/forumPanel.js';
@@ -606,7 +606,7 @@ function syncUiWithUrl() {
             const findRecordToOpen = () => state.records.all.find(r => r.id === openItemId) ||
                 (/^public-\d+$/.test(openItemId)
                     ? state.records.all.find(r => r.publicItemId != null && `public-${r.publicItemId}` === openItemId)
-                    : undefined);
+                    : getSavedManualFavorite(openItemId));
             let recordToOpen = findRecordToOpen();
             if (!recordToOpen && /^public-\d+$/.test(openItemId)) {
                 await whenPublicIdeasLoaded();
@@ -760,6 +760,16 @@ async function initialize() {
     console.log('[INIT DEBUG] ui.showGroupDetailModal:', typeof ui.showGroupDetailModal);
     console.log('[INIT DEBUG] ui.createInteractiveCard:', typeof ui.createInteractiveCard);
     ui.initStateHelpers({ getItemState: ui.getItemState });
+
+    document.addEventListener('userLoggedOut', () => {
+        const modalId = document.getElementById('modal-heart-btn')?.dataset.recordId;
+        if (modalId?.startsWith('manual-') && !state.records.all.some(record => record.id === modalId)) {
+            updateUrl({ openItem: null });
+            ui.hideDetailModal();
+        }
+        refreshWtfFavorites();
+        if (new URLSearchParams(window.location.search).get('view') === 'likes') applyFiltersAndSort(imageCache);
+    });
 
      document.addEventListener('userLoggedIn', () => {
          log('Main', "'userLoggedIn' event caught, reapplying filters and reinitializing chat.");
@@ -1429,6 +1439,8 @@ async function initialize() {
         } else {
             log('Main', 'User state restored or not authenticated.');
         }
+
+        if (!loginToken && state.session.user.isAuthenticated) await api.loadManualFavorites();
 
         if (sessionId && state.session.id !== sessionId) {
               log('Main', `Session ID ${sessionId} detected, loading session data now.`);

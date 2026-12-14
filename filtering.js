@@ -1,6 +1,6 @@
 // REPLACE THE ENTIRE CONTENTS OF: filtering.js
 
-import { state, getRecordById } from './state.js';
+import { state, getRecordById, getFavoriteRecords } from './state.js';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
@@ -461,7 +461,7 @@ export async function applyFiltersAndSort(imageCache) {
         } else {
             likedIds = getTempLikes();
         }
-        recordsToDisplay = baseRecordsToFilter.filter(record => likedIds.has(record.id));
+        recordsToDisplay = getFavoriteRecords(likedIds, baseRecordsToFilter, state.ui.activeShopId);
         
     } else if (view === 'my-sessions') {
         console.log('[DEBUG MY-SESSIONS VIEW] ========== MY SESSIONS VIEW ACTIVE ==========');

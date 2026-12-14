@@ -10,7 +10,7 @@ import * as api from '../api.js';
 import { buildGoalBucket, calculateRecommendationScore } from '../availability.js';
 // ^^^ END FINAL IMPORT FIX ^^^
 import { CONSTANTS } from '../config.js';
-import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts } from '../utils.js';
+import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint } from '../utils/promotions-client.js';
@@ -839,7 +839,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             ${promoBadge}
             </div>
         <div class="event-card-content">
-            <h3>${fields.Name || 'Untitled Event'}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
+            <h3>${escapeHtml(fields.Name || 'Untitled Event')}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
             <div class="description rich-text-description">${renderRichText(fields.Description)}</div>
         </div>
         <div class="card-footer">

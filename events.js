@@ -1,7 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS of events.js
 console.log('[MODULE DEBUG] events.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
-import { state, setState, invalidateRecordsIndex } from './state.js';
+import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
@@ -21,7 +21,7 @@ import { showReceiptModal } from './components/receipt.js';
 import { showProjectsPanel, hideProjectsPanel } from './components/projectsDashboard.js';
 import { initializeProjectSelector, wasLongPress, resetLongPress } from './components/projectSelector.js';
 import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdates.js';
-import { showWtfPlansPanel, initializeWtfPlansPanel } from './components/wtfPlansPanel.js';
+import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
 import { blockIfReadOnly } from './utils/planAccess.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
@@ -3132,14 +3132,18 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             addEnergy(); 
             const recordId = heartIcon.closest('[data-record-id]')?.dataset.recordId;
             if (!recordId) return;
+            const isManual = recordId.startsWith('manual-');
+            const isLikesView = new URLSearchParams(window.location.search).get('view') === 'likes';
 
             if (state.session.user.isAuthenticated) {
+                const userId = state.session.user.id;
                 try {
                     heartIcon.style.pointerEvents = 'none';
                     heartIcon.style.opacity = '0.6';
                     heartIcon.style.transform = 'scale(0.9)';
 
                     const result = await api.toggleUserLike(recordId);
+                    if (state.session.user.id !== userId) return;
 
                     if (result.success) {
                         if (result.liked) {
@@ -3151,7 +3155,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                         }
                         ui.updateCardIcon(recordId);
 
-                        if (document.getElementById('liked-items-filter-btn')?.classList.contains('active')) {
+                        if (isManual) refreshWtfFavorites();
+                        if (isLikesView || document.getElementById('liked-items-filter-btn')?.classList.contains('active')) {
                             applyFiltersAndSort(imageCache);
                         }
                     } else {
@@ -3182,7 +3187,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 if (currentlyLiked) {
                      ui.showLoginPromptForLikes();
                 }
-                if (document.getElementById('liked-items-filter-btn')?.classList.contains('active')) {
+                if (isManual) refreshWtfFavorites();
+                if (isLikesView || document.getElementById('liked-items-filter-btn')?.classList.contains('active')) {
                       applyFiltersAndSort(imageCache);
                  }
             }
@@ -3220,6 +3226,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             if (!record && isSolutionItem && window._solutionRecords) {
                 record = window._solutionRecords.get(recordId);
                 console.log('[DEBUG Events] Retrieved solution record from registry:', record);
+            }
+
+            const savedManualFavorite = !record && getSavedManualFavorite(recordId);
+            if (savedManualFavorite) {
+                if (blockIfReadOnly('add an item')) return;
+                record = structuredClone(savedManualFavorite);
             }
 
             if (!record) {
@@ -3391,8 +3403,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             // Update itemInfo with enforced quantity
             itemInfo.quantity = quantityToSave;
 
-            if (instanceDraft) {
-                state.records.all.push(instanceDraft);
+            if (instanceDraft || savedManualFavorite) {
+                state.records.all.push(record);
                 invalidateRecordsIndex();
             }
             state.cart.lockedItems.set(recordId, itemInfo);
@@ -3633,7 +3645,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             const card = calendarBtn.closest('.event-card');
             if (!card) return;
             const recordId = card.dataset.recordId;
-            const record = state.records.all.find(r => r.id === recordId);
+            const record = state.records.all.find(r => r.id === recordId) || getSavedManualFavorite(recordId);
             if (!record) return;
             
             ui.showDetailModal(record);
