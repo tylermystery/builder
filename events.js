@@ -3,7 +3,7 @@ console.log('[MODULE DEBUG] events.js module starting to load...', performance.n
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
-import { getLinkedStoreCategoryRecords } from './utils/storeTaxonomy.mjs';
+import { getLinkedStoreCategoryRecords, getStoreSearchPlaceholder } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
@@ -1864,8 +1864,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         }
     });
 
-    // Show/hide clear search button based on input value
+    const activeShop = state.stores.all.find(store => store.id === state.ui.activeShopId);
+    const categoryRecords = getLinkedStoreCategoryRecords(activeShop, state.records.all);
     const nameFilterInput = document.getElementById('name-filter');
+    if (nameFilterInput) nameFilterInput.placeholder = getStoreSearchPlaceholder(categoryRecords);
+
+    // Show/hide clear search button based on input value
     const clearSearchBtn = document.getElementById('clear-search-btn');
     if (nameFilterInput && clearSearchBtn) {
         nameFilterInput.addEventListener('input', () => {
@@ -1913,9 +1917,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
     // --- START CONSOLIDATED BUTTON GENERATION --
     const categoryFiltersRoot = document.getElementById('category-filters');
     if (categoryFiltersRoot) {
-        const activeShop = state.stores.all.find(s => s.id === state.ui.activeShopId);
-        const categoryRecords = getLinkedStoreCategoryRecords(activeShop, state.records.all);
-
         // NO "All" button - user wants category-organized carousels on landing
         // If store has categories, they will be shown as carousels in renderRecords
         // Clicking a category filters to just that category's items

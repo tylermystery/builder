@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getItemTaxonomySelection, getLinkedStoreCategoryRecords, getStoreTaxonomy } from '../utils/storeTaxonomy.mjs';
+import { getItemTaxonomySelection, getLinkedStoreCategoryRecords, getStoreSearchPlaceholder, getStoreTaxonomy } from '../utils/storeTaxonomy.mjs';
+
+test('search names the first two distinct pillars in store navigation order', () => {
+    const stores = [
+        { fields: { Items: ['recFood', 'recMissing', 'recDuplicate', 'recMusic', 'recGames'] } },
+        { fields: { Items: ['recGames'] } }
+    ];
+    const records = [
+        { id: 'recGames', fields: { Name: 'Games, Puzzles & More' } },
+        { id: 'recMusic', fields: { Name: 'Live Music' } },
+        { id: 'recDuplicate', fields: { Name: 'food  trucks' } },
+        { id: 'recFood', fields: { Name: 'Food Trucks' } }
+    ];
+
+    assert.equal(getStoreSearchPlaceholder(getLinkedStoreCategoryRecords(stores[0], records)), 'Search Food Trucks or Live Music');
+    assert.equal(getStoreSearchPlaceholder(getLinkedStoreCategoryRecords(stores[1], records)), 'Search Games, Puzzles & More');
+    assert.equal(getStoreSearchPlaceholder([{ fields: { Name: ' ' } }]), 'Search this store');
+    assert.equal(getStoreSearchPlaceholder([]), 'Search this store');
+});
 
 test('store taxonomy follows catalog links and only collects labels from the active store', () => {
     const store = { id: 'store-one', fields: { Items: 'recFood, recMissing, recGames' } };

@@ -23,6 +23,11 @@ export function getLinkedStoreCategoryRecords(store, records) {
         .filter(Boolean);
 }
 
+export function getStoreSearchPlaceholder(categoryRecords) {
+    const pillars = uniqueLabels(categoryRecords.flatMap(record => splitLabels([record.fields?.Name]))).slice(0, 2);
+    return pillars.length ? `Search ${pillars.join(' or ')}` : 'Search this store';
+}
+
 export function getStoreCatalogRecords(storeId, records) {
     return records.filter(record => !record.planSourceId && record.fields?.Stores?.includes(storeId));
 }

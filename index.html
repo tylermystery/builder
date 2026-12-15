@@ -496,6 +496,14 @@ body.modal-open {
     min-width: 0;
 }
 
+#header-search-hint {
+    margin: 4px 0 0;
+    padding-inline: 16px;
+    color: #495057;
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+
 #header-search-wrapper #clear-search-btn {
     background: none;
     border: none;
@@ -5816,7 +5824,7 @@ body.plan-view-readonly #radial-menu-container {
 
         <div id="header-center">
                 <div id="header-search-wrapper">
-                    <input type="search" id="name-filter" name="wtfun-search" placeholder="Search activities, venues, experiences..." autocomplete="off">
+                    <input type="search" id="name-filter" name="wtfun-search" placeholder="Search this store" aria-label="Search this store" aria-describedby="header-search-hint" autocomplete="off">
                     <button id="clear-search-btn" title="Clear Search">×</button>
                     <button id="filter-toggle-btn" aria-label="Toggle filters" aria-expanded="false">
                         <span class="filter-icon">☰</span>
@@ -5825,6 +5833,7 @@ body.plan-view-readonly #radial-menu-container {
                         <span class="filter-caret">▼</span>
                     </button>
                 </div>
+                <p id="header-search-hint">Or add any new idea</p>
             </div>
         <div id="header-right">
                 <button id="user-profile-button" class="header-icon-btn" aria-label="Sign in or view my account">&#128100;</button>
