@@ -2,6 +2,7 @@
 
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
+import { isLocalManualItem } from './utils/storeTaxonomy.mjs';
 import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
@@ -766,8 +767,11 @@ async function hydrateSessionState(savedState) {
                 invalidateRecordsIndex();
                 continue;
             }
-            // Only add if not already in state.records.all
-            if (!state.records.all.some(r => r.id === customRecord.id)) {
+            const existingRecord = state.records.all.find(record => record.id === customRecord.id);
+            if (existingRecord && isLocalManualItem(customRecord) && customRecord._categorization) {
+                existingRecord._categorization = customRecord._categorization;
+            }
+            if (!existingRecord) {
                 // Preserve the isManual flag for manual items
                 if (customRecord.isManual) {
                     customRecord.isManual = true;
@@ -1256,6 +1260,7 @@ function buildSessionData() {
                 customRecordsToSave[itemId] = {
                     id: customRecord.id,
                     fields: customRecord.fields,
+                    _categorization: isLocalManualItem(customRecord) ? customRecord._categorization : undefined,
                     planSourceId: customRecord.planSourceId,
                     isAI: itemId.startsWith('ai-'),
                     isManual: itemId.startsWith('manual-') || customRecord.isManual === true,

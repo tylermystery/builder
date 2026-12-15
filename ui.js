@@ -15,6 +15,7 @@ import { showPresentationView, hidePresentationView, setupPresentationEventListe
 import { shouldUseNetlifyImageCDN, optimizeImageUrl, applyCloudinaryTransform, hasCloudinaryTransformations } from './utils/imageOptimizer.js';
 import { storeSlug } from './utils.js';
 import { getCommunitySentimentScore } from './components/publicCatalog.js';
+import { getBrowsingCategories, isLocalManualItem, taxonomyKey } from './utils/storeTaxonomy.mjs';
 
 console.log('[MODULE DEBUG] ui.js imports resolved. Checking key imports...');
 console.log('[MODULE DEBUG] ui.js: createInteractiveCard:', typeof createInteractiveCard);
@@ -236,17 +237,15 @@ function getGroupingSentimentScore(grouping) {
 }
 
 function getChildItemsForGrouping(groupingRecord, allRecords) {
-    const groupingNameForFilter = groupingRecord.fields.Name.toLowerCase().replace(/\s+/g, ' ');
+    const groupingNameForFilter = taxonomyKey(groupingRecord.fields.Name);
     const statusFilter = getActiveCatalogStatusFilter();
 
     const results = allRecords.filter(r => {
         const itemType = r.fields['Item Type'];
         if (itemType !== 'Bookable Item' && itemType !== 'Event' && itemType !== 'Package') return false;
         if (!childItemMatchesStatusFilter(r, statusFilter)) return false;
-        const itemCategories = (r.fields.Categories || '')
-            .split(',')
-            .map(cat => cat.trim().toLowerCase().replace(/\s+/g, ' '));
-        return itemCategories.includes(groupingNameForFilter);
+        if (isLocalManualItem(r) && (r.planSourceId || !r.fields.Stores?.includes(state.ui.activeShopId))) return false;
+        return getBrowsingCategories(r).some(category => taxonomyKey(category) === groupingNameForFilter);
     });
 
     return results;
@@ -364,6 +363,18 @@ async function createNestedCollectionTile(nestedGrouping, allRecords, imageCache
     return tile;
 }
 
+function selectGroupingPreviewItems(childItems, nestedCount, sentimentActive) {
+    const maxItems = Math.max(0, 10 - nestedCount);
+    if (sentimentActive) return childItems.slice(0, maxItems);
+
+    const categorizedManualItems = new Set(childItems.filter(record =>
+        isLocalManualItem(record) && record._categorization?.baseCategories?.length
+    ));
+    if (!categorizedManualItems.size) return childItems.slice(0, maxItems);
+    return [...categorizedManualItems, ...childItems.filter(record => !categorizedManualItems.has(record))]
+        .slice(0, Math.max(1, maxItems));
+}
+
 // Helper function to create a grouping carousel section
 async function createGroupingCarouselSection(groupingRecord, childItems, allRecords, imageCache) {
     const section = document.createElement('div');
@@ -428,8 +439,7 @@ async function createGroupingCarouselSection(groupingRecord, childItems, allReco
     }
 
     // Create cards for child items (limit to first 10 for carousel, minus nested collection tiles)
-    const maxItems = Math.max(0, 10 - nestedGroupings.length);
-    const itemsToShow = childItems.slice(0, maxItems);
+    const itemsToShow = selectGroupingPreviewItems(childItems, nestedGroupings.length, isSentimentSortActive());
 
     const cardPromises = itemsToShow.map(record => createInteractiveCard(record, allRecords, imageCache));
     const cards = await Promise.all(cardPromises);
