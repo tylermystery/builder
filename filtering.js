@@ -2,7 +2,7 @@
 
 import { state, getRecordById, getFavoriteRecords } from './state.js';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
-import { getLinkedStoreCategoryRecords, getStoreCatalogRecords } from './utils/storeTaxonomy.mjs';
+import { getBrowsingCategories, getBrowsingSubcategories, getLinkedStoreCategoryRecords, getStoreCatalogRecords, taxonomyKey } from './utils/storeTaxonomy.mjs';
 import * as ui from './ui.js';
 import * as api from './api.js';
 import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from './utils.js';
@@ -13,20 +13,16 @@ import { PUBLIC_IDEA_STATUS, isPublicIdeaRecord, getCommunitySentimentScore, get
 const _recordMetaCache = new WeakMap();
 
 /**
- * Get or compute cached metadata for a record (categories, price, etc.)
+ * Get or compute cached metadata for a record (price, capacity, etc.)
  * Uses WeakMap so entries are garbage collected when records are removed from state.
  */
 function getRecordMeta(record) {
     if (_recordMetaCache.has(record)) return _recordMetaCache.get(record);
 
     const fields = record.fields || {};
-    const categoriesRaw = fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '';
-    const subcategoriesRaw = fields.Subcategories || '';
     const parentName = (fields[CONSTANTS.FIELD_NAMES.PARENT_ITEM] || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
     const meta = {
-        categoriesLower: categoriesRaw.split(',').map(c => c.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean),
-        subcategoriesLower: subcategoriesRaw.split(',').map(s => s.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean),
         parentNameLower: parentName,
         nameLower: (fields[CONSTANTS.FIELD_NAMES.NAME] || '').toLowerCase(),
         descriptionLower: (fields[CONSTANTS.FIELD_NAMES.DESCRIPTION] || '').toLowerCase(),
@@ -83,33 +79,21 @@ function filterByCategoryAndSubcategory(records, selectedCategory, activeSubcate
         return records;
     }
 
-    const selectedCategoryLower = String(selectedCategory).toLowerCase().replace(/\s+/g, ' ');
-    let categoryFilteredRecords = [];
+    const selectedCategoryLower = taxonomyKey(String(selectedCategory));
 
-    categoryFilteredRecords = records.filter(record => {
+    return records.filter(record => {
         // Defensive: ensure record has fields
         if (!record || !record.fields) return false;
 
-        const meta = getRecordMeta(record);
-        return meta.categoriesLower.includes(selectedCategoryLower) ||
-               meta.parentNameLower === selectedCategoryLower ||
-               meta.subcategoriesLower.includes(selectedCategoryLower);
+        const { parentNameLower } = getRecordMeta(record);
+        const categories = getBrowsingCategories(record).map(taxonomyKey);
+        const subcategories = getBrowsingSubcategories(record).map(taxonomyKey);
+        const matchesCategory = categories.includes(selectedCategoryLower) ||
+            parentNameLower === selectedCategoryLower || subcategories.includes(selectedCategoryLower);
+        return matchesCategory && (activeSubcategories.length === 0 || activeSubcategories.some(subcategory =>
+            subcategories.includes(subcategory) || parentNameLower === subcategory
+        ));
     });
-
-    if (activeSubcategories.length > 0) {
-        const subcategoryFilteredRecords = categoryFilteredRecords.filter(record => {
-            if (!record || !record.fields) return false;
-
-            const meta = getRecordMeta(record);
-            return activeSubcategories.some(activeSubcat =>
-                meta.subcategoriesLower.includes(activeSubcat) ||
-                meta.parentNameLower === activeSubcat
-            );
-        });
-        return subcategoryFilteredRecords;
-    } else {
-        return categoryFilteredRecords;
-    }
 }
 
 
@@ -562,12 +546,7 @@ export async function applyFiltersAndSort(imageCache) {
                 .filter(Boolean);
         } else {
             // Fallback to extracting categories from items if store doesn't have Items field
-            const categoryNames = [...new Set(
-                baseRecordsToFilter
-                    .map(r => r.fields[CONSTANTS.FIELD_NAMES.CATEGORIES])
-                    .filter(Boolean)
-                    .flatMap(cat => cat.split(',').map(c => c.trim()))
-            )].sort();
+            const categoryNames = [...new Set(baseRecordsToFilter.flatMap(getBrowsingCategories))].sort();
             
             categoryRecords = categoryNames.map(categoryName => {
                 return {
@@ -718,12 +697,8 @@ export async function applyFiltersAndSort(imageCache) {
         // Find category names from items that don't have a matching Grouping record
         const discoveredCategories = new Set();
         nonGroupingsInResults.forEach(record => {
-            const cats = (record.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '')
-                .split(',')
-                .map(c => c.trim())
-                .filter(Boolean);
-            cats.forEach(cat => {
-                const catLower = cat.toLowerCase().replace(/\s+/g, ' ');
+            getBrowsingCategories(record).forEach(cat => {
+                const catLower = taxonomyKey(cat);
                 if (!existingGroupingNames.has(catLower)) {
                     discoveredCategories.add(cat); // Keep original casing for display
                 }

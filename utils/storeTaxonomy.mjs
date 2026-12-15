@@ -32,6 +32,20 @@ export function getStoreCatalogRecords(storeId, records) {
     return records.filter(record => !record.planSourceId && record.fields?.Stores?.includes(storeId));
 }
 
+export function isLocalManualItem(record) {
+    return record.id?.startsWith('manual-');
+}
+
+export function getBrowsingCategories(record) {
+    const manualCategories = isLocalManualItem(record) ? record._categorization?.baseCategories : undefined;
+    return splitLabels(manualCategories ?? record.fields?.Categories);
+}
+
+export function getBrowsingSubcategories(record) {
+    const manualTags = isLocalManualItem(record) ? record._categorization?.tags : undefined;
+    return splitLabels(manualTags ?? record.fields?.Subcategories);
+}
+
 export function getStoreTaxonomy(store, records) {
     if (!store) return { categories: [], tags: [] };
     const linked = getLinkedStoreCategoryRecords(store, records);

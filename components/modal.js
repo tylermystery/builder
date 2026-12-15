@@ -3,7 +3,7 @@ console.log('[MODULE DEBUG] modal.js module starting to load...', performance.no
 
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
 import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
-import { getItemTaxonomySelection, getStoreTaxonomy, taxonomyKey } from '../utils/storeTaxonomy.mjs';
+import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
@@ -4667,6 +4667,10 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
             // Update event plan section
             if (typeof ui !== 'undefined' && typeof ui.updateEventPlanSection === 'function') {
                 ui.updateEventPlanSection();
+            }
+
+            if (categorizationChanged && isLocalManualItem(record)) {
+                window.applyFiltersAndSort?.(window.imageCache);
             }
 
             log('Modal', `Saved changes for item: ${record.id} - "${newName}"`);
