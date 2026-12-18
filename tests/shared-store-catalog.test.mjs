@@ -25,6 +25,10 @@ const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
     if (context.parentURL === endpoint.href && specifier === '../../db/index.js') {
         return { url: 'data:text/javascript,export const db = globalThis[Symbol.for("test.shared-store-catalog.db")];', shortCircuit: true };
     }
+    if (context.parentURL === endpoint.href && specifier === './utils/shared-catalog.js') {
+        // The shared catalog record syncs through Blobs; it has its own tests.
+        return { url: 'data:text/javascript,export const syncSharedStore = async () => {}; export const syncAllSharedStores = async () => {}; export const markSharedRecordRemoved = async () => {};', shortCircuit: true };
+    }
     if (context.parentURL === endpoint.href && specifier === '../../db/schema.js') {
         return nextResolve('../../db/schema.ts', context);
     }
