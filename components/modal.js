@@ -21,6 +21,7 @@ import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
 import { canAddPlanItemInstance, createPlanItemInstanceDraft, remapOptionSelections, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
+import { attachToolCreditCalculator } from './toolCreditCalculator.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 import { getMaturityScore } from './refinementHandler.js';
 import { applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
@@ -8867,6 +8868,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             });
 
             groupContainer.appendChild(optionsWrapper);
+            // Tool Contribute groups get a link to the exact-credit calculator.
+            try { attachToolCreditCalculator(groupContainer, group); } catch (err) { log('Modal', `Tool credit link failed: ${err.message}`); }
             modalOptionsContainer.appendChild(groupContainer);
         });
 

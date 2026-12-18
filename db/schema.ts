@@ -103,10 +103,24 @@ export const publicItems = pgTable(
     reviewedAt: timestamp("reviewed_at"),
     reviewedBy: text("reviewed_by"),
     reviewNote: text("review_note"),
+    // Link to the site-wide shared catalog record (Netlify Blobs) that carries a
+    // published item, with its versions, reactions and comments, across releases.
+    // Each release has its own database copy, so this is how an item published
+    // in one release reaches every later release. `sharedRevision` is the record
+    // revision this row reflects; `sharedHash` fingerprints the row as of that
+    // revision, so local edits since then can be detected and exported.
+    sharedUid: text("shared_uid"),
+    sharedRevision: integer("shared_revision"),
+    sharedHash: text("shared_hash"),
     createdAt: timestamp("created_at").defaultNow(),
   },
   (t) => ({
     storeIdx: index("public_items_store_idx").on(t.storeId),
+    // One local row per shared catalog record within a store.
+    sharedUidUnique: uniqueIndex("public_items_store_shared_uid_unique").on(
+      t.storeId,
+      t.sharedUid,
+    ),
     // Reads for a store's catalog filter on (store, catalog status).
     storeCatalogStatusIdx: index("public_items_store_catalog_status_idx").on(
       t.storeId,

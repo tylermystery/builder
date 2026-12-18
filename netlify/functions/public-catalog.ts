@@ -50,6 +50,7 @@ import jwt from "jsonwebtoken";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { catalogAccess, fetchPublishedCatalog, publishedCatalogItems } from "./utils/published-catalog.mjs";
+import { markSharedRecordRemoved, syncAllSharedStores, syncSharedStore } from "./utils/shared-catalog.js";
 import {
   publicItems,
   itemVariations,
@@ -403,7 +404,7 @@ async function resolvePublicItemId(
   }
 }
 
-export default async (req: Request) => {
+async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const access = catalogAccess(url, process.env.NETLIFY_DEV);
   // Last path segment is the resource (items|variations|reactions|comments).
@@ -1014,6 +1015,8 @@ export default async (req: Request) => {
           row.authorId === userId ||
           (await userHasPublishPermissionForStore(row.storeId, userId));
         if (!canModerate) return json(403, { error: "Forbidden" });
+        // Keep later releases from bringing a deleted store item back.
+        await markSharedRecordRemoved(row);
         await db.delete(publicItems).where(eq(publicItems.id, id));
         return json(200, { deleted: true });
       }
@@ -1025,6 +1028,31 @@ export default async (req: Request) => {
     console.error("[public-catalog] error:", err);
     return json(500, { error: "Internal server error" });
   }
+}
+
+// Resolves after `promise` or `ms`, whichever comes first, and never rejects.
+function settleWithin(promise: Promise<unknown>, ms: number) {
+  return Promise.race([promise.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, ms))]);
+}
+
+// Shared catalog record: on the live site (and under `netlify dev`), each read
+// first brings in items published in other releases, and each successful write
+// is copied back to the shared record so later releases have it. See
+// ./utils/shared-catalog.ts. Other releases and previews are unaffected.
+export default async (req: Request, context?: { waitUntil?: (promise: Promise<unknown>) => void }) => {
+  const url = new URL(req.url);
+  const syncs = catalogAccess(url, process.env.NETLIFY_DEV) !== "read-only";
+  if (syncs && req.method === "GET") {
+    const storeId = url.searchParams.get("storeId");
+    if (storeId) await settleWithin(syncSharedStore(storeId), 4000);
+  }
+  const response = await handleRequest(req);
+  if (syncs && req.method !== "GET" && response.status < 400) {
+    const sync = syncAllSharedStores({ force: true });
+    if (context?.waitUntil) context.waitUntil(sync);
+    else await settleWithin(sync, 8000);
+  }
+  return response;
 };
 
 export const config = {

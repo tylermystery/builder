@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>UMW Tool Credit & Usability Calculator</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-alt: #1f242e;
+      --border: #2c3342;
+      --text: #eef1f7;
+      --muted: #98a2b3;
+      --pink: #ff3b9a;
+      --blue: #5bc0eb;
+      --green: #38d39f;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      letter-spacing: -0.01em;
+    }
+
+    header p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-btn {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 0.9rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--blue);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .field { margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+
+    .label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 6px;
+      font-size: 0.88rem;
+    }
+
+    .label-row span.val {
+      font-weight: 600;
+      color: var(--blue);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sub {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    select {
+      width: 100%;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.92rem;
+    }
+
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--blue);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--pink);
+      cursor: pointer;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .row-3 {
+      display: grid;
+      grid-template-columns: 0.8fr 1fr 1.2fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .row-3, .row-2 { grid-template-columns: 1fr; }
+    }
+
+    .seg-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .seg-btn {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 10px 8px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .seg-btn.active {
+      background: rgba(91, 192, 235, 0.14);
+      border-color: var(--blue);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .auto-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .auto-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stat-tile {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .stat-tile .k {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .stat-tile .v {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-output {
+      background: linear-gradient(135deg, rgba(255, 59, 154, 0.14), rgba(91, 192, 235, 0.14));
+      border: 1px solid var(--pink);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .badge-common {
+      background: rgba(56, 211, 159, 0.18);
+      color: var(--green);
+      border: 1px solid rgba(56, 211, 159, 0.4);
+    }
+
+    .badge-rentable {
+      background: rgba(255, 59, 154, 0.2);
+      color: var(--pink);
+      border: 1px solid rgba(255, 59, 154, 0.45);
+    }
+
+    .usability-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(91, 192, 235, 0.16);
+      border: 1px solid rgba(91, 192, 235, 0.4);
+      color: var(--blue);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-figure {
+      font-size: 2.5rem;
+      font-weight: 800;
+      margin: 10px 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-sub {
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .breakdown-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+
+    .breakdown-table td {
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .breakdown-table td:last-child {
+      text-align: right;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .breakdown-table tr:last-child td { border-bottom: none; }
+
+    .copy-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.77rem;
+      color: #d0d7e2;
+      white-space: pre-wrap;
+      margin-bottom: 10px;
+      max-height: 260px;
+      overflow: auto;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    @media (max-width: 640px) {
+      .btn-row { grid-template-columns: 1fr; }
+    }
+
+    .btn {
+      border: none;
+      font-weight: 700;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.83rem;
+    }
+
+    .btn-primary {
+      background: var(--green);
+      color: #07120e;
+    }
+
+    .btn-blue {
+      background: var(--blue);
+      color: #0b0e14;
+    }
+
+    .btn-secondary {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn:hover { opacity: 0.92; }
+
+    .status-line {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--green);
+      min-height: 18px;
+    }
+
+    details.override-drawer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      margin-bottom: 16px;
+    }
+
+    details.override-drawer summary {
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    details.override-drawer summary::-webkit-details-marker { display: none; }
+
+    .override-body {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .reset-link {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--blue);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      cursor: pointer;
+    }
+
+    .living-note {
+      margin-top: 8px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>UMW Tool Credit & Usability Calculator</h1>
+        <p>Calculate exact monthly member credit, usability score, and catalog submission payload.</p>
+      </div>
+      <div class="presets">
+        <button class="preset-btn" onclick="loadPreset('drill')">Example: DeWalt Drill Kit</button>
+        <button class="preset-btn" onclick="loadPreset('serger')">Example: Juki Serger</button>
+        <button class="preset-btn" onclick="loadPreset('sewing')">Example: Consew Walking-Foot</button>
+        <button class="preset-btn" onclick="loadPreset('kiln')">Example: Skutt Kiln</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>1. Tool Details</h2>
+          <div class="row-3 field">
+            <div>
+              <div class="label-row"><span>Year</span></div>
+              <input type="number" id="toolYear" value="2021" min="1950" max="2027" oninput="inferFromTool()" />
+            </div>
+            <div>
+              <div class="label-row"><span>Make</span></div>
+              <input type="text" id="toolMake" value="Consew" placeholder="e.g., DeWalt, Juki, Miller" oninput="inferFromTool()" />
+            </div>
+            <div>
+              <div class="label-row"><span>Model / Tool Type</span></div>
+              <input type="text" id="toolModel" value="206RB-5 Walking-Foot Sewing Machine" placeholder="e.g., 14&quot; Band Saw, TIG Welder" oninput="inferFromTool()" />
+            </div>
+          </div>
+
+          <div class="row-2 field">
+            <div>
+              <div class="label-row"><span>Current Condition / Wear</span></div>
+              <select id="toolCondition" onchange="inferFromTool()">
+                <option value="new">Like New / Lightly Used (~90% life left)</option>
+                <option value="good" selected>Good / Shop-Ready (~70% life left)</option>
+                <option value="fair">Well-Used / Tuned (~45% life left)</option>
+                <option value="heavy">Heavy Wear / Older (~25% life left)</option>
+              </select>
+            </div>
+            <div>
+              <div class="label-row"><span>Optional: Custom Expected Lifespan (Mos)</span></div>
+              <input type="number" id="customLife" placeholder="Auto-estimated if blank" min="6" max="240" oninput="inferFromTool()" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>2. Hosting Location</h2>
+          <div class="field">
+            <div class="seg-group">
+              <div class="seg-btn active" data-loc="0" onclick="setLoc(0, this)">Shared Warehouse Zone<br><small>Standard shop floor</small></div>
+              <div class="seg-btn" data-loc="0.10" onclick="setLoc(0.10, this)">Private Studio (Appt)<br><small>+10% hosting bonus</small></div>
+              <div class="seg-btn" data-loc="0.25" onclick="setLoc(0.25, this)">Private Studio (24/7)<br><small>+25% on-demand bonus</small></div>
+            </div>
+            <span class="sub">Shared warehouse zones deduct $1.00/sq ft/mo for floor footprint; private studio hosting waives footprint deduction and adds +10% to +25%.</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>3. Auto-Calculated Tool Profile</h2>
+          <div class="auto-grid">
+            <div class="stat-tile">
+              <div class="k">Est. Used Value</div>
+              <div class="v" id="tileValue">$1,650</div>
+            </div>
+            <div class="stat-tile">
+              <div class="k">Remaining Lifespan</div>
+              <div class="v" id="tileLife">50 mos</div>
+            </div>
+            <div class="stat-tile">
+              <div class="k">Monthly Upkeep</div>
+              <div class="v" id="tileUpkeep">$5.00/mo</div>
+            </div>
+            <div class="stat-tile">
+              <div class="k">Shared Footprint</div>
+              <div class="v" id="tileFootprint">6 sq ft</div>
+            </div>
+            <div class="stat-tile">
+              <div class="k">Est. Monthly Usage</div>
+              <div class="v" id="tileUsage">10 uses • 8 hrs</div>
+            </div>
+            <div class="stat-tile">
+              <div class="k">Usability Score</div>
+              <div class="v" id="tileUsability" style="color: var(--blue);">72 / 100 (1.15×)</div>
+            </div>
+          </div>
+        </div>
+
+        <details class="override-drawer">
+          <summary>
+            <span>Fine-Tune Auto-Calculated Variables (Admin / Intake Calibration)</span>
+            <button type="button" class="reset-link" onclick="event.preventDefault(); inferFromTool();">Reset to Auto</button>
+          </summary>
+          <div class="override-body">
+            <div class="row-2 field">
+              <div>
+                <div class="label-row"><span>Verified Used Value ($V)</span><span class="val" id="ovValDisp">$1,650</span></div>
+                <input type="range" id="ovValue" min="50" max="6000" step="25" value="1650" oninput="recalc()" />
+              </div>
+              <div>
+                <div class="label-row"><span>Remaining Lifespan ($L)</span><span class="val" id="ovLifeDisp">50 mos</span></div>
+                <input type="range" id="ovLife" min="6" max="144" step="2" value="50" oninput="recalc()" />
+              </div>
+            </div>
+            <div class="row-2 field">
+              <div>
+                <div class="label-row"><span>Monthly Upkeep ($M)</span><span class="val" id="ovUpkeepDisp">$5/mo</span></div>
+                <input type="range" id="ovUpkeep" min="0" max="50" step="1" value="5" oninput="recalc()" />
+              </div>
+              <div>
+                <div class="label-row"><span>Shared Footprint ($F)</span><span class="val" id="ovSqftDisp">6 sq ft</span></div>
+                <input type="range" id="ovSqft" min="0" max="30" step="1" value="6" oninput="recalc()" />
+              </div>
+            </div>
+            <div class="row-2 field">
+              <div>
+                <div class="label-row"><span>Est. Monthly Uses</span><span class="val" id="ovUsesDisp">10 uses</span></div>
+                <input type="range" id="ovUses" min="0" max="45" step="1" value="10" oninput="recalc()" />
+              </div>
+              <div>
+                <div class="label-row"><span>Est. Monthly Hours</span><span class="val" id="ovHoursDisp">8 hrs</span></div>
+                <input type="range" id="ovHours" min="0" max="60" step="1" value="8" oninput="recalc()" />
+              </div>
+            </div>
+            <div class="row-2 field">
+              <div>
+                <div class="label-row"><span>Community Demand Score (0–100)</span><span class="val" id="ovDemandDisp">72 / 100</span></div>
+                <input type="range" id="ovDemand" min="10" max="100" step="1" value="72" oninput="recalc()" />
+              </div>
+              <div>
+                <div class="label-row"><span>Rental Hourly Fee ($/hr)</span><span class="val" id="ovFeeDisp">$8/hr</span></div>
+                <input type="range" id="ovFee" min="0" max="40" step="1" value="8" oninput="recalc()" />
+              </div>
+            </div>
+            <div class="row-2 field">
+              <div>
+                <div class="label-row"><span>Access Designation</span></div>
+                <select id="ovTier" onchange="recalc()">
+                  <option value="rentable">Rentable / Specialty Tool</option>
+                  <option value="common">Common-Use Tool (Included)</option>
+                </select>
+              </div>
+              <div>
+                <div class="label-row"><span>Capital Split / Rev Share</span><span class="val" id="ovSplitDisp">50%</span></div>
+                <input type="range" id="ovSplit" min="25" max="75" step="5" value="50" oninput="recalc()" />
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div>
+        <div class="hero-output">
+          <div class="hero-top">
+            <span class="badge badge-rentable" id="statusBadge">Rentable Specialty • $8/hr</span>
+            <span class="usability-pill" id="heroUsability">Usability: 72/100 (1.15×)</span>
+          </div>
+          <div class="hero-figure" id="finalCredit">$32.00 / mo</div>
+          <div class="hero-sub" id="heroExplain">Driven by 50% rental revenue share</div>
+        </div>
+
+        <div class="card">
+          <h2>Exact Calculation Breakdown</h2>
+          <table class="breakdown-table">
+            <tr><td>Monthly Depreciation ($V / $L)</td><td id="outDep">$33.00</td></tr>
+            <tr><td>Owner Capital Share (<span id="outSplitPct">50%</span>)</td><td id="outCapShare">$16.50</td></tr>
+            <tr><td>+ Monthly Upkeep ($M)</td><td id="outUpkeep">+$5.00</td></tr>
+            <tr><td>− Shared Footprint Offset ($F × $1.00)</td><td id="outFootprint">-$6.00</td></tr>
+            <tr><td><strong>Base Monthly Value ($B)</strong></td><td id="outBase">$15.50</td></tr>
+            <tr><td>Usability Multiplier (<span id="outScoreLabel">72/100</span>)</td><td id="outUseMult">1.15×</td></tr>
+            <tr><td>Location Hosting Bonus</td><td id="outLocMult">1.00×</td></tr>
+            <tr><td>Weighted Formula Credit ($B × $U × Loc)</td><td id="outFormulaRaw">$17.83</td></tr>
+            <tr><td>Rental Revenue Floor (<span id="outRevPct">50%</span> of <span id="outGrossRev">$64.00</span>)</td><td id="outRevFloor">$32.00</td></tr>
+            <tr><td><strong>Calculated Monthly Credit</strong></td><td id="outFinal" style="color: var(--green);">$32.00 / mo</td></tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2>Catalog Submission JSON Payload</h2>
+          <div class="copy-box" id="jsonPayloadBox"></div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnSubmitCatalog" onclick="submitToCatalog()">Submit to Catalog</button>
+            <button class="btn btn-blue" id="btnCopyJson" onclick="copyText('jsonPayloadBox', 'btnCopyJson', 'Copy JSON')">Copy JSON</button>
+            <button class="btn btn-secondary" id="btnCopyBlock" onclick="copyCatalogBlock()">Copy Catalog Block</button>
+          </div>
+          <div class="status-line" id="submitStatus"></div>
+        </div>
+
+        <div class="living-note">
+          <strong>Living Model Notice:</strong> Credit valuations, usability scores, and hourly rental rates are dynamic estimates and may adjust over time based on logged booking/usage data, shop demand, and member feedback.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let locBonus = 0;
+    let latestPayload = null;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    // Results are only ever posted to an exact origin, never '*'. A supplied
+    // returnOrigin must be a plain http(s) origin; otherwise this page's own
+    // origin is used (the catalog hosts this calculator itself).
+    function resolveReturnOrigin(raw) {
+      if (!raw) return window.location.origin;
+      try {
+        const u = new URL(raw);
+        if ((u.protocol === 'https:' || u.protocol === 'http:') && u.origin === raw.replace(/\/$/, '')) return u.origin;
+      } catch (e) { /* fall through */ }
+      return window.location.origin;
+    }
+    const returnOrigin = resolveReturnOrigin(urlParams.get('returnOrigin'));
+    const submissionId = urlParams.get('submissionId') || null;
+    const isEmbedded = (window.parent && window.parent !== window) || (window.opener && !window.opener.closed);
+
+    if (isEmbedded) {
+      document.getElementById('btnSubmitCatalog').textContent = 'Use in My Plan Item';
+    }
+
+    const ARCHETYPES = [
+      { keys: ['kiln', 'lampwork', 'torch', 'anneal', 'glass'], baseVal: 2400, baseLife: 72, upkeep: 6, sqft: 8, uses: 6, hours: 30, demand: 80, rentable: true, fee: 12 },
+      { keys: ['laser', 'cnc', 'mill', 'lathe', 'plasma'], baseVal: 2800, baseLife: 72, upkeep: 10, sqft: 12, uses: 12, hours: 18, demand: 88, rentable: true, fee: 15 },
+      { keys: ['welder', 'tig', 'mig', 'stick'], baseVal: 1600, baseLife: 72, upkeep: 6, sqft: 6, uses: 11, hours: 12, demand: 82, rentable: true, fee: 10 },
+      { keys: ['walking', 'walking-foot', 'industrial sewing', 'consew', 'juki'], baseVal: 1650, baseLife: 72, upkeep: 5, sqft: 6, uses: 10, hours: 8, demand: 72, rentable: true, fee: 8 },
+      { keys: ['planer', 'jointer', 'table saw', 'band saw', 'bandsaw', 'drill press', 'router table'], baseVal: 950, baseLife: 60, upkeep: 4, sqft: 6, uses: 14, hours: 9, demand: 76, rentable: true, fee: 6 },
+      { keys: ['screen', 'exposure', 'press'], baseVal: 850, baseLife: 60, upkeep: 4, sqft: 8, uses: 8, hours: 12, demand: 68, rentable: true, fee: 7 },
+      { keys: ['serger', 'overlock', 'sewing'], baseVal: 550, baseLife: 48, upkeep: 2, sqft: 2, uses: 14, hours: 10, demand: 70, rentable: false, fee: 0 },
+      { keys: ['oscilloscope', 'power supply', 'soldering', 'rework'], baseVal: 380, baseLife: 48, upkeep: 1, sqft: 0, uses: 9, hours: 7, demand: 58, rentable: false, fee: 0 },
+      { keys: ['drill', 'impact', 'driver', 'sander', 'jigsaw', 'grinder', 'circular'], baseVal: 220, baseLife: 36, upkeep: 1, sqft: 0, uses: 20, hours: 6, demand: 78, rentable: false, fee: 0 }
+    ];
+
+    function setLoc(val, el) {
+      locBonus = val;
+      document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      el.classList.add('active');
+      if (val > 0) {
+        document.getElementById('ovSqft').value = 0;
+        recalc();
+      } else {
+        inferFromTool();
+      }
+    }
+
+    function loadPreset(type) {
+      const map = {
+        drill: { year: 2023, make: 'DeWalt', model: '20V MAX Brushless Drill & Impact Kit', cond: 'good', loc: 0 },
+        serger: { year: 2022, make: 'Juki', model: 'MO-654DE 4-Thread Serger', cond: 'good', loc: 0 },
+        sewing: { year: 2021, make: 'Consew', model: '206RB-5 Walking-Foot Sewing Machine', cond: 'good', loc: 0 },
+        kiln: { year: 2020, make: 'Skutt', model: 'KM-818 Programmable Glass & Ceramic Kiln', cond: 'good', loc: 0.25 }
+      };
+      const p = map[type];
+      document.getElementById('toolYear').value = p.year;
+      document.getElementById('toolMake').value = p.make;
+      document.getElementById('toolModel').value = p.model;
+      document.getElementById('toolCondition').value = p.cond;
+      document.getElementById('customLife').value = '';
+      document.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', parseFloat(b.dataset.loc) === p.loc));
+      locBonus = p.loc;
+      inferFromTool();
+    }
+
+    function inferFromTool() {
+      const year = parseInt(document.getElementById('toolYear').value, 10) || 2022;
+      const make = document.getElementById('toolMake').value.toLowerCase();
+      const model = document.getElementById('toolModel').value.toLowerCase();
+      const cond = document.getElementById('toolCondition').value;
+      const customLife = parseInt(document.getElementById('customLife').value, 10);
+      const text = `${make} ${model}`;
+
+      const arch = ARCHETYPES.find(a => a.keys.some(k => text.includes(k))) || {
+        baseVal: 400, baseLife: 48, upkeep: 2, sqft: 2, uses: 8, hours: 5,
+        demand: 55, rentable: false, fee: 0
+      };
+
+      const condMap = {
+        new: { valMult: 1.15, lifeMult: 0.90 },
+        good: { valMult: 1.00, lifeMult: 0.70 },
+        fair: { valMult: 0.78, lifeMult: 0.45 },
+        heavy: { valMult: 0.55, lifeMult: 0.25 }
+      };
+      const cm = condMap[cond];
+      const age = Math.max(0, new Date().getFullYear() - year);
+      const ageFactor = Math.max(0.65, 1 - age * 0.025);
+
+      const estVal = Math.max(50, Math.round((arch.baseVal * cm.valMult * ageFactor) / 25) * 25);
+      const estLife = customLife > 0 ? customLife : Math.max(6, Math.round(arch.baseLife * cm.lifeMult));
+      const estSqft = locBonus > 0 ? 0 : arch.sqft;
+
+      document.getElementById('ovValue').value = estVal;
+      document.getElementById('ovLife').value = estLife;
+      document.getElementById('ovUpkeep').value = arch.upkeep;
+      document.getElementById('ovSqft').value = estSqft;
+      document.getElementById('ovUses').value = arch.uses;
+      document.getElementById('ovHours').value = arch.hours;
+      document.getElementById('ovDemand').value = arch.demand;
+      document.getElementById('ovFee').value = arch.fee;
+      document.getElementById('ovTier').value = (arch.rentable || estVal >= 500) ? 'rentable' : 'common';
+      document.getElementById('ovSplit').value = 50;
+
+      recalc();
+    }
+
+    function fmt(n) {
+      return '$' + n.toFixed(2);
+    }
+
+    function recalc() {
+      const year = document.getElementById('toolYear').value.trim();
+      const make = document.getElementById('toolMake').value.trim();
+      const model = document.getElementById('toolModel').value.trim();
+      const conditionKey = document.getElementById('toolCondition').value;
+      const conditionLabel = document.getElementById('toolCondition').selectedOptions[0].text;
+      const fullTitle = [year, make, model].filter(Boolean).join(' ') || 'Shared Shop Tool';
+
+      const V = parseFloat(document.getElementById('ovValue').value);
+      const L = parseFloat(document.getElementById('ovLife').value);
+      const M = parseFloat(document.getElementById('ovUpkeep').value);
+      const F = parseFloat(document.getElementById('ovSqft').value);
+      const uses = parseFloat(document.getElementById('ovUses').value);
+      const hours = parseFloat(document.getElementById('ovHours').value);
+      const demand = parseFloat(document.getElementById('ovDemand').value);
+      const fee = parseFloat(document.getElementById('ovFee').value);
+      const isRentable = document.getElementById('ovTier').value === 'rentable';
+      const split = parseFloat(document.getElementById('ovSplit').value) / 100;
+
+      document.getElementById('ovValDisp').textContent = `$${V.toLocaleString()}`;
+      document.getElementById('ovLifeDisp').textContent = `${L} mos`;
+      document.getElementById('ovUpkeepDisp').textContent = `$${M}/mo`;
+      document.getElementById('ovSqftDisp').textContent = `${F} sq ft`;
+      document.getElementById('ovUsesDisp').textContent = `${uses} uses`;
+      document.getElementById('ovHoursDisp').textContent = `${hours} hrs`;
+      document.getElementById('ovDemandDisp').textContent = `${demand} / 100`;
+      document.getElementById('ovFeeDisp').textContent = `$${fee}/hr`;
+      document.getElementById('ovSplitDisp').textContent = `${Math.round(split * 100)}%`;
+
+      document.getElementById('tileValue').textContent = `$${V.toLocaleString()}`;
+      document.getElementById('tileLife').textContent = `${L} mos`;
+      document.getElementById('tileUpkeep').textContent = `${fmt(M)}/mo`;
+      document.getElementById('tileFootprint').textContent = `${F} sq ft`;
+      document.getElementById('tileUsage').textContent = `${uses} uses • ${hours} hrs`;
+
+      const usePts = Math.min(35, (uses / 25) * 35);
+      const hourPts = Math.min(35, (hours / 25) * 35);
+      const demandPts = (demand / 100) * 30;
+      const usabilityScore = Math.round(usePts + hourPts + demandPts);
+      const U = Number((0.50 + (usabilityScore / 100) * 1.00).toFixed(2));
+
+      document.getElementById('tileUsability').textContent = `${usabilityScore} / 100 (${U.toFixed(2)}×)`;
+
+      const dep = V / L;
+      const capShare = dep * split;
+      const footOffset = F * 1.0;
+      const B = Math.max(0, capShare + M - footOffset);
+
+      const locMult = 1 + locBonus;
+      const formulaRaw = B * U * locMult;
+
+      const billableHours = hours > 0 ? hours : uses;
+      const grossRev = isRentable ? fee * billableHours : 0;
+      const revFloor = isRentable ? grossRev * split : 0;
+
+      const finalCredit = Number(Math.max(formulaRaw, revFloor).toFixed(2));
+      const driver = formulaRaw >= revFloor
+        ? 'weighted_usability_formula'
+        : 'rental_revenue_share_floor';
+      const driverText = formulaRaw >= revFloor
+        ? `Weighted usability formula (${usabilityScore}/100 score × ${locMult.toFixed(2)}× location)`
+        : `${Math.round(split * 100)}% rental revenue share ($${fee}/hr × ${billableHours} hrs × ${Math.round(split * 100)}%)`;
+
+      const locMode = locBonus === 0.25 ? 'private_studio_24_7' : (locBonus === 0.10 ? 'private_studio_appt' : 'shared_warehouse');
+      const locText = locBonus === 0.25
+        ? 'Location: Hosted in member studio (24/7 on-demand access).'
+        : (locBonus === 0.10
+          ? 'Location: Hosted in member studio (scheduled open hours).'
+          : `Location: Shared warehouse zone (${F} sq ft footprint).`);
+      const accessText = isRentable
+        ? `Access: Rentable Specialty Tool ($${fee}/hr via booking calendar; safety sign-off required).`
+        : 'Access: Common-Use Tool (included with active UMW membership).';
+      const creditText = isRentable
+        ? `Estimated Member Loan Credit: ${fmt(finalCredit)}/mo (or ${Math.round(split * 100)}% of monthly rental fees collected, whichever is greater).`
+        : `Estimated Member Loan Credit: ${fmt(finalCredit)}/mo while active and shop-ready.`;
+
+      const catalogBlock = [
+        fullTitle,
+        accessText,
+        locText,
+        `Usability Score: ${usabilityScore}/100 (${U.toFixed(2)}×)`,
+        creditText,
+        'Note: Owner retains title (14 days\' notice to reclaim). Credits apply toward monthly UMW balance (up to $100/mo combined cap; 60-day rollover). Valuation dynamics and terms may adjust over time based on usage data and member input.'
+      ].join('\n');
+
+      latestPayload = {
+        schema: 'umw.tool_credit_submission.v1',
+        submission_id: submissionId,
+        generated_at: new Date().toISOString(),
+        tool: {
+          title: fullTitle,
+          year: year ? Number(year) : null,
+          make,
+          model,
+          condition_key: conditionKey,
+          condition_label: conditionLabel
+        },
+        designation: {
+          tier: isRentable ? 'rentable_specialty' : 'common_use',
+          rental_hourly_fee_dollars: isRentable ? fee : 0,
+          revenue_share_ratio: split
+        },
+        hosting: {
+          mode: locMode,
+          bonus_ratio: locBonus,
+          shared_footprint_sqft: F
+        },
+        usability: {
+          score_0_to_100: usabilityScore,
+          multiplier: U,
+          estimated_monthly_uses: uses,
+          estimated_monthly_hours: hours,
+          demand_score_0_to_100: demand
+        },
+        valuation: {
+          estimated_used_value_dollars: V,
+          remaining_lifespan_months: L,
+          monthly_upkeep_dollars: M,
+          base_monthly_value_dollars: Number(B.toFixed(2)),
+          formula_raw_dollars: Number(formulaRaw.toFixed(2)),
+          rental_revenue_floor_dollars: Number(revFloor.toFixed(2)),
+          driver
+        },
+        credit_amount_dollars: finalCredit,
+        credit_amount_cents: Math.round(finalCredit * 100),
+        currency: 'USD',
+        billing_period: 'monthly',
+        catalog_block: catalogBlock,
+        intake_summary: `${fullTitle} | ${isRentable ? 'Rentable' : 'Common-Use'} | ${fmt(finalCredit)}/mo | Usability ${usabilityScore}/100`
+      };
+
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = isRentable ? `Rentable Specialty • $${fee}/hr` : 'Common-Use Tool • Included';
+      badge.className = 'badge ' + (isRentable ? 'badge-rentable' : 'badge-common');
+
+      document.getElementById('heroUsability').textContent = `Usability: ${usabilityScore}/100 (${U.toFixed(2)}×)`;
+      document.getElementById('finalCredit').textContent = `${fmt(finalCredit)} / mo`;
+      document.getElementById('heroExplain').textContent = `Driven by ${driverText}`;
+
+      document.getElementById('outDep').textContent = fmt(dep);
+      document.getElementById('outSplitPct').textContent = `${Math.round(split * 100)}%`;
+      document.getElementById('outCapShare').textContent = fmt(capShare);
+      document.getElementById('outUpkeep').textContent = `+${fmt(M)}`;
+      document.getElementById('outFootprint').textContent = `-${fmt(footOffset)}`;
+      document.getElementById('outBase').textContent = fmt(B);
+      document.getElementById('outScoreLabel').textContent = `${usabilityScore}/100`;
+      document.getElementById('outUseMult').textContent = `${U.toFixed(2)}×`;
+      document.getElementById('outLocMult').textContent = `${locMult.toFixed(2)}×`;
+      document.getElementById('outFormulaRaw').textContent = fmt(formulaRaw);
+      document.getElementById('outRevPct').textContent = `${Math.round(split * 100)}%`;
+      document.getElementById('outGrossRev').textContent = fmt(grossRev);
+      document.getElementById('outRevFloor').textContent = isRentable ? fmt(revFloor) : 'N/A (Common-Use)';
+      document.getElementById('outFinal').textContent = `${fmt(finalCredit)} / mo`;
+
+      document.getElementById('jsonPayloadBox').textContent = JSON.stringify(latestPayload, null, 2);
+    }
+
+    function submitToCatalog() {
+      // Always rebuild so the timestamp and values match what is on screen.
+      recalc();
+      const message = {
+        type: 'UMW_TOOL_CREDIT_SUBMISSION',
+        payload: latestPayload
+      };
+
+      let delivered = false;
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(message, returnOrigin);
+        delivered = true;
+      }
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(message, returnOrigin);
+        delivered = true;
+      }
+      window.dispatchEvent(new CustomEvent('umw:tool-credit-submit', { detail: latestPayload }));
+
+      document.getElementById('submitStatus').textContent = delivered
+        ? `Sent ${fmt(latestPayload.credit_amount_dollars)}/mo and the catalog block to your plan item.`
+        : `Payload ready (${fmt(latestPayload.credit_amount_dollars)}/mo). Open this calculator from the catalog item to send it to a plan item, or copy the catalog block.`;
+    }
+
+    function copyText(elId, btnId, defaultLabel) {
+      const text = document.getElementById(elId).textContent;
+      navigator.clipboard.writeText(text);
+      const btn = document.getElementById(btnId);
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = defaultLabel; }, 1600);
+    }
+
+    function copyCatalogBlock() {
+      if (!latestPayload) recalc();
+      navigator.clipboard.writeText(latestPayload.catalog_block);
+      const btn = document.getElementById('btnCopyBlock');
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = 'Copy Catalog Block'; }, 1600);
+    }
+
+    inferFromTool();
+  </script>
+</body>
+</html>
