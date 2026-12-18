@@ -7561,10 +7561,10 @@ export async function setSimilarOfferingIds(storeId, itemId, relatedItemIds) {
 }
 
 // Fetch the full public catalog for a store: items bundled with their variations,
-// summarised reactions, and comment thread. Open to guests. Returns [] on error
+// summarised reactions, and comment thread. Open to guests. Returns null on error
 // so a failure here never blocks the main (Airtable) catalog from rendering.
 export async function getPublicCatalog(storeId) {
-    if (!storeId) return [];
+    if (!storeId) return null;
     try {
         // The token is optional: guests get the same public payload as before.
         // When one is present the server also returns the viewer's own pending
@@ -7576,13 +7576,13 @@ export async function getPublicCatalog(storeId) {
         );
         if (!response.ok) {
             log('API', `getPublicCatalog non-OK status ${response.status}`);
-            return [];
+            return null;
         }
         const data = await response.json();
-        return Array.isArray(data.items) ? data.items : [];
+        return Array.isArray(data.items) ? data.items : null;
     } catch (error) {
         console.error('[API] getPublicCatalog error:', error);
-        return [];
+        return null;
     }
 }
 

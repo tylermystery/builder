@@ -49,6 +49,7 @@
 import jwt from "jsonwebtoken";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../../db/index.js";
+import { catalogAccess, fetchPublishedCatalog, publishedCatalogItems } from "./utils/published-catalog.mjs";
 import {
   publicItems,
   itemVariations,
@@ -136,7 +137,7 @@ async function isApprovedMember(storeId: string, userId: string): Promise<boolea
 const json = (status: number, payload: unknown) =>
   new Response(JSON.stringify(payload), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
 
 // Returns the authenticated userId, or null when the request is unauthenticated
@@ -212,8 +213,11 @@ async function getCatalog(
   storeId: string,
   viewerId: string | null = null,
   viewerIsPublisher = false,
+  publishedOnly = false,
 ) {
-  const visibleToViewer = viewerIsPublisher
+  const visibleToViewer = publishedOnly
+    ? and(eq(publicItems.catalogStatus, "published"), isNull(publicItems.catalogItemId))
+    : viewerIsPublisher
     ? undefined // a publisher sees everything in their own store
     : viewerId
       ? or(
@@ -237,6 +241,18 @@ async function getCatalog(
   if (items.length === 0) return [];
 
   const itemIds = items.map((i) => i.id);
+
+  if (publishedOnly) {
+    const versions = await db.select().from(itemVariations).where(and(
+      inArray(itemVariations.publicItemId, itemIds),
+      eq(itemVariations.hidden, false),
+      eq(itemVariations.status, "approved"),
+    ));
+    return publishedCatalogItems(items.map(item => ({
+      ...item,
+      variations: versions.filter(version => version.publicItemId === item.id),
+    })), storeId);
+  }
 
   const [vars, reacts, cmts] = await Promise.all([
     db
@@ -389,6 +405,7 @@ async function resolvePublicItemId(
 
 export default async (req: Request) => {
   const url = new URL(req.url);
+  const access = catalogAccess(url, process.env.NETLIFY_DEV);
   // Last path segment is the resource (items|variations|reactions|comments).
   const resource = url.pathname.replace(/\/+$/, "").split("/").pop();
 
@@ -396,6 +413,16 @@ export default async (req: Request) => {
     if (req.method === "GET") {
       const storeId = url.searchParams.get("storeId");
       if (!storeId) return json(400, { error: "storeId is required" });
+      if (access === "read-only") {
+        try {
+          return json(200, { items: await fetchPublishedCatalog(storeId), viewerIsPublisher: false });
+        } catch {
+          return json(503, { error: "The live store catalog is temporarily unavailable" });
+        }
+      }
+      if (url.searchParams.get("view") === "published") {
+        return json(200, { items: await getCatalog(storeId, null, false, true), viewerIsPublisher: false });
+      }
       // Reads stay open to everyone. A token is optional here and is used only to
       // decide whether this viewer may additionally see their own (or, for a
       // publisher, the store's) pending and rejected suggestions.
@@ -407,6 +434,10 @@ export default async (req: Request) => {
         items: await getCatalog(storeId, viewerId, viewerIsPublisher),
         viewerIsPublisher,
       });
+    }
+
+    if (access === "read-only") {
+      return json(403, { error: "Make store catalog changes on the live site" });
     }
 
     // Everything below is a write and requires authentication.
@@ -453,6 +484,7 @@ export default async (req: Request) => {
         // the item's variation accordion.
         const suggesting = resource === "suggest";
         const publishing = resource === "publish";
+        const requestedStoreId = body.storeId ? String(body.storeId) : null;
 
         // Resolve the row this call targets. Three ways in, in priority order:
         //   1. an explicit publicItemId;
@@ -462,7 +494,7 @@ export default async (req: Request) => {
         //      which case publishing creates the row.
         // (2) matters because the AI/manual item in front of a publisher was very
         // likely auto-published as a community idea when they added it, and the
-        // (origin_session_id, origin_item_id) unique index would reject a second
+        // Store-scoped origin uniqueness would reject a second
         // insert. Looking it up first makes "Add to store catalog" idempotent.
         let row: typeof publicItems.$inferSelect | undefined;
 
@@ -472,12 +504,16 @@ export default async (req: Request) => {
             .from(publicItems)
             .where(eq(publicItems.id, Number(body.publicItemId)));
           if (!row) return json(404, { error: "Not found" });
-        } else if (body.originSessionId && body.originItemId) {
+          if (requestedStoreId && row.storeId !== requestedStoreId) {
+            return json(409, { error: "This item belongs to a different store" });
+          }
+        } else if (requestedStoreId && body.originSessionId && body.originItemId) {
           [row] = await db
             .select()
             .from(publicItems)
             .where(
               and(
+                eq(publicItems.storeId, requestedStoreId),
                 eq(publicItems.originSessionId, String(body.originSessionId)),
                 eq(publicItems.originItemId, String(body.originItemId)),
               ),
@@ -491,7 +527,7 @@ export default async (req: Request) => {
           return json(400, { error: "publicItemId is required" });
         }
 
-        const storeId = row ? row.storeId : body.storeId ? String(body.storeId) : null;
+        const storeId = row?.storeId || requestedStoreId;
         if (!storeId) return json(400, { error: "storeId is required" });
 
         // Permission is checked before anything is written. A suggestion needs
@@ -557,6 +593,7 @@ export default async (req: Request) => {
                 .from(publicItems)
                 .where(
                   and(
+                    eq(publicItems.storeId, storeId),
                     eq(publicItems.originSessionId, String(body.originSessionId)),
                     eq(publicItems.originItemId, String(body.originItemId)),
                   ),

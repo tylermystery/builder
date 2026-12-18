@@ -34,6 +34,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          canOfferCatalogSuggestion, isRecordAwaitingCatalogReview, suggestRecordForCatalog,
          renderItemVariations, isCatalogEditTarget, recordEditAsVariation } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
+import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 
 // Decorate the detail-modal price with an active promotion (struck-through
 // original + discounted price + a small deal line). Best-effort and async: if
@@ -4626,7 +4627,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             // their version to the one the catalog shows; everyone else's goes to
             // the store for review. Plan-local AI / manual items are untouched by
             // this and keep saving exactly as before.
-            if (isCatalogEditTarget(record) && state.session?.user?.isAuthenticated) {
+            if (canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated) {
                 const editorIsPublisher = api.userHasPublishPermission();
                 const makeCurrent = editorIsPublisher && confirm(
                     'Show this edited version in the store catalog from now on?\n\n' +
@@ -8462,7 +8463,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // they are excluded here to avoid two competing edit controls.
     const isEventItemForEdit = record.fields?.['Item Type'] === 'Event';
     const userCanPublishForEdit = api.userHasPublishPermission();
-    const isEditableItem = !record.planSourceId && (isManuallyEditableItem || (userCanPublishForEdit && !isEventItemForEdit));
+    const isEditableItem = !record.planSourceId && !record.catalogReadOnly && (isManuallyEditableItem || (userCanPublishForEdit && !isEventItemForEdit));
 
     if (isEditableItem) {
         const editItemBtn = document.createElement('button');
@@ -8960,7 +8961,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
                     <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
                 </div>
             `}
@@ -9462,7 +9463,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
                     <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
                 </div>
             </div>
