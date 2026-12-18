@@ -242,7 +242,10 @@ function getCheckoutItems(sessionData, itemRecords = []) {
   const recordsById = new Map(itemRecords.map(record => [record.id, record]));
   const customRecords = sessionData?.aiRecords || {};
   return Object.entries(sessionData?.lockedInItems || {}).map(([recordId, itemInfo]) => {
-    const record = recordsById.get(recordId) || customRecords[recordId] || null;
+    const baseRecord = recordsById.get(recordId) || customRecords[recordId] || null;
+    const record = baseRecord && typeof itemInfo?.generatedOptions === 'string'
+      ? { ...baseRecord, fields: { ...baseRecord.fields, Options: itemInfo.generatedOptions } }
+      : baseRecord;
     const fields = record?.fields || {};
     const quantity = Number(itemInfo?.quantity || 1);
     const selections = itemInfo?.selections && Object.keys(itemInfo.selections).length > 0

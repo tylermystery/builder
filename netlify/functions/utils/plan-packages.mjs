@@ -83,8 +83,8 @@ export function summarizePackage(plan, data, records, discounts, variations) {
         const source = isRecordId(custom?.planSourceId) ? records.get(custom.planSourceId) : null;
         const sourceId = source?.id || custom?.planSourceId || id;
         const fields = { ...record?.fields };
-        if (source && !info.generatedOptions) fields.Options = source.fields?.Options;
-        if (info.generatedOptions) fields.Options = info.generatedOptions;
+        if (typeof info.generatedOptions === 'string') fields.Options = info.generatedOptions;
+        else if (source) fields.Options = source.fields?.Options;
         const version = variations.get(String(info.variationId));
         const hasVersion = version && (version.catalog_item_id === sourceId || version.origin_item_id === sourceId)
             && version.store_id === plan.fields?.Stores?.[0];

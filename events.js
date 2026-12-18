@@ -3344,10 +3344,10 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 // Preserve any locally-generated options
                 // These are AI-generated options that were applied but not saved to catalog
                 const existingItemInfo = state.cart.items.get(recordId);
-                if (existingItemInfo?.generatedOptions) {
+                if (typeof existingItemInfo?.generatedOptions === 'string') {
                     // Carry over from Ideas
                     itemInfo.generatedOptions = existingItemInfo.generatedOptions;
-                } else if (record._locallyGeneratedOptions) {
+                } else if (typeof record._locallyGeneratedOptions === 'string') {
                     // Capture newly generated options from this modal session
                     itemInfo.generatedOptions = record._locallyGeneratedOptions;
                     delete record._locallyGeneratedOptions; // Clean up the temporary marker
@@ -3358,7 +3358,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             } else {
                 itemInfo = ui.getItemState(recordId);
                 // Also capture locally generated options if not already present
-                if (!itemInfo.generatedOptions && record._locallyGeneratedOptions) {
+                if (typeof itemInfo.generatedOptions !== 'string' && typeof record._locallyGeneratedOptions === 'string') {
                     itemInfo.generatedOptions = record._locallyGeneratedOptions;
                     delete record._locallyGeneratedOptions;
                 }

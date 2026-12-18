@@ -13074,6 +13074,22 @@ details.ucp-tasks-group[open] > summary::after {
     line-height: 1.5;
 }
 
+.item-edit-options textarea {
+    resize: vertical;
+    font-family: monospace;
+    line-height: 1.5;
+}
+
+.item-edit-options small:not([hidden]) {
+    display: block;
+    margin-top: 5px;
+    color: #666;
+}
+
+.item-edit-options small.item-edit-options-error {
+    color: #a12222;
+}
+
 .item-edit-price-input {
     max-width: 150px;
 }

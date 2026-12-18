@@ -824,7 +824,7 @@ async function hydrateSessionState(savedState) {
     // This allows AI-generated options to persist across page reloads
     const restoreGeneratedOptions = (itemsMap) => {
         for (const [recordId, itemInfo] of itemsMap.entries()) {
-            if (itemInfo.generatedOptions) {
+            if (typeof itemInfo.generatedOptions === 'string') {
                 // Find the record in state.records.all or state.records.archive
                 let record = state.records.all.find(r => r.id === recordId);
                 if (!record) {
