@@ -112,9 +112,10 @@ export const publicItems = pgTable(
       t.storeId,
       t.catalogStatus,
     ),
-    // Idempotent backfill: the same (session, original item) maps to one row.
+    // Idempotent backfill: the same (store, session, original item) maps to one row.
     // Net-new items created through the API leave these null and never collide.
-    originUnique: uniqueIndex("public_items_origin_unique").on(
+    originUnique: uniqueIndex("public_items_store_origin_unique").on(
+      t.storeId,
       t.originSessionId,
       t.originItemId,
     ),

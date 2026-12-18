@@ -7,7 +7,7 @@ import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from '../config.js';
 import { calculateMissingCategories, buildGoalBucket, getActiveStorePillars } from '../availability.js';
 import { calculateRecommendationScore } from '../availability.js';
 import { describeSelectedAvailability, AVAILABILITY_STATUS } from '../availability.js';
-import { parseOptions, getRecordPrice, getEffectiveMinQuantity, flattenOptionGroups, getShopUrlParam, formatItemSchedule } from '../utils.js';
+import { parseOptions, getRecordPrice, getEffectiveMinQuantity, flattenOptionGroups, getShopUrlParam, formatItemSchedule, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import * as backgroundEngine from './backgroundEngine.js';
 import { showReceiptModal } from './receipt.js';
@@ -189,7 +189,7 @@ async function createLockedInItemElement(record, itemInfo) {
                 if (!option || !option.name) continue;
 
                 const groupLabel = group.name && group.name !== 'Options' ? `${group.name}: ` : '';
-                optionLines.push(`<span class="option-detail-line">${groupLabel}<strong>${option.name}</strong></span>`);
+                optionLines.push(`<span class="option-detail-line">${escapeHtml(groupLabel)}<strong>${escapeHtml(option.name)}</strong></span>`);
             }
         }
         if (optionLines.length > 0) {
@@ -199,7 +199,7 @@ async function createLockedInItemElement(record, itemInfo) {
         const flatOptions = flattenOptionGroups(optionGroups);
         const option = flatOptions[itemInfo.selectedOptionIndex];
         if (option && option.name) {
-            optionDetailsHtml = `<span class="option-detail-line"><strong>${option.name}</strong></span>`;
+            optionDetailsHtml = `<span class="option-detail-line"><strong>${escapeHtml(option.name)}</strong></span>`;
         }
     }
 

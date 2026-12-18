@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, refreshPlanItemInstanceOptions, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { mergeSessionData } from '../utils/planMerge.js';
+import { parseOptions } from '../utils.js';
 
 test('only standard bookable items support additional plan instances', () => {
     assert.equal(canAddPlanItemInstance({ fields: { 'Item Type': 'Bookable Item' } }), true);
@@ -92,4 +93,27 @@ test('refresh uses catalog options, preserves plan-only overrides, and falls bac
     setPlanOnlyOptions(instance.record, instance.itemState.generatedOptions);
     refreshPlanItemInstanceOptions(instance.record, source, instance.itemState);
     assert.equal(instance.record.fields.Options, 'Instance options');
+});
+
+test('an explicitly cleared option set is carried to a draft and not restored from the catalog', () => {
+    const source = { id: 'recOriginal', fields: { Options: 'Catalog options' } };
+    setPlanOnlyOptions(source, '');
+    const { record } = createPlanItemInstanceDraft(source, { generatedOptions: '' });
+
+    assert.equal(record._locallyGeneratedOptions, '');
+    setCatalogOptions(source, 'Updated catalog options');
+    refreshPlanItemInstanceOptions(record, source, { generatedOptions: '' });
+    assert.equal(record.fields.Options, '');
+});
+
+test('option edits preserve selections by name and do not select replacements for removed options', () => {
+    const original = parseOptions('[Size] (required)\nRegular\nLarge [price: +5]\n[Extras]\nGift wrap\nCard');
+    const edited = parseOptions('[Extras]\nCard\nRibbon\n[Size] (required)\nLarge [price: +8]\nRegular');
+
+    assert.deepEqual(remapOptionSelections(original, edited, { selections: { group0: 1, group1: [0, 1] } }), {
+        group0: [0], group1: 0
+    });
+    assert.deepEqual(remapOptionSelections(original, edited, { selectedOptionIndex: 1 }), { group1: 0 });
+    assert.deepEqual(remapOptionSelections(original, edited, { selectedOptionIndex: 2 }), {});
+    assert.deepEqual(remapOptionSelections(original, [], { selectedOptionIndex: 1 }), {});
 });

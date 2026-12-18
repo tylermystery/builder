@@ -18,7 +18,7 @@ import { triggerSave } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, remapOptionSelections, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
@@ -34,6 +34,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          canOfferCatalogSuggestion, isRecordAwaitingCatalogReview, suggestRecordForCatalog,
          renderItemVariations, isCatalogEditTarget, recordEditAsVariation } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
+import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 
 // Decorate the detail-modal price with an active promotion (struck-through
 // original + discounted price + a small deal line). Best-effort and async: if
@@ -1282,7 +1283,7 @@ function buildItemOptionDetailsHtml(scope) {
     }
 
     if (optionLines.length === 0) return '';
-    return optionLines.map(l => `<small class="checkout-option-detail">› ${l}</small>`).join('');
+    return optionLines.map(line => `<small class="checkout-option-detail">› ${escapeHtml(line)}</small>`).join('');
 }
 
 function makeCheckoutItemSelectable(listItem, recordId) {
@@ -3596,7 +3597,7 @@ function updateModalAIImageIndicator(isAIGenerated) {
  * @param {HTMLElement} nameEl - The modal item name element
  * @param {HTMLElement} descEl - The modal item description element
  */
-function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
+function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
     // Store original values for cancel functionality
@@ -3625,6 +3626,27 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
     descEl.style.display = 'none';
     descEl.parentNode.insertBefore(descContainer, descEl);
 
+    const optionsField = CONSTANTS.FIELD_NAMES.OPTIONS;
+    const originalOptions = record.fields[optionsField] || '';
+    const optionsContainer = document.createElement('div');
+    optionsContainer.className = 'item-edit-container item-edit-options';
+    optionsContainer.innerHTML = `
+        <label class="item-edit-label" for="item-edit-options">Options</label>
+        <textarea id="item-edit-options" class="item-edit-input" rows="5" spellcheck="false"
+            aria-describedby="item-edit-options-hint" placeholder="[Size] (required)&#10;Regular&#10;Large [price: +5]"></textarea>
+        <small id="item-edit-options-hint">Use one option per line. Under a heading like <code>[Size]</code>, add price adjustments like <code>[price: +5]</code>. Clear the field to remove all options. These edits do not change the shared catalog.</small>
+        <small class="item-edit-options-error" role="alert" hidden></small>
+    `;
+    descContainer.after(optionsContainer);
+    const optionsInput = optionsContainer.querySelector('textarea');
+    const optionsError = optionsContainer.querySelector('[role="alert"]');
+    optionsInput.value = originalOptions;
+    const initialOptionsValue = optionsInput.value;
+    optionsInput.addEventListener('input', () => {
+        optionsError.hidden = true;
+        optionsInput.removeAttribute('aria-invalid');
+    });
+
     const maturityContainer = document.createElement('div');
     maturityContainer.className = 'item-edit-container item-edit-maturity';
     const automaticMaturity = Math.round(100 * getMaturityScore(record.id));
@@ -3636,7 +3658,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
         <input id="item-edit-maturity" type="range" min="0" max="100" step="1" value="${automaticMaturity}" aria-describedby="item-edit-maturity-hint" disabled />
         <small id="item-edit-maturity-hint" role="status">Loading shared maturity…</small>
     `;
-    descContainer.after(maturityContainer);
+    optionsContainer.after(maturityContainer);
     const maturityInput = maturityContainer.querySelector('input');
     const maturityOutput = maturityContainer.querySelector('output');
     const maturityHint = maturityContainer.querySelector('small');
@@ -4092,11 +4114,38 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
         const newDesc = descContainer.querySelector('.item-edit-desc-input').value.trim();
         const newPrice = parseFloat(priceContainer.querySelector('.item-edit-price-input').value) || 0;
         const newPricingType = pricingTypeInput.value;
+        const newOptions = optionsInput.value.trim();
+        const optionsChanged = newOptions !== initialOptionsValue.trim();
+        const editedGroups = optionsChanged ? parseOptions(newOptions) : [];
 
         if (!newName) {
             alert('Please enter an item name.');
             return;
         }
+        if (optionsChanged && newOptions && !editedGroups.some(group => group.options.length > 0)) {
+            optionsError.textContent = 'Add at least one option below the group heading, or clear the field to remove all options.';
+            optionsError.hidden = false;
+            optionsInput.setAttribute('aria-invalid', 'true');
+            optionsInput.focus();
+            return;
+        }
+
+        const applyOptionsEdit = () => {
+            const previousGroups = parseOptions(originalOptions);
+            const records = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
+            for (const target of records) {
+                if (!target) continue;
+                setPlanOnlyOptions(target, newOptions);
+                target._locallyGeneratedOptions = newOptions;
+            }
+            for (const items of [state.cart.items, state.cart.lockedItems]) {
+                const itemInfo = items.get(record.id);
+                if (!itemInfo) continue;
+                itemInfo.selections = remapOptionSelections(previousGroups, editedGroups, itemInfo);
+                itemInfo.selectedOptionIndex = -1;
+                itemInfo.generatedOptions = newOptions;
+            }
+        };
 
         // Track if description/name changed for AI regeneration purposes
         const descriptionChanged = newDesc !== originalDescription;
@@ -4119,11 +4168,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
         let sharedMaturitySaved = false;
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
+        const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
+            newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
+            pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
+            !categorizationChanged;
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
-            const maturityOnly = newName === originalName.trim() && newDesc === originalDescription.trim() &&
-                newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
-                pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
-                !categorizationChanged;
             maturityInput.disabled = true;
             try {
                 initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
@@ -4133,7 +4182,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
                     maturityReadout.textContent = `Maturity: ${initialMaturity}%`;
                     maturityReadout.hidden = false;
                 }
-                if (maturityOnly) {
+                if (otherDetailsUnchanged && !optionsChanged) {
                     if (saveBtn.isConnected) disableItemEditMode(record, nameEl, descEl);
                     ui.showToast('Shared maturity saved.');
                     return;
@@ -4150,6 +4199,16 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
         }
 
         try {
+            if (optionsChanged && otherDetailsUnchanged) {
+                applyOptionsEdit();
+                triggerSave();
+                syncPlanStateAcrossViews('modal', 'itemUpdated', { recordId: record.id, itemName: newName });
+                disableItemEditMode(record, nameEl, descEl);
+                await refreshDetail();
+                ui.showToast(sharedMaturitySaved ? 'Options updated and shared maturity saved.' : 'Options updated.');
+                return;
+            }
+
             // Collect photos to save - combine existing kept photos with newly added ones
             const photosContainerEl = document.querySelector('.item-edit-photos-container');
             const allPhotos = [];
@@ -4555,6 +4614,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
                 }
             }
 
+            if (optionsChanged) applyOptionsEdit();
+
             // Trigger save to persist changes
             if (typeof triggerSave === 'function') {
                 await triggerSave();
@@ -4566,7 +4627,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
             // their version to the one the catalog shows; everyone else's goes to
             // the store for review. Plan-local AI / manual items are untouched by
             // this and keep saving exactly as before.
-            if (isCatalogEditTarget(record) && state.session?.user?.isAuthenticated) {
+            if (canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated) {
                 const editorIsPublisher = api.userHasPublishPermission();
                 const makeCurrent = editorIsPublisher && confirm(
                     'Show this edited version in the store catalog from now on?\n\n' +
@@ -4595,9 +4656,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
             }
 
             // Sync plan state across all views
-            if (typeof syncPlanState === 'function') {
-                syncPlanState('modal', 'itemUpdated', { recordId: record.id, itemName: newName });
-            }
+            if (optionsChanged) syncPlanStateAcrossViews('modal', 'itemUpdated', { recordId: record.id, itemName: newName });
+            else if (typeof syncPlanState === 'function') syncPlanState('modal', 'itemUpdated', { recordId: record.id, itemName: newName });
 
             // Update UI to show saved values
             nameEl.textContent = newName;
@@ -4671,6 +4731,10 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout) {
 
             if (categorizationChanged && isLocalManualItem(record)) {
                 window.applyFiltersAndSort?.(window.imageCache);
+            }
+
+            if (optionsChanged && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+                await refreshDetail();
             }
 
             log('Modal', `Saved changes for item: ${record.id} - "${newName}"`);
@@ -8399,7 +8463,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // they are excluded here to avoid two competing edit controls.
     const isEventItemForEdit = record.fields?.['Item Type'] === 'Event';
     const userCanPublishForEdit = api.userHasPublishPermission();
-    const isEditableItem = !record.planSourceId && (isManuallyEditableItem || (userCanPublishForEdit && !isEventItemForEdit));
+    const isEditableItem = !record.planSourceId && !record.catalogReadOnly && (isManuallyEditableItem || (userCanPublishForEdit && !isEventItemForEdit));
 
     if (isEditableItem) {
         const editItemBtn = document.createElement('button');
@@ -8417,7 +8481,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 // Enter edit mode
                 editItemBtn.innerHTML = '❌ Cancel Edit';
                 editItemBtn.classList.add('editing');
-                enableItemEditMode(record, modalItemName, modalItemDescription, maturityReadout);
+                enableItemEditMode(record, modalItemName, modalItemDescription, maturityReadout,
+                    () => showDetailModal(record, startPhotoIndex, fromGroup, draft));
             } else {
                 // Exit edit mode without saving
                 disableItemEditMode(record, modalItemName, modalItemDescription);
@@ -8706,7 +8771,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
 
                 // Build button content with optional image tag indicator
-                let buttonContent = opt.name;
+                let buttonContent = escapeHtml(opt.name);
                 if (priceModText) {
                     buttonContent += ` <span class="price-mod">${priceModText}</span>`;
                 }
@@ -8896,7 +8961,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
                     <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
                 </div>
             `}
@@ -9398,7 +9463,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
                     <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
                 </div>
             </div>
@@ -11869,7 +11934,7 @@ export async function showCheckoutModal(shopSettings, scope = null) {
                 }
             }
             if (optionLines.length > 0) {
-                optionDetailsHtml = optionLines.map(l => `<small class="checkout-option-detail">› ${l}</small>`).join('');
+                optionDetailsHtml = optionLines.map(line => `<small class="checkout-option-detail">› ${escapeHtml(line)}</small>`).join('');
             }
         }
 

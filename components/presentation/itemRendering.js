@@ -5,7 +5,7 @@
  */
 
 import { log } from '../../utils/debug.js';
-import { renderRichText } from '../../utils.js';
+import { escapeHtml as escapeOptionText, renderRichText } from '../../utils.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../../utils/imageOptimizer.js';
 import { renderCollabBoard, isCollabBoardToggled, initCollabBoardToggle } from './collabBoard.js';
 import { collabSupHTML } from '../collab/collabControl.js';
@@ -154,7 +154,7 @@ export function generateItemSummary(record, itemInfo, type) {
     }
 
     if (selectedOptions.length > 0) {
-        const optionNames = selectedOptions.map(opt => opt.optionName).join(', ');
+        const optionNames = selectedOptions.map(opt => escapeOptionText(opt.optionName)).join(', ');
         summary += ` &bull; <span class="item-summary-options">${optionNames}</span>`;
     }
 
@@ -276,7 +276,7 @@ export async function renderItineraryItem(item, index) {
             <div class="itinerary-item-options">
                 ${selectedOptions.map(opt => `
                     <span class="itinerary-item-option-tag">
-                        <span class="option-group-label">${opt.groupName}:</span> ${opt.optionName}
+                        <span class="option-group-label">${escapeOptionText(opt.groupName)}:</span> ${escapeOptionText(opt.optionName)}
                     </span>
                 `).join('')}
             </div>

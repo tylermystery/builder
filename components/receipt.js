@@ -115,7 +115,7 @@ export function showReceiptModal(paymentIndex) {
             }
         }
         const optionDetailsForReceipt = optionDetailLines.length > 0
-            ? '<br>' + optionDetailLines.map(l => `<small style="color: #666; padding-left: 10px;">› ${l}</small>`).join('<br>')
+            ? '<br>' + optionDetailLines.map(line => `<small style="color: #666; padding-left: 10px;">› ${escapeHtml(line)}</small>`).join('<br>')
             : '';
 
         itemsHtml += `

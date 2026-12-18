@@ -28,6 +28,7 @@ import { showUserModal } from '../auth.js';
 import { showToast } from '../ui.js';
 import { togglePendingReaction, queuePendingComment } from '../utils/pendingCollab.js';
 import { log } from '../utils/debug.js';
+import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 
 export const PUBLIC_IDEA_STATUS = 'Public Idea';
 
@@ -134,6 +135,7 @@ function transformPublicRowToRecord(row, storeId) {
     // Carried so cards/modals can label the row and so the publisher control knows
     // whether it is offering "add to catalog" or "remove from catalog".
     record.catalogStatus = catalogStatus;
+    record.catalogReadOnly = row.catalogReadOnly === true;
     record.publicAuthorId = row.authorId || null;
     record.scheduledFor = row.scheduledFor || null;
     record.deliveredAt = row.deliveredAt || null;
@@ -316,10 +318,7 @@ async function loadPublicIdeasForStoreNow(storeId) {
     if (!storeId) return;
     try {
         const rows = await api.getPublicCatalog(storeId);
-        if (!Array.isArray(rows) || rows.length === 0) {
-            log('PublicCatalog', `No public ideas for store ${storeId}`);
-            return;
-        }
+        if (!Array.isArray(rows) || (state.ui.activeShopId && state.ui.activeShopId !== storeId)) return;
         injectPublicRecords(rows, storeId);
         log('PublicCatalog', `Injected ${rows.length} public idea(s) for store ${storeId}`);
         if (typeof window.applyFiltersAndSort === 'function') {
@@ -337,7 +336,7 @@ async function loadPublicIdeasForStoreNow(storeId) {
  * are already public ideas. Fire-and-forget.
  */
 export async function publishItemToPublicLayer(record, source = 'custom') {
-    if (!record || isPublicIdeaRecord(record)) return;
+    if (!canEditCatalogFromPage() || !record || isPublicIdeaRecord(record)) return;
     if (!state.session?.user?.isAuthenticated) return;
     try {
         const fields = record.fields || {};
@@ -383,7 +382,7 @@ export async function publishItemToPublicLayer(record, source = 'custom') {
 // Curated Airtable records ("rec…") are already in the catalog, and community
 // containers for them are not promotable either.
 export function canOfferCatalogPublish(record) {
-    if (!record) return false;
+    if (!canEditCatalogFromPage() || !record || record.catalogReadOnly) return false;
     if (typeof record.id === 'string' && record.id.startsWith('rec')) return false;
     // Events keep their own dedicated publish/edit flow in the modal.
     if (record.fields?.['Item Type'] === 'Event') return false;
@@ -397,7 +396,7 @@ export function canOfferCatalogPublish(record) {
 // suggestion lands as a pending item that only its author and the store's
 // publishers can see until it is approved.
 export function canOfferCatalogSuggestion(record) {
-    if (!record) return false;
+    if (!canEditCatalogFromPage() || !record || record.catalogReadOnly) return false;
     if (typeof record.id === 'string' && record.id.startsWith('rec')) return false;
     if (record.fields?.['Item Type'] === 'Event') return false;
     if (!state.session?.user?.isAuthenticated) return false;
@@ -416,6 +415,7 @@ export function isRecordAwaitingCatalogReview(record) {
 
 export async function suggestRecordForCatalog(record) {
     if (!record) return { ok: false, error: 'No item' };
+    if (!canEditCatalogFromPage() || record.catalogReadOnly) return { ok: false, error: 'Suggest catalog items on the live site' };
     if (!state.session?.user?.isAuthenticated) {
         requireSignIn();
         return { ok: false, error: 'Login required' };
@@ -466,6 +466,7 @@ export function isRecordInStoreCatalog(record) {
  */
 export async function setRecordCatalogMembership(record, publish) {
     if (!record) return { ok: false, error: 'No item' };
+    if (!canEditCatalogFromPage() || record.catalogReadOnly) return { ok: false, error: 'Make store catalog changes on the live site' };
     if (!state.session?.user?.isAuthenticated) {
         requireSignIn();
         return { ok: false, error: 'Login required' };
@@ -1040,6 +1041,7 @@ export function getCommunitySentimentScore(record) {
  * @returns {Promise<boolean>} true if applied, false if blocked (signed out) or errored.
  */
 export async function toggleCommunityReactionForRecord(record, emoji, variationId = null) {
+    if (!canEditCatalogFromPage() || record?.catalogReadOnly) return false;
     if (!record) return null;
     const row = getOrInitCommunityRow(record);
     if (!row) return null;
@@ -1059,6 +1061,7 @@ export async function toggleCommunityReactionForRecord(record, emoji, variationI
 
 /** Add a community comment to an item (held until sign-in for signed-out visitors). */
 export async function addCommunityCommentForRecord(record, text, variationId = null) {
+    if (!canEditCatalogFromPage() || record?.catalogReadOnly) return null;
     if (!record || !text) return null;
     const row = getOrInitCommunityRow(record);
     if (!row) return null;
@@ -1405,7 +1408,7 @@ function setPlanVariation(recordId, variationId) {
  * @param {{name?, description?, price?, imageUrl?, source?, label?, makeCurrent?}} changes
  */
 export async function recordEditAsVariation(record, changes = {}) {
-    if (!record || !isCatalogEditTarget(record)) return null;
+    if (!canEditCatalogFromPage() || !record || record.catalogReadOnly || !isCatalogEditTarget(record)) return null;
     if (!state.session?.user?.isAuthenticated) return null;
 
     const publicItemId = record.publicItemId ?? null;
@@ -1484,13 +1487,14 @@ export function renderItemVariations(section, record, opts = {}) {
 
     const row = getCommunityRowForRecord(record);
     const variations = visibleVariations(row);
-    const canReview = viewerCanReview();
+    const canEditCatalog = canEditCatalogFromPage() && !record.catalogReadOnly;
+    const canReview = canEditCatalog && viewerCanReview();
     const inPlan = !!state.cart?.lockedItems?.has(record.id);
 
     // Nothing to show and nothing to propose: stay out of the way entirely.
     // (Anyone signed in may propose a version of a catalog item; a plan-local
     // item with no versions has no catalog to propose anything to.)
-    const canSuggest = !!state.session?.user?.isAuthenticated && isCatalogEditTarget(record);
+    const canSuggest = canEditCatalog && !!state.session?.user?.isAuthenticated && isCatalogEditTarget(record);
     // A suggested item (someone without publish permission asked for it to join
     // the catalog) is reviewed here too, so publishers never have to go looking
     // for a separate queue.
@@ -1539,7 +1543,7 @@ export function renderItemVariations(section, record, opts = {}) {
     const planItem = state.cart?.lockedItems?.get(record.id);
     const planId = planItem && 'variationId' in planItem ? planItem.variationId : null;
 
-    const ctx = { section, record, row, canReview, inPlan, currentId, planId, opts };
+    const ctx = { section, record, row, canEditCatalog, canReview, inPlan, currentId, planId, opts };
 
     if (needsItemReview) body.appendChild(buildItemReviewBar(ctx));
 
@@ -1792,9 +1796,9 @@ function buildVariationCard(ctx, variation, index) {
         ${variation && variation.reviewNote ? `<div class="variation-review-note">Reviewer: ${escapeHtml(variation.reviewNote)}</div>` : ''}
     `;
 
-    card.appendChild(buildVariationReactionRow(ctx, variation));
+    if (ctx.canEditCatalog) card.appendChild(buildVariationReactionRow(ctx, variation));
     card.appendChild(buildVariationActions(ctx, variation, { isCurrent, isPlanned, status }));
-    card.appendChild(buildVariationComments(ctx, variation));
+    if (ctx.canEditCatalog) card.appendChild(buildVariationComments(ctx, variation));
     return card;
 }
 

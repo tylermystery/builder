@@ -1,5 +1,9 @@
 # Application Architecture Overview
 This document outlines the technical architecture of the interactive event catalog.
+
+## Published Store Catalog
+
+`/api/public-catalog` manages the public community layer on the live site. Other hosted releases and previews read its guest `view=published` feed through their own function. This feed keeps the same public item and approved version IDs, omits community-only records and private review details, and does not forward visitor credentials. Live catalog mutations require the live hostname and the existing store permissions. Local Netlify Dev can still test mutations against its local database. Releases built before this routing was added need an update to use the shared feed.
 The application is built on a modular architecture to ensure maintainability and scalability. Each JavaScript file has a distinct responsibility, separating concerns like data management, API communication, user interaction, and UI rendering.
 
 ## Core Modules

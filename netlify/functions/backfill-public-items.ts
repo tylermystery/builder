@@ -5,7 +5,7 @@
 // public within its originating store. Reactions and comments are intentionally
 // NOT migrated — public items start with a clean slate.
 //
-// Idempotency: each promoted row is keyed by (origin_session_id, origin_item_id)
+// Idempotency: each promoted row is keyed by (store_id, origin_session_id, origin_item_id)
 // via a unique index, and inserts use ON CONFLICT DO NOTHING, so running the
 // backfill repeatedly never creates duplicates.
 //
@@ -156,7 +156,7 @@ export default async (req: Request) => {
         .insert(publicItems)
         .values(chunk)
         .onConflictDoNothing({
-          target: [publicItems.originSessionId, publicItems.originItemId],
+          target: [publicItems.storeId, publicItems.originSessionId, publicItems.originItemId],
         })
         .returning({ id: publicItems.id });
       inserted += result.length;

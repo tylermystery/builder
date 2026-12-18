@@ -3,7 +3,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { loadPlanSnapshot, buildSnapshotEmailParts } = require('../netlify/functions/utils/plan-snapshot-email');
-const { buildReceiptEmail, buildMerchantNotificationEmail } = require('../netlify/functions/utils/checkout-emails');
+const { buildReceiptEmail, buildMerchantNotificationEmail, getCheckoutItems } = require('../netlify/functions/utils/checkout-emails');
+
+test('checkout summaries price edited and cleared plan options rather than catalog options', () => {
+  const catalog = { id: 'recItem', fields: { Name: 'Rental', Price: 20, Options: '[Size]\nLarge [price: +5]' } };
+  const summaries = generatedOptions => getCheckoutItems({ lockedInItems: {
+    recItem: { quantity: 2, selections: { group0: 0 }, generatedOptions }
+  } }, [catalog]);
+
+  assert.equal(summaries('[Size]\nLarge [price: +8]')[0].unitPrice, 28);
+  assert.equal(summaries('')[0].unitPrice, 20);
+  assert.deepEqual(summaries('')[0].optionLines, []);
+});
 
 function fixture() {
   const data = {
