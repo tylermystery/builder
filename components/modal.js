@@ -18,7 +18,7 @@ import { triggerSave } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft, remapOptionSelections, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
@@ -4632,28 +4632,64 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 const editorIsPublisher = api.userHasPublishPermission();
                 const makeCurrent = editorIsPublisher && confirm(
                     'Show this edited version in the store catalog from now on?\n\n' +
+                    'OK: everyone browsing the store sees your edits.\n' +
+                    'Cancel: your edits are kept as a saved version only, and the catalog keeps showing the current one.\n\n' +
                     'Plans that already hold this item keep the version they were added with.'
                 );
+                // A version is a full snapshot of what the edit form shows, so
+                // switching to it later restores every detail, not just the name.
+                const catalogOptions = optionsChanged ? newOptions : (record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] || '');
                 const variationResult = await recordEditAsVariation(record, {
                     name: newName,
                     description: newDesc,
                     price: newPrice,
                     imageUrl: allPhotos.length > 0 ? (allPhotos[0].url || allPhotos[0]) : null,
+                    data: {
+                        pricingType: newPricingType,
+                        photos: allPhotos,
+                        categories: [...selectedCategories],
+                        tags: [...selectedTags],
+                        options: typeof catalogOptions === 'string' ? catalogOptions : ''
+                    },
                     source: 'edit',
                     makeCurrent
                 });
 
+                // The new version is live: the edited categories, tags and options
+                // become the item's catalog values in this session too (the reload
+                // path overlays them from the saved version).
+                if (variationResult && makeCurrent) {
+                    const targets = new Set([record, getRecordById(record.id)]);
+                    for (const target of targets) {
+                        if (!target?.fields) continue;
+                        target.fields.Categories = [...selectedCategories];
+                        target.fields.Subcategories = [...selectedTags];
+                        if (optionsChanged) setCatalogOptions(target, newOptions);
+                    }
+                    invalidateRecordsIndex();
+                }
+
                 if (ui && typeof ui.showToast === 'function') {
                     if (!variationResult) {
-                        ui.showToast('Saved to your plan, but the store version could not be created.', 5000, 'error');
+                        ui.showToast('Saved to your plan, but the store catalog could not be updated. Please try again.', 6000, 'error');
                     } else if (!editorIsPublisher) {
                         ui.showToast('Your version was sent to the store for review.', 5000, 'success');
+                    } else if (makeCurrent) {
+                        ui.showToast('Saved. The store catalog now shows this version.', 5000, 'success');
                     } else {
-                        ui.showToast(makeCurrent ? 'The catalog now shows this version.' : 'Saved as a new version.', 5000, 'success');
+                        ui.showToast('Saved as a version only. The store catalog still shows the current version; open Versions to switch.', 7000, 'info');
                     }
                 }
 
+                if (variationResult && makeCurrent) window.applyFiltersAndSort?.(window.imageCache);
+
                 renderItemVariations(document.getElementById('modal-item-variations'), record);
+            }
+
+            // Catalog edits only save from the live site; say so instead of
+            // letting a preview-site save look like it reached the catalog.
+            else if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
+                ui.showToast?.('Saved to your plan only. Store catalog edits save on the live site.', 6000, 'info');
             }
 
             // Sync plan state across all views

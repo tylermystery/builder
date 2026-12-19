@@ -29,6 +29,7 @@ import { showToast } from '../ui.js';
 import { togglePendingReaction, queuePendingComment } from '../utils/pendingCollab.js';
 import { log } from '../utils/debug.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { applyVersionData, snapshotVersionFields, restoreVersionFields } from '../utils/catalogVersionData.mjs';
 
 export const PUBLIC_IDEA_STATUS = 'Public Idea';
 
@@ -166,6 +167,14 @@ function applyCurrentVariationFields(record, row) {
         f.imageUrl = variation.imageUrl;
         record.publicImageUrl = variation.imageUrl;
     }
+    // Pricing type, photos, categories, tags and options saved with the version.
+    if (applyVersionData(f, variation.data) && record._categorization && Array.isArray(f.Categories)) {
+        record._categorization = {
+            ...record._categorization,
+            baseCategories: [...f.Categories],
+            tags: Array.isArray(f.Subcategories) ? [...f.Subcategories] : record._categorization.tags
+        };
+    }
     record.currentVariationId = variation.id;
 }
 
@@ -252,7 +261,9 @@ function applyCurrentVariationToCatalogItem(row) {
     const variation = currentVariationOfRow(row);
     if (!variation) {
         if (record._variationBaseFields) {
-            Object.assign(record.fields, record._variationBaseFields);
+            const { extra, ...base } = record._variationBaseFields;
+            Object.assign(record.fields, base);
+            restoreVersionFields(record.fields, extra);
             delete record._variationBaseFields;
             delete record.currentVariationId;
         }
@@ -264,7 +275,8 @@ function applyCurrentVariationToCatalogItem(row) {
             Name: record.fields.Name,
             Description: record.fields.Description,
             Price: record.fields.Price,
-            imageUrl: record.fields.imageUrl
+            imageUrl: record.fields.imageUrl,
+            extra: snapshotVersionFields(record.fields)
         };
     }
     applyCurrentVariationFields(record, row);
@@ -1422,6 +1434,7 @@ export async function recordEditAsVariation(record, changes = {}) {
         price: changes.price != null ? String(changes.price) : null,
         source: changes.source || 'edit',
         label: changes.label || null,
+        ...(changes.data ? { data: changes.data } : {}),
         basedOnVariationId: currentVariationIdForRecord(record),
         makeCurrent: !!changes.makeCurrent
     };

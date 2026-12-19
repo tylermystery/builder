@@ -50,6 +50,7 @@ import jwt from "jsonwebtoken";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { catalogAccess, fetchPublishedCatalog, publishedCatalogItems } from "./utils/published-catalog.mjs";
+import { sanitizeVersionData } from "../../utils/catalogVersionData.mjs";
 import { markSharedRecordRemoved, syncAllSharedStores, syncSharedStore } from "./utils/shared-catalog.js";
 import {
   publicItems,
@@ -736,7 +737,8 @@ async function handleRequest(req: Request): Promise<Response> {
             description: body.description ?? null,
             imageUrl: body.imageUrl ?? null,
             price: body.price ?? null,
-            data: body.data ?? null,
+            // Pricing type, photos, categories, tags and options for the version.
+            data: sanitizeVersionData(body.data),
             status,
             source: body.source ? String(body.source) : "edit",
             label: body.label ? String(body.label) : null,
