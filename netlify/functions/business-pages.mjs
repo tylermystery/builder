@@ -1,4 +1,8 @@
-// Public business introductions. Store configuration remains the source of truth.
+import { readDirectory } from './utils/wtf-directory.mjs';
+
+// Featured public business introductions (listed first, with their own themes).
+// Store configuration remains the source of truth; every other active shop in
+// the directory is listed after these.
 export function businesses() {
   return [
     { slug: 'tylers-mystery-tours', name: "Tyler's Mystery Tours", theme: 'tours' },
@@ -30,6 +34,36 @@ async function airtable(table, params) {
   });
   if (!response.ok) throw new Error('Store lookup unavailable');
   return (await response.json()).records || [];
+}
+
+export function slugify(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// Every shop that should appear publicly: named Airtable stores that the WTF
+// shop directory has not marked draft, archived or removed. Falls back to the
+// featured list when the stores cannot be read.
+export async function listBusinesses(url) {
+  const featured = businesses();
+  try {
+    const params = new URLSearchParams({ pageSize: '100' });
+    params.append('fields[]', 'Name');
+    const [records, directory] = await Promise.all([airtable('Stores', params), readDirectory(url)]);
+    const seen = new Set();
+    const listed = [];
+    for (const record of records) {
+      const name = typeof record.fields?.Name === 'string' ? record.fields.Name.trim() : '';
+      const slug = slugify(name);
+      if (!name || !slug || seen.has(slug) || directory.statuses[record.id]) continue;
+      seen.add(slug);
+      const known = featured.find(b => b.name === name);
+      listed.push({ slug, name, theme: known?.theme || 'shop', id: record.id, featured: featured.indexOf(known) });
+    }
+    return listed.sort((a, b) => (a.featured < 0 ? 99 : a.featured) - (b.featured < 0 ? 99 : b.featured) || a.name.localeCompare(b.name))
+      .map(({ featured: _f, ...b }) => b);
+  } catch {
+    return featured;
+  }
 }
 
 export async function loadBusiness(business) {
@@ -86,27 +120,40 @@ export function renderBusiness(b) {
 <script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script></head>
 <body class="${b.theme}"><a class="skip" href="#main">Skip to content</a>
 <header><a class="platform" href="/">WTFun<span>Independent businesses. Shared possibilities.</span></a><a href="/shops/">Explore businesses <span aria-hidden="true">↗</span></a></header>
-<main id="main"><section class="intro"><div class="eyebrow">A business on WTFun <span aria-hidden="true">/ ${b.theme === 'tours' ? '01' : '02'}</span></div>
+<main id="main"><section class="intro"><div class="eyebrow">A business on WTFun${b.theme === 'shop' ? '' : ` <span aria-hidden="true">/ ${b.theme === 'tours' ? '01' : '02'}</span>`}</div>
 <h1>${e(b.name)}</h1><div class="intro-bottom"><div>${b.description ? `<p class="description">${e(b.description)}</p>` : ''}${b.area ? `<p class="area"><span>Location / service area</span>${e(b.area)}</p>` : ''}</div><a class="button" href="${e(shop)}">Explore the shop <span aria-hidden="true">↗</span></a></div></section>
 ${offerings ? `<section class="offerings" aria-labelledby="offerings-title"><div><p class="eyebrow">Find your starting point</p><h2 id="offerings-title">What we offer</h2><p>Explore a category in our shop.</p></div><ol>${offerings}</ol></section>` : ''}
 <section class="contact" aria-labelledby="contact-title"><div><p class="eyebrow">Keep in touch</p><h2 id="contact-title">Connect with<br>${e(b.name)}</h2></div><div class="contact-links">${b.website ? `<a href="${e(b.website)}">Visit official website <span aria-hidden="true">↗</span></a>` : ''}${b.email ? `<a href="mailto:${e(b.email)}">${e(b.email)}</a>` : ''}${b.phone ? `<a href="tel:${e(b.phone.replace(/[^+\d]/g, ''))}">${e(b.phone)}</a>` : ''}<a href="${e(shop)}">Browse the shop <span aria-hidden="true">↗</span></a></div></section>
 </main><footer><a class="platform" href="/">WTFun</a><span>${e(b.name)} on WTFun</span><a href="/shops/">All businesses</a></footer></body></html>`;
 }
 
-function directory() {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Businesses on WTFun</title><meta name="description" content="Explore Tyler's Mystery Tours and Union Machine Works on WTFun."><link rel="canonical" href="https://whatthefun.wtf/shops/"><link rel="stylesheet" href="/css/business-pages.css"></head><body><header><a class="platform" href="/">WTFun</a><a href="/">Open the app ↗</a></header><main id="main"><section class="intro"><p class="eyebrow">Meet the businesses</p><h1>Different shops.<br>Shared possibilities.</h1><p class="description">Explore independent businesses on WTFun.</p></section><nav class="business-list" aria-label="Businesses">${businesses().map((b, i) => `<a href="/shops/${b.slug}/"><span class="number">0${i + 1}</span><h2>${escapeHtml(b.name)}</h2><span aria-hidden="true">↗</span></a>`).join('')}</nav></main><footer><a class="platform" href="/">WTFun</a><span>Explore. Connect. Make a plan.</span></footer></body></html>`;
+function directory(list) {
+  const names = list.slice(0, 3).map(b => b.name);
+  const summary = names.length ? `Explore ${names.join(', ')}${list.length > names.length ? ' and more' : ''} on WTFun.` : 'Explore independent businesses on WTFun.';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Businesses on WTFun</title><meta name="description" content="${escapeHtml(summary)}"><link rel="canonical" href="https://whatthefun.wtf/shops/"><link rel="stylesheet" href="/css/business-pages.css"></head><body><header><a class="platform" href="/">WTFun</a><a href="/">Open the app ↗</a></header><main id="main"><section class="intro"><p class="eyebrow">Meet the businesses</p><h1>Different shops.<br>Shared possibilities.</h1><p class="description">Explore independent businesses on WTFun.</p></section><nav class="business-list" aria-label="Businesses">${list.map((b, i) => `<a href="/shops/${b.slug}/"><span class="number">${String(i + 1).padStart(2, '0')}</span><h2>${escapeHtml(b.name)}</h2><span aria-hidden="true">↗</span></a>`).join('')}</nav></main><footer><a class="platform" href="/">WTFun</a><span>Explore. Connect. Make a plan.</span></footer></body></html>`;
 }
 
 export default async function handler(request) {
-  const path = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const path = url.pathname;
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
-  const business = businesses().find(b => path === `/shops/${b.slug}/` || path === `/shops/${b.slug}`);
-  if (!business && path !== '/shops/' && path !== '/shops') return new Response('Not Found', { status: 404 });
-  if (!path.endsWith('/')) return new Response(null, { status: 301, headers: { Location: `${path}/${new URL(request.url).search}` } });
+  const isDirectory = path === '/shops/' || path === '/shops';
+  const slug = isDirectory ? null : path.replace(/^\/shops\//, '').replace(/\/$/, '');
+  let business = slug ? businesses().find(b => b.slug === slug) : null;
+  // Any other active shop in the directory gets a page too.
+  let list = null;
+  if (slug && !business && /^[a-z0-9-]{1,120}$/.test(slug)) {
+    list = await listBusinesses(url);
+    business = list.find(b => b.slug === slug && !businesses().some(f => f.slug === b.slug)) || null;
+  }
+  if (!business && !isDirectory) return new Response('Not Found', { status: 404 });
+  if (!path.endsWith('/')) return new Response(null, { status: 301, headers: { Location: `${path}/${url.search}` } });
   try {
     const data = business ? await loadBusiness(business) : null;
     if (business && !data) return new Response('Business not found', { status: 404 });
-    return new Response(request.method === 'HEAD' ? null : data ? renderBusiness(data) : directory(), {
+    if (data && (await readDirectory(url)).statuses[data.id]) return new Response('Business not found', { status: 404 });
+    if (!business) list = await listBusinesses(url);
+    return new Response(request.method === 'HEAD' ? null : data ? renderBusiness(data) : directory(list), {
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=0, must-revalidate', 'Netlify-CDN-Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600', 'X-Content-Type-Options': 'nosniff' },
     });
   } catch {

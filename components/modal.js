@@ -36,6 +36,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          renderItemVariations, isCatalogEditTarget, recordEditAsVariation } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { storeLinkedToRecord, isWtfPublisher, escalateItemToStore } from '../utils/wtfPlatform.js';
 
 // Decorate the detail-modal price with an active promotion (struck-through
 // original + discounted price + a small deal line). Best-effort and async: if
@@ -3501,7 +3502,7 @@ function resetModalState() {
     }
 
     // Remove dynamically created event-specific sections that persist between modal opens
-    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity');
+    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity, .modal-store-link-row');
     dynamicSections.forEach(section => section.remove());
 
     // Undo the published-event RSVP restructure and the Donation chip-in
@@ -8682,6 +8683,14 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // setupEventRsvpActionZone(), called once the action zone is built.
     }
 
+    // Item-to-store links and the WTF publisher "Escalate to Independent Store"
+    // action, then gather every header button except heart and share into the ☰
+    // menu.
+    const linkedStore = !record.planSourceId ? storeLinkedToRecord(record) : null;
+    if (linkedStore) renderModalStoreLink(modalItemDescription, linkedStore);
+    buildModalHeaderMenu(modalHeaderActions, buildStoreMenuItems(record, linkedStore,
+        () => showDetailModal(record, startPhotoIndex, fromGroup, draft)));
+
     modalOptionsContainer.innerHTML = '';
 
     // Parse options into groups
@@ -12405,4 +12414,152 @@ export async function syncCheckoutCustomerDetails(customerName, customerEmail) {
         console.warn('[checkout] Could not sync customer details to PaymentIntent:', e.message);
         return false;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Item detail ☰ menu
+// ---------------------------------------------------------------------------
+// Every button in the header strip except the heart (favorite) and Share moves
+// into one ☰ menu. Buttons keep their ids, classes and click handlers, so the
+// existing behaviour (and any delegated listeners) is unchanged; only where they
+// sit changes. Non-button content such as the accuracy badge stays in the strip.
+let _headerMenuOutsideHandler = null;
+let _headerMenuKeyHandler = null;
+
+function buildModalHeaderMenu(container, extraItems = []) {
+    if (_headerMenuOutsideHandler) document.removeEventListener('click', _headerMenuOutsideHandler, true);
+    if (_headerMenuKeyHandler) window.removeEventListener('keydown', _headerMenuKeyHandler, true);
+    _headerMenuOutsideHandler = null;
+    _headerMenuKeyHandler = null;
+    if (!container) return;
+
+    const keep = new Set(['modal-heart-btn', 'modal-share-btn']);
+    const movable = [...container.children].filter(el => el.tagName === 'BUTTON' && !keep.has(el.id));
+    const items = [...movable, ...extraItems];
+    if (!items.length) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'modal-header-menu';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'card-action-btn modal-header-menu-toggle';
+    toggle.id = 'modal-header-menu-toggle';
+    toggle.setAttribute('aria-haspopup', 'menu');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Item actions');
+    toggle.title = 'Item actions';
+    toggle.textContent = '☰';
+    const panel = document.createElement('div');
+    panel.className = 'modal-header-menu-panel';
+    panel.setAttribute('role', 'menu');
+    panel.setAttribute('aria-label', 'Item actions');
+    panel.hidden = true;
+
+    items.forEach(item => {
+        item.classList.add('modal-header-menu-item');
+        item.setAttribute('role', 'menuitem');
+        item.style.marginRight = '';
+        panel.appendChild(item);
+    });
+
+    const setOpen = open => {
+        panel.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        if (open) panel.querySelector('button:not([disabled])')?.focus();
+    };
+    toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOpen(panel.hidden);
+    });
+    // Close after an action is chosen. Capture phase, because several actions
+    // stop propagation in their own handlers.
+    panel.addEventListener('click', (e) => {
+        if (e.target.closest('button')) setTimeout(() => setOpen(false), 0);
+    }, true);
+    _headerMenuOutsideHandler = (e) => {
+        if (!panel.hidden && !wrapper.contains(e.target)) setOpen(false);
+    };
+    _headerMenuKeyHandler = (e) => {
+        if (e.key === 'Escape' && !panel.hidden && panel.isConnected) {
+            e.stopImmediatePropagation();
+            setOpen(false);
+            toggle.focus();
+        }
+    };
+    document.addEventListener('click', _headerMenuOutsideHandler, true);
+    window.addEventListener('keydown', _headerMenuKeyHandler, true);
+
+    wrapper.appendChild(toggle);
+    wrapper.appendChild(panel);
+    // Sit just before Share so Share keeps its usual spot at the end of the strip.
+    const share = container.querySelector('#modal-share-btn');
+    if (share) container.insertBefore(wrapper, share);
+    else container.appendChild(wrapper);
+}
+
+function storeUrl(store) {
+    return `/?${getShopUrlParam(store.id, state.stores.all)}`;
+}
+
+// A visible line under the description for an item that stands for a whole shop.
+function renderModalStoreLink(descriptionEl, store) {
+    if (!descriptionEl) return;
+    const row = document.createElement('p');
+    row.className = 'modal-store-link-row';
+    const link = document.createElement('a');
+    link.href = storeUrl(store);
+    link.className = 'modal-store-link';
+    link.textContent = `🏪 Visit the ${store.name} shop →`;
+    row.appendChild(link);
+    if (store.status !== 'active') {
+        const badge = document.createElement('span');
+        badge.className = 'modal-store-link-status';
+        badge.textContent = store.status === 'draft' ? 'Draft — not listed yet' : 'Archived';
+        row.appendChild(badge);
+    }
+    descriptionEl.after(row);
+}
+
+function buildStoreMenuItems(record, linkedStore, rerender) {
+    const items = [];
+    if (record.planSourceId) return items;
+    if (linkedStore) {
+        const visit = document.createElement('button');
+        visit.type = 'button';
+        visit.className = 'card-action-btn visit-store-btn';
+        visit.id = 'modal-visit-store-btn';
+        visit.textContent = `🏪 Visit ${linkedStore.name}`;
+        visit.addEventListener('click', () => { window.location.href = storeUrl(linkedStore); });
+        items.push(visit);
+        return items;
+    }
+    if (!isWtfPublisher() || record.fields?.['Item Type'] === 'Event') return items;
+
+    const escalate = document.createElement('button');
+    escalate.type = 'button';
+    escalate.className = 'card-action-btn escalate-store-btn';
+    escalate.id = 'modal-escalate-store-btn';
+    escalate.textContent = '🏛️ Escalate to Independent Store';
+    escalate.title = 'Create a new shop from this item. The item stays here and links to the new shop.';
+    escalate.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const hasStableId = (typeof record.id === 'string' && record.id.startsWith('rec')) || record.publicItemId != null;
+        if (!hasStableId) {
+            ui.showToast('Add this item to the store catalog first, then escalate it.', 6000, 'info');
+            return;
+        }
+        const name = record.fields?.Name || 'this item';
+        if (!confirm(`Create an independent shop called “${name}”?\n\nThe new shop starts as a draft that only WTF publishers see. This item stays in the current shop and links to the new one. Publish the draft from the shop list when it is ready.`)) return;
+        escalate.disabled = true;
+        const result = await escalateItemToStore(record, state.ui.activeShopId);
+        escalate.disabled = false;
+        if (result.ok) {
+            ui.showToast(`Created the draft shop “${result.data.name}”.`, 6000, 'success');
+            rerender();
+        } else {
+            ui.showToast(result.error, 6000, 'error');
+        }
+    });
+    items.push(escalate);
+    return items;
 }
