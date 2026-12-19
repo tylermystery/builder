@@ -1,4 +1,5 @@
 import { LIVE_CATALOG_ORIGIN, isLiveCatalogOrigin, isLocalCatalogHost } from '../../../utils/catalogOrigin.mjs';
+import { sanitizeVersionData } from '../../../utils/catalogVersionData.mjs';
 
 const itemFields = [
     'Name', 'Description', 'Price', 'Options', 'Pricing Type', 'Item Type',
@@ -25,8 +26,8 @@ export function publishedCatalogItems(items, storeId) {
             ? [[key, item.data.fields[key]]] : []));
         const variations = (Array.isArray(item.variations) ? item.variations : [])
             .filter(version => version?.publicItemId === item.id && version.status === 'approved' && version.hidden === false)
-            .map(({ id, publicItemId, name, description, price, imageUrl, label, source, status, hidden, position }) =>
-                ({ id, publicItemId, name, description, price, imageUrl, label, source, status, hidden, position }));
+            .map(({ id, publicItemId, name, description, price, imageUrl, label, source, status, hidden, position, data }) =>
+                ({ id, publicItemId, name, description, price, imageUrl, label, source, status, hidden, position, data: sanitizeVersionData(data) }));
         published.push({
             id: item.id,
             storeId,

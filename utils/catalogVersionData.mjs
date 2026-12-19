@@ -1,0 +1,78 @@
+// The extra details a store-catalog version carries beyond its name,
+// description, price and lead image: pricing type, every photo, categories,
+// tags and the option set. They travel in the variation's `data` column and are
+// overlaid onto the item's fields when that version is the one the catalog shows.
+//
+// Shared by the browser, the public-catalog function and the read-only mirror,
+// so all three agree on which keys exist and how they are cleaned.
+
+export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options'];
+
+const MAX_LABELS = 100;
+const MAX_PHOTOS = 50;
+const MAX_TEXT = 20000;
+
+const cleanText = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : null;
+
+const cleanLabels = value => Array.isArray(value)
+    ? [...new Set(value.map(label => cleanText(label)).filter(Boolean))].slice(0, MAX_LABELS)
+    : null;
+
+// Only hosted photos belong in the catalog; inline base64 previews never leave the plan.
+const cleanPhotos = value => Array.isArray(value)
+    ? value.map(photo => {
+        const url = typeof photo === 'string' ? photo : photo?.url;
+        if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || url.length > 2048) return null;
+        return photo && typeof photo === 'object' && photo.isAIGenerated === true
+            ? { url, isAIGenerated: true }
+            : { url };
+    }).filter(Boolean).slice(0, MAX_PHOTOS)
+    : null;
+
+/**
+ * Clean a version's `data` payload, keeping only the known keys. Returns null
+ * when nothing usable is left, so old-style versions stay exactly as they were.
+ */
+export function sanitizeVersionData(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const out = {};
+    const pricingType = cleanText(data.pricingType);
+    if (pricingType) out.pricingType = pricingType;
+    const photos = cleanPhotos(data.photos);
+    if (photos) out.photos = photos;
+    const categories = cleanLabels(data.categories);
+    if (categories) out.categories = categories;
+    const tags = cleanLabels(data.tags);
+    if (tags) out.tags = tags;
+    if (typeof data.options === 'string') out.options = data.options.slice(0, MAX_TEXT);
+    return Object.keys(out).length ? out : null;
+}
+
+/** Overlay a version's extra details onto an item's fields (mutates `fields`). */
+export function applyVersionData(fields, data) {
+    const clean = sanitizeVersionData(data);
+    if (!fields || !clean) return false;
+    if (clean.pricingType) fields['Pricing Type'] = clean.pricingType;
+    if (clean.photos) fields._customImages = clean.photos;
+    if (clean.categories) fields.Categories = clean.categories;
+    if (clean.tags) fields.Subcategories = clean.tags;
+    if ('options' in clean) fields.Options = clean.options;
+    return true;
+}
+
+/** Snapshot the fields a version can overwrite, so they can be restored later. */
+export function snapshotVersionFields(fields) {
+    const snapshot = {};
+    for (const key of VERSION_FIELD_KEYS) {
+        snapshot[key] = Object.hasOwn(fields, key) ? structuredClone(fields[key]) : undefined;
+    }
+    return snapshot;
+}
+
+/** Put snapshotted fields back, removing keys the original item never had. */
+export function restoreVersionFields(fields, snapshot) {
+    for (const [key, value] of Object.entries(snapshot || {})) {
+        if (value === undefined) delete fields[key];
+        else fields[key] = value;
+    }
+}

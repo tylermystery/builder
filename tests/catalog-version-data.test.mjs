@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyVersionData, restoreVersionFields, sanitizeVersionData, snapshotVersionFields } from '../utils/catalogVersionData.mjs';
+import { publishedCatalogItems } from '../netlify/functions/utils/published-catalog.mjs';
+
+const edit = {
+    pricingType: 'per person',
+    photos: [{ url: 'https://res.cloudinary.com/a.jpg' }, { url: 'data:image/png;base64,AAA' }, 'https://x.test/b.png', { url: 'https://x.test/c.png', isAIGenerated: true }],
+    categories: ['Food', 'Food', ' Drinks '],
+    tags: ['Outdoor'],
+    options: 'Size\n- Small\n- Large',
+    evil: '<script>'
+};
+
+test('sanitizeVersionData keeps only known, hosted details', () => {
+    assert.deepEqual(sanitizeVersionData(edit), {
+        pricingType: 'per person',
+        photos: [{ url: 'https://res.cloudinary.com/a.jpg' }, { url: 'https://x.test/b.png' }, { url: 'https://x.test/c.png', isAIGenerated: true }],
+        categories: ['Food', 'Drinks'],
+        tags: ['Outdoor'],
+        options: 'Size\n- Small\n- Large'
+    });
+    assert.equal(sanitizeVersionData(null), null);
+    assert.equal(sanitizeVersionData([]), null);
+    assert.equal(sanitizeVersionData({ evil: 1 }), null);
+});
+
+test('a version overlays every edited detail and restores the original item', () => {
+    const fields = { Name: 'Cake', Categories: ['Bakery'], Options: 'Old' };
+    const snapshot = snapshotVersionFields(fields);
+    assert.equal(applyVersionData(fields, edit), true);
+    assert.equal(fields['Pricing Type'], 'per person');
+    assert.equal(fields._customImages.length, 3);
+    assert.deepEqual(fields.Categories, ['Food', 'Drinks']);
+    assert.deepEqual(fields.Subcategories, ['Outdoor']);
+    assert.equal(fields.Options, 'Size\n- Small\n- Large');
+
+    restoreVersionFields(fields, snapshot);
+    assert.deepEqual(fields, { Name: 'Cake', Categories: ['Bakery'], Options: 'Old' });
+});
+
+test('versions without extra details leave the item untouched', () => {
+    const fields = { Name: 'Cake', Options: 'Old' };
+    assert.equal(applyVersionData(fields, null), false);
+    assert.deepEqual(fields, { Name: 'Cake', Options: 'Old' });
+});
+
+test('the published catalog view carries a version’s cleaned details', () => {
+    const [item] = publishedCatalogItems([{
+        id: 7, storeId: 'recStore', catalogStatus: 'published', hidden: false, catalogItemId: null,
+        currentVariationId: 3, data: { fields: {} },
+        variations: [{ id: 3, publicItemId: 7, status: 'approved', hidden: false, name: 'Cake v2', data: edit }]
+    }], 'recStore');
+    assert.equal(item.currentVariationId, 3);
+    assert.deepEqual(item.variations[0].data, sanitizeVersionData(edit));
+});
