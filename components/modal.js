@@ -3599,6 +3599,36 @@ function updateModalAIImageIndicator(isAIGenerated) {
  * @param {HTMLElement} nameEl - The modal item name element
  * @param {HTMLElement} descEl - The modal item description element
  */
+// The "additional details" shown under an item's description, editable in Edit Item.
+const ITEM_DETAIL_SPECS = [
+    { fieldName: 'Duration', label: 'Duration', id: 'duration', placeholder: 'e.g. 2 hours' },
+    { fieldName: 'Capacity', label: 'Capacity', id: 'capacity', placeholder: 'e.g. 10–40 guests' },
+    { fieldName: 'Location Details', label: 'Location Info', id: 'location', placeholder: 'Address, service area or meeting point', multiline: true },
+    { fieldName: 'Additional Information', label: 'Good to Know', id: 'good-to-know', placeholder: 'What to bring, accessibility, policies…', multiline: true },
+];
+
+// AI tools built while rendering the detail modal (Dig Info, Estimate Options,
+// Find Solutions). They are kept out of the standard view and mounted into the
+// Edit Item interface when it opens, with their original handlers intact.
+let _editModeAiTools = [];
+
+function stashEditModeAiTool(el) {
+    if (el) _editModeAiTools.push(el);
+}
+
+function mountEditModeAiTools(afterEl) {
+    const tools = _editModeAiTools.filter(Boolean);
+    if (!tools.length || !afterEl) return;
+    const section = document.createElement('div');
+    section.className = 'item-edit-container item-edit-ai-tools';
+    section.innerHTML = '<label class="item-edit-label">AI Tools</label>';
+    tools.forEach(tool => {
+        tool.style.marginRight = '';
+        section.appendChild(tool);
+    });
+    afterEl.after(section);
+}
+
 function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
@@ -4081,6 +4111,30 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         descContainer.parentNode.insertBefore(categorizeEditContainer, descContainer.nextSibling);
     }
 
+    // Additional details (Duration, Capacity, Location Info, Good to Know): the
+    // same free-text fields the item shows under its description.
+    const detailsContainer = document.createElement('div');
+    detailsContainer.className = 'item-edit-container item-edit-details-container';
+    detailsContainer.innerHTML = '<label class="item-edit-label">Additional Details</label>' + ITEM_DETAIL_SPECS.map(spec => `
+        <div class="item-edit-detail-field">
+            <label class="item-edit-sublabel" for="item-edit-detail-${spec.id}">${spec.label}</label>
+            ${spec.multiline
+                ? `<textarea id="item-edit-detail-${spec.id}" class="item-edit-input item-edit-detail-input" data-field="${spec.fieldName}" rows="3" placeholder="${spec.placeholder}"></textarea>`
+                : `<input id="item-edit-detail-${spec.id}" type="text" class="item-edit-input item-edit-detail-input" data-field="${spec.fieldName}" placeholder="${spec.placeholder}" />`}
+        </div>`).join('');
+    const originalDetails = {};
+    detailsContainer.querySelectorAll('.item-edit-detail-input').forEach(input => {
+        const value = record.fields[input.dataset.field];
+        originalDetails[input.dataset.field] = value == null ? '' : String(value).trim();
+        input.value = originalDetails[input.dataset.field];
+    });
+    categorizeEditContainer.after(detailsContainer);
+    const readDetails = () => Object.fromEntries([...detailsContainer.querySelectorAll('.item-edit-detail-input')]
+        .map(input => [input.dataset.field, input.value.trim()]));
+
+    // AI tools (Dig Info, Estimate Options / Find Solutions) live only in edit mode.
+    mountEditModeAiTools(detailsContainer);
+
     // Add Save button container
     const saveContainer = document.createElement('div');
     saveContainer.className = 'item-edit-save-container';
@@ -4168,12 +4222,14 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         saveBtn.textContent = 'Saving...';
 
         let sharedMaturitySaved = false;
+        const newDetails = readDetails();
+        const extraDetailsChanged = Object.keys(newDetails).some(key => newDetails[key] !== originalDetails[key]);
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
             pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
-            !categorizationChanged;
+            !categorizationChanged && !extraDetailsChanged;
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
             maturityInput.disabled = true;
             try {
@@ -4557,6 +4613,16 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             record.fields.Description = newDesc;
             record.fields.Price = newPrice;
             record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = newPricingType;
+            if (extraDetailsChanged) {
+                const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
+                for (const target of targets) {
+                    if (!target?.fields) continue;
+                    for (const [key, value] of Object.entries(newDetails)) {
+                        if (value) target.fields[key] = value;
+                        else delete target.fields[key];
+                    }
+                }
+            }
             if (allPhotos.length > 0) {
                 record.fields._customImages = allPhotos;
                 if (aiGeneratedImage) {
@@ -4650,7 +4716,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                         photos: allPhotos,
                         categories: [...selectedCategories],
                         tags: [...selectedTags],
-                        options: typeof catalogOptions === 'string' ? catalogOptions : ''
+                        options: typeof catalogOptions === 'string' ? catalogOptions : '',
+                        details: newDetails
                     },
                     source: 'edit',
                     makeCurrent
@@ -4771,7 +4838,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 window.applyFiltersAndSort?.(window.imageCache);
             }
 
-            if (optionsChanged && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+            if ((optionsChanged || extraDetailsChanged) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
                 await refreshDetail();
             }
 
@@ -6090,12 +6157,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const deferredCssLink = document.querySelector('link[href*="deferred.css"]');
     const deferredCssLoaded = deferredCssLink && deferredCssLink.rel === 'stylesheet';
 
-    const detailSpecs = [
-        { fieldName: 'Duration', label: 'Duration' },
-        { fieldName: 'Capacity', label: 'Capacity' },
-        { fieldName: 'Location Details', label: 'Location Info' },
-        { fieldName: 'Additional Information', label: 'Good to Know' },
-    ];
+    const detailSpecs = ITEM_DETAIL_SPECS;
 
 
     log('Modal', `Showing detail modal for \"${record.fields.Name}\"`);
@@ -8165,6 +8227,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     }
 
     modalHeaderActions.innerHTML = '';
+    _editModeAiTools = [];
     const breadcrumbs = getBreadcrumbs(record);
 
     // If opened from a group detail modal, show breadcrumb back to group
@@ -8305,7 +8368,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             `;
             digInfoBtn.innerHTML = '<span style="font-size: 1em;">&#x1F50D;</span> Dig Info';
             digInfoBtn.title = 'Research this solution and get detailed information with accuracy score';
-            modalHeaderActions.appendChild(digInfoBtn);
+            stashEditModeAiTool(digInfoBtn);
 
             // Initialize Tippy tooltip if available
             if (window.tippy) {
@@ -9635,11 +9698,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Only surface the edit/AI options button when the current user is allowed to use it
     // (publish access on any item, or an AI discovery / custom / solution / manually-created item for everyone else).
+    // They now live inside the Edit Item interface rather than the standard view.
     if (showAiOptionsButton) {
-        modalOptionsContainer.appendChild(aiOptionsContainer);
+        stashEditModeAiTool(aiOptionsContainer);
         // Concept items get both "Find Solutions" (above) and a separate "Estimate Options" block.
         if (isConceptItem) {
-            modalOptionsContainer.appendChild(buildConceptOptionsBlock());
+            stashEditModeAiTool(buildConceptOptionsBlock());
         }
     }
 
@@ -12462,10 +12526,25 @@ function buildModalHeaderMenu(container, extraItems = []) {
         panel.appendChild(item);
     });
 
+    // Keep the open panel fully inside the modal (and the screen) so every
+    // option can be read, however narrow the window.
+    const fitPanel = () => {
+        panel.style.right = '0px';
+        const bounds = (container.closest('.modal-content') || document.body).getBoundingClientRect();
+        const left = Math.max(bounds.left, 0) + 8;
+        const right = Math.min(bounds.right, window.innerWidth) - 8;
+        panel.style.maxWidth = `${Math.max(180, Math.min(320, right - left))}px`;
+        const rect = panel.getBoundingClientRect();
+        if (rect.left < left) panel.style.right = `${rect.left - left}px`;
+        else if (rect.right > right) panel.style.right = `${rect.right - right}px`;
+    };
     const setOpen = open => {
         panel.hidden = !open;
         toggle.setAttribute('aria-expanded', String(open));
-        if (open) panel.querySelector('button:not([disabled])')?.focus();
+        if (open) {
+            fitPanel();
+            panel.querySelector('button:not([disabled])')?.focus();
+        }
     };
     toggle.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -12491,10 +12570,8 @@ function buildModalHeaderMenu(container, extraItems = []) {
 
     wrapper.appendChild(toggle);
     wrapper.appendChild(panel);
-    // Sit just before Share so Share keeps its usual spot at the end of the strip.
-    const share = container.querySelector('#modal-share-btn');
-    if (share) container.insertBefore(wrapper, share);
-    else container.appendChild(wrapper);
+    // Far right of the strip: heart, Share, then ☰.
+    container.appendChild(wrapper);
 }
 
 function storeUrl(store) {

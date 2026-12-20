@@ -6,7 +6,11 @@
 // Shared by the browser, the public-catalog function and the read-only mirror,
 // so all three agree on which keys exist and how they are cleaned.
 
-export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options'];
+// Free-text "additional details" an item shows under its description.
+export const DETAIL_FIELD_KEYS = ['Duration', 'Capacity', 'Location Details', 'Additional Information'];
+
+export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options', ...DETAIL_FIELD_KEYS];
+const MAX_DETAIL = 5000;
 
 const MAX_LABELS = 100;
 const MAX_PHOTOS = 50;
@@ -45,6 +49,13 @@ export function sanitizeVersionData(data) {
     const tags = cleanLabels(data.tags);
     if (tags) out.tags = tags;
     if (typeof data.options === 'string') out.options = data.options.slice(0, MAX_TEXT);
+    if (data.details && typeof data.details === 'object' && !Array.isArray(data.details)) {
+        const details = {};
+        for (const key of DETAIL_FIELD_KEYS) {
+            if (typeof data.details[key] === 'string') details[key] = data.details[key].trim().slice(0, MAX_DETAIL);
+        }
+        if (Object.keys(details).length) out.details = details;
+    }
     return Object.keys(out).length ? out : null;
 }
 
@@ -57,6 +68,10 @@ export function applyVersionData(fields, data) {
     if (clean.categories) fields.Categories = clean.categories;
     if (clean.tags) fields.Subcategories = clean.tags;
     if ('options' in clean) fields.Options = clean.options;
+    for (const [key, value] of Object.entries(clean.details || {})) {
+        if (value) fields[key] = value;
+        else delete fields[key];
+    }
     return true;
 }
 
