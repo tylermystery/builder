@@ -1,5 +1,5 @@
-import { getSharedItemMaturities } from '../api.js';
-import { MATURITY_BATCH_SIZE, isDraftMaturity, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
+import { getSharedItemMaturities, saveSharedItemMaturity } from '../api.js';
+import { CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getAiAccuracy, isDraftMaturity, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
 import { getMaturityScore } from './refinementHandler.js';
 
 const bindings = new WeakMap();
@@ -8,10 +8,34 @@ const pending = new Map();
 let timer;
 let revision = 0;
 
+const tierClasses = CONFIDENCE_TIERS.map(tier => `confidence-${tier}`);
+
 function paint(element, binding, shared) {
     if (bindings.get(element) !== binding) return;
     const automatic = Math.round(100 * getMaturityScore(binding.recordId));
-    element.classList.toggle('item-draft-paper', isDraftMaturity(shared, automatic));
+    const known = shared ?? binding.ai;
+    element.classList.toggle('item-draft-paper', isDraftMaturity(known, automatic));
+    // Cards that already show an accuracy tier follow the same combined value.
+    const card = known == null ? null : element.closest?.('.event-card');
+    if (card && tierClasses.some(name => card.classList.contains(name))) {
+        card.classList.remove(...tierClasses);
+        card.classList.add(`confidence-${confidenceTier(known)}`);
+    }
+}
+
+// Accuracy badges mark their number with data-accuracy-item-id so a shared value
+// (set by hand or saved from Dig Info) shows the same everywhere.
+function syncAccuracyBadges(itemId, maturity) {
+    if (maturity == null || typeof document === 'undefined') return;
+    for (const element of document.querySelectorAll('[data-accuracy-item-id]')) {
+        if (element.dataset?.accuracyItemId === itemId) element.textContent = `${maturity}%`;
+    }
+}
+
+export function getKnownItemMaturity(record) {
+    const itemId = record?.planSourceId || record?.id;
+    const stored = itemId ? scores.get(itemId) : null;
+    return stored?.shared ?? getAiAccuracy(record);
 }
 
 function flush() {
@@ -31,6 +55,7 @@ function flush() {
                 const shared = result[itemId] ?? null;
                 scores.set(itemId, { shared, expires: Date.now() + 30_000 });
                 for (const [element, binding] of targets) paint(element, binding, shared);
+                syncAccuracyBadges(itemId, shared);
             }
         }).catch(() => {
             if (startedAt !== revision) return;
@@ -41,10 +66,10 @@ function flush() {
     }
 }
 
-export function applyItemDraftPaper(element, record) {
+export function applyItemDraftPaper(element, record, ai = getAiAccuracy(record)) {
     if (!element || !record?.id) return;
     const itemId = record.planSourceId || record.id;
-    const binding = { recordId: record.id, itemId };
+    const binding = { recordId: record.id, itemId, ai };
     bindings.set(element, binding);
     element.setAttribute('data-item-draft-paper', '');
     if (!sharedMaturityItemId.test(itemId)) {
@@ -74,7 +99,24 @@ export function refreshItemDraftPaper(itemId, maturity) {
     scores.set(itemId, { shared: maturity, expires: Date.now() + 30_000 });
     for (const element of document.querySelectorAll('[data-item-draft-paper]')) {
         const binding = bindings.get(element);
-        if (binding) applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId });
+        if (binding) applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId }, binding.ai);
+    }
+    syncAccuracyBadges(itemId, maturity);
+}
+
+// Dig Info's estimate is the latest word on the item's maturity, so it replaces a
+// hand-set value when the user is allowed to change the shared value. Without that
+// permission (or signed out) the research still updates the item locally.
+export async function adoptResearchAccuracy(record, confidence, planId) {
+    const itemId = record?.planSourceId || record?.id;
+    const maturity = Math.round(Math.min(1, Math.max(0, Number(confidence))) * 100);
+    if (!itemId || !sharedMaturityItemId.test(itemId) || !Number.isFinite(maturity)) return null;
+    try {
+        const saved = await saveSharedItemMaturity(itemId, maturity, planId);
+        refreshItemDraftPaper(itemId, saved);
+        return saved;
+    } catch {
+        return null;
     }
 }
 
@@ -83,7 +125,7 @@ if (typeof document !== 'undefined') {
         for (const element of document.querySelectorAll('[data-item-draft-paper]')) {
             const binding = bindings.get(element);
             if (binding?.recordId === detail.recordId) {
-                applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId });
+                applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId }, binding.ai);
             }
         }
     });

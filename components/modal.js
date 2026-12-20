@@ -25,7 +25,8 @@ import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unified
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 import { getMaturityScore } from './refinementHandler.js';
-import { applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
+import { adoptResearchAccuracy, applyItemDraftPaper, clearItemDraftPaper, getKnownItemMaturity, refreshItemDraftPaper } from './itemDraftPaper.js';
+import { CONFIDENCE_TIERS, confidenceTier, getAiAccuracy } from '../utils/itemMaturity.mjs';
 import { showGoodnessReport, updateModalVitalityBadge, isVitalityUIDormant } from '../vitality/vitalityUI.js';
 import { openActionMenu } from './actionMenu.js';
 import { collabSupHTML } from './collab/collabControl.js';
@@ -3630,6 +3631,27 @@ function mountEditModeAiTools(afterEl) {
     afterEl.after(section);
 }
 
+function setModalMaturityReadout(readout, maturity) {
+    if (!readout) return;
+    readout.hidden = maturity == null;
+    if (maturity == null) return;
+    readout.textContent = 'Maturity: ';
+    const value = document.createElement('span');
+    value.dataset.accuracyItemId = readout.dataset.maturityItemId || '';
+    value.textContent = `${maturity}%`;
+    readout.append(value);
+}
+
+// Swap the open modal's accuracy tier (pencil/pen/typed/premium) to match the item's
+// maturity. Only modals that already show a tier are changed.
+function setModalConfidenceTier(maturity) {
+    const overlay = document.getElementById('detail-modal-overlay');
+    const tierClasses = CONFIDENCE_TIERS.map(tier => `modal-confidence-${tier}`);
+    if (maturity == null || !overlay || !tierClasses.some(name => overlay.classList.contains(name))) return;
+    overlay.classList.remove(...tierClasses);
+    overlay.classList.add(`modal-confidence-${confidenceTier(maturity)}`);
+}
+
 function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
@@ -3682,10 +3704,13 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
 
     const maturityContainer = document.createElement('div');
     maturityContainer.className = 'item-edit-container item-edit-maturity';
-    const automaticMaturity = Math.round(100 * getMaturityScore(record.id));
+    // Maturity is the item's accuracy: start from the AI estimate when there is one,
+    // otherwise from the refinement history.
+    const aiAccuracy = getAiAccuracy(record);
+    const automaticMaturity = aiAccuracy ?? Math.round(100 * getMaturityScore(record.id));
     maturityContainer.innerHTML = `
         <div class="item-edit-maturity-heading">
-            <label class="item-edit-label" for="item-edit-maturity">Maturity</label>
+            <label class="item-edit-label" for="item-edit-maturity">Maturity (accuracy)</label>
             <output for="item-edit-maturity">${automaticMaturity}%</output>
         </div>
         <input id="item-edit-maturity" type="range" min="0" max="100" step="1" value="${automaticMaturity}" aria-describedby="item-edit-maturity-hint" disabled />
@@ -3718,7 +3743,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         } else {
             maturityInput.disabled = false;
             maturityHint.textContent = savedMaturity === null
-                ? `Based on refinements until you set a value. ${sharedMaturityHint}`
+                ? `${aiAccuracy === null ? 'Based on refinements' : 'AI-estimated accuracy'} until you set a value. ${sharedMaturityHint}`
                 : sharedMaturityHint;
         }
     }).catch(() => {
@@ -4303,10 +4328,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
                 sharedMaturitySaved = true;
                 refreshItemDraftPaper(record.id, initialMaturity);
-                if (maturityReadout) {
-                    maturityReadout.textContent = `Maturity: ${initialMaturity}%`;
-                    maturityReadout.hidden = false;
-                }
+                setModalMaturityReadout(maturityReadout, initialMaturity);
+                setModalConfidenceTier(initialMaturity);
                 if (otherDetailsUnchanged && !optionsChanged) {
                     if (saveBtn.isConnected) disableItemEditMode(record, nameEl, descEl);
                     ui.showToast('Shared maturity saved.');
@@ -6895,20 +6918,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // 2. AI confidence fields for AI items
         // 3. Solution string confidence mapped to numeric for solutions
         // 4. Default 0.5 for manually added items (pen/approximated tier)
-        let confidence;
-        if (record._researchData?.confidence != null) {
-            confidence = record._researchData.confidence;
-        } else if (isAIRecord) {
-            confidence = record.fields?.['_aiConfidence'] ?? record._aiConfidence ?? null;
-        } else if (isSolutionRecord && record.solutionData?.confidence) {
-            // Map solution string confidence to numeric value
-            const solutionConfidenceMap = { high: 0.85, medium: 0.6, low: 0.35 };
-            confidence = solutionConfidenceMap[record.solutionData.confidence] ?? 0.6;
-        } else if (isManualRecord) {
-            confidence = 0.5; // Manual items default to 50% (pen/approximated)
-        } else {
-            confidence = null;
-        }
+        // Maturity and AI accuracy are one value (shared/hand-set value first, then the AI estimate)
+        const knownMaturity = getKnownItemMaturity(record);
+        const confidence = knownMaturity == null ? null : knownMaturity / 100;
         console.log('[DEBUG Modal] Record confidence:', { confidence, type: typeof confidence, isAIRecord, isSolutionRecord, isManualRecord });
 
         // Determine confidence style tier
@@ -8407,7 +8419,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     if (isResearchableItem) {
         if (hasResearchData) {
             // Show accuracy badge for already-researched solutions
-            const confidenceScore = Math.round(record._researchData.confidence * 100);
+            const confidenceScore = getKnownItemMaturity(record) ?? Math.round(record._researchData.confidence * 100);
             const confidenceLevel = confidenceScore >= 80 ? 'high' : confidenceScore >= 50 ? 'medium' : 'low';
             const confidenceColors = { high: '#28a745', medium: '#ffc107', low: '#6c757d' };
 
@@ -8426,7 +8438,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 border: 1px solid ${confidenceColors[confidenceLevel]}40;
                 cursor: help;
             `;
-            accuracyBadge.innerHTML = `<span style="font-size: 0.9em;">&#x2714;</span> ${confidenceScore}% Accuracy`;
+            accuracyBadge.innerHTML = `<span style="font-size: 0.9em;">&#x2714;</span> <span data-accuracy-item-id="${escapeHtml(record.planSourceId || record.id)}">${confidenceScore}%</span> Accuracy`;
             accuracyBadge.title = record._researchData.confidenceNotes || 'Based on AI research';
             modalHeaderActions.appendChild(accuracyBadge);
 
@@ -8572,6 +8584,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
                     // Store confidence score on the record
                     solutionRecord._aiConfidence = research.confidence;
+                    // The latest Dig Info estimate becomes the item's maturity
+                    await adoptResearchAccuracy(solutionRecord, research.confidence, state.session.id);
 
                     // Update the registry with the enriched record
                     if (window._solutionRecords) {
@@ -8633,12 +8647,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     if (/^(?:rec[A-Za-z0-9]{10,20}|public-[1-9]\d{0,9}|(?:manual|ai|solution)-[\w-]{1,140})$/.test(maturityItemId)) {
         maturityReadout = document.createElement('p');
         maturityReadout.className = 'modal-shared-maturity';
-        maturityReadout.hidden = true;
+        maturityReadout.dataset.maturityItemId = maturityItemId;
+        // Maturity is the item's accuracy: show the AI estimate until a shared value loads
+        const estimatedMaturity = getKnownItemMaturity(record);
+        setModalMaturityReadout(maturityReadout, estimatedMaturity);
         modalItemDescription.after(maturityReadout);
         api.getSharedItemMaturity(maturityItemId).then(maturity => {
-            if (maturity !== null && maturityReadout.hidden) {
-                maturityReadout.textContent = `Maturity: ${maturity}%`;
-                maturityReadout.hidden = false;
+            if (maturity !== null && maturityReadout.isConnected) {
+                setModalMaturityReadout(maturityReadout, maturity);
+                setModalConfidenceTier(maturity);
             }
         }).catch(() => {});
     }

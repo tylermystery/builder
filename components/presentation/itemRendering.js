@@ -12,7 +12,8 @@ import { collabSupHTML } from '../collab/collabControl.js';
 import { getOpenConversationCounts, getOpenCountsForItems, describeOpenCounts } from '../../utils/openConversations.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { createPlanPackageCard, getPlanPackages } from './planPackages.js';
-import { applyItemDraftPaper } from '../itemDraftPaper.js';
+import { applyItemDraftPaper, getKnownItemMaturity } from '../itemDraftPaper.js';
+import { confidenceTier } from '../../utils/itemMaturity.mjs';
 
 // Track loaded images for each item
 const itemImagesCache = new Map();
@@ -231,20 +232,8 @@ export async function renderItineraryItem(item, index) {
 
     let itineraryConfidenceClass = '';
     if (needsConfidenceStyling) {
-        let confidence;
-        if (record._researchData?.confidence != null) confidence = record._researchData.confidence;
-        else if (isAIItem) confidence = record._aiConfidence ?? record.fields?._aiConfidence ?? null;
-        else if (isSolutionItem && record.solutionData?.confidence) {
-            const solutionConfidenceMap = { high: 0.85, medium: 0.6, low: 0.35 };
-            confidence = solutionConfidenceMap[record.solutionData.confidence] ?? 0.6;
-        } else if (isManualItem) confidence = 0.5;
-        else confidence = null;
-
-        if (confidence === null || confidence === undefined) itineraryConfidenceClass = 'confidence-pencil';
-        else if (confidence < 0.5) itineraryConfidenceClass = 'confidence-pencil';
-        else if (confidence < 0.75) itineraryConfidenceClass = 'confidence-pen';
-        else if (confidence < 0.95) itineraryConfidenceClass = 'confidence-typed';
-        else itineraryConfidenceClass = 'confidence-premium';
+        // Maturity and AI accuracy are one value (shared/hand-set first, then the AI estimate)
+        itineraryConfidenceClass = `confidence-${confidenceTier(getKnownItemMaturity(record))}`;
     }
 
     const selectedOptions = getSelectedOptionsDisplay(record, itemInfo);
@@ -476,20 +465,8 @@ export async function renderCompactCard(item) {
 
     let confidenceClass = '';
     if (needsConfidenceStyling) {
-        let confidence;
-        if (record._researchData?.confidence != null) confidence = record._researchData.confidence;
-        else if (isAIItem) confidence = record._aiConfidence ?? record.fields?._aiConfidence ?? null;
-        else if (isSolutionItem && record.solutionData?.confidence) {
-            const solutionConfidenceMap = { high: 0.85, medium: 0.6, low: 0.35 };
-            confidence = solutionConfidenceMap[record.solutionData.confidence] ?? 0.6;
-        } else if (isManualItem) confidence = 0.5;
-        else confidence = null;
-
-        if (confidence === null || confidence === undefined) confidenceClass = 'confidence-pencil';
-        else if (confidence < 0.5) confidenceClass = 'confidence-pencil';
-        else if (confidence < 0.75) confidenceClass = 'confidence-pen';
-        else if (confidence < 0.95) confidenceClass = 'confidence-typed';
-        else confidenceClass = 'confidence-premium';
+        // Maturity and AI accuracy are one value (shared/hand-set first, then the AI estimate)
+        confidenceClass = `confidence-${confidenceTier(getKnownItemMaturity(record))}`;
     }
 
     // Status classes
