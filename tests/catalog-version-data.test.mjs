@@ -54,3 +54,12 @@ test('the published catalog view carries a version’s cleaned details', () => {
     assert.equal(item.currentVariationId, 3);
     assert.deepEqual(item.variations[0].data, sanitizeVersionData(edit));
 });
+
+test('versions carry the editable additional details', async () => {
+    const { applyVersionData, sanitizeVersionData } = await import('../utils/catalogVersionData.mjs');
+    const data = sanitizeVersionData({ details: { 'Location Details': ' Oakland ', 'Additional Information': '', Secret: 'x', Duration: 5 } });
+    assert.deepEqual(data, { details: { 'Location Details': 'Oakland', 'Additional Information': '' } });
+    const fields = { 'Additional Information': 'old', Capacity: '10' };
+    applyVersionData(fields, data);
+    assert.deepEqual(fields, { 'Location Details': 'Oakland', Capacity: '10' });
+});

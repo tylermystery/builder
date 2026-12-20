@@ -14,6 +14,7 @@ import { showPresentationView, hidePresentationView, setupPresentationEventListe
 // rendering. ui.js deliberately imports nothing from the background engine.
 import { shouldUseNetlifyImageCDN, optimizeImageUrl, applyCloudinaryTransform, hasCloudinaryTransformations } from './utils/imageOptimizer.js';
 import { storeSlug } from './utils.js';
+import { loadWtfDirectory, getWtfDirectory, isWtfPublisher, storeStatus, setStoreStatus } from './utils/wtfPlatform.js';
 import { getCommunitySentimentScore } from './components/publicCatalog.js';
 import { getBrowsingCategories, isLocalManualItem, taxonomyKey } from './utils/storeTaxonomy.mjs';
 
@@ -1093,6 +1094,95 @@ export async function updateLockedItemStatusIcons() {
     }
 }
 
+const SHOP_STATUS_LABELS = { draft: 'Drafts (not listed yet)', archived: 'Archived', removed: 'Removed' };
+
+function shopLink(record) {
+    const link = document.createElement('a');
+    link.href = `/?shop=${encodeURIComponent(storeSlug(record.fields.Name))}`;
+    link.textContent = record.fields.Name;
+    link.style.display = 'block';
+    link.style.padding = '10px';
+    link.style.borderBottom = '1px solid #eee';
+    link.style.textDecoration = 'none';
+    link.style.color = '#007bff';
+    return link;
+}
+
+// Lists every active shop, as before. WTF publishers also get archive / restore
+// / remove controls and see draft, archived and removed shops in their own
+// sections. Removal is a soft hide: the shop's data is kept.
+function renderShopList(listContainer) {
+    const publisher = isWtfPublisher();
+    const storeRecords = state.stores.all.filter(record => record.fields?.Name);
+    listContainer.innerHTML = '';
+
+    const actionButton = (record, label, status, confirmText) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shop-status-btn';
+        btn.textContent = label;
+        btn.addEventListener('click', async (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (confirmText && !confirm(confirmText)) return;
+            btn.disabled = true;
+            const result = await setStoreStatus(record.id, status);
+            if (result.ok) {
+                showToast(`${record.fields.Name} is now ${status === 'active' ? 'listed' : status}.`, 4000, 'success');
+                renderShopList(listContainer);
+            } else {
+                btn.disabled = false;
+                showToast(result.error, 5000, 'error');
+            }
+        });
+        return btn;
+    };
+
+    const row = (record, buttons) => {
+        const link = shopLink(record);
+        if (!publisher) return link;
+        const wrap = document.createElement('div');
+        wrap.className = 'shop-list-row';
+        link.style.borderBottom = 'none';
+        link.style.flex = '1';
+        wrap.appendChild(link);
+        const actions = document.createElement('div');
+        actions.className = 'shop-list-row-actions';
+        buttons.forEach(b => actions.appendChild(b));
+        wrap.appendChild(actions);
+        return wrap;
+    };
+
+    storeRecords.filter(record => storeStatus(record.id) === 'active').forEach(record => {
+        listContainer.appendChild(row(record, [
+            actionButton(record, 'Archive', 'archived', null),
+            actionButton(record, 'Remove', 'removed', `Remove ${record.fields.Name} from every shop list? Its data is kept and a WTF publisher can restore it.`)
+        ]));
+    });
+
+    if (!publisher) return;
+    for (const status of ['draft', 'archived', 'removed']) {
+        const records = storeRecords.filter(record => storeStatus(record.id) === status);
+        if (!records.length) continue;
+        const heading = document.createElement('h4');
+        heading.className = 'shop-list-section-heading';
+        heading.textContent = SHOP_STATUS_LABELS[status];
+        listContainer.appendChild(heading);
+        records.forEach(record => {
+            const buttons = [actionButton(record, status === 'draft' ? 'Publish' : 'Restore', 'active', null)];
+            if (status === 'draft') buttons.push(actionButton(record, 'Archive', 'archived', null));
+            if (status !== 'removed') buttons.push(actionButton(record, 'Remove', 'removed', `Remove ${record.fields.Name} from every shop list? Its data is kept and a WTF publisher can restore it.`));
+            listContainer.appendChild(row(record, buttons));
+        });
+    }
+    if (!getWtfDirectory().canEdit) {
+        const note = document.createElement('p');
+        note.className = 'shop-list-note';
+        note.textContent = 'Shop changes can only be saved on the live site.';
+        listContainer.appendChild(note);
+    }
+}
+
 function hideShopSwitcher() {
     const overlay = document.getElementById('shop-switcher-overlay');
     if (overlay) {
@@ -1118,18 +1208,12 @@ export function showShopSwitcher() {
         console.warn('Shop switcher modal title element not found for branding.');
     }
 
-    const storeRecords = state.stores.all;
-    listContainer.innerHTML = ''; 
-    storeRecords.forEach(record => {
-        const link = document.createElement('a');
-        link.href = `/?shop=${encodeURIComponent(storeSlug(record.fields.Name))}`;
-        link.textContent = record.fields.Name;
-        link.style.display = 'block';
-        link.style.padding = '10px';
-        link.style.borderBottom = '1px solid #eee';
-        link.style.textDecoration = 'none';
-        link.style.color = '#007bff';
-        listContainer.appendChild(link);
+    renderShopList(listContainer);
+    // Refresh shop statuses (and WTF publisher access) in the background, then
+    // re-render if anything changed while the list was open.
+    const before = JSON.stringify(getWtfDirectory());
+    loadWtfDirectory({ force: true }).then(() => {
+        if (JSON.stringify(getWtfDirectory()) !== before && overlay.style.display !== 'none') renderShopList(listContainer);
     });
     overlay.style.display = 'flex';
     setTimeout(() => overlay.classList.add('active'), 10);

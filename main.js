@@ -29,6 +29,7 @@ import { initializeWorkspace } from './utils/workspace.js';
 import { hideUnifiedChatPanel, exitFullscreen, getUCPWorkspacePreferences, restoreUCPWorkspacePreferences } from './components/unifiedChatPanel.js';
 import { initializeForumPanel, hideForumPanel, syncForumPanelWithUrl } from './components/forumPanel.js';
 import { loadPublicIdeasForStore, whenPublicIdeasLoaded } from './components/publicCatalog.js';
+import { loadWtfDirectory, storeStatus, isWtfPublisher } from './utils/wtfPlatform.js';
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOptimizer.js';
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
@@ -1230,6 +1231,20 @@ async function initialize() {
         // catalog as "Public Idea" status records. Fire-and-forget so it never
         // blocks the main catalog from rendering.
         loadPublicIdeasForStore(activeShop.id);
+
+        // Load the WTF shop directory (shop statuses, items that link to whole
+        // shops, WTF publisher access). Fire-and-forget; a shop that is no longer
+        // listed still opens from a direct link, with a short notice.
+        const directoryShopId = activeShop.id;
+        loadWtfDirectory().then(() => {
+            if (state.ui.activeShopId !== directoryShopId) return;
+            const status = storeStatus(directoryShopId);
+            if (status === 'active') return;
+            const message = status === 'draft'
+                ? (isWtfPublisher() ? 'This shop is a draft and is not listed yet.' : null)
+                : status === 'archived' ? 'This shop is archived and no longer listed.' : 'This shop has been removed from the shop list.';
+            if (message) ui.showToast(message, 6000, 'info');
+        });
 
         document.title = `${activeShop.fields.Name} WTFun`;
 

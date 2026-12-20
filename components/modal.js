@@ -36,6 +36,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          renderItemVariations, isCatalogEditTarget, recordEditAsVariation } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { storeLinkedToRecord, isWtfPublisher, escalateItemToStore } from '../utils/wtfPlatform.js';
 
 // Decorate the detail-modal price with an active promotion (struck-through
 // original + discounted price + a small deal line). Best-effort and async: if
@@ -3501,7 +3502,7 @@ function resetModalState() {
     }
 
     // Remove dynamically created event-specific sections that persist between modal opens
-    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity');
+    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity, .modal-store-link-row');
     dynamicSections.forEach(section => section.remove());
 
     // Undo the published-event RSVP restructure and the Donation chip-in
@@ -3598,6 +3599,36 @@ function updateModalAIImageIndicator(isAIGenerated) {
  * @param {HTMLElement} nameEl - The modal item name element
  * @param {HTMLElement} descEl - The modal item description element
  */
+// The "additional details" shown under an item's description, editable in Edit Item.
+const ITEM_DETAIL_SPECS = [
+    { fieldName: 'Duration', label: 'Duration', id: 'duration', placeholder: 'e.g. 2 hours' },
+    { fieldName: 'Capacity', label: 'Capacity', id: 'capacity', placeholder: 'e.g. 10–40 guests' },
+    { fieldName: 'Location Details', label: 'Location Info', id: 'location', placeholder: 'Address, service area or meeting point', multiline: true },
+    { fieldName: 'Additional Information', label: 'Good to Know', id: 'good-to-know', placeholder: 'What to bring, accessibility, policies…', multiline: true },
+];
+
+// AI tools built while rendering the detail modal (Dig Info, Estimate Options,
+// Find Solutions). They are kept out of the standard view and mounted into the
+// Edit Item interface when it opens, with their original handlers intact.
+let _editModeAiTools = [];
+
+function stashEditModeAiTool(el) {
+    if (el) _editModeAiTools.push(el);
+}
+
+function mountEditModeAiTools(afterEl) {
+    const tools = _editModeAiTools.filter(Boolean);
+    if (!tools.length || !afterEl) return;
+    const section = document.createElement('div');
+    section.className = 'item-edit-container item-edit-ai-tools';
+    section.innerHTML = '<label class="item-edit-label">AI Tools</label>';
+    tools.forEach(tool => {
+        tool.style.marginRight = '';
+        section.appendChild(tool);
+    });
+    afterEl.after(section);
+}
+
 function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
@@ -4080,6 +4111,30 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         descContainer.parentNode.insertBefore(categorizeEditContainer, descContainer.nextSibling);
     }
 
+    // Additional details (Duration, Capacity, Location Info, Good to Know): the
+    // same free-text fields the item shows under its description.
+    const detailsContainer = document.createElement('div');
+    detailsContainer.className = 'item-edit-container item-edit-details-container';
+    detailsContainer.innerHTML = '<label class="item-edit-label">Additional Details</label>' + ITEM_DETAIL_SPECS.map(spec => `
+        <div class="item-edit-detail-field">
+            <label class="item-edit-sublabel" for="item-edit-detail-${spec.id}">${spec.label}</label>
+            ${spec.multiline
+                ? `<textarea id="item-edit-detail-${spec.id}" class="item-edit-input item-edit-detail-input" data-field="${spec.fieldName}" rows="3" placeholder="${spec.placeholder}"></textarea>`
+                : `<input id="item-edit-detail-${spec.id}" type="text" class="item-edit-input item-edit-detail-input" data-field="${spec.fieldName}" placeholder="${spec.placeholder}" />`}
+        </div>`).join('');
+    const originalDetails = {};
+    detailsContainer.querySelectorAll('.item-edit-detail-input').forEach(input => {
+        const value = record.fields[input.dataset.field];
+        originalDetails[input.dataset.field] = value == null ? '' : String(value).trim();
+        input.value = originalDetails[input.dataset.field];
+    });
+    categorizeEditContainer.after(detailsContainer);
+    const readDetails = () => Object.fromEntries([...detailsContainer.querySelectorAll('.item-edit-detail-input')]
+        .map(input => [input.dataset.field, input.value.trim()]));
+
+    // AI tools (Dig Info, Estimate Options / Find Solutions) live only in edit mode.
+    mountEditModeAiTools(detailsContainer);
+
     // Add Save button container
     const saveContainer = document.createElement('div');
     saveContainer.className = 'item-edit-save-container';
@@ -4167,12 +4222,14 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         saveBtn.textContent = 'Saving...';
 
         let sharedMaturitySaved = false;
+        const newDetails = readDetails();
+        const extraDetailsChanged = Object.keys(newDetails).some(key => newDetails[key] !== originalDetails[key]);
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
             pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
-            !categorizationChanged;
+            !categorizationChanged && !extraDetailsChanged;
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
             maturityInput.disabled = true;
             try {
@@ -4556,6 +4613,16 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             record.fields.Description = newDesc;
             record.fields.Price = newPrice;
             record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = newPricingType;
+            if (extraDetailsChanged) {
+                const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
+                for (const target of targets) {
+                    if (!target?.fields) continue;
+                    for (const [key, value] of Object.entries(newDetails)) {
+                        if (value) target.fields[key] = value;
+                        else delete target.fields[key];
+                    }
+                }
+            }
             if (allPhotos.length > 0) {
                 record.fields._customImages = allPhotos;
                 if (aiGeneratedImage) {
@@ -4649,7 +4716,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                         photos: allPhotos,
                         categories: [...selectedCategories],
                         tags: [...selectedTags],
-                        options: typeof catalogOptions === 'string' ? catalogOptions : ''
+                        options: typeof catalogOptions === 'string' ? catalogOptions : '',
+                        details: newDetails
                     },
                     source: 'edit',
                     makeCurrent
@@ -4770,7 +4838,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 window.applyFiltersAndSort?.(window.imageCache);
             }
 
-            if (optionsChanged && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+            if ((optionsChanged || extraDetailsChanged) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
                 await refreshDetail();
             }
 
@@ -6089,12 +6157,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const deferredCssLink = document.querySelector('link[href*="deferred.css"]');
     const deferredCssLoaded = deferredCssLink && deferredCssLink.rel === 'stylesheet';
 
-    const detailSpecs = [
-        { fieldName: 'Duration', label: 'Duration' },
-        { fieldName: 'Capacity', label: 'Capacity' },
-        { fieldName: 'Location Details', label: 'Location Info' },
-        { fieldName: 'Additional Information', label: 'Good to Know' },
-    ];
+    const detailSpecs = ITEM_DETAIL_SPECS;
 
 
     log('Modal', `Showing detail modal for \"${record.fields.Name}\"`);
@@ -8164,6 +8227,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     }
 
     modalHeaderActions.innerHTML = '';
+    _editModeAiTools = [];
     const breadcrumbs = getBreadcrumbs(record);
 
     // If opened from a group detail modal, show breadcrumb back to group
@@ -8304,7 +8368,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             `;
             digInfoBtn.innerHTML = '<span style="font-size: 1em;">&#x1F50D;</span> Dig Info';
             digInfoBtn.title = 'Research this solution and get detailed information with accuracy score';
-            modalHeaderActions.appendChild(digInfoBtn);
+            stashEditModeAiTool(digInfoBtn);
 
             // Initialize Tippy tooltip if available
             if (window.tippy) {
@@ -8681,6 +8745,14 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // party-size ("number of RSVPs") stepper — down in the action zone. See
         // setupEventRsvpActionZone(), called once the action zone is built.
     }
+
+    // Item-to-store links and the WTF publisher "Escalate to Independent Store"
+    // action, then gather every header button except heart and share into the ☰
+    // menu.
+    const linkedStore = !record.planSourceId ? storeLinkedToRecord(record) : null;
+    if (linkedStore) renderModalStoreLink(modalItemDescription, linkedStore);
+    buildModalHeaderMenu(modalHeaderActions, buildStoreMenuItems(record, linkedStore,
+        () => showDetailModal(record, startPhotoIndex, fromGroup, draft)));
 
     modalOptionsContainer.innerHTML = '';
 
@@ -9626,11 +9698,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Only surface the edit/AI options button when the current user is allowed to use it
     // (publish access on any item, or an AI discovery / custom / solution / manually-created item for everyone else).
+    // They now live inside the Edit Item interface rather than the standard view.
     if (showAiOptionsButton) {
-        modalOptionsContainer.appendChild(aiOptionsContainer);
+        stashEditModeAiTool(aiOptionsContainer);
         // Concept items get both "Find Solutions" (above) and a separate "Estimate Options" block.
         if (isConceptItem) {
-            modalOptionsContainer.appendChild(buildConceptOptionsBlock());
+            stashEditModeAiTool(buildConceptOptionsBlock());
         }
     }
 
@@ -12405,4 +12478,165 @@ export async function syncCheckoutCustomerDetails(customerName, customerEmail) {
         console.warn('[checkout] Could not sync customer details to PaymentIntent:', e.message);
         return false;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Item detail ☰ menu
+// ---------------------------------------------------------------------------
+// Every button in the header strip except the heart (favorite) and Share moves
+// into one ☰ menu. Buttons keep their ids, classes and click handlers, so the
+// existing behaviour (and any delegated listeners) is unchanged; only where they
+// sit changes. Non-button content such as the accuracy badge stays in the strip.
+let _headerMenuOutsideHandler = null;
+let _headerMenuKeyHandler = null;
+
+function buildModalHeaderMenu(container, extraItems = []) {
+    if (_headerMenuOutsideHandler) document.removeEventListener('click', _headerMenuOutsideHandler, true);
+    if (_headerMenuKeyHandler) window.removeEventListener('keydown', _headerMenuKeyHandler, true);
+    _headerMenuOutsideHandler = null;
+    _headerMenuKeyHandler = null;
+    if (!container) return;
+
+    const keep = new Set(['modal-heart-btn', 'modal-share-btn']);
+    const movable = [...container.children].filter(el => el.tagName === 'BUTTON' && !keep.has(el.id));
+    const items = [...movable, ...extraItems];
+    if (!items.length) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'modal-header-menu';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'card-action-btn modal-header-menu-toggle';
+    toggle.id = 'modal-header-menu-toggle';
+    toggle.setAttribute('aria-haspopup', 'menu');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Item actions');
+    toggle.title = 'Item actions';
+    toggle.textContent = '☰';
+    const panel = document.createElement('div');
+    panel.className = 'modal-header-menu-panel';
+    panel.setAttribute('role', 'menu');
+    panel.setAttribute('aria-label', 'Item actions');
+    panel.hidden = true;
+
+    items.forEach(item => {
+        item.classList.add('modal-header-menu-item');
+        item.setAttribute('role', 'menuitem');
+        item.style.marginRight = '';
+        panel.appendChild(item);
+    });
+
+    // Keep the open panel fully inside the modal (and the screen) so every
+    // option can be read, however narrow the window.
+    const fitPanel = () => {
+        panel.style.right = '0px';
+        const bounds = (container.closest('.modal-content') || document.body).getBoundingClientRect();
+        const left = Math.max(bounds.left, 0) + 8;
+        const right = Math.min(bounds.right, window.innerWidth) - 8;
+        panel.style.maxWidth = `${Math.max(180, Math.min(320, right - left))}px`;
+        const rect = panel.getBoundingClientRect();
+        if (rect.left < left) panel.style.right = `${rect.left - left}px`;
+        else if (rect.right > right) panel.style.right = `${rect.right - right}px`;
+    };
+    const setOpen = open => {
+        panel.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        if (open) {
+            fitPanel();
+            panel.querySelector('button:not([disabled])')?.focus();
+        }
+    };
+    toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOpen(panel.hidden);
+    });
+    // Close after an action is chosen. Capture phase, because several actions
+    // stop propagation in their own handlers.
+    panel.addEventListener('click', (e) => {
+        if (e.target.closest('button')) setTimeout(() => setOpen(false), 0);
+    }, true);
+    _headerMenuOutsideHandler = (e) => {
+        if (!panel.hidden && !wrapper.contains(e.target)) setOpen(false);
+    };
+    _headerMenuKeyHandler = (e) => {
+        if (e.key === 'Escape' && !panel.hidden && panel.isConnected) {
+            e.stopImmediatePropagation();
+            setOpen(false);
+            toggle.focus();
+        }
+    };
+    document.addEventListener('click', _headerMenuOutsideHandler, true);
+    window.addEventListener('keydown', _headerMenuKeyHandler, true);
+
+    wrapper.appendChild(toggle);
+    wrapper.appendChild(panel);
+    // Far right of the strip: heart, Share, then ☰.
+    container.appendChild(wrapper);
+}
+
+function storeUrl(store) {
+    return `/?${getShopUrlParam(store.id, state.stores.all)}`;
+}
+
+// A visible line under the description for an item that stands for a whole shop.
+function renderModalStoreLink(descriptionEl, store) {
+    if (!descriptionEl) return;
+    const row = document.createElement('p');
+    row.className = 'modal-store-link-row';
+    const link = document.createElement('a');
+    link.href = storeUrl(store);
+    link.className = 'modal-store-link';
+    link.textContent = `🏪 Visit the ${store.name} shop →`;
+    row.appendChild(link);
+    if (store.status !== 'active') {
+        const badge = document.createElement('span');
+        badge.className = 'modal-store-link-status';
+        badge.textContent = store.status === 'draft' ? 'Draft — not listed yet' : 'Archived';
+        row.appendChild(badge);
+    }
+    descriptionEl.after(row);
+}
+
+function buildStoreMenuItems(record, linkedStore, rerender) {
+    const items = [];
+    if (record.planSourceId) return items;
+    if (linkedStore) {
+        const visit = document.createElement('button');
+        visit.type = 'button';
+        visit.className = 'card-action-btn visit-store-btn';
+        visit.id = 'modal-visit-store-btn';
+        visit.textContent = `🏪 Visit ${linkedStore.name}`;
+        visit.addEventListener('click', () => { window.location.href = storeUrl(linkedStore); });
+        items.push(visit);
+        return items;
+    }
+    if (!isWtfPublisher() || record.fields?.['Item Type'] === 'Event') return items;
+
+    const escalate = document.createElement('button');
+    escalate.type = 'button';
+    escalate.className = 'card-action-btn escalate-store-btn';
+    escalate.id = 'modal-escalate-store-btn';
+    escalate.textContent = '🏛️ Escalate to Independent Store';
+    escalate.title = 'Create a new shop from this item. The item stays here and links to the new shop.';
+    escalate.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const hasStableId = (typeof record.id === 'string' && record.id.startsWith('rec')) || record.publicItemId != null;
+        if (!hasStableId) {
+            ui.showToast('Add this item to the store catalog first, then escalate it.', 6000, 'info');
+            return;
+        }
+        const name = record.fields?.Name || 'this item';
+        if (!confirm(`Create an independent shop called “${name}”?\n\nThe new shop starts as a draft that only WTF publishers see. This item stays in the current shop and links to the new one. Publish the draft from the shop list when it is ready.`)) return;
+        escalate.disabled = true;
+        const result = await escalateItemToStore(record, state.ui.activeShopId);
+        escalate.disabled = false;
+        if (result.ok) {
+            ui.showToast(`Created the draft shop “${result.data.name}”.`, 6000, 'success');
+            rerender();
+        } else {
+            ui.showToast(result.error, 6000, 'error');
+        }
+    });
+    items.push(escalate);
+    return items;
 }

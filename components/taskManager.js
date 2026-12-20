@@ -11,6 +11,8 @@ import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { triggerSave } from '../events.js';
 import { showDetailModal } from './modal.js';
+import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCatalog.js';
+import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
 import { mountTaskCollaboratorPicker, readLegacyAssignees } from './taskCollaboratorPicker.js';
@@ -787,9 +789,9 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                                 <option value="">-- No linked item --</option>
                                 ${planItemsOptions}
                             </optgroup>
-                            ${canMove ? '<optgroup label="Plan actions"><option value="move-to-plan">Move to another plan…</option></optgroup>' : ''}
+                            ${canMove ? `<optgroup label="Plan actions"><option value="move-to-plan">Move to another plan…</option><option value="${CATALOG_ITEM_OPTION}">Make it a catalog item…</option></optgroup>` : ''}
                         </select>
-                        <small class="task-form-hint">${canMove ? 'Link a plan item or move this task to another plan' : 'Associate a plan item with this task'}</small>
+                        <small class="task-form-hint">${canMove ? 'Link a plan item, move this task to another plan, or make it a catalog item' : 'Associate a plan item with this task'}</small>
                     </div>
                     ${canMove ? `
                     <div class="task-form-group task-move-panel" hidden>
@@ -805,6 +807,16 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                         </div>
                         <button type="button" class="task-cancel-btn" id="task-move-cancel">Back</button>
                         <button type="button" class="task-save-btn" id="task-move-confirm" disabled>Move Task</button>
+                    </div>` : ''}
+                    ${canMove ? `
+                    <div class="task-form-group task-catalog-panel" hidden>
+                        <label for="task-catalog-name">Make it a catalog item</label>
+                        <input type="text" id="task-catalog-name" maxlength="200" aria-describedby="task-catalog-hint task-catalog-status">
+                        <textarea id="task-catalog-description" rows="3" aria-label="Catalog item description"></textarea>
+                        <small class="task-form-hint" id="task-catalog-hint"></small>
+                        <p class="task-form-hint" id="task-catalog-status" role="status"></p>
+                        <button type="button" class="task-cancel-btn" id="task-catalog-cancel">Back</button>
+                        <button type="button" class="task-save-btn" id="task-catalog-confirm">Create Catalog Item</button>
                     </div>` : ''}
                     <div class="task-form-actions">
                         <button type="button" class="task-cancel-btn" id="task-cancel-btn">Cancel</button>
@@ -880,6 +892,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     if (canMove) {
         setupTaskMove(form, task, sourcePlanId, closeModal, busy => { moveInProgress = busy; }, picker);
+        setupTaskCatalogItem(form, task);
     }
 
     // Setup status indicator color sync
@@ -909,6 +922,96 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     (readOnly ? closeBtn : document.getElementById('task-name')).focus();
 }
 
+const CATALOG_ITEM_OPTION = 'make-catalog-item';
+
+// Organize → "Make it a catalog item…": turns the task (and so the chat it came
+// from) into an item in the current shop's catalog. Store publishers add it to
+// the catalog straight away; everyone else sends it as a suggestion that a
+// publisher reviews, like any other catalog suggestion. The task itself is kept.
+function setupTaskCatalogItem(form, task) {
+    const organize = form.querySelector('#task-linked-item');
+    const panel = form.querySelector('.task-catalog-panel');
+    const movePanel = form.querySelector('.task-move-panel');
+    const nameInput = form.querySelector('#task-catalog-name');
+    const descInput = form.querySelector('#task-catalog-description');
+    const hint = form.querySelector('#task-catalog-hint');
+    const status = form.querySelector('#task-catalog-status');
+    const cancel = form.querySelector('#task-catalog-cancel');
+    const confirmBtn = form.querySelector('#task-catalog-confirm');
+    if (!organize || !panel) return;
+    let linkedItem = organize.value;
+    let busy = false;
+
+    const shop = state.stores.all.find(s => s.id === state.ui.activeShopId);
+    const shopName = shop?.fields?.Name || 'this shop';
+
+    organize.addEventListener('change', async () => {
+        if (organize.value !== CATALOG_ITEM_OPTION) {
+            if (organize.value !== 'move-to-plan') linkedItem = organize.value;
+            panel.hidden = true;
+            return;
+        }
+        organize.value = linkedItem;
+        if (movePanel) movePanel.hidden = true;
+        panel.hidden = false;
+        const publisher = api.userHasPublishPermission();
+        nameInput.value = form.querySelector('#task-name')?.value.trim() || task?.fields?.Name || '';
+        descInput.value = form.querySelector('#task-description')?.value.trim() || task?.fields?.Description || '';
+        hint.textContent = publisher
+            ? `Adds this as an item in the ${shopName} catalog. The task and its chat stay here.`
+            : `Sends this to ${shopName} as a catalog suggestion for a store publisher to review. The task and its chat stay here.`;
+        confirmBtn.textContent = publisher ? 'Create Catalog Item' : 'Suggest Catalog Item';
+        confirmBtn.disabled = false;
+        status.textContent = '';
+        nameInput.focus();
+        const existing = await getTaskCatalogItem(task.id);
+        if (existing && !panel.hidden) {
+            const label = existing.catalogStatus === 'published' ? 'in the catalog' : existing.catalogStatus === 'pending' ? 'awaiting review' : 'a community idea';
+            status.textContent = `This task is already a catalog item: “${existing.name}” (${label}).`;
+            confirmBtn.disabled = true;
+        }
+    });
+
+    cancel.addEventListener('click', () => {
+        panel.hidden = true;
+        organize.focus();
+    });
+
+    confirmBtn.addEventListener('click', async () => {
+        if (busy) return;
+        const name = nameInput.value.trim();
+        if (!name) { status.textContent = 'Give the catalog item a name.'; nameInput.focus(); return; }
+        if (!state.ui.activeShopId) { status.textContent = 'Open a shop first.'; return; }
+        busy = true;
+        confirmBtn.disabled = true;
+        status.textContent = 'Saving…';
+        const publisher = api.userHasPublishPermission();
+        const record = {
+            id: `task-${task.id}`,
+            isManual: true,
+            publicSource: 'custom',
+            originTaskId: task.id,
+            fields: {
+                Name: name,
+                Description: descInput.value.trim(),
+                'Item Type': 'Bookable Item',
+                Status: 'Available',
+                Stores: [state.ui.activeShopId]
+            }
+        };
+        const result = publisher ? await setRecordCatalogMembership(record, true) : await suggestRecordForCatalog(record);
+        busy = false;
+        if (result.ok) {
+            status.textContent = publisher ? `Added “${name}” to the ${shopName} catalog.` : `Sent “${name}” to ${shopName} for review.`;
+            showToast(status.textContent, 5000, 'success');
+            if (!publisher) window.dispatchEvent(new CustomEvent('public-catalog-refresh'));
+        } else {
+            confirmBtn.disabled = false;
+            status.textContent = result.error === 'Login required' ? 'Sign in to continue.' : (result.error || 'Could not create the catalog item.');
+        }
+    });
+}
+
 function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
     const organize = form.querySelector('#task-linked-item');
     const panel = form.querySelector('.task-move-panel');
@@ -934,6 +1037,8 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
     }
 
     organize.addEventListener('change', async () => {
+        // Handled by setupTaskCatalogItem, which restores the linked item.
+        if (organize.value === CATALOG_ITEM_OPTION) { panel.hidden = true; return; }
         resetChoice();
         if (organize.value !== 'move-to-plan') {
             linkedItem = organize.value;
