@@ -1,8 +1,7 @@
-// REPLACE THE ENTIRE CONTENTS of netlify/functions/update-user-prefs.js with this:
 
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
-const { isSnapshotFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite } = require('./utils/manual-item-favorites');
+const { isSnapshotFavoriteId, manualFavoriteSnapshot, listManualFavorites, setManualFavorite } = require('./manual-item-favorites');
 
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
 

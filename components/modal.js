@@ -7,6 +7,7 @@ import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomy
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
+import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
 import { log } from '../utils/debug.js';
@@ -4132,8 +4133,54 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     const readDetails = () => Object.fromEntries([...detailsContainer.querySelectorAll('.item-edit-detail-input')]
         .map(input => [input.dataset.field, input.value.trim()]));
 
+    // Availability calendar: none, the store-wide iCal link, or this item's own link.
+    const storeCalendarUrl = getStoreCalendarUrl(record);
+    const originalCalendarSource = getCalendarSource(record);
+    const originalCalendarUrl = originalCalendarSource === 'custom' ? (record.fields[CONSTANTS.FIELD_NAMES.ICAL_URL] || '') : '';
+    const calendarName = `item-edit-calendar-${Date.now()}`;
+    const calendarContainer = document.createElement('div');
+    calendarContainer.className = 'item-edit-container item-edit-calendar-container';
+    calendarContainer.innerHTML = `
+        <label class="item-edit-label">Availability Calendar</label>
+        <div class="item-edit-calendar-options" role="radiogroup" aria-label="Availability calendar">
+            <label class="item-edit-calendar-option"><input type="radio" name="${calendarName}" value="none"> No calendar</label>
+            <label class="item-edit-calendar-option"><input type="radio" name="${calendarName}" value="store" ${storeCalendarUrl ? '' : 'disabled'}> Use the store calendar</label>
+            <label class="item-edit-calendar-option"><input type="radio" name="${calendarName}" value="custom"> Use a calendar for this item only</label>
+        </div>
+        <input type="url" class="item-edit-input item-edit-calendar-url" placeholder="https://… or webcal://… iCal link" />
+        <small class="item-edit-calendar-hint"></small>
+    `;
+    const calendarUrlInput = calendarContainer.querySelector('.item-edit-calendar-url');
+    const calendarHint = calendarContainer.querySelector('.item-edit-calendar-hint');
+    calendarUrlInput.value = originalCalendarUrl;
+    const initialCalendarChoice = originalCalendarSource === 'store' && !storeCalendarUrl ? 'none' : originalCalendarSource;
+    calendarContainer.querySelector(`input[value="${initialCalendarChoice}"]`).checked = true;
+    const readCalendarSource = () => calendarContainer.querySelector(`input[name="${calendarName}"]:checked`)?.value || 'none';
+    const refreshCalendarControls = () => {
+        const source = readCalendarSource();
+        calendarUrlInput.style.display = source === 'custom' ? '' : 'none';
+        calendarHint.textContent = source === 'store'
+            ? 'Shows availability from the store calendar set in Store Settings.'
+            : source === 'custom'
+                ? 'Paste this item’s iCal feed link (Google, Apple, Outlook or booking tool).'
+                : storeCalendarUrl ? 'The 📅 button is hidden on this item’s card.' : 'The 📅 button is hidden on this item’s card. No store calendar is set in Store Settings yet.';
+    };
+    calendarContainer.addEventListener('change', refreshCalendarControls);
+    refreshCalendarControls();
+    detailsContainer.after(calendarContainer);
+
     // AI tools (Dig Info, Estimate Options / Find Solutions) live only in edit mode.
-    mountEditModeAiTools(detailsContainer);
+    mountEditModeAiTools(calendarContainer);
+
+    // Versions live only in edit mode too: general viewers don't see them.
+    // (Removed with the other .item-edit-container sections on exit.)
+    const versionsSection = document.createElement('section');
+    versionsSection.className = 'item-edit-container item-edit-versions-section modal-item-variations';
+    const aiToolsSection = calendarContainer.nextElementSibling?.classList.contains('item-edit-ai-tools')
+        ? calendarContainer.nextElementSibling : null;
+    (aiToolsSection || calendarContainer).after(versionsSection);
+    if (!record.planSourceId) renderItemVariations(versionsSection, record);
+    else versionsSection.style.display = 'none';
 
     // Add Save button container
     const saveContainer = document.createElement('div');
@@ -4224,12 +4271,32 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         let sharedMaturitySaved = false;
         const newDetails = readDetails();
         const extraDetailsChanged = Object.keys(newDetails).some(key => newDetails[key] !== originalDetails[key]);
+        const newCalendarSource = readCalendarSource();
+        const newCalendarUrl = newCalendarSource === 'custom' ? normalizeCalendarUrl(calendarUrlInput.value) : '';
+        if (newCalendarSource === 'custom' && !newCalendarUrl) {
+            ui.showToast('Enter a valid iCal link (https:// or webcal://), or choose another calendar option.', 5000, 'error');
+            saveBtn.disabled = false;
+            saveBtn.textContent = '💾 Save Changes';
+            return;
+        }
+        const calendarChanged = newCalendarSource !== initialCalendarChoice ||
+            (newCalendarSource === 'custom' && newCalendarUrl !== normalizeCalendarUrl(originalCalendarUrl));
+        if (calendarChanged) {
+            const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
+            for (const target of targets) {
+                if (target?.fields) applyCalendarChoice(target.fields, newCalendarSource, newCalendarUrl, storeCalendarUrl);
+            }
+        }
+        const calendarDetails = {
+            [CALENDAR_SOURCE_FIELD]: newCalendarSource === 'none' ? '' : newCalendarSource,
+            [CONSTANTS.FIELD_NAMES.ICAL_URL]: newCalendarSource === 'store' ? storeCalendarUrl : newCalendarUrl
+        };
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
             pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
-            !categorizationChanged && !extraDetailsChanged;
+            !categorizationChanged && !extraDetailsChanged && !calendarChanged;
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
             maturityInput.disabled = true;
             try {
@@ -4717,7 +4784,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                         categories: [...selectedCategories],
                         tags: [...selectedTags],
                         options: typeof catalogOptions === 'string' ? catalogOptions : '',
-                        details: newDetails
+                        details: { ...newDetails, ...calendarDetails }
                     },
                     source: 'edit',
                     makeCurrent
@@ -4745,19 +4812,26 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                     } else if (makeCurrent) {
                         ui.showToast('Saved. The store catalog now shows this version.', 5000, 'success');
                     } else {
-                        ui.showToast('Saved as a version only. The store catalog still shows the current version; open Versions to switch.', 7000, 'info');
+                        ui.showToast('Saved as a version only. The store catalog still shows the current version; open Edit Item → Versions to switch.', 7000, 'info');
                     }
                 }
 
                 if (variationResult && makeCurrent) window.applyFiltersAndSort?.(window.imageCache);
 
-                renderItemVariations(document.getElementById('modal-item-variations'), record);
+                const editVersionsSection = document.querySelector('.item-edit-versions-section');
+                if (editVersionsSection?.isConnected) renderItemVariations(editVersionsSection, record);
             }
 
             // Catalog edits only save from the live site; say so instead of
             // letting a preview-site save look like it reached the catalog.
             else if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
                 ui.showToast?.('Saved to your plan only. Store catalog edits save on the live site.', 6000, 'info');
+            }
+
+            // Show or hide the 📅 button on catalog cards to match the new calendar.
+            if (calendarChanged) {
+                invalidateRecordsIndex();
+                window.applyFiltersAndSort?.(window.imageCache);
             }
 
             // Sync plan state across all views
@@ -6136,6 +6210,27 @@ function resolvePlanComponentNames(linkedSession) {
     return names;
 }
 
+/**
+ * Open the detail modal with Item Scheduling expanded and its date calendar
+ * showing availability. Used by the 📅 button on catalog cards. Items whose
+ * scheduling section is hidden (events, donations) just open normally.
+ */
+export async function showDetailModalScheduling(record) {
+    await showDetailModal(record);
+    const container = document.getElementById('modal-item-time-container');
+    const dateInput = document.getElementById('modal-item-date');
+    if (!container || container.style.display === 'none' || !container.isConnected) return;
+    container.classList.add('expanded');
+    document.getElementById('modal-time-toggle')?.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => {
+        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!dateInput) return;
+        // Same path as focusing the date field: builds this item's picker
+        // (fetching its iCal busy times) and opens it.
+        if (typeof dateInput._initHandler === 'function') dateInput._initHandler();
+    });
+}
+
 export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = null, draft = null) {
     // Prevent concurrent modal renders that could cause duplicate content
     if (isModalRendering) {
@@ -6725,11 +6820,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     renderModalCollabSup(record.id, displayName);
     modalItemDescription.innerHTML = renderRichText(displayDescription);
     void renderSimilarOfferings(record);
+    // Versions are shown only inside Edit Item (see enableItemEditMode).
     const variationsSection = document.getElementById('modal-item-variations');
-    if (record.planSourceId) {
-        if (variationsSection) variationsSection.style.display = 'none';
-    } else {
-        renderItemVariations(variationsSection, record);
+    if (variationsSection) {
+        variationsSection.style.display = 'none';
+        variationsSection.innerHTML = '';
     }
 
     // Show "Combined from" indicator for hybrid merged items
@@ -9930,6 +10025,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // --- Item-level time scheduling (shown for locked items or when adding to plan) ---
         const modalTimeContainer = document.getElementById('modal-item-time-container');
         if (modalTimeContainer) {
+            resolveItemCalendarUrl(record); // store-calendar items follow the store's current link
             const isItemLocked = state.cart.lockedItems.has(record.id);
             const lockedInfo = isItemLocked ? state.cart.lockedItems.get(record.id) : null;
 

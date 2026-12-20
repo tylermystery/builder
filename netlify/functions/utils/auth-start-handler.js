@@ -1,7 +1,7 @@
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
-const { createSignInRequest } = require('./utils/email-sign-in');
-const { AUTH_FROM, fetchStoreName } = require('./utils/email-config');
+const { createSignInRequest } = require('./email-sign-in');
+const { AUTH_FROM, fetchStoreName } = require('./email-config');
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY } = process.env;
 
 // Debug: Log environment variable availability at cold start

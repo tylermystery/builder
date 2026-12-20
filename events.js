@@ -3634,8 +3634,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             const recordId = card.dataset.recordId;
             const record = state.records.all.find(r => r.id === recordId) || getSavedManualFavorite(recordId);
             if (!record) return;
-            
-            ui.showDetailModal(record);
+
+            ui.showDetailModalScheduling(record);
         } else if (card && !e.target.closest('.quantity-selector, .heart-icon, .add-to-plan-btn, .availability-btn, .card-sentiment-chip')) {
             const recordId = card.dataset.recordId;
             console.log('[EVENTS DEBUG] Card clicked (detail modal trigger), recordId:', recordId);

@@ -10,7 +10,7 @@
 //
 // The poll key is returned only to the requesting tab by /api/auth-start, so a
 // code or link confirmation can't sign in any other browser.
-const { buildLoginPayload, pollRequest, verifyCode, MAX_CODE_ATTEMPTS } = require('./utils/email-sign-in');
+const { buildLoginPayload, pollRequest, verifyCode, MAX_CODE_ATTEMPTS } = require('./email-sign-in');
 
 const reply = (statusCode, data) => ({
     statusCode,
