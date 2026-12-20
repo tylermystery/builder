@@ -172,6 +172,53 @@ test('reports a database connection failure as JSON without calling Airtable', a
     }]);
 });
 
+test('organizing a task persists plan-only links without sending them to Airtable', async (context) => {
+    const catalogId = 'recCatalog1111111';
+    const manualId = 'manual-presentation-123';
+    const instanceId = 'plan-instance-877caea7-011c-4412-affa-7e38f675d811';
+    let task = { id: taskId, fields: { Name: 'Prepare venue', ProjectId: [planId], LinkedItem: [catalogId] } };
+    const itemLinks = new Map();
+    const entries = [];
+    const query = async (sql, params) => {
+        if (sql.startsWith('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
+        if (sql.startsWith('SELECT task_id, item_id')) return { rows: params[0].filter(id => itemLinks.has(id))
+            .map(id => ({ task_id: id, item_id: itemLinks.get(id) })) };
+        if (sql.startsWith('INSERT INTO task_plan_item_links')) itemLinks.set(...params);
+        if (sql.startsWith('DELETE FROM task_plan_item_links')) itemLinks.delete(params[0]);
+        if (sql.startsWith('INSERT INTO plan_replay_events')) entries.push(...JSON.parse(params[6]));
+        return { rows: [] };
+    };
+    const pool = { connect: async () => ({ query, release() {} }), query };
+    context.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url.endsWith(`/Sessions/${planId}`)) return Response.json({ id: planId, fields: {} });
+        assert.ok(url.endsWith(`/Tasks/${taskId}`));
+        if (options.method === 'PATCH') {
+            const fields = JSON.parse(options.body).fields;
+            assert.ok(!fields.LinkedItem?.length || fields.LinkedItem[0] === catalogId);
+            task = { ...task, fields: { ...task.fields, ...fields } };
+        }
+        return Response.json(task);
+    });
+    const update = async (fields, suffix) => {
+        const response = await handlePlanWrite(new Request('https://example.test/api/plan-write', {
+            method: 'PATCH', body: JSON.stringify({ table: 'Tasks', record: taskId,
+                operationId: `877caea7-011c-4412-affa-7e38f675d83${suffix}`, data: { fields } })
+        }), pool);
+        assert.equal(response.status, 200);
+        return (await response.json()).fields.LinkedItem;
+    };
+    assert.deepEqual(await update({ LinkedItem: [manualId] }, 0), [manualId]);
+    assert.deepEqual(await update({ LinkedItem: [instanceId] }, 1), [instanceId]);
+    assert.deepEqual(await update({ Name: 'Prepare the venue' }, 2), [instanceId]);
+    assert.deepEqual(entries[1].before.fields.LinkedItem, [manualId]);
+    assert.deepEqual(entries[1].after.fields.LinkedItem, [instanceId]);
+    assert.deepEqual(await update({ LinkedItem: [catalogId] }, 3), [catalogId]);
+    assert.equal(itemLinks.has(taskId), false);
+    await update({ LinkedItem: [manualId] }, 4);
+    assert.deepEqual(await update({ LinkedItem: [] }, 5), []);
+    assert.equal(itemLinks.has(taskId), false);
+});
+
 test('save failures handle string errors, empty HTTP reason phrases, and non-JSON responses', async () => {
     const rejected = await planWriteError(Response.json({ error: 'Sign in again to save changes' }, { status: 401 }));
     assert.equal(rejected.message, 'Sign in again to save changes');

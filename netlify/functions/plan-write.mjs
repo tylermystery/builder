@@ -4,6 +4,8 @@ import { getDatabase } from '@netlify/database';
 import invites from './utils/plan-email-invites.mjs';
 import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
+import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
+import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
 const { getActor, getPlanTeam } = invites;
 const noCache = { 'Cache-Control': 'no-store' };
@@ -78,8 +80,10 @@ export async function ensureBaseline(client, planId, plan) {
     const tables = ['Tasks', 'Messages', 'Collaborator_Permissions'];
     const related = await Promise.all(tables.map(table => listLinked(table, planId)));
     const records = [{ table: 'Sessions', id: planId, after: projectRecord('Sessions', plan, planId) }];
-    related.forEach((rows, index) => rows.forEach(row => records.push({ table: tables[index], id: row.id, after: projectRecord(tables[index], row, planId) })));
     const taskIds = related[0].map(row => row.id);
+    const itemLinks = await readTaskItemLinks(client, taskIds);
+    related.forEach((rows, index) => rows.forEach(row => records.push({ table: tables[index], id: row.id,
+        after: projectRecord(tables[index], index === 0 ? applyTaskItemLink(row, itemLinks.get(row.id)) : row, planId) })));
     const native = await Promise.all([
         client.query('SELECT task_id AS id FROM task_archives WHERE task_id = ANY($1::text[])', [taskIds]),
         client.query('SELECT task_id AS id, assignees FROM task_collaborator_assignments WHERE plan_id = $1', [planId]),
@@ -157,12 +161,14 @@ export async function journalTaskMove({ source, destination, task, messageIds, a
             [operationId, 'task-move', planIds]);
         moved = await move();
         if (!moved) return null;
+        const itemLinks = await readTaskItemLinks(client, [task.id]);
+        if (itemLinks.has(task.id)) await saveTaskItemLink(client, task.id, null);
         const currentMessages = await Promise.all(messageIds.map(id => read(`Messages/${id}`)));
         const pairs = previousMessages.map((previous, index) => ({ previous, current: currentMessages[index] }));
         const archive = (await client.query('SELECT 1 FROM task_archives WHERE task_id = $1', [task.id])).rows.length > 0;
         for (const id of planIds) {
             const outgoing = id === source.id;
-            const { records } = buildPlanChanges('Tasks', [{ previous: latestTask, current: moved }], id);
+            const { records } = buildPlanChanges('Tasks', [{ previous: applyTaskItemLink(latestTask, itemLinks.get(task.id)), current: moved }], id);
             records.push(...buildPlanChanges('Messages', pairs, id).records);
             const assignment = refs => refs.length ? { id: task.id, fields: { id: task.id, assignees: refs } } : null;
             if (outgoing ? beforeAssignments.length : afterAssignments.length) records.push({ table: 'TaskAssignments', id: task.id,
@@ -342,11 +348,19 @@ export async function handlePlanWrite(request, pool) {
         }
         stage = 'history-baseline';
         for (const [planId, { plan }] of accesses) await ensureBaseline(client, planId, plan);
+        const itemLinks = table === 'Tasks' ? await readTaskItemLinks(client, previous.filter(Boolean).map(row => row.id)) : new Map();
+        const planOnlyLinks = entries.map(entry => {
+            const id = entry.fields?.LinkedItem?.[0];
+            return table === 'Tasks' && Array.isArray(entry.fields?.LinkedItem) && entry.fields.LinkedItem.length === 1 &&
+                typeof id === 'string' && planOnlyTaskItemId.test(id) ? id : null;
+        });
+        const upstreamEntries = entries.map((entry, index) => planOnlyLinks[index]
+            ? { ...entry, fields: { ...entry.fields, LinkedItem: [] } } : entry);
         stage = 'operation-journal';
         await pool.query(`INSERT INTO plan_replay_operations (id, fingerprint, plan_ids, outcome) VALUES ($1, $2, $3, 'pending')`, [operationId, fingerprint, planIds]);
         const query = !record && method === 'DELETE' ? `?${new URLSearchParams(entries.map(entry => ['records[]', entry.id]))}` : '';
         const payload = method === 'DELETE' ? undefined : JSON.stringify(record || !Array.isArray(data.records)
-            ? { fields: entries[0].fields } : { records: entries.map(({ id, fields }) => ({ id, fields })) });
+            ? { fields: upstreamEntries[0].fields } : { records: upstreamEntries.map(({ id, fields }) => ({ id, fields })) });
         let response;
         let body;
         stage = 'upstream-write';
@@ -360,7 +374,7 @@ export async function handlePlanWrite(request, pool) {
         }
         if (!body || !response || response.status >= 500) {
             stage = 'write-confirmation';
-            body = await confirmUncertainWrite(table, method, entries, record);
+            body = await confirmUncertainWrite(table, method, upstreamEntries, record);
             if (!body) {
                 logWriteFailure(stage, method, table);
                 return json(503, { error: 'Unable to verify the plan write. Refresh before trying again.' });
@@ -383,7 +397,19 @@ export async function handlePlanWrite(request, pool) {
         if (returned.some(row => !validId(row.id) || (method === 'DELETE' ? row.deleted !== true : !row.fields)) ||
             (method !== 'POST' && entries.some(entry => !byId.has(entry.id)))) throw new Error('Unexpected saved records');
         stage = 'history-write';
-        const pairs = entries.map((entry, index) => ({ previous: previous[index], current: method === 'DELETE' ? null : entry.id ? byId.get(entry.id) : returned[index] }));
+        const pairs = [];
+        for (const [index, entry] of entries.entries()) {
+            const row = method === 'DELETE' ? null : entry.id ? byId.get(entry.id) : returned[index];
+            const before = applyTaskItemLink(previous[index], itemLinks.get(entry.id));
+            const writesLink = table === 'Tasks' && (method === 'DELETE' || Object.hasOwn(entry.fields, 'LinkedItem') || Object.hasOwn(entry.fields, 'ProjectId'));
+            const itemId = writesLink ? planOnlyLinks[index] : itemLinks.get(entry.id);
+            if (writesLink && (itemId || itemLinks.has(entry.id))) await saveTaskItemLink(client, row?.id || entry.id, itemId);
+            pairs.push({ previous: before, current: applyTaskItemLink(row, itemId) });
+        }
+        if (table === 'Tasks' && method !== 'DELETE') {
+            const saved = new Map(pairs.map(({ current }) => [current.id, current]));
+            body = Array.isArray(body.records) ? { ...body, records: returned.map(row => saved.get(row.id)) } : saved.get(body.id);
+        }
         const confirmedPlans = [...new Set([...planIds, ...returned.flatMap(row => linkedPlans(table, row))])];
         for (const planId of confirmedPlans) {
             const { changes, records } = buildPlanChanges(table, pairs, planId);
