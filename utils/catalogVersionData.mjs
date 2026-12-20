@@ -9,7 +9,11 @@
 // Free-text "additional details" an item shows under its description.
 export const DETAIL_FIELD_KEYS = ['Duration', 'Capacity', 'Location Details', 'Additional Information'];
 
-export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options', ...DETAIL_FIELD_KEYS];
+// The item's availability calendar choice (see utils/itemCalendar.js).
+export const CALENDAR_FIELD_KEYS = ['Calendar Source', 'iCal URL'];
+const VERSION_DETAIL_KEYS = [...DETAIL_FIELD_KEYS, ...CALENDAR_FIELD_KEYS];
+
+export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options', ...VERSION_DETAIL_KEYS];
 const MAX_DETAIL = 5000;
 
 const MAX_LABELS = 100;
@@ -51,9 +55,11 @@ export function sanitizeVersionData(data) {
     if (typeof data.options === 'string') out.options = data.options.slice(0, MAX_TEXT);
     if (data.details && typeof data.details === 'object' && !Array.isArray(data.details)) {
         const details = {};
-        for (const key of DETAIL_FIELD_KEYS) {
+        for (const key of VERSION_DETAIL_KEYS) {
             if (typeof data.details[key] === 'string') details[key] = data.details[key].trim().slice(0, MAX_DETAIL);
         }
+        if (details['Calendar Source'] && !['store', 'custom'].includes(details['Calendar Source'])) delete details['Calendar Source'];
+        if (details['iCal URL'] && !/^https?:\/\/\S{1,1000}$/i.test(details['iCal URL'])) delete details['iCal URL'];
         if (Object.keys(details).length) out.details = details;
     }
     return Object.keys(out).length ? out : null;

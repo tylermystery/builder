@@ -26,7 +26,7 @@ function fixture({ failCatalogList = false } = {}) {
         }
     };
     const load = Module._load;
-    const entry = require.resolve('../netlify/functions/update-user-prefs');
+    const entry = require.resolve('../netlify/functions/utils/update-user-prefs-handler');
     const store = require.resolve('../netlify/functions/utils/manual-item-favorites');
     Module._load = function (request, ...args) {
         if (request === 'jsonwebtoken') return { verify: userId => ({ userId }) };

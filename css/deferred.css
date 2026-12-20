@@ -21210,3 +21210,28 @@ details.ucp-tasks-group[open] > summary::after {
 #signin-code { font-size: 1.6em; letter-spacing: 0.35em; text-align: center; font-family: ui-monospace, Menlo, monospace; padding: 10px; border: 1px solid #ccd; border-radius: 8px; }
 .signin-code-actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 #signin-form[hidden], .signin-code-form[hidden], .account-picker[hidden], .auth-link-btn[hidden] { display: none !important; }
+
+/* Edit Item: availability calendar choice */
+.item-edit-calendar-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 8px;
+}
+.item-edit-calendar-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+.item-edit-calendar-option:has(input:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.item-edit-calendar-hint {
+    display: block;
+    margin-top: 4px;
+    opacity: 0.75;
+    font-size: 0.8em;
+}

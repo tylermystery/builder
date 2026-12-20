@@ -4,7 +4,7 @@
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
 const Pusher = require("pusher");
-const { confirmByToken, buildLoginPayload } = require('./utils/email-sign-in');
+const { confirmByToken, buildLoginPayload } = require('./email-sign-in');
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET, PUSHER_APP_ID, PUSHER_KEY, PUSHER_SECRET, PUSHER_CLUSTER } = process.env;
 
 // Debug: Log environment variable availability at cold start

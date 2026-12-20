@@ -10,6 +10,7 @@ import * as api from '../api.js';
 import { buildGoalBucket, calculateRecommendationScore } from '../availability.js';
 // ^^^ END FINAL IMPORT FIX ^^^
 import { CONSTANTS } from '../config.js';
+import { resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
@@ -65,6 +66,14 @@ async function buildPromoCardUI(record, basePriceCents, displayPriceText) {
 }
 
 // Shared SVG constant - avoids re-creating the string for each card/icon update
+// The 📅 button only appears for items with an availability calendar (their own
+// iCal link or the store calendar); it opens the item's scheduling calendar.
+function calendarButtonHTML(record) {
+    return resolveItemCalendarUrl(record)
+        ? '<button class="availability-btn" title="Select a date range to check availability" aria-label="Check availability">📅</button>'
+        : '';
+}
+
 const HEART_SVG = `<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path></svg>`;
 
 // The beta "Sort by: Sentiment" catalog mode adds the community sentiment chip
@@ -433,7 +442,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             imageContainerHTML += `<div class="collage-image lazy-load" style="background-image: url('${placeholder}')" data-bg-image="${imageUrlToLoad}"></div>`;
         }
         imageContainerHTML += `<button class="heart-icon" data-record-id="${record.id}" aria-label="Like this item" tabindex="0"></button>`;
-        imageContainerHTML += `<button class="availability-btn" title="Select a date range to check availability" aria-label="Check availability">📅</button>`;
+        imageContainerHTML += `${calendarButtonHTML(record)}`;
         // Add AI badge to grouping cards
         if (isAISourced) {
             imageContainerHTML += aiDiscoveryBadge;
@@ -498,7 +507,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         eventCard.innerHTML = `
             <div class="event-card-image-container lazy-load ${imageOrientationClass}" style="background-image: url('${placeholder}')" data-bg-image="${imageUrlToLoad}">
                 <button class="heart-icon" data-record-id="${record.id}" aria-label="Like this event" tabindex="0"></button>
-                <button class="availability-btn" title="Select a date range to check availability" aria-label="Check availability">📅</button>
+                ${calendarButtonHTML(record)}
                 ${partnerBadge}
                 ${aiDiscoveryBadge}
                 ${publicIdeaBadge}
@@ -607,7 +616,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         }
         imageContainerHTML += `<div class="package-badge">📦 Package</div>`;
         imageContainerHTML += `<button class="heart-icon" data-record-id="${record.id}" aria-label="Like this package" tabindex="0"></button>`;
-        imageContainerHTML += `<button class="availability-btn" title="Select a date range to check availability" aria-label="Check availability">📅</button>`;
+        imageContainerHTML += `${calendarButtonHTML(record)}`;
         imageContainerHTML += `</div>`;
 
         // DYNAMIC PRICING: Calculate package price from current component item prices
@@ -830,7 +839,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     eventCard.innerHTML = `
         <div class="event-card-image-container lazy-load ${imageOrientationClass}" style="background-image: url('${placeholder}')" data-bg-image="${imageUrlToLoad}">
             <button class="heart-icon" data-record-id="${record.id}" aria-label="Like this item" tabindex="0"></button>
-            <button class="availability-btn" title="Select a date range to check availability" aria-label="Check availability">📅</button>
+            ${calendarButtonHTML(record)}
             ${partnerBadge}
             ${aiDiscoveryBadge}
             ${publicIdeaBadge}
