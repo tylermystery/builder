@@ -2,7 +2,7 @@
 
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
-const { SENDER_EMAIL, buildFrom, fetchStoreName } = require('./utils/email-config');
+const { SENDER_EMAIL, buildFrom, fetchStoreEmailSettings } = require('./utils/email-config');
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
 
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -35,7 +35,13 @@ exports.handler = async (event) => {
 
     // Resolve store name for dynamic sender
     const storeId = session.fields.Stores && session.fields.Stores[0];
-    const storeName = await fetchStoreName(storeId);
+    const { name: storeName, defaultChatEmail } = await fetchStoreEmailSettings(storeId);
+    // A store with a default chat email handles its own chat: that address is
+    // notified by send-email-notification whenever no collaborator would be,
+    // so the WhatTheFun admin copy is skipped for this store.
+    if (defaultChatEmail) {
+      return { statusCode: 200, body: JSON.stringify({ message: 'Store has a default chat email; admin copy skipped.' }) };
+    }
     const emailFrom = buildFrom(storeName);
 
     // 3. Construct and send the email

@@ -14,21 +14,41 @@ function buildFrom(storeName, email) {
   return { name, email: email || SENDER_EMAIL };
 }
 
-async function fetchStoreName(storeId) {
-  if (!storeId) return null;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// The store's default chat email: its default collaborator for plan
+// notifications, set on the store dashboard (Store Details json →
+// notifications.defaultChatEmail). Returns '' when unset or invalid.
+function readDefaultChatEmail(fields = {}) {
+  let details = fields['Store Details json'];
+  if (typeof details === 'string') {
+    try { details = JSON.parse(details); } catch { details = null; }
+  }
+  const email = details && typeof details === 'object' ? details.notifications?.defaultChatEmail : '';
+  const value = typeof email === 'string' ? email.trim() : '';
+  return EMAIL_PATTERN.test(value) ? value : '';
+}
+
+// Store name and default chat email in one lookup. Never throws.
+async function fetchStoreEmailSettings(storeId) {
+  if (!storeId) return { name: null, defaultChatEmail: '' };
   try {
     const { AIRTABLE_PAT, BASE_ID } = process.env;
     const url = `https://api.airtable.com/v0/${BASE_ID}/Stores/${storeId}`;
     const res = await fetch(url, {
       headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` }
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { name: null, defaultChatEmail: '' };
     const store = await res.json();
-    return store.fields?.Name || null;
+    return { name: store.fields?.Name || null, defaultChatEmail: readDefaultChatEmail(store.fields || {}) };
   } catch (e) {
-    console.warn('[email-config] Failed to fetch store name:', e.message);
-    return null;
+    console.warn('[email-config] Failed to fetch store settings:', e.message);
+    return { name: null, defaultChatEmail: '' };
   }
 }
 
-module.exports = { SENDER_EMAIL, SENDER_NAME, DEFAULT_FROM, AUTH_FROM, buildFrom, fetchStoreName };
+async function fetchStoreName(storeId) {
+  return (await fetchStoreEmailSettings(storeId)).name;
+}
+
+module.exports = { SENDER_EMAIL, SENDER_NAME, DEFAULT_FROM, AUTH_FROM, buildFrom, fetchStoreName, fetchStoreEmailSettings, readDefaultChatEmail };

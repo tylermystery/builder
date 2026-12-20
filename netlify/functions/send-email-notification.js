@@ -1,6 +1,6 @@
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
-const { buildFrom, fetchStoreName } = require('./utils/email-config');
+const { buildFrom, fetchStoreEmailSettings } = require('./utils/email-config');
 const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./utils/plan-snapshot-email');
 const { escapeHtml } = require('./utils/checkout-emails');
 
@@ -118,20 +118,24 @@ exports.handler = async (event) => {
 
     // Resolve store name for dynamic sender
     const storeId = session.fields.Stores && session.fields.Stores[0];
-    const storeName = await fetchStoreName(storeId);
+    const { name: storeName, defaultChatEmail } = await fetchStoreEmailSettings(storeId);
     const emailFrom = buildFrom(storeName);
 
     const collaboratorIds = session.fields.Collaborators;
-    if (!collaboratorIds || collaboratorIds.length === 0) {
+    const hasCollaborators = Array.isArray(collaboratorIds) && collaboratorIds.length > 0;
+    if (!hasCollaborators && !defaultChatEmail) {
       return { statusCode: 200, body: JSON.stringify({ message: 'No collaborators to notify.' }) };
     }
 
     // Fetch user records to get their notification preferences and email addresses
-    const formula = `OR(${collaboratorIds.map(id => `RECORD_ID()='${id}'`).join(',')})`;
-    const usersUrl = `https://api.airtable.com/v0/${BASE_ID}/Users?filterByFormula=${encodeURIComponent(formula)}`;
-    const usersResponse = await fetch(usersUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-    if (!usersResponse.ok) throw new Error('Failed to fetch users from Airtable.');
-    const { records: users } = await usersResponse.json();
+    let users = [];
+    if (hasCollaborators) {
+      const formula = `OR(${collaboratorIds.map(id => `RECORD_ID()='${id}'`).join(',')})`;
+      const usersUrl = `https://api.airtable.com/v0/${BASE_ID}/Users?filterByFormula=${encodeURIComponent(formula)}`;
+      const usersResponse = await fetch(usersUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
+      if (!usersResponse.ok) throw new Error('Failed to fetch users from Airtable.');
+      users = (await usersResponse.json()).records || [];
+    }
 
     // Filter for users who want real-time notifications and didn't trigger the event
     // Users with 'Digest' preference will receive notifications via the daily digest function instead
@@ -142,6 +146,13 @@ exports.handler = async (event) => {
     const recipients = users.filter(user =>
       user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && user.id !== SenderID
     );
+    // The store's default chat email is its default collaborator: it hears about
+    // plan activity only when no collaborator would get a real-time email, and
+    // never about the activity of whoever owns that address.
+    const senderEmail = String(users.find(user => user.id === SenderID)?.fields?.Email || '').trim().toLowerCase();
+    if (!recipients.length && defaultChatEmail && defaultChatEmail.toLowerCase() !== senderEmail) {
+      recipients.push({ id: null, isStoreDefault: true, fields: { Name: storeName ? `${storeName} team` : 'there', Email: defaultChatEmail } });
+    }
     // Fetch once per email batch, even if the sender never opened item/task panels.
     const snapshot = recipients.length ? buildSnapshotEmailParts(await loadPlanSnapshot(session)) : null;
     const notificationsToSend = recipients.map(user => {
@@ -161,7 +172,8 @@ exports.handler = async (event) => {
 
     await Promise.all(notificationsToSend);
 
-    console.log(`[send-email-notification] Sent ${notificationsToSend.length} ${type} notifications for session ${sessionId}`);
+    const usedStoreDefault = recipients.some(user => user.isStoreDefault);
+    console.log(`[send-email-notification] Sent ${notificationsToSend.length} ${type} notifications for session ${sessionId}${usedStoreDefault ? ' (store default chat email)' : ''}`);
 
     return {
       statusCode: 200,
