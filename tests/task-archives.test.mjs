@@ -49,3 +49,14 @@ test('archive writes require sign-in, edit access and a matching plan', async ()
     assert.equal((await write('yes')).status, 400);
     assert.deepEqual(await read(), { archived: [] });
 });
+
+test('task metadata reads return plan-only item links with archive state when requested', async () => {
+    const itemId = 'manual-presentation-123';
+    const handler = createTaskArchivesHandler({ getPool: () => ({ query: async (sql, params) => {
+        assert.deepEqual(params, [[taskId]]);
+        return { rows: [sql.includes('task_plan_item_links') ? { task_id: taskId, item_id: itemId } : { task_id: taskId }] };
+    } }) });
+    const result = await handler(new Request(`https://example.test/api/task-archives?taskId=${taskId}&includeItemLinks=1`));
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { archived: [taskId], itemLinks: { [taskId]: itemId } });
+});

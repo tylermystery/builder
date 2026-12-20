@@ -1258,7 +1258,7 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
                 const linkedMessageId = Object.keys(commentTaskLinks).find(
                     msgId => commentTaskLinks[msgId] === result.id
                 );
-                if (linkedMessageId && linkedItemId) {
+                if (linkedMessageId && linkedItemId?.startsWith('rec')) {
                     api.updateChatMessageItemLink(linkedMessageId, linkedItemId).catch(err =>
                         console.warn('[TaskManager] Failed to sync comment Item Link:', err)
                     );
@@ -1287,7 +1287,7 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
                     console.log('[UCP-TASK DEBUG] Comment-task link saved. All links:', linksObj);
 
                     // Bidirectional: sync task's LinkedItem to the comment's Item Link
-                    if (linkedItemId) {
+                    if (linkedItemId?.startsWith('rec')) {
                         api.updateChatMessageItemLink(sourceMessageId, linkedItemId).catch(err =>
                             console.warn('[TaskManager] Failed to sync comment Item Link:', err)
                         );

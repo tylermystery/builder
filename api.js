@@ -4,6 +4,7 @@ import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
 import { isLocalManualItem } from './utils/storeTaxonomy.mjs';
 import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
+import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
@@ -5442,16 +5443,25 @@ export const TASK_STATUS = {
     ARCHIVED: 'archived'
 };
 
-async function applyTaskArchives(tasks) {
+async function applyTaskMetadata(tasks) {
     const ids = tasks.map(task => task.id).filter(id => /^rec[A-Za-z0-9]{10,20}$/.test(id));
     const archived = new Set();
+    const itemLinks = new Map();
     for (let offset = 0; offset < ids.length; offset += 80) {
         const params = new URLSearchParams(ids.slice(offset, offset + 80).map(id => ['taskId', id]));
+        params.set('includeItemLinks', '1');
         const response = await fetchWithTimeout(`/api/task-archives?${params}`);
-        if (!response.ok) throw new Error('Unable to load task archives');
-        for (const id of (await response.json()).archived) archived.add(id);
+        if (!response.ok) throw new Error('Unable to load task metadata');
+        const data = await response.json();
+        for (const id of data.archived) archived.add(id);
+        for (const [id, itemId] of Object.entries(data.itemLinks || {})) itemLinks.set(id, itemId);
     }
-    return tasks.map(task => archived.has(task.id) ? { ...task, fields: { ...task.fields, Status: TASK_STATUS.ARCHIVED } } : task);
+    return tasks.map(task => {
+        const itemId = itemLinks.get(task.id);
+        if (!itemId && !archived.has(task.id)) return task;
+        return { ...task, fields: { ...task.fields, ...(itemId ? { LinkedItem: [itemId] } : {}),
+            ...(archived.has(task.id) ? { Status: TASK_STATUS.ARCHIVED } : {}) } };
+    });
 }
 
 async function setTaskArchived(taskId, planId, archived) {
@@ -5571,7 +5581,7 @@ export async function fetchTasks(projectId, { throwOnError = false } = {}) {
             // Tasks land in state after this resolves; re-derive so a plan opened with open
             // tasks shows the right background from the start.
             scheduleAtmosphereRefresh('tasks-loaded');
-            return await applyTaskArchives(data.records);
+            return await applyTaskMetadata(data.records);
         }
 
         // If server-side filter returned 0 results, try client-side filtering
@@ -5646,7 +5656,7 @@ async function fetchTasksWithClientSideFilter(projectId, fieldsQuery, throwOnErr
         console.log('[TASK PERSISTENCE DEBUG] ================================================');
         log('API', `Fetched ${filteredTasks.length} tasks for project ${projectId} (client-side filter)`);
         scheduleAtmosphereRefresh('tasks-loaded');
-        return await applyTaskArchives(filteredTasks);
+        return await applyTaskMetadata(filteredTasks);
 
     } catch (error) {
         console.error('[TASK PERSISTENCE DEBUG] Client-side filter error:', error);
@@ -5719,10 +5729,8 @@ export async function createTask(projectId, taskData) {
     if (taskData.Order !== undefined) {
         fields.Order = taskData.Order;
     }
-    // Only set LinkedItem if it's a valid Airtable record ID (starts with 'rec')
-    // This prevents temporary AI-generated IDs from causing Airtable API errors
-    if (taskData.LinkedItem && taskData.LinkedItem.startsWith('rec')) {
-        fields.LinkedItem = [taskData.LinkedItem]; // Link to catalog item
+    if (typeof taskData.LinkedItem === 'string' && (taskData.LinkedItem.startsWith('rec') || planOnlyTaskItemId.test(taskData.LinkedItem))) {
+        fields.LinkedItem = [taskData.LinkedItem];
     }
     // Note: SourceCommentId tracking is handled client-side only
     // The Tasks table in Airtable does not have this field
@@ -5806,12 +5814,10 @@ export async function updateTask(taskId, taskData) {
     if (taskData.Order !== undefined) {
         fields.Order = taskData.Order;
     }
-    // Only set LinkedItem if null (to clear) or a valid Airtable record ID (starts with 'rec')
-    // This prevents temporary AI-generated IDs from causing Airtable API errors
-    if (taskData.LinkedItem !== undefined) {
-        if (taskData.LinkedItem === null || taskData.LinkedItem.startsWith('rec')) {
-            fields.LinkedItem = taskData.LinkedItem ? [taskData.LinkedItem] : null;
-        }
+    if (taskData.LinkedItem === null) {
+        fields.LinkedItem = [];
+    } else if (typeof taskData.LinkedItem === 'string' && (taskData.LinkedItem.startsWith('rec') || planOnlyTaskItemId.test(taskData.LinkedItem))) {
+        fields.LinkedItem = [taskData.LinkedItem];
     }
 
     try {

@@ -3,6 +3,7 @@ import { appendPlanRecords } from './utils/plan-replay.mjs';
 import { withPlanHistory } from './plan-write.mjs';
 import { airtable, canEditPlan, getUser, readTaskPlanAccess } from './task-move.js';
 import { isRecordId } from './utils/plan-packages.mjs';
+import { readTaskItemLinks } from './utils/task-item-links.mjs';
 
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -11,10 +12,13 @@ export function createTaskArchivesHandler({ getPool = () => getDatabase().pool, 
     return async request => {
         try {
             if (request.method === 'GET') {
-                const ids = new URL(request.url).searchParams.getAll('taskId');
+                const params = new URL(request.url).searchParams;
+                const ids = params.getAll('taskId');
                 if (!ids.length || ids.length > 80 || !ids.every(isRecordId)) return json(400, { error: 'Invalid task list.' });
-                const { rows } = await getPool().query('SELECT task_id FROM task_archives WHERE task_id = ANY($1::text[])', [ids]);
-                return json(200, { archived: rows.map(row => row.task_id) });
+                const pool = getPool();
+                const { rows } = await pool.query('SELECT task_id FROM task_archives WHERE task_id = ANY($1::text[])', [ids]);
+                const itemLinks = params.get('includeItemLinks') === '1' ? Object.fromEntries(await readTaskItemLinks(pool, ids)) : undefined;
+                return json(200, { archived: rows.map(row => row.task_id), itemLinks });
             }
             if (request.method !== 'PUT') return json(405, { error: 'Method not allowed.' });
             const user = authenticate(request);
