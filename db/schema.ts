@@ -1047,3 +1047,30 @@ export const storeDetailChanges = pgTable(
     storeCreatedIdx: index("store_detail_changes_store_created_idx").on(t.storeId, t.createdAt),
   }),
 );
+
+// Email sign-in requests (magic link + 6-digit code). One row per "send me a
+// sign-in email". Only hashes of the link token, the code and the requesting
+// browser's poll key are stored. `confirmedAt` is set when the emailed link is
+// opened; `deliveredAt` when the requesting browser has received its session
+// (by polling or by entering the code), after which the request is spent.
+export const emailSignInRequests = pgTable(
+  "email_sign_in_requests",
+  {
+    id: serial().primaryKey(),
+    channelId: text("channel_id").notNull(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    codeHash: text("code_hash").notNull(),
+    pollKeyHash: text("poll_key_hash").notNull(),
+    codeAttempts: integer("code_attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    channelUnique: uniqueIndex("email_sign_in_requests_channel_unique").on(t.channelId),
+    tokenUnique: uniqueIndex("email_sign_in_requests_token_unique").on(t.tokenHash),
+    emailCreatedIdx: index("email_sign_in_requests_email_created_idx").on(t.email, t.createdAt),
+  }),
+);

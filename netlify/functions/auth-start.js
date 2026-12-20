@@ -1,6 +1,6 @@
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
-const crypto = require('crypto');
+const { createSignInRequest } = require('./utils/email-sign-in');
 const { AUTH_FROM, fetchStoreName } = require('./utils/email-config');
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY } = process.env;
 
@@ -61,40 +61,20 @@ exports.handler = async (event) => {
             return { statusCode: 400, body: JSON.stringify({ error: 'Email is required.' }) };
         }
 
-        const token = crypto.randomBytes(16).toString('hex');
-        const channelId = crypto.randomBytes(12).toString('hex'); // Unique ID for the real-time channel
-        const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // Token expires in 15 minutes
-
-        console.log('[auth-start] Generated token and channelId, storing in Airtable');
-
-        // Store the token and the new channelId in Airtable
-        const airtableUrl = `https://api.airtable.com/v0/${BASE_ID}/Magic%20Links`;
-        console.log('[auth-start] Airtable URL:', airtableUrl.replace(BASE_ID, 'BASE_ID'));
-
-        const airtablePayload = {
-            records: [{ fields: { Token: token, Email: email, ExpiresAt: expiresAt.toISOString(), ChannelID: channelId } }]
-        };
-        console.log('[auth-start] Airtable payload fields:', Object.keys(airtablePayload.records[0].fields));
-
-        const airtableResponse = await fetch(airtableUrl, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify(airtablePayload)
-        });
-
-        console.log('[auth-start] Airtable response status:', airtableResponse.status);
-
-        if (!airtableResponse.ok) {
-            const airtableError = await airtableResponse.json();
-            console.error('[auth-start] Airtable error details:', JSON.stringify(airtableError));
-            return {
-                statusCode: 500,
-                body: JSON.stringify({ error: 'Could not create magic link. Please try again.' })
-            };
+        const normalizedEmail = String(email).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+            return { statusCode: 400, body: JSON.stringify({ error: 'Enter a valid email address.' }) };
         }
 
-        const airtableData = await airtableResponse.json();
-        console.log('[auth-start] Airtable record created, id:', airtableData.records?.[0]?.id);
+        // Create the sign-in request (link token + 6-digit code) in the database.
+        let signInRequest;
+        try {
+            signInRequest = await createSignInRequest(normalizedEmail);
+        } catch (dbError) {
+            console.error('[auth-start] Could not create sign-in request:', dbError.message);
+            return { statusCode: 500, body: JSON.stringify({ error: 'Could not create a sign-in link. Please try again.' }) };
+        }
+        const { token, channelId, pollKey, code, expiresAt } = signInRequest;
 
         const storeName = normalizeStoreName(await fetchStoreName(storeId));
         const emailBrand = storeName || 'WhatTheFun';
@@ -102,22 +82,36 @@ exports.handler = async (event) => {
         console.log('[auth-start] Store personalization resolved:', { hasStoreId: !!storeId, hasStoreName: !!storeName });
 
         // The confirmation link now points to a new 'auth-confirm' function
-        const confirmationLink = `${siteUrl}/.netlify/functions/auth-confirm?token=${token}`;
+        // The link always points at the site this request came to, never at an
+        // address supplied by the browser.
+        const requestHost = String((event.headers || {})['x-forwarded-host'] || (event.headers || {}).host || '').split(',')[0].trim();
+        let siteOrigin = null;
+        try {
+            const claimed = siteUrl ? new URL(siteUrl) : null;
+            if (claimed && claimed.host === requestHost) siteOrigin = claimed.origin;
+            else if (requestHost) siteOrigin = `${/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestHost) ? 'http' : 'https'}://${requestHost}`;
+        } catch { siteOrigin = null; }
+        if (!siteOrigin) return { statusCode: 400, body: JSON.stringify({ error: 'Invalid site address.' }) };
+        const confirmationLink = `${siteOrigin}/.netlify/functions/auth-confirm?token=${token}`;
         console.log('[auth-start] Generated confirmation link (host only):', new URL(confirmationLink).host);
 
         const msg = {
-            to: email,
+            to: normalizedEmail,
             from: {
                 name: storeName ? `${storeName} on WhatTheFun` : AUTH_FROM.name,
                 email: AUTH_FROM.email
             },
-            subject: `${emailBrand}: Confirm Your Sign-In`,
-            text: `Confirm your sign-in to ${emailBrand} on WhatTheFun by opening this link: ${confirmationLink}\n\nThis link expires in 15 minutes. If you did not request it, you can ignore this email.`,
-            html: `<p>Hello!</p><p>Please confirm your sign-in to <strong>${escapedEmailBrand}</strong> on WhatTheFun. This link will expire in 15 minutes.</p><p><a href="${confirmationLink}">Confirm Sign-In</a></p>`,
+            subject: `${code} is your ${emailBrand} sign-in code`,
+            text: `Your sign-in code for ${emailBrand} on WhatTheFun is ${code}\n\nEnter it in the sign-in window, or open this link to sign in instead: ${confirmationLink}\n\nThe code and link expire in 15 minutes. If you did not request them, you can ignore this email.`,
+            html: `<p>Hello!</p><p>Your sign-in code for <strong>${escapedEmailBrand}</strong> on WhatTheFun is:</p>`
+                + `<p style="font-size:28px;font-weight:700;letter-spacing:6px;font-family:monospace;margin:12px 0;">${code}</p>`
+                + `<p>Enter it in the sign-in window, or sign in with the link instead:</p>`
+                + `<p><a href="${confirmationLink}" style="display:inline-block;background:#667eea;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;">Sign In</a></p>`
+                + `<p style="color:#666;font-size:13px;">The code and link expire in 15 minutes. If you did not request them, you can ignore this email.</p>`,
             categories: ['authentication', 'magic-link'],
         };
 
-        console.log('[auth-start] Sending email via SendGrid to:', email.substring(0, 3) + '***');
+        console.log('[auth-start] Sending sign-in email via SendGrid');
 
         try {
             console.log('[auth-start] About to call sgMail.send with msg:', {
@@ -170,6 +164,8 @@ exports.handler = async (event) => {
             body: JSON.stringify({
                 message: 'Confirmation email accepted by the email provider.',
                 channelId: channelId,
+                pollKey: pollKey,
+                expiresAt: expiresAt.toISOString(),
                 sender: AUTH_FROM.email
             }),
         };

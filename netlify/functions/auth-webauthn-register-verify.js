@@ -2,6 +2,7 @@
 // Verifies WebAuthn registration and stores the credential
 
 const fetch = require('node-fetch');
+const { verifyRegistration } = require('./utils/webauthn');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
@@ -94,6 +95,14 @@ exports.handler = async (event) => {
         // Verify the type is 'webauthn.create'
         if (clientData.type !== 'webauthn.create') {
             return { statusCode: 400, body: JSON.stringify({ error: 'Invalid credential type' }) };
+        }
+
+        // Check the new passkey belongs to this site and carries a usable public key.
+        try {
+            verifyRegistration({ attestationObject: credentialResponse.attestationObject, rpId: expectedRpId });
+        } catch (verifyError) {
+            console.error('[webauthn-register-verify] Attestation check failed:', verifyError.message);
+            return { statusCode: 400, body: JSON.stringify({ error: 'This passkey could not be set up. Please try again.' }) };
         }
 
         // Decode attestation object to extract public key

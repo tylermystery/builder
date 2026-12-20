@@ -21181,3 +21181,32 @@ details.ucp-tasks-group[open] > summary::after {
 .confirm-dialog .btn-confirm.btn-primary { background-color: #007bff; }
 .confirm-dialog .btn-confirm.btn-primary:hover { background-color: #0056b3; }
 .confirm-dialog .btn-confirm:disabled { opacity: 0.6; cursor: default; }
+
+/* Sign-in: account picker, switcher and email code entry */
+.account-picker { margin: 4px 0 16px; }
+.account-picker-title { margin: 0 0 8px; font-size: 0.95em; color: #333; }
+.account-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.account-row { display: flex; align-items: center; gap: 6px; }
+.account-choice {
+    flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left;
+    background: #fff; border: 1px solid #dfe1ea; border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; color: #222;
+}
+.account-choice:hover, .account-choice:focus-visible { border-color: #667eea; background: #f6f6ff; outline: none; }
+.account-avatar {
+    flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+    background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; font-weight: 700;
+}
+.account-text { min-width: 0; display: flex; flex-direction: column; }
+.account-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-email { font-size: 0.82em; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-state { margin-left: auto; flex: none; font-size: 0.75em; color: #2e7d32; background: #e8f5e9; border-radius: 999px; padding: 2px 8px; }
+.account-state.is-signed-out { color: #8a5a00; background: #fff4dc; }
+.account-remove { flex: none; background: none; border: none; color: #888; font-size: 1.2em; line-height: 1; padding: 6px 8px; cursor: pointer; border-radius: 6px; }
+.account-remove:hover, .account-remove:focus-visible { color: #dc3545; background: #fbeaea; }
+.auth-link-btn { background: none; border: none; color: #007bff; cursor: pointer; padding: 4px 0; font: inherit; font-size: 0.9em; text-decoration: underline; }
+.signin-code-form { display: flex; flex-direction: column; gap: 8px; }
+.signin-code-intro { margin: 0; font-size: 0.92em; color: #333; line-height: 1.45; }
+.signin-code-form label { font-weight: 600; font-size: 0.9em; }
+#signin-code { font-size: 1.6em; letter-spacing: 0.35em; text-align: center; font-family: ui-monospace, Menlo, monospace; padding: 10px; border: 1px solid #ccd; border-radius: 8px; }
+.signin-code-actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#signin-form[hidden], .signin-code-form[hidden], .account-picker[hidden], .auth-link-btn[hidden] { display: none !important; }
