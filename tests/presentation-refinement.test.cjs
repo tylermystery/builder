@@ -259,10 +259,11 @@ test('item chat shows linked community comments once and All restores hidden com
         state: { session: { id: 'plan-a' }, eventDetails: { combined: new Map() } },
         document: {
             getElementById: id => ({ 'ucp-content': container, 'ucp-view-select': select })[id],
-            createElement: () => ({ ...element(), dataset: {}, setAttribute() {} })
+            createElement: () => ({ ...element(), dataset: {}, setAttribute() {}, addEventListener() {}, querySelector: () => null, get childElementCount() { return this.children.length; } })
         },
         getRecordById: () => record,
         communityCommentsForRecord: () => comments,
+        isOwnCommunityComment: () => false,
         findSharedComment: (_recordId, id) => comments.find(comment => comment.linkedMessageId === id),
         getOpenConversationCounts: () => ({ byItem: new Map() }),
         getTaskInProject: () => null,

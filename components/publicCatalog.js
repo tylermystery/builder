@@ -911,6 +911,42 @@ function buildCommentEl(section, record, row, comment, me, opts = {}, isReply = 
     }
 
     if (me.id && comment.userId === me.id) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'public-comment-action';
+        edit.innerHTML = '✏️ Edit';
+        edit.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const bodyEl = head.querySelector('.public-comment-body');
+            if (!bodyEl || bodyEl.querySelector('textarea')) return;
+            bodyEl.innerHTML = '';
+            const ta = document.createElement('textarea');
+            ta.className = 'public-comment-input';
+            ta.rows = 2;
+            ta.value = comment.body || '';
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.className = 'public-comment-send';
+            save.textContent = 'Save';
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.className = 'public-comment-action';
+            cancel.textContent = 'Cancel';
+            [ta, save, cancel].forEach(n => n.addEventListener('click', ev => ev.stopPropagation()));
+            cancel.addEventListener('click', () => rerenderOpen(section, record, opts));
+            save.addEventListener('click', async () => {
+                save.disabled = true;
+                const ok = await saveCommunityCommentEdit(comment, ta.value);
+                if (!ok) { save.disabled = false; try { showToast('Could not save that edit.', 2500, 'error'); } catch (_) {} return; }
+                rerenderOpen(section, record, opts);
+            });
+            bodyEl.appendChild(ta);
+            bodyEl.appendChild(save);
+            bodyEl.appendChild(cancel);
+            ta.focus();
+        });
+        actions.appendChild(edit);
+
         const del = document.createElement('button');
         del.type = 'button';
         del.className = 'public-comment-action public-comment-action-delete';
@@ -1151,6 +1187,50 @@ export async function unsharePlanMessage(recordId, messageId) {
     return ok;
 }
 
+/** True when the signed-in user wrote this community comment. */
+export function isOwnCommunityComment(comment) {
+    const me = currentUser();
+    return !!(me.isAuthenticated && me.id && comment && comment.userId === me.id);
+}
+
+/** Reply to a community comment on an item (shared plan chats included). */
+export async function replyToCommunityComment(recordId, commentId, text) {
+    const row = getCommunityRowForRecord(getRecordById(recordId));
+    const body = String(text || '').trim();
+    if (!row || row.id == null || commentId == null || !body) return null;
+    if (!state.session?.user?.isAuthenticated) {
+        holdGuestComment(row.id, body, { parentCommentId: commentId });
+        return { held: true };
+    }
+    const created = await api.addPublicComment(row.id, body, currentUser().name, null, { parentCommentId: commentId });
+    if (!created) return null;
+    row.comments = row.comments || [];
+    row.comments.push({ ...created, parentCommentId: created.parentCommentId ?? commentId });
+    return created;
+}
+
+/**
+ * The author edits their community comment. When it mirrors a shared plan chat,
+ * the plan message gets the same text so the two copies stay in step.
+ */
+export async function editCommunityComment(recordId, commentId, text) {
+    const row = getCommunityRowForRecord(getRecordById(recordId));
+    return saveCommunityCommentEdit((row?.comments || []).find(c => c.id === commentId), text);
+}
+
+async function saveCommunityCommentEdit(comment, text) {
+    const body = String(text || '').trim();
+    if (!comment || !body || !isOwnCommunityComment(comment)) return false;
+    if (body === comment.body) return true;
+    const updated = await api.updatePublicComment(comment.id, body);
+    if (!updated) return false;
+    comment.body = body;
+    if (comment.linkedMessageId) {
+        try { await api.updateChatMessage(comment.linkedMessageId, body, currentUser().id); } catch (_) { /* community copy is saved */ }
+    }
+    return true;
+}
+
 /** A display name for a community user id. */
 export function collabUserName(userId) {
     return userLabel(userId);
@@ -1172,7 +1252,7 @@ export function communityCommentsForRecord(record) {
     return [...(row?.comments || [])]
         .filter(c => c && c.body)
         .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
-        .map(c => ({ author: c.authorName || userLabel(c.userId), text: c.body, at: c.createdAt, scope: 'community', id: c.id, parentId: c.parentCommentId ?? null, linkedMessageId: c.linkedMessageId || null, reactions: c.reactions || {} }));
+        .map(c => ({ author: c.authorName || userLabel(c.userId), text: c.body, at: c.createdAt, scope: 'community', id: c.id, parentId: c.parentCommentId ?? null, linkedMessageId: c.linkedMessageId || null, reactions: c.reactions || {}, userId: c.userId ?? null }));
 }
 
 /**

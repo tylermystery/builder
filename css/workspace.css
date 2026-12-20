@@ -380,6 +380,9 @@ body.presentation-active #header-search-wrapper #filter-toggle-btn { display: no
 .ucp-msg-scope { margin-right: 3px; }
 .ucp-msg-scope-mark { float: right; font-size: 0.8em; opacity: 0.7; }
 .ucp-community-reply { margin: 6px 0 0 14px; padding-left: 8px; border-left: 2px solid #e6f4fb; }
+.ucp-community-composer { align-items: center; }
+.ucp-community-composer .ucp-edit-input { flex: 1; width: auto; min-width: 0; }
+.ucp-community-actions { margin-top: 2px; }
 /* One-click reactions opened from a message superscript */
 .collab-inline-react {
     display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px;
