@@ -121,34 +121,25 @@ function apiHarness(fetchWithTimeout) {
 }
 const response = data => ({ ok: true, status: 200, json: async () => data });
 
-test('task status saves archive separately and reloads it without altering the base status', async () => {
+test('archiving saves the Status on the shared task record and reloads it from there', async () => {
     const taskId = 'recTask1111111111';
     const planId = 'recPlan1111111111';
-    let archived = false;
     let fields = { Status: 'blocked', ProjectId: [planId], Name: 'Keep me' };
     const { run, context } = apiHarness(async (url, options = {}) => {
-        if (url.startsWith('/api/task-archives?')) return response({ archived: archived ? [taskId] : [] });
-        if (url === '/api/task-archives') {
-            const payload = JSON.parse(options.body);
-            assert.equal(payload.taskId, taskId);
-            assert.equal(payload.planId, planId);
-            archived = payload.archived;
-            return response({ archived });
-        }
+        if (url.startsWith('/api/task-archives?')) return response({ archived: [], itemLinks: {} });
+        if (url === '/api/task-archives') throw new Error('Archive state is no longer stored per deploy');
         if (options.method === 'PATCH') {
-            const patch = JSON.parse(options.body).fields;
-            assert.notEqual(patch.Status, 'archived');
-            fields = { ...fields, ...patch };
+            fields = { ...fields, ...JSON.parse(options.body).fields };
             return response({ id: taskId, fields: { ...fields } });
         }
         return response({ records: [{ id: taskId, fields: { ...fields } }] });
     });
     Object.assign(context, { taskId, planId, publicCatalogAuthHeaders: () => ({}) });
     assert.equal((await run("updateTask(taskId, { Status: 'archived' })")).fields.Status, 'archived');
-    assert.equal(fields.Status, 'blocked');
+    assert.equal(fields.Status, 'archived');
     assert.equal((await run('fetchTasks(planId, { throwOnError: true })'))[0].fields.Status, 'archived');
     assert.equal((await run("updateTask(taskId, { Status: 'pending' })")).fields.Status, 'pending');
-    assert.equal(archived, false);
+    assert.equal(fields.Status, 'pending');
 });
 
 test('task loading follows every server-filtered result page', async () => {

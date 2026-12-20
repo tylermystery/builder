@@ -99,3 +99,38 @@ export async function matchMovedCollaborators(refs, source, destination, destina
     }
     return { keep: [...keep], missing };
 }
+
+// ---- Where assignments live ----
+// Plan members assigned to a task are stored on the task itself, in its Airtable
+// `Assignee` field (linked Users), so every deploy sees the same assignees.
+// Assignments to someone with a pending invitation stay in this database next to
+// the invitation itself, and move onto the task once that person has joined.
+const recordPattern = /^rec[A-Za-z0-9]{10,20}$/;
+
+export function taskAssigneeIds(task) {
+    const value = task?.fields?.Assignee;
+    return Array.isArray(value) ? value.filter(id => typeof id === 'string' && recordPattern.test(id)) : [];
+}
+
+/** All of a task's assignment refs: its Airtable assignees plus pending-invite refs. */
+export function combineAssignmentRefs(task, storedRefs = [], roster = []) {
+    const users = taskAssigneeIds(task).map(id => roster.find(option => option.alias === userKey(id) || option.key === userKey(id))?.key || userKey(id));
+    const pending = storedRefs.filter(ref => typeof ref === 'string' && ref.startsWith('invite:') && !users.includes(ref));
+    return [...new Set([...users, ...pending])];
+}
+
+/** Split refs into Airtable assignees (plan members) and pending-invite refs kept here. */
+export function splitAssignmentRefs(refs, roster = []) {
+    const userIds = [];
+    const pending = [];
+    for (const ref of refs) {
+        const person = roster.find(option => option.key === ref || option.alias === ref);
+        const userId = person?.status === 'joined' && person.userId ? person.userId
+            : ref.startsWith('user:') ? ref.slice(5) : null;
+        if (userId && recordPattern.test(userId)) { if (!userIds.includes(userId)) userIds.push(userId); }
+        else if (ref.startsWith('invite:')) pending.push(ref);
+    }
+    return { userIds, pending };
+}
+
+export const sameIds = (first, second) => first.length === second.length && first.every(id => second.includes(id));

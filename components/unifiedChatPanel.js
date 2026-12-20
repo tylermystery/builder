@@ -8,7 +8,6 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
-import { readLegacyAssignees } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
@@ -86,6 +85,100 @@ function messageMatchesScope(message) {
 // The scored collab set, everywhere (so every reaction feeds the sentiment summary).
 const QUICK_REACTIONS = COLLAB_REACTIONS;
 
+// ===== URL + BROWSER HISTORY =====
+// While the panel is open the address bar carries ?chat=<view> (open | all | tasks | history),
+// so the URL can be shared and Back/Forward reopen or close the panel. Opening and
+// closing add a history step; switching views only rewrites the current one.
+const CHAT_URL_PARAM = 'chat';
+const CHAT_URL_VIEWS = ['open', 'all', 'tasks', 'history'];
+
+function writeChatUrl(mode = 'push') {
+    if (mode !== 'push' && mode !== 'replace') return;
+    const url = new URL(window.location.href);
+    if (panelOpen) url.searchParams.set(CHAT_URL_PARAM, currentViewChip());
+    else url.searchParams.delete(CHAT_URL_PARAM);
+    if (url.href === window.location.href) return;
+    if (mode === 'push') window.history.pushState({}, '', url.toString());
+    else window.history.replaceState(window.history.state, '', url.toString());
+}
+
+function applyChatUrlView(view) {
+    if (view === 'tasks' || view === 'history') currentFilter = view;
+    else { currentFilter = 'all'; chatView = view === 'all' ? 'all' : 'open'; }
+    if (view === 'all') sourceFilter = 'all';
+}
+
+/** A link to this plan with the conversation panel open on the given view. */
+export function getUCPShareUrl(view = currentViewChip()) {
+    const url = new URL(window.location.href);
+    // Leave out what belongs to this visit: an open item, checkout flows, the side menus.
+    ['openItem', 'action', 'qty', 'opts', 'wtfPlans', 'wtfFilter', 'forumPanel', 'forumFilter', 'openChat', 'stream'].forEach(key => url.searchParams.delete(key));
+    if (url.pathname.startsWith('/item/')) url.pathname = '/';
+    if (state.session?.id && !url.searchParams.get('session')) url.searchParams.set('session', state.session.id);
+    url.searchParams.set(CHAT_URL_PARAM, CHAT_URL_VIEWS.includes(view) ? view : 'open');
+    url.hash = '';
+    return url.toString();
+}
+
+async function copyTasksLink(button) {
+    const link = getUCPShareUrl('tasks');
+    let copied = false;
+    try {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+    } catch {
+        // Older browsers / insecure contexts: fall back to a temporary text field.
+        const field = document.createElement('textarea');
+        field.value = link;
+        field.setAttribute('readonly', '');
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.appendChild(field);
+        field.select();
+        try { copied = document.execCommand('copy'); } catch { copied = false; }
+        field.remove();
+    }
+    if (copied) {
+        showToast('Link copied — it opens this plan\'s tasks', 2500);
+        if (button) {
+            const label = button.querySelector('.ucp-copy-link-label');
+            if (label) {
+                label.textContent = 'Copied';
+                clearTimeout(button._resetTimer);
+                button._resetTimer = setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
+            }
+        }
+    } else {
+        showToast('Could not copy the link. Copy it from the address bar instead.', 3500, 'error');
+    }
+}
+
+/**
+ * Match the panel to the URL. Called on page load and on Back/Forward.
+ * @param {URLSearchParams} params
+ * @param {Function} [prepare] wires the panel's send/user dependencies before opening
+ * @param {{allowClose?: boolean}} [options] close the panel when the URL has no view (Back/Forward)
+ */
+export async function syncUCPWithUrl(params, prepare, { allowClose = true } = {}) {
+    const view = params.get(CHAT_URL_PARAM);
+    if (!CHAT_URL_VIEWS.includes(view)) {
+        if (panelOpen && allowClose) hideUnifiedChatPanel({ history: 'none' });
+        return;
+    }
+    if (panelOpen && currentViewChip() === view) return;
+    if (typeof prepare === 'function') prepare();
+    initializeUnifiedChatPanel();
+    applyChatUrlView(view);
+    if (view === 'tasks') loadTaskData(true);
+    if (panelOpen) {
+        shouldScrollToBottom = true;
+        renderContent();
+        return;
+    }
+    await showUnifiedChatPanel({ history: 'none' });
+    renderContent();
+}
+
 // Only transient view preferences travel across a full session navigation.
 export function getUCPWorkspacePreferences() {
     return {
@@ -101,7 +194,7 @@ export function getUCPWorkspacePreferences() {
 
 export async function restoreUCPWorkspacePreferences(preferences) {
     initializeUnifiedChatPanel();
-    if (!preferences) return showUnifiedChatPanel();
+    if (!preferences) return showUnifiedChatPanel({ history: 'replace' });
     currentFilter = ['all', 'tasks', 'history'].includes(preferences.filter) ? preferences.filter : 'all';
     hideCompleted = !!preferences.hideCompleted;
     chatView = preferences.chatView === 'all' ? 'all' : 'open';
@@ -113,7 +206,7 @@ export async function restoreUCPWorkspacePreferences(preferences) {
         button.classList.toggle('active', button.dataset.filter === currentFilter);
     });
     setUCPItemScope(preferences.sessionId === state.session?.id ? preferences.selectedItemId : null);
-    await showUnifiedChatPanel();
+    await showUnifiedChatPanel({ history: 'replace' });
     const content = document.getElementById('ucp-content');
     if (content && preferences.sessionId === state.session?.id) {
         content.scrollTop = Math.max(0, Number(preferences.scrollTop) || 0);
@@ -156,6 +249,7 @@ export function initializeUnifiedChatPanel() {
     setupChatMenuActions();
     setupTaskCreationListener();
     setupHideCompletedToggle();
+    document.getElementById('ucp-copy-link-btn')?.addEventListener('click', event => copyTasksLink(event.currentTarget));
     setupFullscreenToggle();
     setupFocusBar();
     window.addEventListener('plan-history-changed', () => {
@@ -206,10 +300,12 @@ export async function openUCPWorkspaceTab(filter) {
     renderContent();
 }
 
-export async function showUnifiedChatPanel() {
+export async function showUnifiedChatPanel(options = {}) {
+    const historyMode = typeof options?.history === 'string' ? options.history : 'push';
     initializeUnifiedChatPanel();
     if (panelOpen) {
         document.dispatchEvent(new CustomEvent('workspace-panel-opening', { detail: { surface: 'right', panel: 'chat' } }));
+        writeChatUrl(historyMode === 'none' ? 'none' : 'replace');
         return;
     }
     validateItemScope();
@@ -223,6 +319,7 @@ export async function showUnifiedChatPanel() {
     // Also maintain legacy class for any CSS that still references it
     document.body.classList.add('ucp-panel-active');
     panelOpen = true;
+    writeChatUrl(historyMode);
     shouldScrollToBottom = true;
     // Remember where this device last read up to, then mark everything read.
     const lastRead = getChatLastRead(state.session?.id);
@@ -238,7 +335,8 @@ export async function showUnifiedChatPanel() {
     updateOnlineCount();
 }
 
-export function hideUnifiedChatPanel() {
+export function hideUnifiedChatPanel(options = {}) {
+    const historyMode = typeof options?.history === 'string' ? options.history : 'push';
     // Exit fullscreen if active
     if (isFullscreen) {
         const panel = document.getElementById('unified-chat-panel');
@@ -252,6 +350,7 @@ export function hideUnifiedChatPanel() {
     document.body.classList.remove('ucp-panel-active');
     panelOpen = false;
     setChatPanelOpen(false);
+    writeChatUrl(historyMode);
 }
 
 export async function toggleUnifiedChatPanel() {
@@ -298,6 +397,7 @@ function setupFilters() {
             btn.classList.add('active');
             shouldScrollToBottom = true;
             renderContent();
+            if (panelOpen) writeChatUrl('replace');
         });
     });
 }
@@ -1809,7 +1909,7 @@ function createTaskTabCard(task, statusDef) {
     const name = fields.Name || 'Untitled Task';
     const status = fields.Status || 'pending';
     const dueDate = fields.DueDate;
-    const assignees = [...readLegacyAssignees(fields.Assignee), ...getTaskCollaboratorLabels(state.session.id, task.id)];
+    const assignees = getTaskCollaboratorLabels(state.session.id, task.id);
     const isCompleted = status === 'completed';
 
     const card = document.createElement('div');
@@ -2356,7 +2456,9 @@ export async function openUCPForItem(recordId) {
     document.dispatchEvent(new CustomEvent('workspace-panel-opening', { detail: { surface: 'right', panel: 'chat' } }));
     document.body.classList.add('ucp-panel-open');
     document.body.classList.add('ucp-panel-active');
+    const wasOpen = panelOpen;
     panelOpen = true;
+    writeChatUrl(wasOpen ? 'replace' : 'push');
 
     // Remember the item so the Global tab, if opened, shows its community thread.
     ucpFocusRecordId = recordId;
@@ -2962,6 +3064,7 @@ function setPanelView(value) {
     if (value === 'tasks') loadTaskData(true);
     shouldScrollToBottom = true;
     renderContent();
+    if (panelOpen) writeChatUrl('replace');
 }
 
 // Keep the dropdown's selection and open counts current.

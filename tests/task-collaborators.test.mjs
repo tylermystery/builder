@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchMovedCollaborators, resolveAssignmentRefs, saveTaskAssignments } from '../netlify/functions/utils/task-collaborators.mjs';
+import { matchMovedCollaborators, resolveAssignmentRefs, saveTaskAssignments, combineAssignmentRefs, splitAssignmentRefs } from '../netlify/functions/utils/task-collaborators.mjs';
 import { readLegacyAssignees } from '../components/taskCollaboratorPicker.js';
 
 test('assignees use stable plan roster IDs and preserve previously saved unavailable assignments', () => {
@@ -43,4 +43,14 @@ test('private assignment storage writes stable IDs, and clearing removes only th
     assert.deepEqual(writes[0][1], ['task', 'plan', ['invite:pending']]);
     assert.match(writes[1][0], /DELETE.*task_id = \$1 AND plan_id = \$2/);
     assert.deepEqual(writes[1][1], ['task', 'plan']);
+});
+
+test('plan members are stored on the shared task record while pending invitations stay with the invitations', () => {
+    const roster = [
+        { key: 'invite:joined', alias: 'user:recAccount1111111', userId: 'recAccount1111111', status: 'joined' },
+        { key: 'invite:pending', status: 'invited' }
+    ];
+    const task = { fields: { Assignee: ['recAccount1111111', 'not-a-record'] } };
+    assert.deepEqual(combineAssignmentRefs(task, ['user:recOldLegacy11111', 'invite:pending'], roster), ['invite:joined', 'invite:pending']);
+    assert.deepEqual(splitAssignmentRefs(['invite:joined', 'invite:pending'], roster), { userIds: ['recAccount1111111'], pending: ['invite:pending'] });
 });

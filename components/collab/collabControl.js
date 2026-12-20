@@ -386,6 +386,13 @@ registerCollabKind('item', {
             list.push({ label: '📦 Archive', run: run('archiveItem') });
             list.push({ label: '✕ Remove from plan', run: run('deleteItem') }); // asks to confirm
         }
+        // Move the item, with all of its chats and tasks, to another plan (any view).
+        if (planWritable(id)) {
+            list.push({ label: '↪ Move to another plan', run: async () => {
+                const { showMoveItemDialog } = await import('../moveItemDialog.js');
+                await showMoveItemDialog(id);
+            } });
+        }
         // Collab stage, for store admins.
         if (record && isPublicIdeaRecord(record)) list.push(...collabIdeaStageActions(record));
         return list;

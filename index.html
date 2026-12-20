@@ -3829,6 +3829,24 @@ body.ucp-panel-open .unified-chat-panel {
 .ucp-tab-count[hidden] { display: none; }
 .ucp-filter-btn.active .ucp-tab-count { background: #fff; color: #667eea; }
 .ucp-hide-completed-toggle[hidden] { display: none; }
+.ucp-copy-link-btn {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    padding: 4px 10px;
+    border: 1px solid rgba(102, 126, 234, 0.35);
+    border-radius: 999px;
+    background: #fff;
+    color: #4c5fd5;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+}
+.ucp-copy-link-btn:hover { background: rgba(102, 126, 234, 0.08); }
+.ucp-copy-link-btn:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
 .ucp-view-chips {
     display: flex;
     align-items: center;
@@ -7240,6 +7258,10 @@ body.plan-view-readonly #radial-menu-container {
                 <input type="checkbox" id="ucp-hide-completed-cb">
                 <span class="ucp-hide-completed-label">Hide done</span>
             </label>
+            <button type="button" id="ucp-copy-link-btn" class="ucp-copy-link-btn" title="Copy a link that opens this plan's tasks" aria-label="Copy link to this plan's tasks">
+                <span aria-hidden="true">🔗</span>
+                <span class="ucp-copy-link-label">Copy link</span>
+            </button>
         </div>
         <!-- v3.8 Phase 3: Focus item bar (shown during active stream) -->
         <div id="ucp-focus-bar" class="ucp-focus-bar" style="display: none;">

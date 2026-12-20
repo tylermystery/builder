@@ -1,4 +1,4 @@
-import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
+import { loadTaskCollaborators, taskAssignmentRefs } from '../utils/taskCollaborators.js';
 
 export const readLegacyAssignees = value => (Array.isArray(value) ? value : String(value || '').split(','))
     .map(name => String(name || '').trim()).filter(Boolean);
@@ -6,14 +6,13 @@ export const readLegacyAssignees = value => (Array.isArray(value) ? value : Stri
 const labelFor = person => person.status === 'invited' ? `${person.label} · Invited`
     : person.status === 'expired' ? `${person.label} · Invite expired` : person.label;
 
-export function mountTaskCollaboratorPicker(form, { planId, taskId, legacy, readOnly }) {
+export function mountTaskCollaboratorPicker(form, { planId, taskId, readOnly }) {
     const container = form.querySelector('#task-collaborator-chips');
     const input = form.querySelector('#task-collaborator-input');
     const hint = form.querySelector('#task-collaborator-hint');
     let options = [];
     let refs = [];
     let savedRefs = [];
-    let legacyNames = legacy;
     let disposed = false;
 
     function render() {
@@ -21,8 +20,7 @@ export function mountTaskCollaboratorPicker(form, { planId, taskId, legacy, read
             const person = options.find(option => option.key === ref || option.alias === ref);
             return { label: person ? labelFor(person) : 'Unavailable collaborator', remove: () => { refs = refs.filter(id => id !== ref); } };
         });
-        const labels = legacyNames.map((name, index) => ({ label: name, remove: () => { legacyNames = legacyNames.filter((name, position) => index !== position); } }));
-        container.replaceChildren(...[...selected, ...labels].map(({ label, remove }) => {
+        container.replaceChildren(...selected.map(({ label, remove }) => {
             const chip = document.createElement('span');
             chip.className = 'task-collaborator-chip';
             chip.textContent = label;
@@ -57,7 +55,7 @@ export function mountTaskCollaboratorPicker(form, { planId, taskId, legacy, read
             options = data.options;
             const dirty = JSON.stringify(refs) !== JSON.stringify(savedRefs);
             if (!dirty) {
-                savedRefs = data.assignments[taskId] || [];
+                savedRefs = taskId ? taskAssignmentRefs(planId, taskId) : [];
                 refs = [...savedRefs];
             }
             hint.textContent = options.some(option => option.status !== 'expired')
@@ -87,7 +85,6 @@ export function mountTaskCollaboratorPicker(form, { planId, taskId, legacy, read
             document.removeEventListener('userLoggedOut', scrub);
             document.removeEventListener('userLoggedIn', scrub);
         },
-        legacyValue: () => legacyNames.length === legacy.length ? undefined : legacyNames.join(', ') || null,
         rosterChanges: () => JSON.stringify(refs) !== JSON.stringify(savedRefs) ? refs : undefined
     };
 }

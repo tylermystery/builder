@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { createHmac } from 'node:crypto';
 import { ConversationConflict, getConversationChanges } from './utils/task-move-conversation.mjs';
-import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators } from './utils/task-collaborators.mjs';
+import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators, splitAssignmentRefs, taskAssigneeIds, sameIds } from './utils/task-collaborators.mjs';
 import { airtable, listRecords, readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import roster from './utils/plan-email-invites.mjs';
 
@@ -30,7 +30,7 @@ export function canEditPlan(plan, userId, storeId, permissions) {
     return Boolean(plan.fields?.Collaborators?.includes(userId) || (storeId && plan.fields?.Stores?.includes(storeId)));
 }
 
-async function getPlanMessages(planId) {
+export async function getPlanMessages(planId) {
     let records;
     try {
         records = await listRecords('Messages', `FIND('${planId}', {SessionID_Rollup})`, messageFields);
@@ -79,9 +79,11 @@ function patchMessages(batch, direction) {
     });
 }
 
-async function moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes) {
+async function moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes, assignee) {
     const taskPath = `Tasks/${task.id}`;
     const taskFields = { ProjectId: [destinationPlanId], LinkedItem: [] };
+    // Assignees are stored on the task, so they move in the same write.
+    if (assignee) taskFields.Assignee = assignee;
     if (!changes.length) return patchRecord(taskPath, taskFields);
 
     const attempted = [];
@@ -115,7 +117,7 @@ async function moveTaskAndConversation(task, sourcePlanId, destinationPlanId, ch
     }
 }
 
-async function sendMoveInvite(actor, plan, { email, role }) {
+export async function sendMoveInvite(actor, plan, { email, role }) {
     const [{ getStore }, { default: inviteModule }, { journalSentInvite }] = await Promise.all([
         import('@netlify/blobs'), import('./utils/send-invite-core.js'), import('./plan-write.mjs')]);
     const store = getStore({ name: 'invite-tokens', consistency: 'strong' });
@@ -171,7 +173,8 @@ async function handleTaskMove(request, { readAssignments = readTaskAssignments, 
         if (taskPlans?.length !== 1 || taskPlans[0] !== sourcePlanId) {
             return json(409, { error: 'This task no longer belongs only to the original plan. Reopen the task and try again.' });
         }
-        const refs = await readAssignments(taskId, sourcePlanId);
+        // Plan members are on the task's Assignee field; pending invites are stored separately.
+        const refs = [...new Set([...taskAssigneeIds(task).map(id => `user:${id}`), ...await readAssignments(taskId, sourcePlanId)])];
         const actor = roster.getActor(request);
         let transfer = { keep: [], missing: [] };
         let sourceRoster;
@@ -209,10 +212,13 @@ async function handleTaskMove(request, { readAssignments = readTaskAssignments, 
             }
         }
         const move = async () => {
-            await saveAssignments(taskId, destinationPlanId, transfer.keep);
+            const destinationRoster = refs.length ? await loadCollaborators(destination, actor, airtable) : [];
+            const { userIds, pending } = splitAssignmentRefs(transfer.keep, destinationRoster);
+            const assignee = sameIds(userIds, taskAssigneeIds(task)) ? null : userIds;
+            await saveAssignments(taskId, destinationPlanId, pending);
             let result;
             try {
-                result = await moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes);
+                result = await moveTaskAndConversation(task, sourcePlanId, destinationPlanId, changes, assignee);
             } catch (error) {
                 if (refs.length) await saveAssignments(taskId, destinationPlanId, []).catch(() => {});
                 throw error;
