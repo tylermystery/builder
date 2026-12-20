@@ -30,7 +30,7 @@ export function canEditPlan(plan, userId, storeId, permissions) {
     return Boolean(plan.fields?.Collaborators?.includes(userId) || (storeId && plan.fields?.Stores?.includes(storeId)));
 }
 
-async function getPlanMessages(planId) {
+export async function getPlanMessages(planId) {
     let records;
     try {
         records = await listRecords('Messages', `FIND('${planId}', {SessionID_Rollup})`, messageFields);
@@ -115,7 +115,7 @@ async function moveTaskAndConversation(task, sourcePlanId, destinationPlanId, ch
     }
 }
 
-async function sendMoveInvite(actor, plan, { email, role }) {
+export async function sendMoveInvite(actor, plan, { email, role }) {
     const [{ getStore }, { default: inviteModule }, { journalSentInvite }] = await Promise.all([
         import('@netlify/blobs'), import('./utils/send-invite-core.js'), import('./plan-write.mjs')]);
     const store = getStore({ name: 'invite-tokens', consistency: 'strong' });

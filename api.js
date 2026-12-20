@@ -5900,6 +5900,39 @@ export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, as
     return task;
 }
 
+/** What moving an item to another plan would take with it, and who would be invited. */
+export function previewItemMove(itemId, sourcePlanId, destinationPlanId) {
+    return taskMoveRequest('/api/item-move', {
+        method: 'POST', body: JSON.stringify({ itemId, sourcePlanId, destinationPlanId, preview: true })
+    });
+}
+
+/**
+ * Move a plan item, with all of its chats and tasks, to another plan.
+ * Saves this device's pending plan edits first so they can't bring the item back.
+ */
+export async function moveItemToPlan(itemId, sourcePlanId, destinationPlanId, assignmentPreview, itemName) {
+    if (state.session.id === sourcePlanId && ['MODIFIED', 'SAVING'].includes(state.ui.saveState)) {
+        await saveSessionToAirtable();
+    }
+    const result = await taskMoveRequest('/api/item-move', {
+        method: 'POST', body: JSON.stringify({ itemId, sourcePlanId, destinationPlanId, assignmentPreview, itemName })
+    });
+    for (const taskId of result.movedTaskIds || []) {
+        const task = state.tasks.all.get(taskId);
+        if (task) rehomeProjectTask({ ...task, fields: { ...task.fields, ProjectId: [destinationPlanId] } }, sourcePlanId, destinationPlanId);
+    }
+    if (state.session.id === sourcePlanId) {
+        if (result.movedMessageIds?.length) {
+            window.dispatchEvent(new CustomEvent('task-conversation-moved', { detail: { movedMessageIds: result.movedMessageIds } }));
+            window.dispatchEvent(new CustomEvent('plan-chat-activity'));
+        }
+        await refreshSessionFromRemote({ force: true, reason: 'item-moved' });
+    }
+    scheduleAtmosphereRefresh('item-moved');
+    return result;
+}
+
 /**
  * Delete a task
  * @param {string} taskId - The task record ID to delete

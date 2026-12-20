@@ -83,7 +83,7 @@ export function initializePlanSync() {
         const reason = event.detail?.reason;
         syncPlanStateImmediate('planSync', 'sessionLoaded');
         updateReadOnlyUI();
-        if (reason !== 'readonly' && Date.now() - lastUpdateToast > 8000) {
+        if (!['readonly', 'item-moved'].includes(reason) && Date.now() - lastUpdateToast > 8000) {
             lastUpdateToast = Date.now();
             showToast(reason === 'merge'
                 ? 'Your changes were saved alongside recent changes from collaborators.'

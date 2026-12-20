@@ -120,3 +120,7 @@
     .presentation-bundle-open { transition: none; }
     .presentation-bundle-open:hover { transform: none; }
 }
+
+.move-item-summary { display: grid; gap: .35rem; }
+.move-item-summary:empty { display: none; }
+.move-item-summary p { margin: 0; padding: .5rem .65rem; border-radius: .5rem; background: #f4effc; }
