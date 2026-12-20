@@ -4205,11 +4205,16 @@ export function initializeChatEventListeners() {
     initializeRecentChatsListeners();
 }
 
-export function openChatWidget(andKeepOpen = false) {
-    // Now opens the Unified Chat Panel instead of the old chat widget
+// Wire the Unified Chat Panel's user and send dependencies (idempotent).
+export function prepareChatPanel() {
     setUCPGetCurrentUser(getCurrentUser);
     setUCPSendMessage(sendMessage);
     initializeUnifiedChatPanel();
+}
+
+export function openChatWidget(andKeepOpen = false) {
+    // Now opens the Unified Chat Panel instead of the old chat widget
+    prepareChatPanel();
     showUnifiedChatPanel();
 }
 

@@ -11,7 +11,7 @@ import { applyFiltersAndSort } from './filtering.js';
 import { log } from './utils/debug.js';
 import { getDayStatus, getAvailableSlotsForDay, AVAILABILITY_STATUS, getCombinedPlanStatus } from './availability.js';
 import { debounce, updateUrl, extractRecordIdFromPath, loadStripe, findStoreBySlugOrId, storeSlug, getShopUrlParam, decodeSelections } from './utils.js';
-import { initializeEventListeners, updateSaveShareButton, initializeChatEventListeners, openChatWidget, triggerSave } from './events.js';
+import { initializeEventListeners, updateSaveShareButton, initializeChatEventListeners, openChatWidget, prepareChatPanel, triggerSave } from './events.js';
 import { initializeSessionChat } from './chat.js';
 import { setupCalendarEventListeners } from './components/calendarView.js';
 import { setupAuthEventListeners, updateUserProfileIcon, initializeBiometricAuth, showBiometricSetupPromptIfNeeded, updateBiometricManagementUI, showUserModal } from './auth.js';
@@ -26,7 +26,7 @@ import { initCollabControl } from './components/collab/collabControl.js';
 import './components/collab/communityComments.js';
 import { initializeWtfPlansPanel, showWtfPlansPanel, hideWtfPlansPanel, syncWtfPlansPanelWithUrl, refreshWtfPlansData, isWtfPlansPanelOpen, trackRecentPlan, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { initializeWorkspace } from './utils/workspace.js';
-import { hideUnifiedChatPanel, exitFullscreen, getUCPWorkspacePreferences, restoreUCPWorkspacePreferences } from './components/unifiedChatPanel.js';
+import { hideUnifiedChatPanel, exitFullscreen, getUCPWorkspacePreferences, restoreUCPWorkspacePreferences, syncUCPWithUrl } from './components/unifiedChatPanel.js';
 import { initializeForumPanel, hideForumPanel, syncForumPanelWithUrl } from './components/forumPanel.js';
 import { loadPublicIdeasForStore, whenPublicIdeasLoaded } from './components/publicCatalog.js';
 import { loadWtfDirectory, storeStatus, isWtfPublisher } from './utils/wtfPlatform.js';
@@ -441,7 +441,7 @@ function waitForDeferredCss(maxWait = 500) {
     });
 }
 
-function syncUiWithUrl() {
+function syncUiWithUrl(event) {
     const params = new URLSearchParams(window.location.search);
     console.log('[SYNC-URL DEBUG] syncUiWithUrl called. URL params:', Object.fromEntries(params.entries()));
     console.log('[SYNC-URL DEBUG] state.records.all.length:', state.records.all.length, 'state.cart.lockedItems.size:', state.cart.lockedItems.size);
@@ -529,6 +529,10 @@ function syncUiWithUrl() {
 
     // Sync Forum Panel state with URL (for browser back/forward navigation)
     syncForumPanelWithUrl(params);
+
+    // Sync the conversation panel (?chat=open|all|tasks|history) for shared links and Back/Forward
+    // Only Back/Forward closes it; in-app navigations that rebuild the URL leave an open panel alone.
+    syncUCPWithUrl(params, prepareChatPanel, { allowClose: event?.type === 'popstate' }).catch(e => console.error('[SYNC-URL] Conversation panel sync failed:', e?.message));
 
     // --- Sync 'My Plan'/'My Likes' Button Active State ---
     const categoryFilters = document.getElementById('category-filters');
@@ -1492,7 +1496,8 @@ async function initialize() {
                 else hideUnifiedChatPanel();
             },
             closeForum: () => hideForumPanel({ skipPushState: true }),
-            closeChat: hideUnifiedChatPanel,
+            // The forum is replacing the chat here, so don't add a separate Back step for closing it.
+            closeChat: () => hideUnifiedChatPanel({ history: 'replace' }),
             exitChatFullscreen: exitFullscreen,
             closeDetail: () => {
                 updateUrl({ openItem: null });
