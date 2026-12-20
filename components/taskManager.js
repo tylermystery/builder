@@ -764,7 +764,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                                     <option value="${api.TASK_STATUS.IN_PROGRESS}" ${fields.Status === api.TASK_STATUS.IN_PROGRESS ? 'selected' : ''}>In Progress</option>
                                     <option value="${api.TASK_STATUS.BLOCKED}" ${fields.Status === api.TASK_STATUS.BLOCKED ? 'selected' : ''}>Blocked</option>
                                     <option value="${api.TASK_STATUS.COMPLETED}" ${fields.Status === api.TASK_STATUS.COMPLETED ? 'selected' : ''}>Completed</option>
-                                    ${isEditing ? `<option value="archived" ${fields.Status === 'archived' ? 'selected' : ''} ${!state.session.user?.isAuthenticated && fields.Status !== 'archived' ? 'disabled' : ''}>Archived</option>` : ''}
+                                    ${isEditing ? `<option value="archived" ${fields.Status === 'archived' ? 'selected' : ''} ${!state.session.user?.isAuthenticated && fields.Status !== 'archived' ? 'disabled' : ''}>Archive</option>` : ''}
                                 </select>
                             </div>
                         </div>

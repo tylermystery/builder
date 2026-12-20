@@ -44,7 +44,8 @@ export function createTaskArchivesHandler({ getPool = () => getDatabase().pool, 
             };
             await (pool.connect ? withPlanHistory(pool, plan, save) : save(pool));
             return json(200, { archived });
-        } catch {
+        } catch (error) {
+            console.error('task-archives failed:', error?.message || error);
             return json(503, { error: 'Task archives are temporarily unavailable.' });
         }
     };
