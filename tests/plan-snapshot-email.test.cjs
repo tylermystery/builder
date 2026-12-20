@@ -142,7 +142,7 @@ test('long task descriptions are not truncated; a complete attachment protects a
   assert.ok(attachment.includes('Follow up on removed item'));
 });
 
-function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite } = {}) {
+function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite, defaultChatEmail = '' } = {}) {
   // send-invite's logic lives in a shared helper; the function only supplies the Blobs store.
   const isInvite = filename === 'send-invite';
   const path = isInvite ? 'netlify/functions/utils/send-invite-core.js' : `netlify/functions/${filename}.js`;
@@ -153,7 +153,7 @@ function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite
     require: name => {
       if (name === 'node-fetch') return f.fetcher;
       if (name === '@sendgrid/mail') return { setApiKey() {}, send: sendMail || (async message => { sent.push(message); }) };
-      if (name === local('email-config')) return { buildFrom: () => ({ name: 'Store', email: 'store@example.test' }), fetchStoreName: async () => 'Store' };
+      if (name === local('email-config')) return { buildFrom: () => ({ name: 'Store', email: 'store@example.test' }), fetchStoreName: async () => 'Store', fetchStoreEmailSettings: async () => ({ name: 'Store', defaultChatEmail }), SENDER_EMAIL: 'admin@example.test' };
       if (name === local('plan-snapshot-email')) return { loadPlanSnapshot: input => loadPlanSnapshot(input, options(f)), buildSnapshotEmailParts, ...overrides };
       if (name === local('checkout-emails')) return { ...require('../netlify/functions/utils/checkout-emails'), loadCheckoutEmailDetails: async () => ({ sessionData: f.data, itemRecords: [f.record] }) };
       if (isInvite && name === './invite-tokens') return require('../netlify/functions/utils/invite-tokens');
@@ -211,6 +211,53 @@ test('update notifications include the snapshot while preserving preferences and
   assert.ok(sent[0].html.includes('Book equipment'));
   assert.ok(sent[0].text.includes('Confirm budget'));
   assert.ok(!sent[0].html.includes('<script>'));
+});
+
+test('the store default chat email is notified only when no collaborator would get a real-time email', async () => {
+  const body = { sessionId: 'recPlan', senderId: 'recActor', senderName: 'Owner', notificationType: 'message', content: 'Hello' };
+  // Collaborators with real-time email: the default is not added.
+  let sent = [];
+  await handler('send-email-notification', fixture(), sent, {}, { defaultChatEmail: 'team@store.test' })(body);
+  assert.deepEqual(sent.map(m => m.to), ['recipient@example.test']);
+  // No collaborators at all: the default gets it.
+  let f = fixture(); f.session.fields.Collaborators = []; sent = [];
+  let result = await handler('send-email-notification', f, sent, {}, { defaultChatEmail: 'team@store.test' })(body);
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(sent.map(m => m.to), ['team@store.test']);
+  assert.ok(sent[0].subject.includes('New Message'));
+  // Only the sender is real-time: the default gets it.
+  f = fixture(); f.session.fields.Collaborators = ['recActor', 'recDigest']; sent = [];
+  const allUsers = f.fetcher;
+  f.fetcher = async url => {
+    const res = await allUsers(url);
+    if (!new URL(url).pathname.endsWith('/Users')) return res;
+    const { records } = await res.json();
+    return { ok: true, json: async () => ({ records: records.filter(r => r.id !== 'recRecipient') }) };
+  };
+  await handler('send-email-notification', f, sent, {}, { defaultChatEmail: 'team@store.test' })(body);
+  assert.deepEqual(sent.map(m => m.to), ['team@store.test']);
+  // The default address is the sender's own: nobody is emailed.
+  sent = [];
+  await handler('send-email-notification', f, sent, {}, { defaultChatEmail: 'Actor@example.test' })(body);
+  assert.equal(sent.length, 0);
+  // No default set: unchanged behaviour.
+  f = fixture(); f.session.fields.Collaborators = []; sent = [];
+  result = await handler('send-email-notification', f, sent)(body);
+  assert.equal(result.statusCode, 200);
+  assert.equal(sent.length, 0);
+});
+
+test('the admin chat copy goes out only for stores without a default chat email', async () => {
+  const fetcherFor = f => async url => new URL(url).pathname.includes('/Messages/')
+    ? { ok: true, json: async () => ({ fields: { Content: 'Hi', SenderName: 'Owner', SessionID: ['recPlan'] } }) }
+    : f.fetcher(url);
+  let f = fixture(); f.fetcher = fetcherFor(fixture()); let sent = [];
+  await handler('send-chat-to-admin', f, sent)({ recordId: 'recMsg' });
+  assert.deepEqual(sent.map(m => m.to), ['admin@example.test']);
+  f = fixture(); f.fetcher = fetcherFor(fixture()); sent = [];
+  const result = await handler('send-chat-to-admin', f, sent, {}, { defaultChatEmail: 'team@store.test' })({ recordId: 'recMsg' });
+  assert.equal(result.statusCode, 200);
+  assert.equal(sent.length, 0);
 });
 
 test('invitations preserve their join link and role while including the saved snapshot', async () => {

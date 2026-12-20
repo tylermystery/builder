@@ -15,6 +15,7 @@ export const SECTIONS = [
     { id: 'catalog', title: 'Catalog & filters', note: 'How shoppers browse this store.' },
     { id: 'labels', title: 'Plan wording', note: 'Labels in the plan panel. Leave blank to keep the app default.' },
     { id: 'checkout', title: 'Checkout & payments', note: 'Payment choices and the handles shown for peer-to-peer payments.' },
+    { id: 'notifications', title: 'Plan chat notifications', note: 'Who hears about plan activity when nobody else on the plan would.' },
     { id: 'business', title: 'Business & contact info', note: 'Used in the footer, receipts and the public business page.' },
 ];
 
@@ -59,6 +60,11 @@ export const STORE_FIELDS = [
     { key: 'App_Pay_JSON.zelle', field: 'App_Pay_JSON', path: ['zelle'], section: 'checkout', label: 'Zelle', type: 'text', max: 200 },
     { key: 'App_Pay_JSON.paypal', field: 'App_Pay_JSON', path: ['paypal'], section: 'checkout', label: 'PayPal', type: 'text', max: 200 },
     { key: 'App_Pay_JSON.check', field: 'App_Pay_JSON', path: ['check'], section: 'checkout', label: 'Check payable to', type: 'text', max: 200 },
+
+    // Plan chat notifications (Store Details json → notifications)
+    { key: 'notifications.defaultChatEmail', field: 'Store Details json', path: ['notifications', 'defaultChatEmail'], section: 'notifications',
+        label: 'Default store chat email', type: 'email', max: 254,
+        help: 'Acts as the store’s default collaborator: gets plan chat, ideas, joins, RSVPs and task updates whenever no collaborator on the plan would get a real-time email. When set, it also replaces the WhatTheFun admin copy of this store’s chat messages.' },
 
     // Business info (Store Details json → businessInfo)
     { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Receives new-order and payment notifications.' },
