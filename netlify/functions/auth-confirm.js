@@ -4,6 +4,7 @@
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
 const Pusher = require("pusher");
+const { confirmByToken, buildLoginPayload } = require('./utils/email-sign-in');
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET, PUSHER_APP_ID, PUSHER_KEY, PUSHER_SECRET, PUSHER_CLUSTER } = process.env;
 
 // Debug: Log environment variable availability at cold start
@@ -42,7 +43,7 @@ exports.handler = async (event) => {
     console.log('[auth-confirm] Query params:', JSON.stringify(event.queryStringParameters || {}));
 
     // Helper function to generate HTML response
-    const generateHtmlPage = (title, message, isSuccess = false) => {
+    const generateHtmlPage = (title, message, isSuccess = false, { icon, action, footer } = {}) => {
         const bgColor = isSuccess ? '#d4edda' : '#f8d7da';
         const textColor = isSuccess ? '#155724' : '#721c24';
         const borderColor = isSuccess ? '#c3e6cb' : '#f5c6cb';
@@ -105,6 +106,7 @@ exports.handler = async (event) => {
             border-radius: 6px;
             font-weight: 500;
         }
+        button:hover { background: #5a6fd6 !important; }
         a:hover {
             background: #5a6fd6;
         }
@@ -112,16 +114,31 @@ exports.handler = async (event) => {
 </head>
 <body>
     <div class="container">
-        <div class="icon">${isSuccess ? '✅' : '⚠️'}</div>
+        <div class="icon">${icon || (isSuccess ? '✅' : '⚠️')}</div>
         <h1>${title}</h1>
         <div class="status-box">
             <p>${message}</p>
         </div>
-        <p>${isSuccess ? 'You can close this tab and return to the original window.' : 'Please try again or request a new link.'}</p>
+        ${action || ''}
+        <p>${footer || (isSuccess ? 'You can close this tab and return to the original window.' : 'Please try again or request a new link.')}</p>
     </div>
 </body>
 </html>`;
     };
+
+    const generateConfirmPage = (token) => generateHtmlPage(
+        'Confirm Sign-In',
+        'Only continue if you just asked to sign in to WhatTheFun.',
+        true,
+        {
+            icon: '🔐',
+            action: `<form method="POST" action="/.netlify/functions/auth-confirm" style="margin:0 0 16px;">
+            <input type="hidden" name="token" value="${token}">
+            <button type="submit" style="background:#667eea;color:#fff;border:none;padding:12px 28px;border-radius:6px;font-size:16px;font-weight:600;cursor:pointer;">Sign In</button>
+        </form>`,
+            footer: 'Didn’t ask to sign in? Close this page — nothing will happen.',
+        },
+    );
 
     try {
         // Check for required environment variables early
@@ -134,6 +151,49 @@ exports.handler = async (event) => {
             };
         }
 
+        const html = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }, body });
+        let token = (event.queryStringParameters || {}).token;
+
+        // Opening the link shows a confirm button; the sign-in happens on POST.
+        // Email security scanners that open links therefore can't use up the
+        // link, and the reader confirms they asked to sign in.
+        if (event.httpMethod !== 'POST') {
+            if (!token || !/^[a-f0-9]{16,64}$/.test(token)) {
+                return html(400, generateHtmlPage('Invalid Link', 'No authentication token was found in this link. Please use the complete link from your email.', false));
+            }
+            return html(200, generateConfirmPage(token));
+        }
+        try {
+            const raw = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : (event.body || '');
+            token = new URLSearchParams(raw).get('token') || token;
+        } catch { /* falls through to the invalid-link page */ }
+
+        // Sign-in requests from the email sign-in form (link + code) live in
+        // the database; links from older emails (e.g. checkout confirmations)
+        // still use the Airtable Magic Links flow below.
+        const confirmation = token ? await confirmByToken(token).catch(error => {
+            console.error('[auth-confirm] Database lookup failed:', error.message);
+            return { status: 'unknown' };
+        }) : { status: 'unknown' };
+        if (confirmation.status === 'confirmed') {
+            if (pusher) {
+                try {
+                    const payload = await buildLoginPayload(confirmation.request.email);
+                    await pusher.trigger(`private-auth-${confirmation.request.channel_id}`, 'auth-success', payload);
+                } catch (notifyError) {
+                    // The waiting tab also polls, so it still signs in.
+                    console.warn('[auth-confirm] Real-time notification failed:', notifyError.message);
+                }
+            }
+            return html(200, generateHtmlPage('Sign-In Confirmed', 'You’re signed in. Return to the window where you asked to sign in — it updates within a few seconds.', true));
+        }
+        if (confirmation.status === 'already') {
+            return html(400, generateHtmlPage('Link Already Used', 'This sign-in link has already been used. If you’re not signed in yet, request a new email.', false));
+        }
+        if (confirmation.status === 'expired') {
+            return html(400, generateHtmlPage('Link Expired', 'This sign-in link has expired (links are valid for 15 minutes). Please request a new sign-in email.', false));
+        }
+
         if (!pusher) {
             console.error('[auth-confirm] Pusher not initialized - missing environment variables');
             return {
@@ -143,7 +203,6 @@ exports.handler = async (event) => {
             };
         }
 
-        const { token } = event.queryStringParameters || {};
         if (!token) {
             console.error('[auth-confirm] No token provided in query parameters');
             return {

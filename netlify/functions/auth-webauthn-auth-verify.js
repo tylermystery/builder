@@ -2,6 +2,7 @@
 // Verifies WebAuthn authentication and logs in the user
 
 const fetch = require('node-fetch');
+const { verifyAssertion } = require('./utils/webauthn');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
@@ -47,9 +48,17 @@ exports.handler = async (event) => {
 
         console.log(`[webauthn-auth-verify] Found passkey for user: ${userId}`);
 
-        // Find the pending challenge
-        // Note: Using URL encoding for the filter formula
-        const filterFormula = `AND(OR({UserId}='${userId}',{UserId}='discoverable'),{Type}='authentication')`;
+        // Find the pending challenge this assertion answers. Matching on the
+        // challenge value (not just "newest for this user") keeps concurrent
+        // discoverable sign-ins on other devices from colliding.
+        let signedChallenge = '';
+        try {
+            signedChallenge = JSON.parse(Buffer.from(credential.response?.clientDataJSON || '', 'base64').toString('utf8')).challenge || '';
+        } catch { /* rejected below */ }
+        if (!/^[A-Za-z0-9_-]{16,200}$/.test(signedChallenge)) {
+            return { statusCode: 400, body: JSON.stringify({ error: 'Invalid passkey response' }) };
+        }
+        const filterFormula = `AND({Challenge}='${signedChallenge}',OR({UserId}='${userId}',{UserId}='discoverable'),{Type}='authentication')`;
         const encodedFilter = encodeURIComponent(filterFormula);
         const findChallengeUrl = `https://api.airtable.com/v0/${BASE_ID}/WebAuthnChallenges?filterByFormula=${encodedFilter}&sort[0][field]=ExpiresAt&sort[0][direction]=desc`;
 
@@ -110,10 +119,21 @@ exports.handler = async (event) => {
             return { statusCode: 400, body: JSON.stringify({ error: 'Invalid credential type' }) };
         }
 
-        // Decode authenticator data to get the counter
-        const authenticatorData = Buffer.from(credentialResponse.authenticatorData, 'base64');
-        // Counter is 4 bytes starting at byte 33 (after rpIdHash[32] and flags[1])
-        const counter = authenticatorData.readUInt32BE(33);
+        // Verify the passkey's signature with the public key stored at
+        // registration, and that the passkey belongs to this site.
+        let counter;
+        try {
+            ({ counter } = verifyAssertion({
+                storedAttestation: passkeyRecord.fields.PublicKey,
+                authenticatorData: credentialResponse.authenticatorData,
+                clientDataJSON: credentialResponse.clientDataJSON,
+                signature: credentialResponse.signature,
+                rpId: expectedRpId,
+            }));
+        } catch (verifyError) {
+            console.error('[webauthn-auth-verify] Signature verification failed:', verifyError.message);
+            return { statusCode: 401, body: JSON.stringify({ error: 'This passkey could not be verified. Sign in with email instead.' }) };
+        }
 
         console.log(`[webauthn-auth-verify] Counter check: stored=${storedCounter}, received=${counter}`);
 

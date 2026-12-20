@@ -15,6 +15,16 @@
 [functions."plan-email-invites"]
   node_bundler = "esbuild"
 
+# Email sign-in functions share a database-backed helper.
+[functions."auth-start"]
+  node_bundler = "esbuild"
+
+[functions."auth-confirm"]
+  node_bundler = "esbuild"
+
+[functions."auth-email"]
+  node_bundler = "esbuild"
+
 [functions."viewer-chat"]
   node_bundler = "esbuild"
 
@@ -105,6 +115,11 @@
 [[redirects]]
   from = "/api/auth-confirm"
   to = "/.netlify/functions/auth-confirm"
+  status = 200
+
+[[redirects]]
+  from = "/api/auth-email"
+  to = "/.netlify/functions/auth-email"
   status = 200
 
 # Core service proxies

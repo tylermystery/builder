@@ -7283,7 +7283,14 @@ body.plan-view-readonly #radial-menu-container {
 
             <div id="signin-view">
                 <h3 id="user-modal-title">Sign In or Create Account</h3>
+                <button type="button" id="signin-back-to-account" class="auth-link-btn" hidden>← Back to my account</button>
                 <p>Choose your preferred sign-in method. Once logged in, your plans are saved to your account automatically!</p>
+
+                <!-- Accounts used on this device (filled by auth.js) -->
+                <div id="account-picker" class="account-picker" hidden>
+                    <h4 class="account-picker-title">Choose an account</h4>
+                    <ul class="account-list" id="account-picker-list"></ul>
+                </div>
 
                 <!-- Email Magic Link Authentication (Recommended) -->
                 <div id="email-auth-section" style="margin-bottom: 20px;">
@@ -7294,9 +7301,20 @@ body.plan-view-readonly #radial-menu-container {
                             <input type="email" id="signin-email" autocomplete="email" required>
                         </div>
                         <p style="margin-top: 10px; font-size: 0.85em; line-height: 1.5; color: #666;">By entering your email, you agree to receive transactional and project-related emails from WTFun. You can manage your notification preferences in your Account Settings at any time. View our <a href="/privacy-policy.html" target="_blank" style="color: #007bff; text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: #007bff; text-decoration: underline;">Terms of Service</a>.</p>
-                        <button class="primary-action-btn" type="submit" style="background-color: #007bff;">Send Magic Link</button>
+                        <button class="primary-action-btn" type="submit" style="background-color: #007bff;">Email Me a Sign-In Code</button>
                     </form>
-                    <p id="signin-message" style="margin-top: 10px;"></p>
+                    <!-- Shown after the email is sent: paste the code, or open the link in the email -->
+                    <form id="signin-code-form" class="signin-code-form" hidden novalidate>
+                        <p id="signin-code-intro" class="signin-code-intro"></p>
+                        <label for="signin-code">6-digit code</label>
+                        <input type="text" id="signin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456" aria-describedby="signin-message">
+                        <button class="primary-action-btn" type="submit" style="background-color: #007bff;">Sign In</button>
+                        <div class="signin-code-actions">
+                            <button type="button" id="signin-code-resend" class="auth-link-btn">Send a new email</button>
+                            <button type="button" id="signin-code-change" class="auth-link-btn">Use a different email</button>
+                        </div>
+                    </form>
+                    <p id="signin-message" style="margin-top: 10px;" role="status" aria-live="polite"></p>
                 </div>
 
                 <!-- DORMANT FEATURE: Phone/SMS Authentication - temporarily disabled until backend is fully operable
@@ -7421,6 +7439,12 @@ body.plan-view-readonly #radial-menu-container {
                         <a href="#" id="groups-link" class="primary-action-btn" style="display: none; margin-top: 10px; text-align: center; text-decoration: none; background-color: #6c5ce7;">👥 Groups</a>
                     </div>
                 </form>
+                <hr>
+                <div id="account-switcher" class="account-picker">
+                    <h4 class="account-picker-title">Switch account</h4>
+                    <ul class="account-list" id="account-switcher-list"></ul>
+                    <button type="button" id="add-account-btn" class="primary-action-btn" style="background-color: #6c757d;">+ Add another account</button>
+                </div>
                 <hr>
                 <button id="signout-btn" class="primary-action-btn" style="background-color: #dc3545;">Sign Out</button>
             </div>

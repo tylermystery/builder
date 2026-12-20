@@ -1,0 +1,181 @@
+// Store details a store's publishers can edit from the store dashboard.
+//
+// Shared by the dashboard (to build the form) and /api/store-settings (to
+// validate and save). Each entry is one form input. `field` is the Airtable
+// Stores column it is saved to; entries with a `path` are one key inside a JSON
+// column (e.g. `Store Details json`), so other keys in that JSON are preserved.
+//
+// Access-related columns (PublishPermission, OwnerDashboardID, Users) and linked
+// record lists other than Pillars/Categories are deliberately not listed: they
+// are still managed in Airtable.
+
+export const SECTIONS = [
+    { id: 'basics', title: 'Store basics', note: 'How the store is named and introduced across the app and its public /shops/ page.' },
+    { id: 'branding', title: 'Logo', note: 'Shown in the app header and browser tab.' },
+    { id: 'catalog', title: 'Catalog & filters', note: 'How shoppers browse this store.' },
+    { id: 'labels', title: 'Plan wording', note: 'Labels in the plan panel. Leave blank to keep the app default.' },
+    { id: 'checkout', title: 'Checkout & payments', note: 'Payment choices and the handles shown for peer-to-peer payments.' },
+    { id: 'business', title: 'Business & contact info', note: 'Used in the footer, receipts and the public business page.' },
+];
+
+export const FILTER_CHOICES = ['Date & Time', 'Headcount', 'Location', 'Subcategories'];
+
+export const STORE_FIELDS = [
+    // Basics
+    { key: 'Name', field: 'Name', section: 'basics', label: 'Store name', type: 'text', max: 120, required: true,
+        help: 'Renaming changes the address of this store’s public page under /shops/.' },
+    { key: 'Shop Title', field: 'Shop Title', section: 'basics', label: 'Header title', type: 'text', max: 120, help: 'Defaults to the store name.' },
+    { key: 'Shop Type Label', field: 'Shop Type Label', section: 'basics', label: 'Shop type label', type: 'text', max: 60, help: 'e.g. “Event Builder”, “Bazaar”.' },
+    { key: 'Description', field: 'Description', section: 'basics', label: 'Description', type: 'textarea', max: 5000 },
+    { key: 'Marquee Text', field: 'Marquee Text', section: 'basics', label: 'Marquee text', type: 'textarea', max: 2000, help: 'Scrolling banner text. Defaults to the description.' },
+    { key: 'Location or service area', field: 'Location or service area', section: 'basics', label: 'Location or service area', type: 'text', max: 200 },
+    { key: 'iCal', field: 'iCal', section: 'basics', label: 'Store calendar (iCal URL)', type: 'url', max: 1000 },
+
+    // Branding
+    { key: 'LogoTag', field: 'LogoTag', section: 'branding', label: 'Logo image tag', type: 'text', max: 200, help: 'Set automatically when you upload a logo.' },
+    { key: 'LogoKeepBackground', field: 'LogoKeepBackground', section: 'branding', label: 'Keep the logo’s background (skip automatic background removal)', type: 'checkbox' },
+
+    // Catalog
+    { key: 'ShopType', field: 'ShopType', section: 'catalog', label: 'Shop type', type: 'text', max: 60, suggestions: ['Events'], help: 'Defaults to “Events”.' },
+    { key: 'EnabledFilters', field: 'EnabledFilters', section: 'catalog', label: 'Filters shown to shoppers', type: 'multiselect', choices: FILTER_CHOICES },
+    { key: 'DefaultStatusFilter', field: 'DefaultStatusFilter', section: 'catalog', label: 'Default availability filter', type: 'select', choices: ['', 'Available', 'Show All', 'Coming Soon', 'Sold Out', 'Public Idea'],
+        choiceLabels: { '': 'App default (Available)', 'Show All': 'Show all', 'Public Idea': 'Collab ideas' }, allowCustom: true },
+    { key: 'Pillars', field: 'Pillars', section: 'catalog', label: 'Pillar categories', type: 'groupings', help: 'Recommended categories every plan should include.' },
+    { key: 'Categories', field: 'Categories', section: 'catalog', label: 'Categories', type: 'groupings' },
+
+    // Plan wording (CartLabels JSON)
+    { key: 'CartLabels.cartNamePlaceholder', field: 'CartLabels', path: ['cartNamePlaceholder'], section: 'labels', label: 'Plan name placeholder', type: 'text', max: 120 },
+    { key: 'CartLabels.notesLabel', field: 'CartLabels', path: ['notesLabel'], section: 'labels', label: 'Notes label', type: 'text', max: 120 },
+    { key: 'CartLabels.dateLabel', field: 'CartLabels', path: ['dateLabel'], section: 'labels', label: 'Date label', type: 'text', max: 120 },
+    { key: 'CartLabels.planTitle', field: 'CartLabels', path: ['planTitle'], section: 'labels', label: 'Plan button text', type: 'text', max: 120 },
+    { key: 'CartLabels.reserveButtonText', field: 'CartLabels', path: ['reserveButtonText'], section: 'labels', label: 'Reserve button text', type: 'text', max: 120 },
+
+    // Checkout
+    { key: 'PaymentOptions', field: 'PaymentOptions', section: 'checkout', label: 'Payment at checkout', type: 'select',
+        choices: ['', 'DepositOnly', 'DepositOrFull', 'FullOnly'], choiceLabels: { '': 'App default (deposit only)', DepositOnly: 'Deposit only', DepositOrFull: 'Deposit or full payment', FullOnly: 'Full payment only' } },
+    { key: 'TermsAndConditions', field: 'TermsAndConditions', section: 'checkout', label: 'Terms and conditions', type: 'textarea', max: 20000, help: 'Shown on receipts and at checkout.' },
+    { key: 'App_Pay_JSON.venmo', field: 'App_Pay_JSON', path: ['venmo'], section: 'checkout', label: 'Venmo', type: 'text', max: 200 },
+    { key: 'App_Pay_JSON.cashapp', field: 'App_Pay_JSON', path: ['cashapp'], section: 'checkout', label: 'Cash App', type: 'text', max: 200 },
+    { key: 'App_Pay_JSON.zelle', field: 'App_Pay_JSON', path: ['zelle'], section: 'checkout', label: 'Zelle', type: 'text', max: 200 },
+    { key: 'App_Pay_JSON.paypal', field: 'App_Pay_JSON', path: ['paypal'], section: 'checkout', label: 'PayPal', type: 'text', max: 200 },
+    { key: 'App_Pay_JSON.check', field: 'App_Pay_JSON', path: ['check'], section: 'checkout', label: 'Check payable to', type: 'text', max: 200 },
+
+    // Business info (Store Details json → businessInfo)
+    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Receives new-order and payment notifications.' },
+    ...[
+        ['companyName', 'Company name'], ['legalName', 'Legal name'], ['websiteUrl', 'Website', 'url'], ['taxId', 'Tax ID'],
+    ].map(([key, label, type = 'text']) => ({ key: `businessInfo.${key}`, field: 'Store Details json', path: ['businessInfo', key], section: 'business', label, type, max: 300 })),
+    ...[
+        ['supportEmail', 'Support email', 'email'], ['accountingEmail', 'Accounting email', 'email'], ['phone', 'Phone', 'text'],
+    ].map(([key, label, type]) => ({ key: `businessInfo.contact.${key}`, field: 'Store Details json', path: ['businessInfo', 'contact', key], section: 'business', label, type, max: 254 })),
+    ...[
+        ['street', 'Street'], ['city', 'City'], ['state', 'State'], ['zipCode', 'ZIP code'], ['country', 'Country'],
+    ].map(([key, label]) => ({ key: `businessInfo.address.${key}`, field: 'Store Details json', path: ['businessInfo', 'address', key], section: 'business', label, type: 'text', max: 200 })),
+    ...['instagram', 'facebook', 'twitter', 'youtube', 'tiktok'].map(key => ({
+        key: `businessInfo.socialMedia.${key}`, field: 'Store Details json', path: ['businessInfo', 'socialMedia', key], section: 'business',
+        label: key === 'tiktok' ? 'TikTok' : key === 'youtube' ? 'YouTube' : key[0].toUpperCase() + key.slice(1), type: 'url', max: 500,
+    })),
+    { key: 'businessInfo.site.copyright', field: 'Store Details json', path: ['businessInfo', 'site', 'copyright'], section: 'business', label: 'Footer copyright text', type: 'text', max: 300 },
+    { key: 'businessInfo.site.receiptFooter', field: 'Store Details json', path: ['businessInfo', 'site', 'receiptFooter'], section: 'business', label: 'Receipt footer', type: 'textarea', max: 2000 },
+];
+
+export const FIELD_BY_KEY = new Map(STORE_FIELDS.map(entry => [entry.key, entry]));
+export const AIRTABLE_COLUMNS = [...new Set(STORE_FIELDS.map(entry => entry.field))];
+const isRecordId = value => typeof value === 'string' && /^rec[A-Za-z0-9]{14}$/.test(value);
+
+export function parseJsonColumn(raw) {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+    if (typeof raw !== 'string' || !raw.trim()) return {};
+    try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+        return null; // Unreadable: never overwrite it blindly.
+    }
+}
+
+const getPath = (object, path) => path.reduce((value, key) => (value && typeof value === 'object' ? value[key] : undefined), object);
+
+// Normalized value shown in the form for one entry, from Airtable store fields.
+export function readValue(entry, fields = {}) {
+    let raw = fields[entry.field];
+    if (entry.path) {
+        const parsed = parseJsonColumn(raw);
+        raw = parsed ? getPath(parsed, entry.path) : undefined;
+    }
+    if (entry.type === 'checkbox') return raw === true || raw === 'true' || raw === 1;
+    if (entry.type === 'multiselect' || entry.type === 'groupings') {
+        const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+        return list.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
+    }
+    if (raw === undefined || raw === null) return '';
+    // Airtable sometimes stores labels wrapped in literal quotes ("fun finder").
+    return String(raw);
+}
+
+export function valuesFromFields(fields = {}) {
+    return Object.fromEntries(STORE_FIELDS.map(entry => [entry.key, readValue(entry, fields)]));
+}
+
+export const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Validates a submitted value. Returns { value } or { error }.
+export function validateValue(entry, input) {
+    if (entry.type === 'checkbox') {
+        if (typeof input !== 'boolean') return { error: `${entry.label} must be on or off.` };
+        return { value: input };
+    }
+    if (entry.type === 'multiselect' || entry.type === 'groupings') {
+        if (!Array.isArray(input) || input.length > 50 || input.some(v => typeof v !== 'string')) return { error: `${entry.label} is not a valid list.` };
+        const list = [...new Set(input.map(v => v.trim()).filter(Boolean))];
+        if (entry.type === 'multiselect' && list.some(v => !entry.choices.includes(v))) return { error: `Choose ${entry.label.toLowerCase()} from the list.` };
+        if (entry.type === 'groupings' && list.some(v => !isRecordId(v))) return { error: `Choose ${entry.label.toLowerCase()} from the list.` };
+        return { value: list };
+    }
+    if (typeof input !== 'string') return { error: `${entry.label} must be text.` };
+    const value = input.trim();
+    if (entry.required && !value) return { error: `${entry.label} can’t be empty.` };
+    if (entry.max && value.length > entry.max) return { error: `${entry.label} must be ${entry.max} characters or fewer.` };
+    if (value && entry.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return { error: `${entry.label} must be a valid email address.` };
+    if (value && entry.type === 'url') {
+        let url;
+        try { url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`); } catch { url = null; }
+        if (!url || !['http:', 'https:', 'webcal:'].includes(url.protocol)) return { error: `${entry.label} must be a web address.` };
+    }
+    if (value && entry.type === 'select' && !entry.allowCustom && !entry.choices.includes(value)) return { error: `Choose ${entry.label.toLowerCase()} from the list.` };
+    return { value };
+}
+
+function setPath(object, path, value) {
+    let node = object;
+    for (const key of path.slice(0, -1)) {
+        if (!node[key] || typeof node[key] !== 'object' || Array.isArray(node[key])) node[key] = {};
+        node = node[key];
+    }
+    const last = path[path.length - 1];
+    if (value === '' || value === undefined) delete node[last];
+    else node[last] = value;
+}
+
+// Builds the Airtable fields patch for validated changes ({ key: value }),
+// merging JSON-path entries into the column's current JSON so keys this form
+// doesn't know about are kept. Throws when a JSON column is unreadable.
+export function buildPatch(changes, currentFields = {}) {
+    const patch = {};
+    const jsonColumns = new Map();
+    for (const [key, value] of Object.entries(changes)) {
+        const entry = FIELD_BY_KEY.get(key);
+        if (!entry.path) {
+            patch[entry.field] = value === '' ? null : value;
+            continue;
+        }
+        if (!jsonColumns.has(entry.field)) {
+            const parsed = parseJsonColumn(currentFields[entry.field]);
+            if (!parsed) throw Object.assign(new Error(`The store’s “${entry.field}” data in Airtable is not valid JSON, so it wasn’t changed. Fix it in Airtable first.`), { status: 409 });
+            jsonColumns.set(entry.field, structuredClone(parsed));
+        }
+        setPath(jsonColumns.get(entry.field), entry.path, value);
+    }
+    for (const [column, object] of jsonColumns) patch[column] = Object.keys(object).length ? JSON.stringify(object, null, 2) : null;
+    return patch;
+}

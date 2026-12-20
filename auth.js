@@ -6,6 +6,7 @@ import { getTempRsvps, setTempRsvps } from './utils.js';
 import * as api from './api.js';
 import { showToast } from './ui.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
+import { readAccounts, rememberAccount, rememberTokenAccount, signOutAccount, removeAccount } from './utils/signInAccounts.js';
 
 import fractalEffect from './components/effects/fractal.js';
 import fluidEffect from './components/effects/fluid.js';
@@ -40,6 +41,16 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
     console.log(`[LOGIN-ASSOC] User: ${payload.user?.email} (ID: ${payload.user?.id})`);
     console.log(`[LOGIN-ASSOC] Current state.session.id: ${state.session.id}`);
     log('Auth', `Login successful for user: ${payload.user?.email}`);
+
+    rememberAccount({ id: payload.user?.id, email: payload.user?.email, name: payload.user?.name, token: payload.token });
+    // Signing in to a second account while another is active switches to it.
+    // Reload so nothing from the previous account (open plan, likes, cart) is
+    // carried over or attached to the new one.
+    if (state.session.user.isAuthenticated && state.session.user.id && payload.user?.id && state.session.user.id !== payload.user.id) {
+        localStorage.setItem('jwt', payload.token);
+        window.location.reload();
+        return;
+    }
 
     // Associate the current session with the logged-in user (if a session exists)
     if (state.session.id && associateSession) {
@@ -177,6 +188,10 @@ export function showUserModal(options = {}) {
     const effectSelect = document.getElementById('effect-select');
     const effectControlsContainer = document.getElementById('effect-controls-container');
 
+    renderAccountLists();
+    const backToAccount = document.getElementById('signin-back-to-account');
+    if (backToAccount) backToAccount.hidden = true;
+
     if (user.isAuthenticated) {
         profileNameEl.textContent = user.name;
         profileEmailEl.textContent = user.email;
@@ -199,16 +214,21 @@ export function showUserModal(options = {}) {
         // the active store as the user moves between shops they can publish to.
         // Falls back to the user's owned-store dashboard when the active store
         // isn't one they can publish to (preserving the prior behavior).
-        let dashboardId = null;
+        // Stores without an OwnerDashboardID open by store id instead (checked
+        // against the publisher's sign-in), so a publisher always lands on the
+        // dashboard of the store they're viewing rather than their owned store.
+        let dashboardHref = null;
         const activeStore = state.stores.all.find(s => s.id === state.ui.activeShopId);
-        if (activeStore && api.userHasPublishPermission() && activeStore.fields.OwnerDashboardID) {
-            dashboardId = activeStore.fields.OwnerDashboardID;
+        if (activeStore && api.userHasPublishPermission()) {
+            dashboardHref = activeStore.fields.OwnerDashboardID
+                ? `/store-dashboard.html?id=${encodeURIComponent(activeStore.fields.OwnerDashboardID)}`
+                : `/store-dashboard.html?storeId=${encodeURIComponent(activeStore.id)}`;
         } else if (user.isOwner && user.ownerDashboardId) {
-            dashboardId = user.ownerDashboardId;
+            dashboardHref = `/store-dashboard.html?id=${encodeURIComponent(user.ownerDashboardId)}`;
         }
 
-        if (dashboardId) {
-            ownerDashboardLink.href = `/store-dashboard.html?id=${encodeURIComponent(dashboardId)}`;
+        if (dashboardHref) {
+            ownerDashboardLink.href = dashboardHref;
             ownerDashboardLink.style.display = 'block';
         } else {
             ownerDashboardLink.style.display = 'none';
@@ -241,6 +261,11 @@ export function showUserModal(options = {}) {
         // Refresh biometric section visibility when showing signin view
         // This ensures passkey login option appears if user has created one
         refreshBiometricSectionVisibility();
+
+        // An email sign-in in progress: offer the code entry straight away.
+        const pendingEmail = readPendingEmailSignIn();
+        showCodeForm(pendingEmail);
+        if (pendingEmail && !emailWait) waitForEmailSignIn(pendingEmail, showSigninMessage);
 
         // If specific section requested, expand it (e.g., 'phone' for Twilio verification)
         if (options.section === 'phone') {
@@ -313,11 +338,107 @@ async function handleSignIn(e) {
     }
 }
 
-// Core magic-link sign-in, decoupled from the sign-in form so other surfaces
-// (e.g. the checkout "create an account / sign in" option) can reuse it. Sends
-// the confirmation email, then subscribes to the per-attempt Pusher channel and
-// completes the login in THIS tab once the emailed link is clicked. Works for
-// both new accounts (created on verify) and existing-but-not-logged-in users.
+// ---- Email sign-in (link + 6-digit code) ---------------------------------
+//
+// auth-start emails a link and a 6-digit code. This tab then waits for either:
+//   - the link to be opened (on any device): a real-time Pusher message signs
+//     this tab in, and polling /api/auth-email backs that up, so a message
+//     missed while the tab was in the background (e.g. while reading email on
+//     a phone) no longer leaves the sign-in hanging; or
+//   - the code to be typed into the sign-in window.
+// The pending request is kept in localStorage, so a reloaded tab still finishes.
+const PENDING_EMAIL_KEY = 'wtf.pendingEmailSignIn';
+const POLL_INTERVAL_MS = 3000;
+let emailWait = null;
+
+function readPendingEmailSignIn() {
+    try {
+        const pending = JSON.parse(localStorage.getItem(PENDING_EMAIL_KEY) || 'null');
+        if (!pending?.channelId || !pending.pollKey || !(Date.parse(pending.expiresAt) > Date.now())) return null;
+        return pending;
+    } catch {
+        return null;
+    }
+}
+
+function clearPendingEmailSignIn() {
+    localStorage.removeItem(PENDING_EMAIL_KEY);
+}
+
+function stopEmailWait() {
+    const wait = emailWait;
+    if (!wait) return;
+    emailWait = null;
+    clearInterval(wait.interval);
+    document.removeEventListener('visibilitychange', wait.check);
+    window.removeEventListener('focus', wait.check);
+    window.removeEventListener('online', wait.check);
+    try { wait.pusher?.unsubscribe(wait.channelName); wait.pusher?.disconnect(); } catch { /* already closed */ }
+}
+
+async function finishEmailSignIn(wait, payload) {
+    if (!wait || wait.done || !payload?.token) return;
+    wait.done = true;
+    stopEmailWait();
+    clearPendingEmailSignIn();
+    showCodeForm(null);
+    await _handleSuccessfulLogin(payload);
+    wait.onStatus?.('Signed in.', 'success');
+}
+
+function waitForEmailSignIn(pending, onStatus = () => {}) {
+    stopEmailWait();
+    const wait = { ...pending, done: false, onStatus, channelName: `private-auth-${pending.channelId}` };
+    emailWait = wait;
+
+    try {
+        wait.pusher = new Pusher('236f480714e5001590b5', { cluster: 'us3', authEndpoint: '/api/pusher-auth' });
+        const channel = wait.pusher.subscribe(wait.channelName);
+        channel.bind('auth-success', payload => finishEmailSignIn(wait, payload));
+    } catch (error) {
+        console.warn('[Auth] Real-time sign-in listener unavailable; polling only.', error?.message);
+    }
+
+    let checking = false;
+    wait.check = async () => {
+        if (wait.done || emailWait !== wait || checking) return;
+        if (!(Date.parse(wait.expiresAt) > Date.now())) {
+            stopEmailWait();
+            clearPendingEmailSignIn();
+            showCodeForm(null);
+            onStatus('That sign-in email has expired. Send a new one to try again.', 'error');
+            return;
+        }
+        if (document.visibilityState === 'hidden') return;
+        checking = true;
+        try {
+            const response = await fetch('/api/auth-email', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'status', channelId: wait.channelId, pollKey: wait.pollKey }),
+            });
+            const data = await response.json().catch(() => null);
+            if (data?.status === 'confirmed') await finishEmailSignIn(wait, data);
+            else if (['used', 'unknown', 'expired'].includes(data?.status)) {
+                // Finished elsewhere (e.g. another tab of this browser) or gone.
+                stopEmailWait();
+                clearPendingEmailSignIn();
+                showCodeForm(null);
+                if (data.status === 'expired') onStatus('That sign-in email has expired. Send a new one to try again.', 'error');
+            }
+        } catch { /* offline: try again on the next tick */ } finally {
+            checking = false;
+        }
+    };
+    wait.interval = setInterval(wait.check, POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', wait.check);
+    window.addEventListener('focus', wait.check);
+    window.addEventListener('online', wait.check);
+}
+
+// Core email sign-in, decoupled from the sign-in form so other surfaces (the
+// checkout "create an account / sign in" option, the RSVP popup) can reuse it.
+// Works for both new accounts (created on confirm) and existing users.
 // @param {string} email
 // @param {{ onStatus?: (msg: string, kind?: 'info'|'success'|'error') => void, onSent?: () => void, storeId?: string }} [opts]
 export async function startEmailSignIn(email, opts = {}) {
@@ -325,50 +446,207 @@ export async function startEmailSignIn(email, opts = {}) {
     if (!email) throw new Error('Email is required.');
     const storeId = opts.storeId || state.ui.activeShopId || state.session.storeId || null;
 
-    log('Auth', `startEmailSignIn for: ${email}`);
+    log('Auth', 'startEmailSignIn');
     localStorage.setItem('lastSignInEmail', email);
-    onStatus('Sending confirmation email...', 'info');
+    onStatus('Sending your sign-in email...', 'info');
 
-    log('Auth', 'Calling /api/auth-start endpoint');
     const response = await fetch('/api/auth-start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email, siteUrl: window.location.origin, storeId }),
     });
-
+    const data = await response.json().catch(() => ({}));
     log('Auth', `auth-start response status: ${response.status}`);
-    const data = await response.json();
-    log('Auth', `auth-start response data:`, data);
-
     if (!response.ok) {
-        throw new Error(data.error || 'Failed to send confirmation email.');
+        throw new Error(data.error || 'Failed to send the sign-in email.');
     }
 
     const sender = data.sender || 'info@whatthefun.wtf';
-    onStatus(`A confirmation link has been sent to ${email} from ${sender}. Check your spam or promotions folder if it does not appear shortly. Waiting for confirmation...`, 'success');
+    const pending = {
+        email,
+        channelId: data.channelId,
+        pollKey: data.pollKey,
+        expiresAt: data.expiresAt || new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        sender,
+    };
+    if (pending.pollKey) {
+        try { localStorage.setItem(PENDING_EMAIL_KEY, JSON.stringify(pending)); } catch { /* storage blocked */ }
+    }
+    onStatus(`We emailed a sign-in code and link to ${email} from ${sender}. Enter the code here, or open the link. Check spam or promotions if it doesn’t arrive shortly.`, 'success');
     if (opts.onSent) opts.onSent();
+    if (pending.pollKey) showCodeForm(pending);
+    waitForEmailSignIn(pending, onStatus);
+}
 
-    const pusher = new Pusher('236f480714e5001590b5', {
-        cluster: 'us3',
-        authEndpoint: '/api/pusher-auth'
-    });
-    const channelName = `private-auth-${data.channelId}`;
-    const channel = pusher.subscribe(channelName);
-
-    const loginTimeout = setTimeout(() => {
-        channel.unbind('auth-success');
-        pusher.unsubscribe(channelName);
-        onStatus('Login attempt timed out. Please try again.', 'error');
-    }, 5 * 60 * 1000);
-
-    channel.bind('pusher:subscription_succeeded', () => {
-        log('Auth', `Successfully subscribed to Pusher channel: ${channelName}`);
-        channel.bind('auth-success', async (payload) => {
-            clearTimeout(loginTimeout);
-            pusher.unsubscribe(channelName);
-            await _handleSuccessfulLogin(payload);
+async function submitEmailCode(code) {
+    const pending = readPendingEmailSignIn();
+    if (!pending) {
+        showCodeForm(null);
+        showSigninMessage('That sign-in email has expired. Send a new one to try again.');
+        return;
+    }
+    const digits = String(code || '').replace(/\D/g, '');
+    if (digits.length !== 6) {
+        showSigninMessage('Enter the 6-digit code from the email.');
+        return;
+    }
+    const codeForm = document.getElementById('signin-code-form');
+    const submitBtn = codeForm?.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    showSigninMessage('Checking your code…', 'info');
+    try {
+        const response = await fetch('/api/auth-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'code', channelId: pending.channelId, pollKey: pending.pollKey, code: digits }),
         });
-    });
+        const data = await response.json().catch(() => null);
+        if (response.ok && data?.status === 'ok') {
+            const wait = emailWait && emailWait.channelId === pending.channelId ? emailWait : { ...pending, done: false };
+            showSigninMessage('Signed in.', 'success');
+            await finishEmailSignIn(wait, data);
+            return;
+        }
+        showSigninMessage(data?.error || 'That code didn’t work. Please try again.');
+        if (data?.status && data.status !== 'wrong') {
+            stopEmailWait();
+            clearPendingEmailSignIn();
+            showCodeForm(null);
+        } else {
+            const input = document.getElementById('signin-code');
+            if (input) { input.select(); input.focus(); }
+        }
+    } catch {
+        showSigninMessage('Couldn’t check the code. Check your connection and try again.');
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
+// Shows the code entry for a pending email sign-in (or the email form when null).
+function showCodeForm(pending) {
+    const codeForm = document.getElementById('signin-code-form');
+    if (!codeForm || !signinForm) return;
+    codeForm.hidden = !pending;
+    signinForm.hidden = !!pending;
+    if (!pending) return;
+    const intro = document.getElementById('signin-code-intro');
+    if (intro) intro.textContent = `Enter the 6-digit code we emailed to ${pending.email}, or open the link in that email.`;
+    const input = document.getElementById('signin-code');
+    if (input) {
+        input.value = '';
+        if (userModalOverlay.classList.contains('active')) setTimeout(() => input.focus(), 50);
+    }
+}
+
+// ---- Accounts on this device ----------------------------------------------
+
+function accountRow(account, { onPick, onRemove, current = false }) {
+    const li = document.createElement('li');
+    li.className = 'account-row';
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'account-choice';
+    const avatar = document.createElement('span');
+    avatar.className = 'account-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = (account.name || account.email).charAt(0).toUpperCase();
+    const text = document.createElement('span');
+    text.className = 'account-text';
+    const name = document.createElement('span');
+    name.className = 'account-name';
+    name.textContent = account.name || account.email;
+    const email = document.createElement('span');
+    email.className = 'account-email';
+    email.textContent = account.email;
+    text.append(name, email);
+    const status = document.createElement('span');
+    status.className = `account-state${account.token ? '' : ' is-signed-out'}`;
+    status.textContent = current ? 'Current' : account.token ? 'Signed in' : 'Signed out';
+    pick.append(avatar, text, status);
+    pick.setAttribute('aria-label', `${current ? 'Current account' : account.token ? 'Switch to' : 'Sign in as'} ${account.name || account.email} (${account.email})`);
+    if (current) pick.disabled = true;
+    else pick.addEventListener('click', () => onPick(account));
+    li.append(pick);
+    if (onRemove && !current) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'account-remove';
+        remove.textContent = '×';
+        remove.title = 'Remove from this device';
+        remove.setAttribute('aria-label', `Remove ${account.email} from this device`);
+        remove.addEventListener('click', () => onRemove(account));
+        li.append(remove);
+    }
+    return li;
+}
+
+function switchToAccount(account) {
+    if (!account?.token) return;
+    log('Auth', 'Switching account');
+    localStorage.setItem('jwt', account.token);
+    localStorage.setItem('lastSignInEmail', account.email);
+    window.location.reload();
+}
+
+function pickSignedOutAccount(account) {
+    signinEmailInput.value = account.email;
+    localStorage.setItem('lastSignInEmail', account.email);
+    showCodeForm(null);
+    signinForm.hidden = false;
+    signinEmailInput.focus();
+    const biometricVisible = document.getElementById('biometric-auth-section')?.style.display === 'block';
+    showSigninMessage(`Send a sign-in code to ${account.email}${biometricVisible ? ', or use biometric sign-in below' : ''}.`, 'info');
+}
+
+function renderAccountLists() {
+    const currentId = state.session.user.isAuthenticated ? state.session.user.id : null;
+    const accounts = readAccounts();
+    const forget = account => {
+        if (!confirm(`Remove ${account.email} from this device? You can sign in again any time.`)) return;
+        removeAccount(account.id);
+        renderAccountLists();
+    };
+
+    const picker = document.getElementById('account-picker');
+    const pickerList = document.getElementById('account-picker-list');
+    if (picker && pickerList) {
+        const others = accounts.filter(a => a.id !== currentId);
+        pickerList.replaceChildren(...others.map(account => accountRow(account, {
+            onPick: account.token ? switchToAccount : pickSignedOutAccount,
+            onRemove: forget,
+        })));
+        picker.hidden = others.length === 0;
+    }
+
+    const switcher = document.getElementById('account-switcher');
+    const switcherList = document.getElementById('account-switcher-list');
+    if (switcher && switcherList) {
+        switcherList.replaceChildren(...accounts.map(account => accountRow(account, {
+            current: account.id === currentId,
+            onPick: account.token ? switchToAccount : startAddAccount,
+            onRemove: forget,
+        })));
+    }
+}
+
+// Shows the sign-in view while staying signed in; a successful sign-in to a
+// different account then switches to it (see _handleSuccessfulLogin).
+function startAddAccount(account = null) {
+    signinView.style.display = 'block';
+    profileView.style.display = 'none';
+    const back = document.getElementById('signin-back-to-account');
+    if (back) back.hidden = false;
+    renderAccountLists();
+    refreshBiometricSectionVisibility();
+    const pending = readPendingEmailSignIn();
+    showCodeForm(pending);
+    if (account?.email) pickSignedOutAccount(account);
+    else if (!pending) {
+        signinEmailInput.value = '';
+        showSigninMessage('Sign in with another account. You’ll stay signed in to this one too.', 'info');
+        signinEmailInput.focus();
+    }
 }
 
 // Generate a client-side channel id for a magic-link sign-in attempt. Matches
@@ -623,6 +901,7 @@ async function handleUpdateUserPrefs(e) {
 
 export function handleSignOut() {
     log('Auth', 'User signed out.');
+    if (state.session.user.id) signOutAccount(state.session.user.id);
     localStorage.removeItem('jwt');
     localStorage.removeItem('tempLikes'); // Clear any temporary likes on sign out
     localStorage.removeItem('tempRsvps'); // Clear any pending guest RSVPs on sign out
@@ -686,6 +965,43 @@ export function updateUserProfileIcon() {
 
 export function setupAuthEventListeners() {
     userProfileButton.addEventListener('click', showUserModal);
+
+    // Track the account already signed in (from before accounts were listed).
+    const currentToken = localStorage.getItem('jwt');
+    if (currentToken) rememberTokenAccount(currentToken);
+
+    const codeForm = document.getElementById('signin-code-form');
+    const codeInput = document.getElementById('signin-code');
+    codeForm?.addEventListener('submit', event => { event.preventDefault(); submitEmailCode(codeInput?.value); });
+    codeInput?.addEventListener('input', () => {
+        const digits = codeInput.value.replace(/\D/g, '').slice(0, 6);
+        if (codeInput.value !== digits) codeInput.value = digits;
+        if (digits.length === 6) submitEmailCode(digits);
+    });
+    document.getElementById('signin-code-resend')?.addEventListener('click', async () => {
+        const pending = readPendingEmailSignIn() || {};
+        const email = pending.email || localStorage.getItem('lastSignInEmail');
+        if (!email) { showCodeForm(null); return; }
+        try {
+            await startEmailSignIn(email, { onStatus: showSigninMessage });
+        } catch (error) {
+            showSigninMessage(error.message || 'Unable to send a new email. Please try again.');
+        }
+    });
+    document.getElementById('signin-code-change')?.addEventListener('click', () => {
+        stopEmailWait();
+        clearPendingEmailSignIn();
+        showCodeForm(null);
+        showSigninMessage('', 'info');
+        signinEmailInput.focus();
+    });
+    document.getElementById('add-account-btn')?.addEventListener('click', () => startAddAccount());
+    document.getElementById('signin-back-to-account')?.addEventListener('click', () => showUserModal());
+
+    // A tab reloaded while waiting for a sign-in email still finishes signing in.
+    const resumePending = readPendingEmailSignIn();
+    if (resumePending) waitForEmailSignIn(resumePending, showSigninMessage);
+
     userModalCloseBtn.addEventListener('click', hideUserModal);
     signinForm.addEventListener('submit', handleSignIn);
     signoutBtn.addEventListener('click', handleSignOut);
@@ -1014,6 +1330,20 @@ function hasStoredPasskey(email) {
     return passkeys.includes(email);
 }
 
+// Passkeys belong to one site address. On the live site (whatthefun.wtf) every
+// passkey made there works across releases, so the option is always offered when
+// the device supports it — no per-browser marker needed. Preview and release
+// addresses are separate sites to the browser; there the option only shows once
+// a passkey has been set up on that address.
+function isLiveSite() {
+    return window.location.hostname === 'whatthefun.wtf';
+}
+
+async function shouldOfferPasskeySignIn() {
+    if (!isWebAuthnAvailable() || !(await isPlatformAuthenticatorAvailable())) return false;
+    return isLiveSite() || hasAnyStoredPasskey();
+}
+
 // Check if ANY passkey is stored locally (for showing biometric option at app load)
 function hasAnyStoredPasskey() {
     const passkeys = JSON.parse(localStorage.getItem('passkeyEmails') || '[]');
@@ -1180,7 +1510,11 @@ async function registerPasskey(email) {
             if (error.name === 'NotAllowedError') {
                 messageEl.textContent = 'Biometric setup was cancelled. You can try again later.';
             } else if (error.name === 'InvalidStateError') {
-                messageEl.textContent = 'A passkey is already registered on this device.';
+                // This device already has a passkey for this account.
+                markPasskeySetup(email);
+                messageEl.textContent = 'Biometric login is already set up on this device.';
+                messageEl.style.color = '#28a745';
+                return true;
             } else {
                 messageEl.textContent = error.message || 'Failed to set up biometric login.';
             }
@@ -1297,6 +1631,8 @@ async function authenticateWithPasskey(email = null) {
             messageEl.style.color = '#28a745';
         }
 
+        if (result.user?.email) markPasskeySetup(result.user.email);
+
         // Log the user in
         await _handleSuccessfulLogin(result);
 
@@ -1313,7 +1649,7 @@ async function authenticateWithPasskey(email = null) {
             if (error.message === 'NO_PASSKEY') {
                 messageEl.textContent = 'No biometric login found. Please sign in with email first, then set up biometric login.';
             } else if (error.name === 'NotAllowedError') {
-                messageEl.textContent = 'Biometric authentication was cancelled.';
+                messageEl.textContent = 'No passkey was used. If you haven’t set up biometric login on this site yet, sign in with email first, then turn it on in My Account.';
             } else {
                 messageEl.textContent = error.message || 'Biometric authentication failed.';
             }
@@ -1344,21 +1680,10 @@ async function refreshBiometricSectionVisibility() {
 
     if (!biometricSection) return;
 
-    // Check if WebAuthn is available
-    const webauthnAvailable = isWebAuthnAvailable();
-    const platformAvailable = await isPlatformAuthenticatorAvailable();
+    const offer = await shouldOfferPasskeySignIn();
+    console.log('[WebAuthn] Refreshing biometric section - offer passkey sign-in:', offer);
 
-    if (!webauthnAvailable || !platformAvailable) {
-        biometricSection.style.display = 'none';
-        return;
-    }
-
-    // Check if any passkey is stored
-    const anyPasskeyStored = hasAnyStoredPasskey();
-
-    console.log('[WebAuthn] Refreshing biometric section - passkey stored:', anyPasskeyStored);
-
-    if (anyPasskeyStored) {
+    if (offer) {
         biometricSection.style.display = 'block';
 
         // Update button text based on device if not already set
@@ -1428,9 +1753,9 @@ async function initializeBiometricAuth() {
         }
     }
 
-    // Show biometric login button if ANY passkey is stored (enables biometric at app load)
-    // This allows returning users to immediately use passkey login
-    if (biometricSection && anyPasskeyStored) {
+    // Show the biometric login button on the live site, or wherever a passkey
+    // was set up in this browser.
+    if (biometricSection && (anyPasskeyStored || isLiveSite())) {
         biometricSection.style.display = 'block';
         console.log('[WebAuthn] Showing biometric login option for returning user');
     }
