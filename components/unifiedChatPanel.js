@@ -13,7 +13,7 @@ import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskC
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
 import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope } from './collab/collabControl.js';
-import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage } from './publicCatalog.js';
+import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
 import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
@@ -805,9 +805,98 @@ function communityEntries(recordId, comments, visibleMessages) {
     return comments.filter(comment => comment.parentId == null &&
         (!comment.linkedMessageId || !visibleIds.has(comment.linkedMessageId))).map(c => ({
         isCommunity: true, recordId, id: c.id, senderName: c.author, content: c.text,
-        timestamp: c.at || new Date(0).toISOString(),
+        timestamp: c.at || new Date(0).toISOString(), userId: c.userId ?? null,
         replies: comments.filter(r => r.parentId === c.id)
     }));
+}
+
+/**
+ * Reply / Edit for a community comment in the timeline (community entries and
+ * the community side of a shared plan chat). Replies post to the community
+ * thread; Edit is offered to the comment's author only.
+ */
+function buildCommunityCommentActions(recordId, comment, bodyEl, host, { canReply = true, replyLabel = '↩ Reply' } = {}) {
+    const actions = document.createElement('div');
+    actions.className = 'ucp-actions ucp-community-actions';
+    const refresh = () => {
+        window.dispatchEvent(new CustomEvent('collab-updated', { detail: { kind: 'item', id: recordId } }));
+        renderContent();
+    };
+    const inlineEditor = (initial, saveLabel, onSave, onCancel) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'ucp-edit-actions ucp-community-composer';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'ucp-edit-input';
+        input.value = initial;
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.className = 'ucp-edit-save';
+        save.textContent = saveLabel;
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'ucp-edit-cancel';
+        cancel.textContent = 'Cancel';
+        const submit = async () => {
+            const text = input.value.trim();
+            if (!text) { input.focus(); return; }
+            save.disabled = true;
+            const ok = await onSave(text);
+            save.disabled = false;
+            if (ok) refresh();
+        };
+        save.addEventListener('click', (e) => { e.stopPropagation(); submit(); });
+        cancel.addEventListener('click', (e) => { e.stopPropagation(); onCancel(); });
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); submit(); }
+            if (e.key === 'Escape') onCancel();
+        });
+        wrap.append(input, save, cancel);
+        setTimeout(() => input.focus(), 0);
+        return wrap;
+    };
+
+    if (canReply) {
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'ucp-action-btn';
+        replyBtn.textContent = replyLabel;
+        let composer = null;
+        replyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (composer) { composer.remove(); composer = null; return; }
+            composer = inlineEditor('', 'Reply', async (text) => {
+                const created = await replyToCommunityComment(recordId, comment.id, text);
+                if (!created) showToast('Could not post your reply.', 2500, 'error');
+                return !!created && !created.held;
+            }, () => { composer?.remove(); composer = null; });
+            composer.querySelector('input').placeholder = 'Reply to the community…';
+            host.appendChild(composer);
+        });
+        actions.appendChild(replyBtn);
+    }
+
+    if (isOwnCommunityComment(comment) && bodyEl) {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'ucp-action-btn';
+        editBtn.textContent = '✏️ Edit';
+        editBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (bodyEl.querySelector('.ucp-edit-input')) return;
+            const original = bodyEl.innerHTML;
+            bodyEl.innerHTML = '';
+            bodyEl.appendChild(inlineEditor(comment.text ?? comment.content ?? '', 'Save', async (text) => {
+                const ok = await editCommunityComment(recordId, comment.id, text);
+                if (!ok) { showToast('Could not save that edit.', 2500, 'error'); return false; }
+                // A shared plan chat follows its community copy; reload it too.
+                if (comment.linkedMessageId) loadPanelData().catch(() => {});
+                return true;
+            }, () => { bodyEl.innerHTML = original; }));
+        });
+        actions.appendChild(editBtn);
+    }
+    return actions.childElementCount ? actions : null;
 }
 
 function createCommunityEntry(entry) {
@@ -822,6 +911,8 @@ function createCommunityEntry(entry) {
             <span class="ucp-msg-time">${formatTime(entry.timestamp)}</span>
         </div>
         <div class="ucp-msg-body">${formatMessageContent(entry.content)}</div>`;
+    const entryActions = buildCommunityCommentActions(entry.recordId, entry, el.querySelector('.ucp-msg-body'), el);
+    if (entryActions) el.appendChild(entryActions);
     for (const reply of entry.replies) {
         const r = document.createElement('div');
         r.className = 'ucp-community-reply';
@@ -832,6 +923,8 @@ function createCommunityEntry(entry) {
                 <span class="ucp-msg-time">${formatTime(reply.at)}</span>
             </div>
             <div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
+        const replyActions = buildCommunityCommentActions(entry.recordId, reply, r.querySelector('.ucp-msg-body'), r, { canReply: false });
+        if (replyActions) r.appendChild(replyActions);
         el.appendChild(r);
     }
     return el;
@@ -934,8 +1027,13 @@ function createTimelineMessage(message) {
             r.className = 'ucp-community-reply';
             r.setAttribute('data-collab-inline-host', '');
             r.innerHTML = `<div class="ucp-msg-header"><span class="ucp-msg-scope" title="Community">🌐</span><span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${message.componentId}::${reply.id}`, `${reply.author}'s reply`)}<span class="ucp-msg-time">${formatTime(reply.at)}</span></div><div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
+            const replyActions = buildCommunityCommentActions(message.componentId, reply, r.querySelector('.ucp-msg-body'), r, { canReply: false });
+            if (replyActions) r.appendChild(replyActions);
             el.appendChild(r);
         }
+        // Community members reply in the community thread; plan replies (↩ Reply below) stay in the plan.
+        const communityReply = buildCommunityCommentActions(message.componentId, sharedComment, null, el, { replyLabel: '🌐 Reply to community' });
+        if (communityReply) el.appendChild(communityReply);
     }
 
     // Task link badge - shows when this message has been turned into a task
