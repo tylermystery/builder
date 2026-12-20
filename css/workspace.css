@@ -485,3 +485,41 @@ body.workspace-ready .presentation-search-content {
 .presentation-plan-menu .hamburger-dropdown-item:disabled { opacity: 0.55; cursor: default; }
 .presentation-plan-menu .menu-item-icon { width: 1.4em; text-align: center; flex-shrink: 0; }
 .presentation-plan-menu .hamburger-dropdown-divider { margin: 4px 0; border: none; border-top: 1px solid #eee; }
+
+/* ===== Chat input clearance =====
+   --chat-input-clearance is the height of the chat panel's message box (set by
+   utils/workspace.js while it is on screen). The chat bubble sits just above it
+   instead of on top of the send button. */
+body.workspace-ready.chat-input-showing #chat-widget-container {
+    bottom: calc(var(--chat-input-clearance, 0px) + 10px);
+}
+/* On phones, toasts fill the bottom of the screen, so they also move above the
+   message box and the bubble while the chat is showing. */
+@media (max-width: 768px) {
+    body.chat-input-showing #toast-notification,
+    body.chat-input-showing .collab-toast-container {
+        bottom: calc(var(--chat-input-clearance, 0px) + 80px);
+    }
+}
+@media (max-width: 1099px) {
+    body.chat-input-showing .stream-toast,
+    body.chat-input-showing .voice-command-toast {
+        bottom: calc(var(--chat-input-clearance, 0px) + 80px);
+    }
+}
+
+/* ===== Pop-up windows above the side panels =====
+   The plans list and chat panel sit at z-index 2100 (header and chat bubble at
+   2300), which covered these windows at 1000-1100. Lifting them together keeps
+   their order relative to one another (later in the page stays on top). The
+   item detail view is not lifted: it is part of the centre surface. */
+body #checkout-modal-overlay.active,
+body #quick-pay-modal-overlay.active,
+body #quick-plan-modal-overlay.active,
+body #itinerary-modal-overlay.active,
+body #user-modal-overlay.active,
+body #shop-switcher-overlay.active,
+body #calendar-modal-overlay.active,
+body #receipt-modal-overlay.active {
+    z-index: 2400;
+}
