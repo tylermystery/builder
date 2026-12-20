@@ -80,7 +80,34 @@ export function initializeWorkspace(actions) {
             left.inert = !leftOpen || (narrow && surface !== 'left') || fullscreen;
             forum.inert = !forum.classList.contains('open') || (narrow && surface !== 'right') || fullscreen;
             chat.inert = !document.body.classList.contains('ucp-panel-open') || (!fullscreen && narrow && surface !== 'right');
+            measureChatInput();
         } finally { updating = false; }
+    }
+
+    // While the chat panel's message box is on screen, publish how far it reaches
+    // up from the bottom so the chat bubble and toasts can sit above it.
+    const chatInputArea = byId('ucp-input-area');
+    const chatReadonlyNote = chat?.querySelector('.ucp-readonly-note');
+    function measureChatInput() {
+        const narrow = window.innerWidth < 1100;
+        const showing = document.body.classList.contains('ucp-panel-open') &&
+            !document.body.classList.contains('ucp-fullscreen-active') &&
+            (!narrow || document.body.dataset.workspaceSurface === 'right');
+        let clearance = 0;
+        if (showing) {
+            const tops = [chatInputArea, chatReadonlyNote]
+                .map(node => node?.getBoundingClientRect())
+                .filter(rect => rect && rect.height > 0)
+                .map(rect => rect.top);
+            if (tops.length) clearance = Math.max(0, Math.round(window.innerHeight - Math.min(...tops)));
+        }
+        const active = showing && clearance > 0;
+        document.body.classList.toggle('chat-input-showing', active);
+        document.documentElement.style.setProperty('--chat-input-clearance', `${active ? clearance : 0}px`);
+    }
+    if (window.ResizeObserver) {
+        const inputObserver = new ResizeObserver(() => measureChatInput());
+        [chatInputArea, chatReadonlyNote].forEach(node => node && inputObserver.observe(node));
     }
 
     async function showCenter(presenting) {
