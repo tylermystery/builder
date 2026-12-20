@@ -97,8 +97,10 @@ function setupAdminTools() {
 async function initializeDashboard() {
     const urlParams = new URLSearchParams(window.location.search);
     const ownerId = urlParams.get('id');
+    // ?storeId=rec… opens a store's dashboard for its signed-in publishers.
+    const storeIdParam = urlParams.get('storeId');
 
-    if (!ownerId) {
+    if (!ownerId && !storeIdParam) {
         document.body.innerHTML = '<h1>Error: No dashboard ID provided.</h1>';
         return;
     }
@@ -108,7 +110,16 @@ async function initializeDashboard() {
         // (e.g. '$', '^', '%'). Without encoding, a raw '%' produces an invalid
         // percent sequence that the function runtime fails to parse, yielding a
         // "Missing dashboard ID" 400.
-        const response = await fetch(`/api/get-store-data-by-owner-id?id=${encodeURIComponent(ownerId)}`);
+        const token = localStorage.getItem('jwt');
+        const response = ownerId
+            ? await fetch(`/api/get-store-data-by-owner-id?id=${encodeURIComponent(ownerId)}`)
+            : await fetch(`/api/get-store-data-by-owner-id?storeId=${encodeURIComponent(storeIdParam)}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+            });
+        if (!ownerId && (response.status === 401 || response.status === 403)) {
+            const data = await response.json().catch(() => null);
+            throw new Error(data?.error || 'Only this store’s publishers can open its dashboard.');
+        }
         if (!response.ok) {
             const errorData = await response.text();
             console.error("Failed to load store data:", errorData);

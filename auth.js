@@ -199,16 +199,21 @@ export function showUserModal(options = {}) {
         // the active store as the user moves between shops they can publish to.
         // Falls back to the user's owned-store dashboard when the active store
         // isn't one they can publish to (preserving the prior behavior).
-        let dashboardId = null;
+        // Stores without an OwnerDashboardID open by store id instead (checked
+        // against the publisher's sign-in), so a publisher always lands on the
+        // dashboard of the store they're viewing rather than their owned store.
+        let dashboardHref = null;
         const activeStore = state.stores.all.find(s => s.id === state.ui.activeShopId);
-        if (activeStore && api.userHasPublishPermission() && activeStore.fields.OwnerDashboardID) {
-            dashboardId = activeStore.fields.OwnerDashboardID;
+        if (activeStore && api.userHasPublishPermission()) {
+            dashboardHref = activeStore.fields.OwnerDashboardID
+                ? `/store-dashboard.html?id=${encodeURIComponent(activeStore.fields.OwnerDashboardID)}`
+                : `/store-dashboard.html?storeId=${encodeURIComponent(activeStore.id)}`;
         } else if (user.isOwner && user.ownerDashboardId) {
-            dashboardId = user.ownerDashboardId;
+            dashboardHref = `/store-dashboard.html?id=${encodeURIComponent(user.ownerDashboardId)}`;
         }
 
-        if (dashboardId) {
-            ownerDashboardLink.href = `/store-dashboard.html?id=${encodeURIComponent(dashboardId)}`;
+        if (dashboardHref) {
+            ownerDashboardLink.href = dashboardHref;
             ownerDashboardLink.style.display = 'block';
         } else {
             ownerDashboardLink.style.display = 'none';
