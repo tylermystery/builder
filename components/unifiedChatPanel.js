@@ -8,7 +8,6 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
-import { readLegacyAssignees } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
@@ -1910,7 +1909,7 @@ function createTaskTabCard(task, statusDef) {
     const name = fields.Name || 'Untitled Task';
     const status = fields.Status || 'pending';
     const dueDate = fields.DueDate;
-    const assignees = [...readLegacyAssignees(fields.Assignee), ...getTaskCollaboratorLabels(state.session.id, task.id)];
+    const assignees = getTaskCollaboratorLabels(state.session.id, task.id);
     const isCompleted = status === 'completed';
 
     const card = document.createElement('div');

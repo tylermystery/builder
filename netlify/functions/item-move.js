@@ -9,7 +9,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { getDatabase } from '@netlify/database';
 import { airtable, canEditPlan, getPlanMessages, getUser, readTaskPlanAccess, sendMoveInvite } from './task-move.js';
 import { listRecords } from './utils/task-plan-access.mjs';
-import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators } from './utils/task-collaborators.mjs';
+import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators, splitAssignmentRefs, taskAssigneeIds, sameIds } from './utils/task-collaborators.mjs';
 import { readTaskItemLinks, applyTaskItemLink } from './utils/task-item-links.mjs';
 import { appendPlanRecords, buildPlanChanges } from './utils/plan-replay.mjs';
 import { ensureBaseline } from './plan-write.mjs';
@@ -20,7 +20,7 @@ const recordPattern = /^rec[A-Za-z0-9]{10,20}$/;
 const itemPattern = /^[\w:-]{1,200}$/;
 const isRecordId = value => typeof value === 'string' && recordPattern.test(value);
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
-const taskFields = ['Name', 'Status', 'ProjectId', 'LinkedItem'];
+const taskFields = ['Name', 'Status', 'ProjectId', 'LinkedItem', 'Assignee'];
 const messageFields = ['SessionID', 'ParentMessageID', 'Item Link', 'Content'];
 
 class MoveError extends Error {
@@ -82,7 +82,8 @@ async function gatherMove({ source, destination, itemId }) {
 async function planAssignments({ source, destination, movingTasks, actor, pool }) {
     const refsByTask = new Map();
     for (const task of movingTasks) {
-        const refs = await readTaskAssignments(task.id, source.id, pool);
+        // Plan members are on the task's Assignee field; pending invites are stored here.
+        const refs = [...new Set([...taskAssigneeIds(task).map(id => `user:${id}`), ...await readTaskAssignments(task.id, source.id, pool)])];
         if (refs.length) refsByTask.set(task.id, refs);
     }
     if (!refsByTask.size) return { refsByTask, sourceRoster: [], matches: new Map(), people: [] };
@@ -179,12 +180,21 @@ export async function handleItemMove(request) {
                 throw new MoveError(502, `The invitation to ${person.label} could not be sent. Nothing was moved. Try again.`);
             }
         }
+        const destinationRoster = assignments.refsByTask.size ? await loadTaskCollaborators(destination, actor, airtable) : [];
         if (invitable.length) {
-            const destinationRoster = await loadTaskCollaborators(destination, actor, airtable);
             for (const [taskId, refs] of assignments.refsByTask) {
                 assignments.matches.set(taskId, await matchMovedCollaborators(refs, assignments.sourceRoster, destinationRoster, destination, airtable));
             }
         }
+        // Each moved task carries its destination assignees in the same write that moves it.
+        const taskMoveFields = new Map(gathered.movingTasks.map(task => {
+            const fields = { ProjectId: [destinationPlanId] };
+            if (assignments.refsByTask.has(task.id)) {
+                const { userIds } = splitAssignmentRefs(assignments.matches.get(task.id)?.keep || [], destinationRoster);
+                if (!sameIds(userIds, taskAssigneeIds(task))) fields.Assignee = userIds;
+            }
+            return [task.id, fields];
+        }));
 
         operationId = randomUUID();
         await pool.query(`INSERT INTO plan_replay_operations (id, fingerprint, plan_ids, outcome) VALUES ($1, $2, $3, 'pending')`,
@@ -203,8 +213,9 @@ export async function handleItemMove(request) {
             undo.push(() => patchSession(destinationPlanId, gathered.destinationData));
             savedMessages = await patchInBatches('Messages', messageIds.map(id => ({ id, fields: { SessionID: [destinationPlanId] } })));
             undo.push(() => patchInBatches('Messages', messageIds.map(id => ({ id, fields: { SessionID: [sourcePlanId] } }))));
-            savedTasks = await patchInBatches('Tasks', gathered.movingTasks.map(task => ({ id: task.id, fields: { ProjectId: [destinationPlanId] } })));
-            undo.push(() => patchInBatches('Tasks', gathered.movingTasks.map(task => ({ id: task.id, fields: { ProjectId: [sourcePlanId] } }))));
+            savedTasks = await patchInBatches('Tasks', gathered.movingTasks.map(task => ({ id: task.id, fields: taskMoveFields.get(task.id) })));
+            undo.push(() => patchInBatches('Tasks', gathered.movingTasks.map(task => ({ id: task.id,
+                fields: { ProjectId: [sourcePlanId], ...(taskMoveFields.get(task.id).Assignee ? { Assignee: taskAssigneeIds(task) } : {}) } }))));
             savedSource = await patchSession(sourcePlanId, nextSourceData);
         } catch (error) {
             for (const step of undo.reverse()) await step().catch(() => {});
@@ -216,7 +227,8 @@ export async function handleItemMove(request) {
         for (const [taskId, refs] of assignments.refsByTask) {
             const keep = assignments.matches.get(taskId)?.keep || [];
             // Saved outside the history transaction: the tasks have already moved.
-            await saveTaskAssignments(taskId, destinationPlanId, keep, pool).catch(error => console.error('item-move assignments:', error?.message));
+            const { pending } = splitAssignmentRefs(keep, destinationRoster);
+            await saveTaskAssignments(taskId, destinationPlanId, pending, pool).catch(error => console.error('item-move assignments:', error?.message));
             await saveTaskAssignments(taskId, sourcePlanId, [], pool).catch(error => console.error('item-move assignments:', error?.message));
             const entry = list => ({ id: taskId, fields: { id: taskId, assignees: list } });
             assignmentRecords[sourcePlanId].push({ table: 'TaskAssignments', id: taskId, before: entry(refs), after: null });

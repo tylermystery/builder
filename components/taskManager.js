@@ -15,7 +15,7 @@ import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCat
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
-import { mountTaskCollaboratorPicker, readLegacyAssignees } from './taskCollaboratorPicker.js';
+import { mountTaskCollaboratorPicker } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators, saveTaskCollaborators } from '../utils/taskCollaborators.js';
 import {
     initializeRealtimeUpdates,
@@ -380,7 +380,7 @@ function renderTaskCard(task) {
     const name = fields.Name || 'Untitled Task';
     const status = fields.Status || api.TASK_STATUS.PENDING;
     const dueDate = fields.DueDate ? formatDate(fields.DueDate) : '';
-    const collaborators = [...readLegacyAssignees(fields.Assignee), ...getTaskCollaboratorLabels(currentProjectId, task.id)];
+    const collaborators = getTaskCollaboratorLabels(currentProjectId, task.id);
     const isCompleted = status === api.TASK_STATUS.COMPLETED;
     const isArchived = status === 'archived';
     const linkedItemId = fields.LinkedItem ? fields.LinkedItem[0] : null;
@@ -838,7 +838,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     const form = document.getElementById('task-form');
 
     const picker = mountTaskCollaboratorPicker(form, {
-        planId: sourcePlanId, taskId: task?.id, legacy: readLegacyAssignees(fields.Assignee), readOnly
+        planId: sourcePlanId, taskId: task?.id, readOnly
     });
     disposeCollaboratorPicker = picker.dispose;
     if (readOnly) {
@@ -1191,7 +1191,6 @@ function getTaskFormData(form, picker) {
         Description: formData.get('description')?.trim(),
         Status: formData.get('status'),
         DueDate: formData.get('dueDate') || null,
-        Assignee: picker.legacyValue(),
         LinkedItem: linkedItemValue || null
     };
 }
@@ -1234,6 +1233,8 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
             if (refs) {
                 try { await saveTaskCollaborators(planId, result.id, refs); }
                 catch (error) { assignmentError = error; }
+                const assignee = state.tasks.all.get(result.id)?.fields?.Assignee;
+                if (assignee !== undefined) result = { ...result, fields: { ...result.fields, Assignee: assignee } };
             }
             // Update local state
             state.tasks.all.set(result.id, result);

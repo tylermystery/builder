@@ -5445,7 +5445,6 @@ export const TASK_STATUS = {
 
 async function applyTaskMetadata(tasks) {
     const ids = tasks.map(task => task.id).filter(id => /^rec[A-Za-z0-9]{10,20}$/.test(id));
-    const archived = new Set();
     const itemLinks = new Map();
     for (let offset = 0; offset < ids.length; offset += 80) {
         const params = new URLSearchParams(ids.slice(offset, offset + 80).map(id => ['taskId', id]));
@@ -5453,22 +5452,13 @@ async function applyTaskMetadata(tasks) {
         const response = await fetchWithTimeout(`/api/task-archives?${params}`);
         if (!response.ok) throw new Error('Unable to load task metadata');
         const data = await response.json();
-        for (const id of data.archived) archived.add(id);
         for (const [id, itemId] of Object.entries(data.itemLinks || {})) itemLinks.set(id, itemId);
     }
+    // Archived is the task's own Status in Airtable; only plan-only item links come from here.
     return tasks.map(task => {
         const itemId = itemLinks.get(task.id);
-        if (!itemId && !archived.has(task.id)) return task;
-        return { ...task, fields: { ...task.fields, ...(itemId ? { LinkedItem: [itemId] } : {}),
-            ...(archived.has(task.id) ? { Status: TASK_STATUS.ARCHIVED } : {}) } };
+        return itemId ? { ...task, fields: { ...task.fields, LinkedItem: [itemId] } } : task;
     });
-}
-
-async function setTaskArchived(taskId, planId, archived) {
-    const headers = publicCatalogAuthHeaders();
-    if (!headers) throw new Error('Sign in to archive or restore tasks.');
-    const response = await fetch('/api/task-archives', { method: 'PUT', headers, body: JSON.stringify({ taskId, planId, archived }) });
-    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'Unable to update task archive');
 }
 
 // Airtable returns tasks in pages, including on the client-side filter fallback.
@@ -5793,10 +5783,8 @@ export async function updateTask(taskId, taskData) {
         fields.Description = taskData.Description;
     }
     const previousTask = state.tasks.all.get(taskId);
-    const wasArchived = previousTask?.fields?.Status === 'archived';
-    const archiveChange = taskData.Status === 'archived' ? !wasArchived : wasArchived && taskData.Status !== undefined;
-    const nextArchived = taskData.Status === 'archived' || (wasArchived && taskData.Status === undefined);
-    if (taskData.Status !== undefined && taskData.Status !== 'archived') {
+    // Archived is a regular Status on the task, so every deploy sees the same thing.
+    if (taskData.Status !== undefined) {
         fields.Status = taskData.Status;
     }
     if (taskData.DueDate !== undefined) {
@@ -5837,8 +5825,6 @@ export async function updateTask(taskId, taskData) {
         }
 
         const data = await response.json();
-        if (archiveChange) await setTaskArchived(taskId, data.fields?.ProjectId?.[0], nextArchived);
-        if (nextArchived) data.fields.Status = 'archived';
         log('API', `Updated task: ${data.id}`);
         upsertProjectTask(data);
         scheduleAtmosphereRefresh('task-updated');

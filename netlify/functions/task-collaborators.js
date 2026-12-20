@@ -1,5 +1,5 @@
 import { airtable, canEditPlan, readTaskPlanAccess } from './task-move.js';
-import { loadTaskCollaborators, readAssignmentMap, readTaskAssignments, resolveAssignmentRefs, saveTaskAssignments } from './utils/task-collaborators.mjs';
+import { combineAssignmentRefs, loadTaskCollaborators, readAssignmentMap, readTaskAssignments, resolveAssignmentRefs, sameIds, saveTaskAssignments, splitAssignmentRefs, taskAssigneeIds } from './utils/task-collaborators.mjs';
 import roster from './utils/plan-email-invites.mjs';
 import { getDatabase } from '@netlify/database';
 import { appendPlanRecords } from './utils/plan-replay.mjs';
@@ -25,26 +25,36 @@ export default async req => {
         }
         const options = await loadTaskCollaborators(plan, actor, airtable);
         if (!writing) {
-            const assignments = await readAssignmentMap(data.planId);
+            // Only pending-invite assignments live here; plan members are on each task's Assignee field.
+            const stored = await readAssignmentMap(data.planId);
+            const assignments = Object.fromEntries(Object.entries(stored)
+                .map(([taskId, refs]) => [taskId, refs.filter(ref => typeof ref === 'string' && ref.startsWith('invite:'))])
+                .filter(([, refs]) => refs.length));
             return json(200, { options: options.map(({ key, alias, label, status }) => ({ key, alias, label, status })), assignments });
         }
 
         const task = await airtable(`Tasks/${data.taskId}`);
         if (!task?.fields?.ProjectId?.includes(data.planId)) return json(409, { error: 'This task is no longer on this plan.' });
         return await withPlanHistory(getDatabase().pool, plan, async client => {
-            const previous = await readTaskAssignments(data.taskId, data.planId, client);
+            const storedRefs = await readTaskAssignments(data.taskId, data.planId, client);
+            const previous = combineAssignmentRefs(task, storedRefs, options);
             const refs = resolveAssignmentRefs(data.refs, previous, options);
             if (!refs) return json(400, { error: 'An assignee is no longer on the roster. Reopen the task and try again.' });
+            const { userIds, pending } = splitAssignmentRefs(refs, options);
+            if (!sameIds(userIds, taskAssigneeIds(task))) {
+                await airtable(`Tasks/${data.taskId}`, { method: 'PATCH', body: JSON.stringify({ fields: { Assignee: userIds } }) });
+            }
+            if (JSON.stringify(storedRefs) !== JSON.stringify(pending)) await saveTaskAssignments(data.taskId, data.planId, pending, client);
             if (JSON.stringify(previous) !== JSON.stringify(refs)) {
-                await saveTaskAssignments(data.taskId, data.planId, refs, client);
                 const id = data.taskId;
                 const record = assignees => assignees.length ? { id, fields: { id, assignees } } : null;
                 await appendPlanRecords(client, data.planId, actor, [{ type: 'task', text: 'Changed a task’s assignees', itemId: task.fields?.LinkedItem?.[0] }],
                     [{ table: 'TaskAssignments', id, before: record(previous), after: record(refs) }]);
             }
-            return json(200, { refs });
+            return json(200, { refs, assignee: userIds, pending });
         });
-    } catch {
+    } catch (error) {
+        console.error('task-collaborators failed:', error?.message || error);
         return json(502, { error: 'Task collaborators are temporarily unavailable.' });
     }
 };

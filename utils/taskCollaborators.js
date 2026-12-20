@@ -1,4 +1,5 @@
 import { state } from '../state.js';
+import { upsertProjectTask } from './projectTasks.js';
 
 const cache = new Map();
 const requests = new Map();
@@ -32,18 +33,40 @@ export function loadTaskCollaborators(planId, { force = false } = {}) {
     return pending;
 }
 
+const recordPattern = /^rec[A-Za-z0-9]{10,20}$/;
+const assigneeIds = task => (Array.isArray(task?.fields?.Assignee) ? task.fields.Assignee : [])
+    .filter(id => typeof id === 'string' && recordPattern.test(id));
+
+// Assigned plan members live on the task itself (Airtable), so they're shared by every deploy;
+// people with a pending invitation are kept next to their invitations.
+export function taskAssignmentRefs(planId, taskId) {
+    const data = cache.get(`${scope()}:${planId}`);
+    const options = data?.options || [];
+    const users = assigneeIds(state.tasks.all.get(taskId)).map(id => {
+        const ref = `user:${id}`;
+        return options.find(option => option.alias === ref || option.key === ref)?.key || ref;
+    });
+    const pending = (data?.assignments?.[taskId] || []).filter(ref => ref.startsWith('invite:') && !users.includes(ref));
+    return [...new Set([...users, ...pending])];
+}
+
 export async function saveTaskCollaborators(planId, taskId, refs) {
     const userId = scope();
     const result = await request(planId, { method: 'PUT', body: JSON.stringify({ planId, taskId, refs }) });
     const data = cache.get(`${userId}:${planId}`);
-    if (data && scope() === userId) data.assignments[taskId] = result.refs;
+    if (data && scope() === userId) data.assignments[taskId] = result.pending || [];
+    const task = state.tasks.all.get(taskId);
+    if (task && Array.isArray(result.assignee)) {
+        upsertProjectTask({ ...task, fields: { ...task.fields, Assignee: result.assignee } });
+    }
     document.dispatchEvent(new CustomEvent('task-collaborators-changed', { detail: { planId } }));
     return result.refs;
 }
 
 export function getTaskCollaboratorLabels(planId, taskId) {
     const data = cache.get(`${scope()}:${planId}`);
-    return (data?.assignments?.[taskId] || []).map(ref => {
+    if (!data) return [];
+    return taskAssignmentRefs(planId, taskId).map(ref => {
         const option = data.options.find(person => person.key === ref || person.alias === ref);
         if (!option) return 'Collaborator';
         if (option.status === 'invited') return 'Invited collaborator';
