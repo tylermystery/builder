@@ -1,4 +1,5 @@
 import { mountManualPayments } from './components/manualPayments.js';
+import { mountStoreSettings } from './components/storeSettingsEditor.js';
 
 const PROFILE_ENDPOINT = '/api/profile-item';
 const GET_ITEMS_ENDPOINT = '/api/get-items-for-profiling';
@@ -126,6 +127,13 @@ async function initializeDashboard() {
 
         let itemsHtml = items.map(item => `<div>${item.fields.Name}</div>`).join('');
         document.getElementById('item-list-container').innerHTML = `<ul>${itemsHtml}</ul>`;
+
+        mountStoreSettings(document.querySelector('[data-store-settings]'), {
+            storeId: store.id,
+            onNameChange: name => {
+                document.getElementById('store-name-header').textContent = `${name} Dashboard`;
+            },
+        });
 
         setupAdminTools();
         const paymentSection = document.getElementById('direct-payment-section');

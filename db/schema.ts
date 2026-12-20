@@ -1026,3 +1026,24 @@ export const storeMembers = pgTable(
     storeStatusIdx: index("store_members_store_status_idx").on(t.storeId, t.status),
   }),
 );
+
+// Change history for store details edited from the store dashboard
+// (/api/store-settings). One row per edited setting; `fieldKey` is the
+// dashboard field key from utils/storeSettingsFields.mjs. Values are the
+// normalized before/after values (text, boolean or list of record ids).
+export const storeDetailChanges = pgTable(
+  "store_detail_changes",
+  {
+    id: serial().primaryKey(),
+    storeId: text("store_id").notNull(),
+    fieldKey: text("field_key").notNull(),
+    previousValue: jsonb("previous_value"),
+    newValue: jsonb("new_value"),
+    changedBy: text("changed_by").notNull(),
+    changedByName: text("changed_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    storeCreatedIdx: index("store_detail_changes_store_created_idx").on(t.storeId, t.createdAt),
+  }),
+);
