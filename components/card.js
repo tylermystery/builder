@@ -2,7 +2,8 @@
 console.log('[MODULE DEBUG] card.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { collabSupHTML } from './collab/collabControl.js';
-import { applyItemDraftPaper } from './itemDraftPaper.js';
+import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
+import { confidenceTier } from '../utils/itemMaturity.mjs';
 import { state } from '../state.js';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
@@ -300,31 +301,11 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     // --- CONFIDENCE TIER (drives visual text styling) ---
     let confidenceClass = '';
     if (needsConfidenceStyling) {
-        let confidence;
-        if (record._researchData?.confidence != null) {
-            confidence = record._researchData.confidence;
-        } else if (isAISourced) {
-            confidence = record._aiConfidence ?? fields._aiConfidence ?? null;
-        } else if (isSolutionItem && record.solutionData?.confidence) {
-            const solutionConfidenceMap = { high: 0.85, medium: 0.6, low: 0.35 };
-            confidence = solutionConfidenceMap[record.solutionData.confidence] ?? 0.6;
-        } else if (isManualItem) {
-            confidence = 0.5; // Manual items default to 50% (pen/approximated)
-        } else {
-            confidence = null;
-        }
-
-        if (confidence === null || confidence === undefined) {
-            confidenceClass = 'confidence-pencil';
-        } else if (confidence < 0.5) {
-            confidenceClass = 'confidence-pencil';
-        } else if (confidence < 0.75) {
-            confidenceClass = 'confidence-pen';
-        } else if (confidence < 0.95) {
-            confidenceClass = 'confidence-typed';
-        } else {
-            confidenceClass = 'confidence-premium';
-        }
+        // Maturity and AI accuracy are one value: a shared value set by hand or saved
+        // from Dig Info wins, otherwise the AI estimate (50% default for manual items).
+        const knownMaturity = getKnownItemMaturity(record);
+        const confidence = knownMaturity == null ? null : knownMaturity / 100;
+        confidenceClass = `confidence-${confidenceTier(knownMaturity)}`;
 
         console.log('[DEBUG Card] Applied confidence class for', record.id, ':', {
             confidence,

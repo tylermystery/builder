@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] events.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
+import { adoptResearchAccuracy } from './components/itemDraftPaper.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { getLinkedStoreCategoryRecords, getStoreSearchPlaceholder } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
@@ -3582,6 +3583,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
 
                 // Store confidence score on the record
                 solutionRecord._aiConfidence = research.confidence;
+                // The latest Dig Info estimate becomes the item's maturity
+                await adoptResearchAccuracy(solutionRecord, research.confidence, state.session.id);
 
                 // Update the registry with the enriched record
                 window._solutionRecords.set(recordId, solutionRecord);

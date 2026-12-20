@@ -116,3 +116,17 @@ test('custom maturity is shared by item ID and remains editable by its original 
     assert.deepEqual(await request(customId, { user: owner, plan: otherPlanId, maturity: 64 }), { status: 200, maturity: 64 });
     assert.deepEqual(await request(customId), { status: 200, maturity: 64 });
 });
+
+test('maturity and AI accuracy resolve to one value: shared first, then AI estimate, then refinements', async () => {
+    const { getAiAccuracy, resolveItemMaturity, confidenceTier } = await import('../utils/itemMaturity.mjs');
+    assert.equal(getAiAccuracy({ id: 'manual-add-1' }), 50);
+    assert.equal(getAiAccuracy({ id: 'manual-add-1', _researchData: { confidence: 0.83 } }), 83);
+    assert.equal(getAiAccuracy({ id: 'ai-child-1', _aiConfidence: 0.7 }), 70);
+    assert.equal(getAiAccuracy({ id: 'ai-child-1' }), null);
+    assert.equal(getAiAccuracy({ id: 'solution-1', isSolution: true, solutionData: { confidence: 'high' } }), 85);
+    assert.equal(getAiAccuracy({ id: 'recCatalog1111111', fields: { _aiConfidence: 0.9 } }), null);
+    assert.equal(resolveItemMaturity(40, 83, 10), 40);
+    assert.equal(resolveItemMaturity(null, 83, 10), 83);
+    assert.equal(resolveItemMaturity(null, null, 10), 10);
+    assert.deepEqual([null, 49, 50, 74, 75, 94, 95].map(confidenceTier), ['pencil', 'pencil', 'pen', 'pen', 'typed', 'typed', 'premium']);
+});

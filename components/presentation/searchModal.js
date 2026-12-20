@@ -16,6 +16,7 @@ import { triggerSave } from '../../events.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
 import { showToast, updateCardIcon } from '../../ui.js';
 import { publishItemToPublicLayer } from '../publicCatalog.js';
+import { adoptResearchAccuracy, getKnownItemMaturity } from '../itemDraftPaper.js';
 import { refreshWtfFavorites } from '../wtfPlansPanel.js';
 
 // Module-level DOM element references
@@ -820,23 +821,9 @@ async function createPresentationResultCard(record, isAI = false) {
                          record.id?.startsWith('manual-presentation-');
     const needsConfidenceStyling = isAI || isSolutionItem || isManualItem;
 
-    let confidence;
-    if (needsConfidenceStyling) {
-        if (record._researchData?.confidence != null) {
-            confidence = record._researchData.confidence;
-        } else if (isAI) {
-            confidence = record._aiConfidence ?? fields._aiConfidence ?? null;
-        } else if (isSolutionItem && record.solutionData?.confidence) {
-            const solutionConfidenceMap = { high: 0.85, medium: 0.6, low: 0.35 };
-            confidence = solutionConfidenceMap[record.solutionData.confidence] ?? 0.6;
-        } else if (isManualItem) {
-            confidence = 0.5; // Manual items default to 50% (pen/approximated)
-        } else {
-            confidence = null;
-        }
-    } else {
-        confidence = null;
-    }
+    // Maturity and AI accuracy are one value (shared/hand-set first, then the AI estimate)
+    const knownMaturity = needsConfidenceStyling ? getKnownItemMaturity(isAI ? { ...record, isAI: true } : record) : null;
+    const confidence = knownMaturity == null ? null : knownMaturity / 100;
 
     console.log('[DEBUG Presentation] Confidence resolved for', record.id, ':', {
         confidence,
@@ -1130,11 +1117,11 @@ async function createPresentationResultCard(record, isAI = false) {
     if (isAI) {
         if (hasBeenResearched) {
             // Show accuracy badge for researched items
-            const accuracyPercent = Math.round(record._researchData.confidence * 100);
+            const accuracyPercent = getKnownItemMaturity({ ...record, isAI: true }) ?? Math.round(record._researchData.confidence * 100);
             const accuracyLevel = accuracyPercent >= 80 ? 'high' : accuracyPercent >= 50 ? 'medium' : 'low';
             digButtonHtml = `
                 <span class="presentation-accuracy-badge ${accuracyLevel}" title="Research accuracy: ${accuracyPercent}%">
-                    ✓ ${accuracyPercent}%
+                    ✓ <span data-accuracy-item-id="${String(record.planSourceId || record.id).replace(/[&<>"']/g, '')}">${accuracyPercent}%</span>
                 </span>
             `;
             console.log('[DEBUG Presentation] Built accuracy badge for researched item', record.id);
@@ -1329,6 +1316,8 @@ async function handleDigInto(record, button, card) {
         // Update the record with research data
         record._researchData = research;
         record._aiConfidence = research.confidence;
+        // The latest Dig Info estimate becomes the item's maturity
+        await adoptResearchAccuracy(record, research.confidence, state.session.id);
 
         // Update fields with researched information
         if (research.name) record.fields.Name = research.name;

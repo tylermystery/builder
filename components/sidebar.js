@@ -21,7 +21,7 @@ import { resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
-import { applyItemDraftPaper } from './itemDraftPaper.js';
+import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -266,7 +266,7 @@ async function createLockedInItemElement(record, itemInfo) {
 
     // Check if this solution has been researched (has research data with confidence)
     const hasResearchData = isResearchableItem && record._researchData?.confidence != null;
-    const confidenceScore = hasResearchData ? Math.round(record._researchData.confidence * 100) : null;
+    const confidenceScore = hasResearchData ? (getKnownItemMaturity(record) ?? Math.round(record._researchData.confidence * 100)) : null;
     const confidenceLevel = confidenceScore >= 80 ? 'high' : confidenceScore >= 50 ? 'medium' : 'low';
     const confidenceColors = { high: '#28a745', medium: '#ffc107', low: '#6c757d' };
 
@@ -298,7 +298,7 @@ async function createLockedInItemElement(record, itemInfo) {
                 <span class="solution-accuracy-badge"
                       style="display: inline-flex; align-items: center; gap: 4px; background: ${confidenceColors[confidenceLevel]}20; color: ${confidenceColors[confidenceLevel]}; padding: 2px 6px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; border: 1px solid ${confidenceColors[confidenceLevel]}40;"
                       data-tippy-content="AI research accuracy: ${confidenceScore}%<br><em>${record._researchData.confidenceNotes || 'Based on AI research'}</em>">
-                    <span style="font-size: 0.9em;">&#x2714;</span> ${confidenceScore}%
+                    <span style="font-size: 0.9em;">&#x2714;</span> <span data-accuracy-item-id="${escapeHtml(record.planSourceId || record.id)}">${confidenceScore}%</span>
                 </span>`;
         } else {
             // Show dig/research button for unresearched items
