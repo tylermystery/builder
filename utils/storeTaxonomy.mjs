@@ -16,6 +16,21 @@ function uniqueLabels(labels) {
     return [...byKey.values()];
 }
 
+// The store's Pillars / Categories names saved in its settings (Store Details
+// json → catalog.pillars / catalog.categories). Each is null when the store has
+// not saved that list yet, in which case the older linked column still applies.
+export function getStoreTaxonomySettings(store) {
+    let details = store?.fields?.['Store Details json'];
+    if (typeof details === 'string') {
+        try { details = JSON.parse(details); } catch { details = null; }
+    }
+    const read = key => {
+        const list = details && typeof details === 'object' ? details.catalog?.[key] : undefined;
+        return Array.isArray(list) ? uniqueLabels(list.filter(name => typeof name === 'string' && name.trim()).map(name => name.trim())) : null;
+    };
+    return { pillars: read('pillars'), categories: read('categories') };
+}
+
 export function getLinkedStoreCategoryRecords(store, records) {
     return splitLabels(store?.fields?.Items)
         .filter(id => id.startsWith('rec'))
@@ -24,8 +39,25 @@ export function getLinkedStoreCategoryRecords(store, records) {
 }
 
 export function getStoreSearchPlaceholder(categoryRecords) {
-    const pillars = uniqueLabels(categoryRecords.flatMap(record => splitLabels([record.fields?.Name]))).slice(0, 2);
-    return pillars.length ? `Search ${pillars.join(' or ')}` : 'Search this store';
+    return storeSearchPlaceholderFor(uniqueLabels(categoryRecords.flatMap(record => splitLabels([record.fields?.Name]))));
+}
+
+export function storeSearchPlaceholderFor(names) {
+    const first = names.slice(0, 2);
+    return first.length ? `Search ${first.join(' or ')}` : 'Search this store';
+}
+
+/**
+ * The category names the store shows shoppers: in the filter panel and the
+ * search box's hint. Pillars come first, then the store's categories. Categories
+ * saved in the store's settings take over from the category records linked to
+ * the store; until they are saved, those linked records are used, as before.
+ */
+export function getStoreCategoryNames(store, records) {
+    const settings = getStoreTaxonomySettings(store);
+    const categories = settings.categories
+        ?? getLinkedStoreCategoryRecords(store, records).flatMap(record => splitLabels([record.fields?.Name]));
+    return uniqueLabels([...(settings.pillars || []), ...categories]);
 }
 
 export function getStoreCatalogRecords(storeId, records) {
@@ -52,14 +84,23 @@ export function getStoreTaxonomy(store, records) {
     const catalog = getStoreCatalogRecords(store.id, records)
         .filter(record => !/^(?:manual|ai|solution)-/.test(record.id));
 
+    const tags = uniqueLabels([...linked, ...catalog].flatMap(record => splitLabels(record.fields?.Subcategories)));
+    // Names a publisher added to the store's Pillars or Categories are categories
+    // items can be put in, unless the name is one of the store's tags.
+    const tagKeys = new Set(tags.map(taxonomyKey));
+    const settings = getStoreTaxonomySettings(store);
+    const configured = [...(settings.categories || []), ...(settings.pillars || [])]
+        .filter(name => !tagKeys.has(taxonomyKey(name)));
+
     return {
         categories: uniqueLabels([
             ...linked.flatMap(record => splitLabels([record.fields?.Name])),
             ...catalog.filter(record => record.fields['Item Type'] === 'Grouping')
                 .flatMap(record => splitLabels([record.fields.Name])),
-            ...catalog.flatMap(record => splitLabels(record.fields.Categories))
+            ...catalog.flatMap(record => splitLabels(record.fields.Categories)),
+            ...configured
         ]),
-        tags: uniqueLabels([...linked, ...catalog].flatMap(record => splitLabels(record.fields?.Subcategories)))
+        tags
     };
 }
 

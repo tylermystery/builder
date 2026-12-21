@@ -12,6 +12,8 @@ import { buildGoalBucket, calculateRecommendationScore } from '../availability.j
 // ^^^ END FINAL IMPORT FIX ^^^
 import { CONSTANTS } from '../config.js';
 import { resolveItemCalendarUrl } from '../utils/itemCalendar.js';
+import { availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
+import { isStatusAvailableInStore } from '../utils/storeStatusState.js';
 import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
@@ -356,6 +358,25 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         publicIdeaBadge = '<span class="store-added-badge">Added by the store</span>';
     } else if (isPublicIdea) {
         publicIdeaBadge = '<span class="public-idea-badge">💡 Collab idea</span>';
+    }
+
+    // In the shop itself an item that made it into the store catalog is just a
+    // catalog item: cards tag only the exceptions (Coming Soon, Sold Out…), so
+    // its collab tags ("In catalog", "Added by the store", schedule) are left to
+    // the Collab Ideas board, where they say where the idea stands.
+    const onCollabBoard = typeof document !== 'undefined' && document.getElementById('status-filter')?.value === 'Public Idea';
+    if (!onCollabBoard && record.catalogStatus === 'published') publicIdeaBadge = '';
+
+    // An item that is not available yet (e.g. Coming Soon or Sold Out) says so,
+    // in place of its "In catalog" tag on the Collab Ideas board, or in that
+    // corner of the card whenever it is free.
+    const statusDisplay = availabilityStatusDisplay(record.fields, isStatusAvailableInStore);
+    if (statusDisplay && !statusDisplay.available) {
+        const inCatalogTag = record.catalogStatus === 'published' && !record.deliveredAt && !record.scheduledFor;
+        const cornerFree = !publicIdeaBadge && !aiDiscoveryBadge && (!isPublicIdea || record.catalogStatus === 'published');
+        if (inCatalogTag || cornerFree) {
+            publicIdeaBadge = `<span class="item-status-badge item-status-${statusDisplay.className}">${statusDisplay.icon} ${escapeHtml(statusDisplay.label)}</span>`;
+        }
     }
 
     // --- VVV SCORE LOGIC REMOVED VVV ---

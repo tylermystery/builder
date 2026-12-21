@@ -21333,3 +21333,92 @@ details.ucp-tasks-group[open] > summary::after {
     opacity: 0.75;
     font-size: 0.8em;
 }
+
+/* Edit Item: availability status */
+.item-edit-availability-status:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.item-edit-availability-status-hint {
+    display: block;
+    margin-top: 4px;
+    opacity: 0.75;
+    font-size: 0.8em;
+}
+
+/* Availability status: card tag (same corner and geometry as .store-added-badge)
+   and the status line under the price in the item modal. */
+.item-status-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 0.75em;
+    font-weight: 600;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    background: linear-gradient(135deg, #64748b, #475569);
+    box-shadow: 0 2px 6px rgba(71, 85, 105, 0.4);
+}
+.item-status-badge.item-status-coming-soon {
+    background: linear-gradient(135deg, #f59e0b, #b45309);
+    box-shadow: 0 2px 6px rgba(180, 83, 9, 0.4);
+}
+.item-status-badge.item-status-sold-out {
+    background: linear-gradient(135deg, #ef4444, #b91c1c);
+    box-shadow: 0 2px 6px rgba(185, 28, 28, 0.4);
+}
+.modal-item-status {
+    display: inline-flex;
+    width: fit-content;
+    align-self: flex-start;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 10px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.85em;
+    font-weight: 600;
+    background: #f1f5f9;
+    color: #334155;
+}
+.modal-item-status[hidden] { display: none; }
+.modal-item-status.item-status-available { background: #ecfdf5; color: #047857; }
+.modal-item-status.item-status-featured { background: #eef2ff; color: #4338ca; }
+.modal-item-status.item-status-coming-soon { background: #fffbeb; color: #b45309; }
+.modal-item-status.item-status-sold-out { background: #fef2f2; color: #b91c1c; }
+
+/* Edit Item: add a status to the store's list (store publishers) */
+.item-edit-add-status {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+}
+.item-edit-add-status[hidden] { display: none; }
+.item-edit-add-status-available {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85em;
+}
+.item-edit-add-status-actions { display: flex; gap: 8px; }
+.item-edit-add-status-actions button {
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    cursor: pointer;
+    font-size: 0.85em;
+}
+.item-edit-add-status-save { background: #4f46e5 !important; border-color: #4f46e5 !important; color: #fff; }
+.modal-item-status.item-status-custom { background: #f1f5f9; color: #334155; }

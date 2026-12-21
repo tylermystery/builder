@@ -1,3 +1,29 @@
+import { STATUS_CONFIG_PATH, MAX_STATUSES, normalizeStatusConfig } from './storeStatuses.mjs';
+
+export const TAXONOMY_PATHS = { pillars: ['catalog', 'pillars'], categories: ['catalog', 'categories'] };
+export const MAX_TAXONOMY_NAME = 60;
+const MAX_TAXONOMY_NAMES = 50;
+
+/** A cleaned category / tag name, or null when it can't be one. */
+export function cleanTaxonomyName(value) {
+    if (typeof value !== 'string') return null;
+    const name = value.replace(/[\u0000-\u001f\u007f,]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return name && name.length <= MAX_TAXONOMY_NAME ? name : null;
+}
+
+/** Clean names, one per name (case-insensitive), in the order given. Null if not a list of names. */
+export function normalizeTaxonomyNames(input) {
+    if (!Array.isArray(input)) return null;
+    const seen = new Map();
+    for (const raw of input) {
+        const name = cleanTaxonomyName(raw);
+        if (!name) return null;
+        const key = name.toLowerCase();
+        if (!seen.has(key)) seen.set(key, name);
+    }
+    return [...seen.values()];
+}
+
 // Store details a store's publishers can edit from the store dashboard.
 //
 // Shared by the dashboard (to build the form) and /api/store-settings (to
@@ -20,6 +46,22 @@ export const SECTIONS = [
 ];
 
 export const FILTER_CHOICES = ['Date & Time', 'Headcount', 'Location', 'Subcategories'];
+export const ENABLED_FILTERS_PATH = ['catalog', 'enabledFilters'];
+
+/**
+ * The filters a store shows shoppers, or null for the app default (all of them).
+ * The list saved from the dashboard (Store Details json) wins, even when empty;
+ * otherwise a list set directly in the EnabledFilters column is used.
+ */
+export function storeEnabledFilters(fields = {}) {
+    const parsed = parseJsonColumn(fields['Store Details json']);
+    const saved = parsed ? getPath(parsed, ENABLED_FILTERS_PATH) : undefined;
+    if (Array.isArray(saved)) return saved.filter(v => typeof v === 'string');
+    const column = fields.EnabledFilters;
+    const list = Array.isArray(column) ? column : typeof column === 'string' ? column.split(',') : [];
+    const clean = list.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
+    return clean.length ? clean : null;
+}
 
 export const STORE_FIELDS = [
     // Basics
@@ -38,11 +80,20 @@ export const STORE_FIELDS = [
 
     // Catalog
     { key: 'ShopType', field: 'ShopType', section: 'catalog', label: 'Shop type', type: 'text', max: 60, suggestions: ['Events'], help: 'Defaults to “Events”.' },
-    { key: 'EnabledFilters', field: 'EnabledFilters', section: 'catalog', label: 'Filters shown to shoppers', type: 'multiselect', choices: FILTER_CHOICES },
+    // Also kept in Store Details json, because Airtable drops an emptied list and
+    // the app would then read "none chosen" as "never set" and show every filter.
+    { key: 'EnabledFilters', field: 'EnabledFilters', mirrorField: 'Store Details json', mirrorPath: ENABLED_FILTERS_PATH, section: 'catalog', label: 'Filters shown to shoppers', type: 'multiselect', choices: FILTER_CHOICES },
     { key: 'DefaultStatusFilter', field: 'DefaultStatusFilter', section: 'catalog', label: 'Default availability filter', type: 'select', choices: ['', 'Available', 'Show All', 'Coming Soon', 'Sold Out', 'Public Idea'],
         choiceLabels: { '': 'App default (Available)', 'Show All': 'Show all', 'Public Idea': 'Collab ideas' }, allowCustom: true },
-    { key: 'Pillars', field: 'Pillars', section: 'catalog', label: 'Pillar categories', type: 'groupings', help: 'Recommended categories every plan should include.' },
-    { key: 'Categories', field: 'Categories', section: 'catalog', label: 'Categories', type: 'groupings' },
+    { key: 'catalog.availabilityStatuses', field: 'Store Details json', path: STATUS_CONFIG_PATH, section: 'catalog', label: 'Availability statuses', type: 'statusList',
+        help: 'Every status your items use is listed. Choose which count as available and which appear in the shoppers’ Status filter, or add new ones.' },
+    // Pillars and Categories are names, kept in Store Details json, so any category
+    // or tag the store uses (or a new name) can be chosen. Until a store saves
+    // them here, the older linked `Pillars` / `Categories` columns are read instead.
+    { key: 'catalog.pillars', field: 'Store Details json', path: TAXONOMY_PATHS.pillars, legacyField: 'Pillars', section: 'catalog', label: 'Pillar categories', type: 'taxonomyNames',
+        help: 'Recommended categories every plan should include. Pick any category or tag your items use, or add a new category.' },
+    { key: 'catalog.categories', field: 'Store Details json', path: TAXONOMY_PATHS.categories, legacyField: 'Categories', section: 'catalog', label: 'Categories', type: 'taxonomyNames',
+        help: 'The store’s categories. Pick any category or tag your items use, or add a new one. Added names become categories items can be put in.' },
 
     // Plan wording (CartLabels JSON)
     { key: 'CartLabels.cartNamePlaceholder', field: 'CartLabels', path: ['cartNamePlaceholder'], section: 'labels', label: 'Plan name placeholder', type: 'text', max: 120 },
@@ -102,14 +153,35 @@ export function parseJsonColumn(raw) {
 
 const getPath = (object, path) => path.reduce((value, key) => (value && typeof value === 'object' ? value[key] : undefined), object);
 
+// Names for the older linked Pillars / Categories columns: record ids resolve
+// through `groupingNames` (id → name); text values are kept as they are.
+function legacyTaxonomyNames(value, groupingNames) {
+    const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+    return normalizeTaxonomyNames(list
+        .filter(v => typeof v === 'string')
+        .map(v => (isRecordId(v.trim()) ? groupingNames?.get(v.trim()) : v))
+        .filter(v => typeof v === 'string' && cleanTaxonomyName(v))) || [];
+}
+
 // Normalized value shown in the form for one entry, from Airtable store fields.
-export function readValue(entry, fields = {}) {
+// `context.groupingNames` resolves linked category records for taxonomy entries.
+export function readValue(entry, fields = {}, context = {}) {
     let raw = fields[entry.field];
     if (entry.path) {
         const parsed = parseJsonColumn(raw);
         raw = parsed ? getPath(parsed, entry.path) : undefined;
     }
+    if (entry.type === 'taxonomyNames') {
+        return Array.isArray(raw) ? normalizeTaxonomyNames(raw.filter(v => cleanTaxonomyName(v))) || []
+            : legacyTaxonomyNames(fields[entry.legacyField], context.groupingNames);
+    }
+    if (entry.mirrorPath) {
+        const mirror = parseJsonColumn(fields[entry.mirrorField]);
+        const saved = mirror ? getPath(mirror, entry.mirrorPath) : undefined;
+        if (Array.isArray(saved)) raw = saved;
+    }
     if (entry.type === 'checkbox') return raw === true || raw === 'true' || raw === 1;
+    if (entry.type === 'statusList') return normalizeStatusConfig(raw) || [];
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
         const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
         return list.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
@@ -119,8 +191,8 @@ export function readValue(entry, fields = {}) {
     return String(raw);
 }
 
-export function valuesFromFields(fields = {}) {
-    return Object.fromEntries(STORE_FIELDS.map(entry => [entry.key, readValue(entry, fields)]));
+export function valuesFromFields(fields = {}, context = {}) {
+    return Object.fromEntries(STORE_FIELDS.map(entry => [entry.key, readValue(entry, fields, context)]));
 }
 
 export const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -130,6 +202,18 @@ export function validateValue(entry, input) {
     if (entry.type === 'checkbox') {
         if (typeof input !== 'boolean') return { error: `${entry.label} must be on or off.` };
         return { value: input };
+    }
+    if (entry.type === 'taxonomyNames') {
+        if (!Array.isArray(input) || input.length > MAX_TAXONOMY_NAMES) return { error: `${entry.label} is not a valid list.` };
+        const list = normalizeTaxonomyNames(input);
+        if (!list) return { error: `Each name in ${entry.label.toLowerCase()} must be up to ${MAX_TAXONOMY_NAME} characters, without commas.` };
+        return { value: list };
+    }
+    if (entry.type === 'statusList') {
+        if (!Array.isArray(input) || input.length > MAX_STATUSES) return { error: `${entry.label} is not a valid list.` };
+        const list = normalizeStatusConfig(input);
+        if (!list) return { error: 'Each status needs a name of up to 40 characters (not “Public Idea” or “Show All”).' };
+        return { value: list };
     }
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
         if (!Array.isArray(input) || input.length > 50 || input.some(v => typeof v !== 'string')) return { error: `${entry.label} is not a valid list.` };
@@ -152,14 +236,14 @@ export function validateValue(entry, input) {
     return { value };
 }
 
-function setPath(object, path, value) {
+function setPath(object, path, value, keepEmptyList = false) {
     let node = object;
     for (const key of path.slice(0, -1)) {
         if (!node[key] || typeof node[key] !== 'object' || Array.isArray(node[key])) node[key] = {};
         node = node[key];
     }
     const last = path[path.length - 1];
-    if (value === '' || value === undefined) delete node[last];
+    if (value === '' || value === undefined || (Array.isArray(value) && !value.length && !keepEmptyList)) delete node[last];
     else node[last] = value;
 }
 
@@ -169,18 +253,25 @@ function setPath(object, path, value) {
 export function buildPatch(changes, currentFields = {}) {
     const patch = {};
     const jsonColumns = new Map();
+    const jsonColumn = column => {
+        if (!jsonColumns.has(column)) {
+            const parsed = parseJsonColumn(currentFields[column]);
+            if (!parsed) throw Object.assign(new Error(`The store’s “${column}” data in Airtable is not valid JSON, so it wasn’t changed. Fix it in Airtable first.`), { status: 409 });
+            jsonColumns.set(column, structuredClone(parsed));
+        }
+        return jsonColumns.get(column);
+    };
     for (const [key, value] of Object.entries(changes)) {
         const entry = FIELD_BY_KEY.get(key);
         if (!entry.path) {
-            patch[entry.field] = value === '' ? null : value;
+            patch[entry.field] = value === '' || (Array.isArray(value) && !value.length) ? null : value;
+            // The JSON copy keeps an emptied list, which the column can't.
+            if (entry.mirrorPath) setPath(jsonColumn(entry.mirrorField), entry.mirrorPath, value, true);
             continue;
         }
-        if (!jsonColumns.has(entry.field)) {
-            const parsed = parseJsonColumn(currentFields[entry.field]);
-            if (!parsed) throw Object.assign(new Error(`The store’s “${entry.field}” data in Airtable is not valid JSON, so it wasn’t changed. Fix it in Airtable first.`), { status: 409 });
-            jsonColumns.set(entry.field, structuredClone(parsed));
-        }
-        setPath(jsonColumns.get(entry.field), entry.path, value);
+        jsonColumn(entry.field);
+        // An emptied taxonomy list is kept (as []), so it doesn't fall back to the older column.
+        setPath(jsonColumns.get(entry.field), entry.path, value, entry.type === 'taxonomyNames');
     }
     for (const [column, object] of jsonColumns) patch[column] = Object.keys(object).length ? JSON.stringify(object, null, 2) : null;
     return patch;

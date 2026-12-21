@@ -72,7 +72,11 @@ export async function loadBusiness(business) {
   const [record] = await airtable('Stores', params);
   if (!record) return null;
   const f = record.fields;
-  const raw = Array.isArray(f.Pillars) ? f.Pillars : String(f.Pillars || '').split(',');
+  let info = {};
+  try { info = JSON.parse(f['Store Details json'] || '{}') || {}; } catch { /* Optional public details. */ }
+  // Pillars saved as names in the store's settings take over from the older linked column.
+  const savedPillars = Array.isArray(info.catalog?.pillars) ? info.catalog.pillars : null;
+  const raw = savedPillars || (Array.isArray(f.Pillars) ? f.Pillars : String(f.Pillars || '').split(','));
   const values = raw.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
   const ids = values.filter(v => /^rec[A-Za-z0-9]{14}$/.test(v)).slice(0, 30);
   let names = new Map();
@@ -82,8 +86,7 @@ export async function loadBusiness(business) {
     const categories = await airtable('tblUA4uuS8IYlhKpD', query);
     names = new Map(categories.map(r => [r.id, r.fields.Name]));
   }
-  let info = {};
-  try { info = JSON.parse(f['Store Details json'] || '{}')?.businessInfo || {}; } catch { /* Optional public details. */ }
+  info = info?.businessInfo || {};
   const email = typeof info.contact?.supportEmail === 'string' ? info.contact.supportEmail.trim() : '';
   const phone = typeof info.contact?.phone === 'string' ? info.contact.phone.trim() : '';
   // Explicit public allowlist; never send the original store JSON to a visitor.

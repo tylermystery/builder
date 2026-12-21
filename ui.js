@@ -1,5 +1,6 @@
 // FILE: ui.js (REPLACE ENTIRE FILE)
 console.log('[MODULE DEBUG] ui.js module starting to load...', performance.now().toFixed(2) + 'ms');
+import { orderByStatusGroup } from './utils/storeStatusState.js';
 import { state } from './state.js';
 import { CONSTANTS } from './config.js';
 import { log } from './utils/debug.js';
@@ -827,6 +828,8 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
         for (const grouping of orderedGroupings) {
             let childItems = getChildItemsForGrouping(grouping, state.records.all);
             if (sentimentActive) childItems = sortItemsBySentiment(childItems);
+            // Bookable-now items lead each row; upcoming and sold-out ones follow.
+            childItems = orderByStatusGroup(childItems);
             if (childItems.length > 0) {
                 const carouselSection = await createGroupingCarouselSection(grouping, childItems, state.records.all, imageCache);
                 if (isStaleRender()) return; // a newer render took over while awaiting

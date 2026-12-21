@@ -29,7 +29,7 @@ import { showToast } from '../ui.js';
 import { togglePendingReaction, queuePendingComment } from '../utils/pendingCollab.js';
 import { log } from '../utils/debug.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
-import { applyVersionData, snapshotVersionFields, restoreVersionFields } from '../utils/catalogVersionData.mjs';
+import { applyVersionData, snapshotVersionFields, restoreVersionFields, isAvailabilityStatus } from '../utils/catalogVersionData.mjs';
 
 export const PUBLIC_IDEA_STATUS = 'Public Idea';
 
@@ -168,7 +168,13 @@ function applyCurrentVariationFields(record, row) {
         record.publicImageUrl = variation.imageUrl;
     }
     // Pricing type, photos, categories, tags and options saved with the version.
-    if (applyVersionData(f, variation.data) && record._categorization && Array.isArray(f.Categories)) {
+    // A public idea that is not in the catalog keeps its 'Public Idea' status:
+    // that status is what places it on the Collab Ideas board.
+    const statusBefore = f.Status;
+    const keepIdeaStatus = isPublicIdeaRecord(record) && record.catalogStatus !== 'published';
+    const versionApplied = applyVersionData(f, variation.data);
+    if (keepIdeaStatus) f.Status = statusBefore;
+    if (versionApplied && record._categorization && Array.isArray(f.Categories)) {
         record._categorization = {
             ...record._categorization,
             baseCategories: [...f.Categories],
@@ -341,6 +347,99 @@ async function loadPublicIdeasForStoreNow(storeId) {
     }
 }
 
+// --- Auto-generated cover images ---------------------------------------------
+//
+// An AI / manual item without a photo gets one AI image generated the first time
+// it is shown. Publish-on-add usually mirrors the item into the public layer
+// before that image exists, so the image is sent on to the public row once it
+// arrives. The server only fills a row that has no image yet, so this never
+// replaces a photo someone chose, and every later view (and the published
+// catalog) starts from that first image instead of generating another one.
+
+// The AI-generated image the record carries, if any.
+function generatedImageOf(record) {
+    const images = record?.fields?._customImages;
+    if (!Array.isArray(images)) return null;
+    const image = images.find(img => img && img.isAIGenerated === true && typeof img.url === 'string' && /^https:\/\//.test(img.url));
+    return image || null;
+}
+
+// The image URL sent with a record to the public layer. An explicit image wins
+// (as before); an item whose only picture is its generated one sends that.
+function publishableImageUrl(record) {
+    const fields = record?.fields || {};
+    return fields.imageUrl || record?.publicImageUrl || generatedImageOf(record)?.url || null;
+}
+
+// Public row ids publish-on-add created, by the plan item they mirror, so an
+// image that arrives afterwards can find its row even before a reload.
+const mirroredRowIdByRecordId = new Map();
+
+function listHasImage(list) {
+    return Array.isArray(list) && list.some(img => typeof img === 'string' ? !!img : !!img?.url);
+}
+
+// Bring the saved row into the local caches so the public copy of the item
+// shows the image straight away. Records that already show an image are left alone.
+function applySavedImageLocally(row) {
+    if (!row) return;
+    const publicId = publicRecordId(row);
+    const cached = publicIdeaIndex.get(publicId);
+    if (cached) {
+        cached.imageUrl = row.imageUrl;
+        cached.data = row.data;
+    }
+    const twin = state.records.all.find(r => r.id === publicId);
+    if (twin?.fields && !listHasImage(twin.fields._customImages)) {
+        const saved = row.data?.fields?._customImages;
+        if (listHasImage(saved)) {
+            twin.fields._customImages = JSON.parse(JSON.stringify(saved));
+            twin.fields._hasAIGeneratedImage = saved.some(img => img?.isAIGenerated === true);
+        }
+        if (row.imageUrl && !twin.fields['Curated Images']) twin.fields.imageUrl = row.imageUrl;
+        if (row.imageUrl) twin.publicImageUrl = row.imageUrl;
+        try { window.imageCache?.delete?.(publicId); } catch (_) {}
+    }
+}
+
+/**
+ * Save a record's freshly generated AI image to its public row, if it has one.
+ * Called right after an image is auto-generated. Fire-and-forget: never throws,
+ * and does nothing for guests, read-only catalogs, or items never made public.
+ */
+export async function saveGeneratedImageToPublicLayer(record, rowId = null) {
+    try {
+        if (!canEditCatalogFromPage() || !record || record.catalogReadOnly) return null;
+        if (!state.session?.user?.isAuthenticated) return null;
+        const image = generatedImageOf(record);
+        if (!image) return null;
+
+        const payload = { imageUrl: image.url, prompt: image.prompt || null };
+        const knownRowId = rowId ?? record.publicItemId ?? mirroredRowIdByRecordId.get(record.id) ?? null;
+        if (knownRowId != null) {
+            payload.publicItemId = knownRowId;
+        } else {
+            const storeId = storeIdForRecord(record);
+            const sessionId = state.session?.id;
+            if (isPublicIdeaRecord(record) || !storeId || !sessionId || !record.id) return null;
+            payload.storeId = storeId;
+            payload.originSessionId = sessionId;
+            payload.originItemId = record.id;
+        }
+
+        const result = await api.savePublicItemGeneratedImage(payload);
+        if (!result) return null;
+        applySavedImageLocally(result.item);
+        log('PublicCatalog', result.updated
+            ? `Saved generated image to public item ${result.item.id}`
+            : `Public item ${result.item.id} already has an image`);
+        return result;
+    } catch (error) {
+        console.error('[PublicCatalog] saveGeneratedImageToPublicLayer error:', error);
+        return null;
+    }
+}
+
 /**
  * Publish-on-add: when a signed-in user adds a new AI / custom / manual item, mirror
  * it into the public layer so others can discover, react to, and comment on it.
@@ -358,7 +457,7 @@ export async function publishItemToPublicLayer(record, source = 'custom') {
             source,
             name: fields.Name || 'Untitled item',
             description: fields.Description || '',
-            imageUrl: fields.imageUrl || record.publicImageUrl || null,
+            imageUrl: publishableImageUrl(record),
             price: fields.Price != null ? String(fields.Price) : null,
             data: record,
             originSessionId: state.session?.id || null,
@@ -366,6 +465,12 @@ export async function publishItemToPublicLayer(record, source = 'custom') {
         });
         if (created) {
             log('PublicCatalog', `Published item to public layer: ${record.id}`);
+            if (record.id) mirroredRowIdByRecordId.set(record.id, created.id);
+            // The item's AI image may have arrived while this row was being
+            // created; if the row went out without it, send it on now.
+            if (!created.imageUrl && generatedImageOf(record)) {
+                saveGeneratedImageToPublicLayer(record, created.id);
+            }
             // Surface it in the catalog immediately (as a "Public Idea" record) and
             // register it in the reactions index so its detail-modal panel works,
             // then re-run the filter/render pipeline. Without this the new idea only
@@ -443,7 +548,7 @@ export async function suggestRecordForCatalog(record) {
             source: record.publicSource || (record.isManual ? 'custom' : 'ai'),
             name: fields.Name || 'Untitled item',
             description: fields.Description || '',
-            imageUrl: fields.imageUrl || record.publicImageUrl || null,
+            imageUrl: publishableImageUrl(record),
             price: fields.Price != null ? String(fields.Price) : null,
             data: record,
             originSessionId: state.session?.id || null,
@@ -496,7 +601,7 @@ export async function setRecordCatalogMembership(record, publish) {
                 source: record.publicSource || (record.isManual ? 'custom' : 'ai'),
                 name: fields.Name || 'Untitled item',
                 description: fields.Description || '',
-                imageUrl: fields.imageUrl || record.publicImageUrl || null,
+                imageUrl: publishableImageUrl(record),
                 price: fields.Price != null ? String(fields.Price) : null,
                 data: record,
                 originSessionId: state.session?.id || null,
@@ -521,7 +626,7 @@ export async function setRecordCatalogMembership(record, publish) {
         record.catalogStatus = row.catalogStatus;
         if (record.fields) {
             record.fields.Status = row.catalogStatus === 'published'
-                ? 'Available'
+                ? (isAvailabilityStatus(record.fields.Status) ? record.fields.Status : 'Available')
                 : (isPublicIdeaRecord(record) ? PUBLIC_IDEA_STATUS : record.fields.Status);
         }
         invalidateRecordsIndex();

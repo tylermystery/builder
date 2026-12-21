@@ -1,4 +1,5 @@
 import { CONSTANTS } from './config.js';
+import { getStoreTaxonomySettings, getBrowsingCategories, getBrowsingSubcategories, taxonomyKey } from './utils/storeTaxonomy.mjs';
 import { log } from './utils/debug.js';
 import * as api from './api.js';
 import { state } from './state.js';
@@ -335,6 +336,9 @@ export function getPlanDayStatusSync(day, lockedRecords) {
  */
 export function getActiveStorePillars() {
     const activeStore = state.stores.all.find(s => s.id === state.ui.activeShopId);
+    // Pillars saved as names in the store's settings take over from the older column.
+    const saved = getStoreTaxonomySettings(activeStore).pillars;
+    if (saved) return saved;
     const raw = activeStore?.fields?.Pillars;
     if (!raw) return [];
 
@@ -383,15 +387,14 @@ export function calculateMissingCategories() {
         return calculateMissingDefaultCategories();
     }
 
-    // A pillar is "covered" when at least one locked item belongs to that category.
+    // A pillar is "covered" when at least one locked item belongs to that category,
+    // or carries it as a tag (a pillar can be picked from the store's tags).
     // Matching mirrors the catalog's category filtering (comma-split + normalized).
     const covered = new Set();
     for (const recordId of state.cart.lockedItems.keys()) {
         const record = state.records.all.find(r => r.id === recordId);
         if (!record) continue;
-        const itemCategories = (record.fields.Categories || '')
-            .split(',')
-            .map(cat => cat.trim().toLowerCase().replace(/\s+/g, ' '));
+        const itemCategories = [...getBrowsingCategories(record), ...getBrowsingSubcategories(record)].map(taxonomyKey);
         pillars.forEach(pillar => {
             const pillarNorm = pillar.toLowerCase().replace(/\s+/g, ' ');
             if (itemCategories.includes(pillarNorm)) covered.add(pillar);

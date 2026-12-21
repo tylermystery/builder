@@ -63,3 +63,18 @@ test('versions carry the editable additional details', async () => {
     applyVersionData(fields, data);
     assert.deepEqual(fields, { 'Location Details': 'Oakland', Capacity: '10' });
 });
+
+test('versions carry a known availability status and drop anything else', () => {
+    assert.deepEqual(sanitizeVersionData({ details: { Status: 'Sold Out' } }), { details: { Status: 'Sold Out' } });
+    assert.equal(sanitizeVersionData({ details: { Status: 'Public Idea' } }), null);
+    assert.equal(sanitizeVersionData({ details: { Status: '' } }), null);
+
+    const fields = { Name: 'Cake', Status: 'Available' };
+    const snapshot = snapshotVersionFields(fields);
+    applyVersionData(fields, { details: { Status: 'Coming Soon' } });
+    assert.equal(fields.Status, 'Coming Soon');
+    applyVersionData(fields, { details: { Duration: '2 hours' } });
+    assert.equal(fields.Status, 'Coming Soon', 'a version without a status leaves it alone');
+    restoreVersionFields(fields, snapshot);
+    assert.deepEqual(fields, { Name: 'Cake', Status: 'Available' });
+});

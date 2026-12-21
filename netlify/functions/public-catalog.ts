@@ -17,6 +17,8 @@
 //   POST   /api/public-catalog/item-review  { publicItemId, decision, reviewNote? }     (publish-permission only)
 //   POST   /api/public-catalog/variation-review { variationId, decision, reviewNote?, makeCurrent? }  (publish-permission only)
 //   POST   /api/public-catalog/current-variation { publicItemId, variationId|null }     (publish-permission only)
+//   POST   /api/public-catalog/item-image   { publicItemId | (storeId + originSessionId + originItemId), imageUrl, prompt? }
+//                                            (any signed-in user; fills a row with no image only, 409 otherwise)
 //
 // For reactions/comments, passing a `catalogItemId` (+ `storeId`) instead of a
 // `publicItemId` lazily creates a community container (source='catalog') for that
@@ -405,6 +407,75 @@ async function resolvePublicItemId(
   }
 }
 
+// AUTO-GENERATED COVER IMAGES
+// ---------------------------
+// An AI / manual item without a photo gets one AI image generated for it the
+// first time it is shown. That image has to land on the item's public row too,
+// or every later view (and the published catalog) starts from the placeholder
+// again and generates yet another image. These helpers only ever FILL a row that
+// has no image of its own: they never replace a photo someone chose or uploaded.
+
+type PublicItemRow = typeof publicItems.$inferSelect;
+
+function listHasImage(value: unknown): boolean {
+  return Array.isArray(value) && value.some((entry) => {
+    const url = typeof entry === "string" ? entry : (entry as { url?: unknown })?.url;
+    return typeof url === "string" && url.length > 0;
+  });
+}
+
+export function publicRowHasImage(row: Pick<PublicItemRow, "imageUrl" | "data">): boolean {
+  if (row.imageUrl) return true;
+  const fields = (row.data as { fields?: Record<string, unknown> } | null)?.fields;
+  if (!fields || typeof fields !== "object") return false;
+  return !!fields.imageUrl || listHasImage(fields._customImages) || listHasImage(fields["Curated Images"]);
+}
+
+// Only images the generate-ai-image function uploaded are accepted: an https
+// Cloudinary URL (in this site's cloud, when it is configured) whose public id
+// carries the `ai_generated_` prefix that function gives every upload.
+export function isGeneratedImageUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.hostname !== "res.cloudinary.com") return false;
+    const cloud = process.env.CLOUDINARY_CLOUD_NAME;
+    if (cloud && !url.pathname.startsWith(`/${cloud}/image/upload/`)) return false;
+    return url.pathname.includes("/ai_generated_") || url.pathname.includes("/ai-generated-images/");
+  } catch {
+    return false;
+  }
+}
+
+// The generated image an incoming record carries, if any.
+export function generatedImageFromBody(body: Record<string, unknown>): { url: string; prompt: string | null } | null {
+  const fields = (body.data as { fields?: Record<string, unknown> } | null)?.fields;
+  const custom = Array.isArray(fields?._customImages) ? (fields!._customImages as unknown[]) : [];
+  for (const entry of custom) {
+    const image = entry as { url?: unknown; isAIGenerated?: unknown; prompt?: unknown };
+    if (image?.isAIGenerated === true && isGeneratedImageUrl(image.url)) {
+      return { url: image.url, prompt: typeof image.prompt === "string" ? image.prompt : null };
+    }
+  }
+  if (isGeneratedImageUrl(body.imageUrl)) {
+    return { url: body.imageUrl, prompt: typeof body.prompt === "string" ? body.prompt : null };
+  }
+  return null;
+}
+
+// The column values that attach a generated image to a row, keeping the rest of
+// its stored record exactly as it was.
+export function generatedImageUpdate(row: Pick<PublicItemRow, "data">, image: { url: string; prompt: string | null }) {
+  const original = row.data && typeof row.data === "object" ? (row.data as Record<string, unknown>) : {};
+  const data = JSON.parse(JSON.stringify(original)) as { fields?: Record<string, unknown> };
+  data.fields = data.fields && typeof data.fields === "object" ? data.fields : {};
+  data.fields._customImages = [
+    { url: image.url, isAIGenerated: true, ...(image.prompt ? { prompt: image.prompt.slice(0, 2000) } : {}) },
+  ];
+  data.fields._hasAIGeneratedImage = true;
+  return { imageUrl: image.url, data };
+}
+
 async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const access = catalogAccess(url, process.env.NETLIFY_DEV);
@@ -474,6 +545,51 @@ async function handleRequest(req: Request): Promise<Response> {
           })
           .returning();
         return json(201, { item: row });
+      }
+
+      // Attach the AI image generated for an item to its public row, once. The
+      // row is found by id or, for an item publish-on-add mirrored, by its origin
+      // (store + session + original item id). A row that already has an image is
+      // left untouched and answered with 409 and the row as it stands.
+      if (resource === "item-image") {
+        const image = generatedImageFromBody(body);
+        if (!image) return json(400, { error: "A generated image is required" });
+
+        let row: PublicItemRow | undefined;
+        if (body.publicItemId != null) {
+          [row] = await db
+            .select()
+            .from(publicItems)
+            .where(eq(publicItems.id, Number(body.publicItemId)));
+        } else if (body.storeId && body.originSessionId && body.originItemId) {
+          [row] = await db
+            .select()
+            .from(publicItems)
+            .where(
+              and(
+                eq(publicItems.storeId, String(body.storeId)),
+                eq(publicItems.originSessionId, String(body.originSessionId)),
+                eq(publicItems.originItemId, String(body.originItemId)),
+              ),
+            );
+        } else {
+          return json(400, { error: "publicItemId or origin is required" });
+        }
+        if (!row) return json(404, { error: "Not found" });
+        // Community containers belong to curated items, which have their own images.
+        if (row.catalogItemId) return json(400, { error: "Catalog items keep their own images" });
+        if (publicRowHasImage(row)) return json(409, { error: "This item already has an image", item: row });
+
+        const [updated] = await db
+          .update(publicItems)
+          .set(generatedImageUpdate(row, image))
+          .where(and(eq(publicItems.id, row.id), isNull(publicItems.imageUrl)))
+          .returning();
+        if (!updated) {
+          const [current] = await db.select().from(publicItems).where(eq(publicItems.id, row.id));
+          return json(409, { error: "This item already has an image", item: current || row });
+        }
+        return json(200, { item: updated });
       }
 
       if (
@@ -615,9 +731,17 @@ async function handleRequest(req: Request): Promise<Response> {
               }
             : { catalogStatus: "recommended" }; // unpublish: back to a recommended idea
 
+        // The row publish-on-add created may predate the item's AI image. When
+        // the item being published or suggested now carries one and the row has
+        // no image yet, bring it along so the catalog shows it too.
+        const generatedImage = !publishing && !suggesting ? null : generatedImageFromBody(body);
+        const imageFill = generatedImage && !publicRowHasImage(row)
+          ? generatedImageUpdate(row, generatedImage)
+          : {};
+
         const [updated] = await db
           .update(publicItems)
-          .set(nextStatus)
+          .set({ ...nextStatus, ...imageFill })
           .where(eq(publicItems.id, row.id))
           .returning();
 

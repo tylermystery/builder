@@ -1,3 +1,5 @@
+import { cleanStatusName, statusCountsAsAvailable } from './storeStatuses.mjs';
+
 // The extra details a store-catalog version carries beyond its name,
 // description, price and lead image: pricing type, every photo, categories,
 // tags and the option set. They travel in the variation's `data` column and are
@@ -11,7 +13,31 @@ export const DETAIL_FIELD_KEYS = ['Duration', 'Capacity', 'Location Details', 'A
 
 // The item's availability calendar choice (see utils/itemCalendar.js).
 export const CALENDAR_FIELD_KEYS = ['Calendar Source', 'iCal URL'];
-const VERSION_DETAIL_KEYS = [...DETAIL_FIELD_KEYS, ...CALENDAR_FIELD_KEYS];
+// The item's availability status, the same `Status` values the catalog's
+// Status filter reads. Each store has its own list (see storeStatuses.mjs), so
+// any valid status name is accepted here; 'Public Idea' never is.
+export const AVAILABILITY_STATUS_FIELD = 'Status';
+export const AVAILABILITY_STATUS_CHOICES = ['Available', 'Coming Soon', 'Sold Out'];
+export const isAvailabilityStatus = value => !!cleanStatusName(value) && cleanStatusName(value) === value;
+
+// What a card or the item modal shows for a record's status. `isAvailable`
+// decides whether a non-standard status counts as available in the store.
+// Returns null for records without an availability status (e.g. public ideas).
+const STATUS_DISPLAY = {
+    Available: { icon: '✅', className: 'available' },
+    Featured: { icon: '⭐', className: 'featured' },
+    'Coming Soon': { icon: '⏳', className: 'coming-soon' },
+    'Sold Out': { icon: '🚫', className: 'sold-out' },
+};
+export function availabilityStatusDisplay(fields, isAvailable = status => statusCountsAsAvailable(status)) {
+    const status = fields?.[AVAILABILITY_STATUS_FIELD];
+    if (!isAvailabilityStatus(status)) return null;
+    const available = !!isAvailable(status);
+    const display = STATUS_DISPLAY[status] || (available ? { icon: '✅', className: 'available' } : { icon: '•', className: 'custom' });
+    return { status, label: status, icon: display.icon, className: display.className, available };
+}
+
+const VERSION_DETAIL_KEYS = [...DETAIL_FIELD_KEYS, ...CALENDAR_FIELD_KEYS, AVAILABILITY_STATUS_FIELD];
 
 export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options', ...VERSION_DETAIL_KEYS];
 const MAX_DETAIL = 5000;
@@ -60,6 +86,8 @@ export function sanitizeVersionData(data) {
         }
         if (details['Calendar Source'] && !['store', 'custom'].includes(details['Calendar Source'])) delete details['Calendar Source'];
         if (details['iCal URL'] && !/^https?:\/\/\S{1,1000}$/i.test(details['iCal URL'])) delete details['iCal URL'];
+        // Only a known status is kept; anything else (including blank) leaves the item's own status alone.
+        if (AVAILABILITY_STATUS_FIELD in details && !isAvailabilityStatus(details[AVAILABILITY_STATUS_FIELD])) delete details[AVAILABILITY_STATUS_FIELD];
         if (Object.keys(details).length) out.details = details;
     }
     return Object.keys(out).length ? out : null;

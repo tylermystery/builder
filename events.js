@@ -4,7 +4,7 @@ console.log('[MODULE DEBUG] events.js module starting to load...', performance.n
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
 import { adoptResearchAccuracy } from './components/itemDraftPaper.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
-import { getLinkedStoreCategoryRecords, getStoreSearchPlaceholder } from './utils/storeTaxonomy.mjs';
+import { getStoreCategoryNames, storeSearchPlaceholderFor } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
@@ -1866,9 +1866,10 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
     });
 
     const activeShop = state.stores.all.find(store => store.id === state.ui.activeShopId);
-    const categoryRecords = getLinkedStoreCategoryRecords(activeShop, state.records.all);
+    // The store's pillars and categories: filter panel buttons and the search hint.
+    const storeCategoryNames = getStoreCategoryNames(activeShop, state.records.all);
     const nameFilterInput = document.getElementById('name-filter');
-    if (nameFilterInput) nameFilterInput.placeholder = getStoreSearchPlaceholder(categoryRecords);
+    if (nameFilterInput) nameFilterInput.placeholder = storeSearchPlaceholderFor(storeCategoryNames);
 
     // Show/hide clear search button based on input value
     const clearSearchBtn = document.getElementById('clear-search-btn');
@@ -1922,12 +1923,11 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         // If store has categories, they will be shown as carousels in renderRecords
         // Clicking a category filters to just that category's items
 
-        if (categoryRecords.length) {
+        if (storeCategoryNames.length) {
             // First category button should be active by default for landing page
             let isFirst = true;
-            categoryRecords.forEach(categoryRecord => {
-                if (categoryRecord && categoryRecord.fields && categoryRecord.fields.Name) {
-                    const categoryName = categoryRecord.fields.Name;
+            storeCategoryNames.forEach(categoryName => {
+                if (categoryName) {
                     const categoryBtn = document.createElement('button');
                     // First button is active by default only if no URL category is set
                     const params = new URLSearchParams(window.location.search);
