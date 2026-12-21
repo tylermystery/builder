@@ -11,9 +11,20 @@ const { generateImage } = require('./utils/ai-provider');
 const { CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, CLOUDINARY_CLOUD_NAME } = process.env;
 
 /**
- * Generate a descriptive prompt for image generation based on item metadata
+ * Strip control characters and collapse whitespace in user-provided prompt text.
  */
-function buildImagePrompt(itemData) {
+function cleanPromptText(value, maxLength) {
+    if (typeof value !== 'string') return '';
+    const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength).trim()}…` : cleaned;
+}
+
+/**
+ * Generate a descriptive prompt for image generation based on item metadata.
+ * Requests from the Edit Item gallery (`fullDetails`) keep longer descriptions
+ * (truncated instead of skipped) and may add the user's optional direction.
+ */
+function buildImagePrompt(itemData, { fullDetails = false, direction = '' } = {}) {
     const { name, description, category, serviceType, tags } = itemData;
 
     const parts = [];
@@ -27,13 +38,21 @@ function buildImagePrompt(itemData) {
         parts.push(`as a ${serviceType}`);
     }
 
-    if (description && description.length < 200 && !description.includes('Manually added')) {
-        parts.push(`. ${description}`);
+    if (description && !description.includes('Manually added')) {
+        if (fullDetails) {
+            parts.push(`. ${cleanPromptText(description, 600)}`);
+        } else if (description.length < 200) {
+            parts.push(`. ${description}`);
+        }
     }
 
     if (tags && tags.length > 0) {
-        const tagList = Array.isArray(tags) ? tags.slice(0, 5).join(', ') : tags;
+        const tagList = Array.isArray(tags) ? tags.slice(0, fullDetails ? 8 : 5).join(', ') : tags;
         parts.push(`. Keywords: ${tagList}`);
+    }
+
+    if (direction) {
+        parts.push(`. Additional direction from the user: ${direction}`);
     }
 
     parts.push('. Clean, professional photography style with good lighting. White or neutral background preferred. High quality product shot.');
@@ -176,7 +195,9 @@ exports.handler = async function(event, context) {
             };
         }
 
-        const { name, description, category, serviceType, tags, itemId, sessionId, customPrompt } = body;
+        const { name, description, category, serviceType, tags, itemId, sessionId, customPrompt, source } = body;
+        const direction = cleanPromptText(body.direction, 300);
+        const fullDetails = source === 'edit-item';
 
         console.log('[AI IMAGE FUNC] Parsed request body:', {
             name: name || '(empty)',
@@ -203,7 +224,7 @@ exports.handler = async function(event, context) {
         console.log('[AI IMAGE] Generating image for:', name);
 
         // Build the image generation prompt
-        const prompt = customPrompt || buildImagePrompt({ name, description, category, serviceType, tags });
+        const prompt = customPrompt || buildImagePrompt({ name, description, category, serviceType, tags }, { fullDetails, direction });
         console.log('[AI IMAGE FUNC] Generated prompt:', prompt.substring(0, 300));
         console.log('[AI IMAGE FUNC] Prompt length:', prompt.length);
 
