@@ -7,6 +7,7 @@ import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomy
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
+import { AVAILABILITY_STATUS_FIELD, AVAILABILITY_STATUS_CHOICES, isAvailabilityStatus } from '../utils/catalogVersionData.mjs';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
@@ -4269,7 +4270,42 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     };
     calendarContainer.addEventListener('change', refreshCalendarControls);
     refreshCalendarControls();
-    detailsContainer.after(calendarContainer);
+
+    // Availability status: the Status the catalog's availability filter reads.
+    // A public idea that is not in the store catalog yet keeps its idea status
+    // (that is what puts it on the Collab Ideas board), so the choice is locked.
+    const rawStatus = record.fields[AVAILABILITY_STATUS_FIELD];
+    const initialAvailabilityStatus = isAvailabilityStatus(rawStatus) ? rawStatus : 'Available';
+    const availabilityStatusLocked = isPublicIdeaRecord(record) && record.catalogStatus !== 'published';
+    const statusChoices = initialAvailabilityStatus === 'Featured'
+        ? ['Featured', ...AVAILABILITY_STATUS_CHOICES] : AVAILABILITY_STATUS_CHOICES;
+    const statusLabels = { Featured: 'Featured (available)' };
+    const availabilityStatusContainer = document.createElement('div');
+    availabilityStatusContainer.className = 'item-edit-container item-edit-availability-status-container';
+    availabilityStatusContainer.innerHTML = `
+        <label class="item-edit-label" for="item-edit-availability-status">Availability Status</label>
+        <select id="item-edit-availability-status" class="item-edit-input item-edit-pricing-type-select item-edit-availability-status" ${availabilityStatusLocked ? 'disabled' : ''}>
+            ${statusChoices.map(choice => `<option value="${choice}">${statusLabels[choice] || choice}</option>`).join('')}
+        </select>
+        <small class="item-edit-availability-status-hint"></small>
+    `;
+    const availabilityStatusSelect = availabilityStatusContainer.querySelector('select');
+    const availabilityStatusHint = availabilityStatusContainer.querySelector('small');
+    availabilityStatusSelect.value = initialAvailabilityStatus;
+    const refreshAvailabilityStatusHint = () => {
+        const value = availabilityStatusSelect.value;
+        availabilityStatusHint.textContent = availabilityStatusLocked
+            ? 'Availability can be set once this idea is in the store catalog.'
+            : value === 'Coming Soon'
+                ? 'Listed under “Coming Soon” in the catalog instead of with available items.'
+                : value === 'Sold Out'
+                    ? 'Listed under “Sold Out” in the catalog instead of with available items.'
+                    : 'Shown with the available items in the catalog.';
+    };
+    availabilityStatusSelect.addEventListener('change', refreshAvailabilityStatusHint);
+    refreshAvailabilityStatusHint();
+    detailsContainer.after(availabilityStatusContainer);
+    availabilityStatusContainer.after(calendarContainer);
 
     // AI tools (Dig Info, Estimate Options / Find Solutions) live only in edit mode.
     mountEditModeAiTools(calendarContainer);
@@ -4398,12 +4434,18 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             [CALENDAR_SOURCE_FIELD]: newCalendarSource === 'none' ? '' : newCalendarSource,
             [CONSTANTS.FIELD_NAMES.ICAL_URL]: newCalendarSource === 'store' ? storeCalendarUrl : newCalendarUrl
         };
+        const newAvailabilityStatus = availabilityStatusLocked ? initialAvailabilityStatus : availabilityStatusSelect.value;
+        const availabilityStatusChanged = newAvailabilityStatus !== initialAvailabilityStatus;
+        // A version records the status only when the item has a real one or it was changed,
+        // so an edit that leaves it alone never invents a status for the item.
+        const statusDetails = !availabilityStatusLocked && (availabilityStatusChanged || isAvailabilityStatus(rawStatus))
+            ? { [AVAILABILITY_STATUS_FIELD]: newAvailabilityStatus } : {};
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
             !galleryChanged() &&
-            !categorizationChanged && !extraDetailsChanged && !calendarChanged;
+            !categorizationChanged && !extraDetailsChanged && !calendarChanged && !availabilityStatusChanged;
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
             maturityInput.disabled = true;
             try {
@@ -4571,6 +4613,17 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 record.fields._customImages = allPhotos;
                 record.fields._hasAIGeneratedImage = !!aiGeneratedImage;
             }
+            // Store catalog items take the new status from their saved version
+            // (below), so it only changes once that version is the current one.
+            const statusSavesAsVersion = canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated;
+            const applyAvailabilityStatus = () => {
+                const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
+                for (const target of targets) {
+                    if (target?.fields) target.fields[AVAILABILITY_STATUS_FIELD] = newAvailabilityStatus;
+                }
+                invalidateRecordsIndex();
+            };
+            if (availabilityStatusChanged && !statusSavesAsVersion) applyAvailabilityStatus();
 
             // ============================================================
             // SAVE CATEGORIZATION: Save categories & tags from edit mode
@@ -4659,7 +4712,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                         categories: [...selectedCategories],
                         tags: [...selectedTags],
                         options: typeof catalogOptions === 'string' ? catalogOptions : '',
-                        details: { ...newDetails, ...calendarDetails }
+                        details: { ...newDetails, ...calendarDetails, ...statusDetails }
                     },
                     source: 'edit',
                     makeCurrent
@@ -4676,6 +4729,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                         target.fields.Subcategories = [...selectedTags];
                         if (optionsChanged) setCatalogOptions(target, newOptions);
                     }
+                    if (availabilityStatusChanged) applyAvailabilityStatus();
                     invalidateRecordsIndex();
                 }
 
@@ -4703,8 +4757,9 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 ui.showToast?.('Saved to your plan only. Store catalog edits save on the live site.', 6000, 'info');
             }
 
-            // Show or hide the 📅 button on catalog cards to match the new calendar.
-            if (calendarChanged) {
+            // Show or hide the 📅 button on catalog cards to match the new calendar,
+            // and move the item between availability filters to match its status.
+            if (calendarChanged || availabilityStatusChanged) {
                 invalidateRecordsIndex();
                 window.applyFiltersAndSort?.(window.imageCache);
             }

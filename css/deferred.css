@@ -21333,3 +21333,15 @@ details.ucp-tasks-group[open] > summary::after {
     opacity: 0.75;
     font-size: 0.8em;
 }
+
+/* Edit Item: availability status */
+.item-edit-availability-status:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.item-edit-availability-status-hint {
+    display: block;
+    margin-top: 4px;
+    opacity: 0.75;
+    font-size: 0.8em;
+}

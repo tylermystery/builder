@@ -11,7 +11,15 @@ export const DETAIL_FIELD_KEYS = ['Duration', 'Capacity', 'Location Details', 'A
 
 // The item's availability calendar choice (see utils/itemCalendar.js).
 export const CALENDAR_FIELD_KEYS = ['Calendar Source', 'iCal URL'];
-const VERSION_DETAIL_KEYS = [...DETAIL_FIELD_KEYS, ...CALENDAR_FIELD_KEYS];
+// The item's availability status, the same `Status` values the catalog's
+// availability filter reads. 'Featured' counts as available and is kept so a
+// featured item is never demoted by an edit that leaves the status alone.
+export const AVAILABILITY_STATUS_FIELD = 'Status';
+export const AVAILABILITY_STATUS_CHOICES = ['Available', 'Coming Soon', 'Sold Out'];
+const AVAILABILITY_STATUS_VALUES = [...AVAILABILITY_STATUS_CHOICES, 'Featured'];
+export const isAvailabilityStatus = value => AVAILABILITY_STATUS_VALUES.includes(value);
+
+const VERSION_DETAIL_KEYS = [...DETAIL_FIELD_KEYS, ...CALENDAR_FIELD_KEYS, AVAILABILITY_STATUS_FIELD];
 
 export const VERSION_FIELD_KEYS = ['Pricing Type', '_customImages', 'Categories', 'Subcategories', 'Options', ...VERSION_DETAIL_KEYS];
 const MAX_DETAIL = 5000;
@@ -60,6 +68,8 @@ export function sanitizeVersionData(data) {
         }
         if (details['Calendar Source'] && !['store', 'custom'].includes(details['Calendar Source'])) delete details['Calendar Source'];
         if (details['iCal URL'] && !/^https?:\/\/\S{1,1000}$/i.test(details['iCal URL'])) delete details['iCal URL'];
+        // Only a known status is kept; anything else (including blank) leaves the item's own status alone.
+        if (AVAILABILITY_STATUS_FIELD in details && !isAvailabilityStatus(details[AVAILABILITY_STATUS_FIELD])) delete details[AVAILABILITY_STATUS_FIELD];
         if (Object.keys(details).length) out.details = details;
     }
     return Object.keys(out).length ? out : null;

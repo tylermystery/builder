@@ -29,7 +29,7 @@ import { showToast } from '../ui.js';
 import { togglePendingReaction, queuePendingComment } from '../utils/pendingCollab.js';
 import { log } from '../utils/debug.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
-import { applyVersionData, snapshotVersionFields, restoreVersionFields } from '../utils/catalogVersionData.mjs';
+import { applyVersionData, snapshotVersionFields, restoreVersionFields, isAvailabilityStatus } from '../utils/catalogVersionData.mjs';
 
 export const PUBLIC_IDEA_STATUS = 'Public Idea';
 
@@ -168,7 +168,13 @@ function applyCurrentVariationFields(record, row) {
         record.publicImageUrl = variation.imageUrl;
     }
     // Pricing type, photos, categories, tags and options saved with the version.
-    if (applyVersionData(f, variation.data) && record._categorization && Array.isArray(f.Categories)) {
+    // A public idea that is not in the catalog keeps its 'Public Idea' status:
+    // that status is what places it on the Collab Ideas board.
+    const statusBefore = f.Status;
+    const keepIdeaStatus = isPublicIdeaRecord(record) && record.catalogStatus !== 'published';
+    const versionApplied = applyVersionData(f, variation.data);
+    if (keepIdeaStatus) f.Status = statusBefore;
+    if (versionApplied && record._categorization && Array.isArray(f.Categories)) {
         record._categorization = {
             ...record._categorization,
             baseCategories: [...f.Categories],
@@ -620,7 +626,7 @@ export async function setRecordCatalogMembership(record, publish) {
         record.catalogStatus = row.catalogStatus;
         if (record.fields) {
             record.fields.Status = row.catalogStatus === 'published'
-                ? 'Available'
+                ? (isAvailabilityStatus(record.fields.Status) ? record.fields.Status : 'Available')
                 : (isPublicIdeaRecord(record) ? PUBLIC_IDEA_STATUS : record.fields.Status);
         }
         invalidateRecordsIndex();
