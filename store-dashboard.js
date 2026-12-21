@@ -100,8 +100,57 @@ async function initializeDashboard() {
     // ?storeId=rec… opens a store's dashboard for its signed-in publishers.
     const storeIdParam = urlParams.get('storeId');
 
-    if (!ownerId && !storeIdParam) {
-        document.body.innerHTML = '<h1>Error: No dashboard ID provided.</h1>';
+    let resolvedOwnerId = ownerId;
+    let resolvedStoreId = storeIdParam;
+
+    // If neither ?id= nor ?storeId= was provided in the URL, check if the signed-in user has an owned store in JWT
+    const token = localStorage.getItem('jwt');
+    if (!resolvedOwnerId && !resolvedStoreId && token) {
+        try {
+            const encodedPayload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encodedPayload), char => char.charCodeAt(0))));
+            if (payload && payload.exp * 1000 > Date.now()) {
+                if (payload.ownerDashboardId) resolvedOwnerId = payload.ownerDashboardId;
+                else if (payload.ownedStoreId) resolvedStoreId = payload.ownedStoreId;
+            }
+        } catch (jwtErr) {
+            console.warn('[Dashboard] Could not parse stored JWT:', jwtErr);
+        }
+    }
+
+    if (!resolvedOwnerId && !resolvedStoreId) {
+        const wrapper = document.getElementById('dashboard-wrapper') || document.body;
+        wrapper.innerHTML = `
+            <div class="dashboard-section" style="text-align: center; padding: 48px 24px; max-width: 620px; margin: 40px auto; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+                <div style="font-size: 2.8rem; margin-bottom: 16px;">🏪</div>
+                <h2 style="font-size: 1.6rem; margin-bottom: 12px; color: #1a1a2e;">Store Dashboard Access</h2>
+                <p style="color: #666; margin-bottom: 24px; font-size: 0.95rem; line-height: 1.55;">
+                    Store settings and publishing controls require an authorized publisher account or your store's private link.
+                </p>
+                <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px;">
+                    <a href="/?view=account" class="btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+                        <span>Sign In to Your Account</span> →
+                    </a>
+                    <a href="/partner" class="btn-secondary" style="text-decoration: none;">
+                        New Partner? Learn More
+                    </a>
+                </div>
+                <hr style="border: 0; border-top: 1px solid #e6e6ee; margin: 24px 0;">
+                <p style="font-size: 0.85rem; color: #777; margin-bottom: 12px;">Have a direct Store ID or Dashboard Key?</p>
+                <form id="manual-store-form" style="display: flex; gap: 8px; justify-content: center; max-width: 400px; margin: 0 auto;">
+                    <input type="text" id="manual-store-id-input" placeholder="e.g. rec... or dashboard ID" style="flex: 1; padding: 10px 14px; border: 1px solid #cfd2dc; border-radius: 6px; font-size: 14px;">
+                    <button type="submit" class="btn-secondary" style="white-space: nowrap;">Open Dashboard</button>
+                </form>
+            </div>
+        `;
+        document.getElementById('manual-store-form')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const val = document.getElementById('manual-store-id-input')?.value?.trim();
+            if (!val) return;
+            window.location.href = val.startsWith('rec')
+                ? `/store-dashboard.html?storeId=${encodeURIComponent(val)}`
+                : `/store-dashboard.html?id=${encodeURIComponent(val)}`;
+        });
         return;
     }
 
@@ -110,13 +159,12 @@ async function initializeDashboard() {
         // (e.g. '$', '^', '%'). Without encoding, a raw '%' produces an invalid
         // percent sequence that the function runtime fails to parse, yielding a
         // "Missing dashboard ID" 400.
-        const token = localStorage.getItem('jwt');
-        const response = ownerId
-            ? await fetch(`/api/get-store-data-by-owner-id?id=${encodeURIComponent(ownerId)}`)
-            : await fetch(`/api/get-store-data-by-owner-id?storeId=${encodeURIComponent(storeIdParam)}`, {
+        const response = resolvedOwnerId
+            ? await fetch(`/api/get-store-data-by-owner-id?id=${encodeURIComponent(resolvedOwnerId)}`)
+            : await fetch(`/api/get-store-data-by-owner-id?storeId=${encodeURIComponent(resolvedStoreId)}`, {
                 headers: token ? { Authorization: `Bearer ${token}` } : {},
             });
-        if (!ownerId && (response.status === 401 || response.status === 403)) {
+        if (!resolvedOwnerId && (response.status === 401 || response.status === 403)) {
             const data = await response.json().catch(() => null);
             throw new Error(data?.error || 'Only this store’s publishers can open its dashboard.');
         }

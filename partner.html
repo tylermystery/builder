@@ -1110,6 +1110,21 @@
             document.getElementById('sim-card-photo').style.backgroundImage = `url('${data.photo}')`;
         }
 
+        function getDashboardUrl() {
+            const token = localStorage.getItem('jwt');
+            if (token) {
+                try {
+                    const encodedPayload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+                    const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encodedPayload), char => char.charCodeAt(0))));
+                    if (payload && payload.exp * 1000 > Date.now()) {
+                        if (payload.ownerDashboardId) return `/store-dashboard.html?id=${encodeURIComponent(payload.ownerDashboardId)}`;
+                        if (payload.ownedStoreId) return `/store-dashboard.html?storeId=${encodeURIComponent(payload.ownedStoreId)}`;
+                    }
+                } catch (e) {}
+            }
+            return '/store-dashboard.html';
+        }
+
         async function handlePartnerIngest(e) {
             e.preventDefault();
             const input = document.getElementById('partner-url-input');
@@ -1146,10 +1161,11 @@
                     document.getElementById('sim-pairing').textContent = '✦ Verified URL Ingestion Complete';
                     document.getElementById('preview-card').scrollIntoView({ behavior: 'smooth' });
 
+                    const dashUrl = getDashboardUrl();
                     statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
                     statusBox.style.color = 'var(--success)';
                     statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
-                    statusBox.innerHTML = `<strong>Success!</strong> Parsed “${name}”. Your live preview card is updated below. Check out the <a href="/store-dashboard.html" style="text-decoration: underline; font-weight: bold;">Store Dashboard</a> to finalize publishing!`;
+                    statusBox.innerHTML = `<strong>Success!</strong> Parsed “${name}”. Your live preview card is updated below. Ready to publish? Open the <a href="${dashUrl}" style="text-decoration: underline; font-weight: bold; color: inherit;">Store Dashboard</a> or <a href="/?view=account" style="text-decoration: underline; font-weight: bold; color: inherit;">Sign In</a> to claim your store.`;
                 } else {
                     throw new Error('Fallback to manual onboarding');
                 }
@@ -1159,10 +1175,11 @@
                 document.getElementById('sim-desc').textContent = `Offerings extracted from ${url}. Ready to publish to WhatTheFun.`;
                 document.getElementById('preview-card').scrollIntoView({ behavior: 'smooth' });
 
+                const dashUrl = getDashboardUrl();
                 statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
                 statusBox.style.color = 'var(--success)';
                 statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
-                statusBox.innerHTML = `<strong>Draft Store Preview Ready!</strong> Loaded initial preview for “${domain}”. Head to the <a href="/store-dashboard.html" style="text-decoration: underline; font-weight: bold;">Store Dashboard</a> to configure settings and add more items!`;
+                statusBox.innerHTML = `<strong>Draft Store Preview Ready!</strong> Loaded initial preview for “${domain}”. Ready to publish? Open the <a href="${dashUrl}" style="text-decoration: underline; font-weight: bold; color: inherit;">Store Dashboard</a> or <a href="/?view=account" style="text-decoration: underline; font-weight: bold; color: inherit;">Sign In</a> to claim your store.`;
             } finally {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<span>Preview My Storefront</span> <span aria-hidden="true">→</span>';
