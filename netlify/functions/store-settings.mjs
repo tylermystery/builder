@@ -121,6 +121,41 @@ async function loadStoreItemFacts(storeId) {
     return { statuses: [...statuses], categories: uniqueNames(categories), tags: uniqueNames(tags) };
 }
 
+// Categories and tags given to the store's items through Edit Item. Those edits
+// are saved in this site's database rather than Airtable: on community / AI /
+// manual items made public, and on approved versions of catalog items.
+async function loadEditedTaxonomy(pool, storeId) {
+    const { rows } = await pool.query(
+        `SELECT p.data AS data, NULL::jsonb AS version_data FROM public_items p
+           WHERE p.store_id = $1 AND p.hidden = false AND p.catalog_status <> 'rejected'
+         UNION ALL
+         SELECT NULL::jsonb, v.data FROM item_variations v JOIN public_items p ON p.id = v.public_item_id
+           WHERE p.store_id = $1 AND v.hidden = false AND v.status = 'approved'`,
+        [storeId],
+    );
+    const categories = [];
+    const tags = [];
+    for (const row of rows) {
+        const fields = row.data?.fields;
+        if (fields && typeof fields === 'object') {
+            categories.push(...listOf(fields.Categories));
+            tags.push(...listOf(fields.Subcategories));
+        }
+        const manual = row.data?._categorization;
+        if (manual && typeof manual === 'object') {
+            categories.push(...listOf(manual.baseCategories));
+            tags.push(...listOf(manual.tags));
+        }
+        const version = row.version_data;
+        if (version && typeof version === 'object') {
+            categories.push(...listOf(version.categories));
+            tags.push(...listOf(version.tags));
+        }
+    }
+    const clean = names => names.filter(v => !isRecordId(v) && v.length <= 60);
+    return { categories: clean(categories), tags: clean(tags) };
+}
+
 async function readHistory(pool, storeId) {
     const { rows } = await pool.query(
         `SELECT id, field_key, previous_value, new_value, changed_by_name, created_at
@@ -290,15 +325,18 @@ export function createStoreSettingsHandler({ getPool = () => getDatabase().pool 
 
             if (request.method === 'GET') {
                 const store = await loadStoreForPublisher(url.searchParams.get('storeId'), user);
-                const [groupings, history, itemFacts] = await Promise.all([
+                const [groupings, history, itemFacts, edited] = await Promise.all([
                     loadGroupings(store.fields).catch(error => { console.error('[store-settings] groupings', error); return []; }),
                     canEdit ? readHistory(getPool(), store.id).catch(error => { console.error('[store-settings] history', error); return null; }) : null,
                     loadStoreItemFacts(store.id).catch(error => { console.error('[store-settings] item facts', error); return { statuses: [], categories: [], tags: [] }; }),
+                    canEdit ? loadEditedTaxonomy(getPool(), store.id).catch(error => { console.error('[store-settings] edited taxonomy', error); return null; }) : null,
                 ]);
                 const context = await settingsContext(store.fields, groupings);
                 return json(200, {
                     storeId: store.id, name: store.fields.Name || '', values: valuesFromFields(store.fields, context), groupings, history, canEdit,
-                    usedStatuses: itemFacts.statuses, usedCategories: itemFacts.categories, usedTags: itemFacts.tags,
+                    usedStatuses: itemFacts.statuses,
+                    usedCategories: uniqueNames([...itemFacts.categories, ...(edited?.categories || [])]),
+                    usedTags: uniqueNames([...itemFacts.tags, ...(edited?.tags || [])]),
                 });
             }
 

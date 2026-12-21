@@ -39,8 +39,25 @@ export function getLinkedStoreCategoryRecords(store, records) {
 }
 
 export function getStoreSearchPlaceholder(categoryRecords) {
-    const pillars = uniqueLabels(categoryRecords.flatMap(record => splitLabels([record.fields?.Name]))).slice(0, 2);
-    return pillars.length ? `Search ${pillars.join(' or ')}` : 'Search this store';
+    return storeSearchPlaceholderFor(uniqueLabels(categoryRecords.flatMap(record => splitLabels([record.fields?.Name]))));
+}
+
+export function storeSearchPlaceholderFor(names) {
+    const first = names.slice(0, 2);
+    return first.length ? `Search ${first.join(' or ')}` : 'Search this store';
+}
+
+/**
+ * The category names the store shows shoppers: in the filter panel and the
+ * search box's hint. Pillars come first, then the store's categories. Categories
+ * saved in the store's settings take over from the category records linked to
+ * the store; until they are saved, those linked records are used, as before.
+ */
+export function getStoreCategoryNames(store, records) {
+    const settings = getStoreTaxonomySettings(store);
+    const categories = settings.categories
+        ?? getLinkedStoreCategoryRecords(store, records).flatMap(record => splitLabels([record.fields?.Name]));
+    return uniqueLabels([...(settings.pillars || []), ...categories]);
 }
 
 export function getStoreCatalogRecords(storeId, records) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { createStoreSettingsHandler } from '../netlify/functions/store-settings.mjs';
 import { FIELD_BY_KEY, buildPatch, readValue, validateValue } from '../utils/storeSettingsFields.mjs';
-import { getStoreTaxonomy, getStoreTaxonomySettings } from '../utils/storeTaxonomy.mjs';
+import { getStoreCategoryNames, getStoreTaxonomy, getStoreTaxonomySettings, storeSearchPlaceholderFor } from '../utils/storeTaxonomy.mjs';
 
 const SECRET = 'test-only-secret';
 const storeId = 'recStore111111111';
@@ -51,11 +51,29 @@ test('the dashboard gets legacy pillars as names plus the categories and tags th
         }
         return new Response('{}', { status: 404 });
     };
-    const handler = createStoreSettingsHandler({ getPool: () => ({ query: async () => ({ rows: [] }) }) });
+    const handler = createStoreSettingsHandler({ getPool: () => ({ query: async sql => sql.includes('item_variations') ? { rows: [
+        { data: { fields: { Subcategories: 'Sunset' }, _categorization: { baseCategories: ['Night Tours'], tags: ['Glow'] } }, version_data: null },
+        { data: null, version_data: { categories: ['Activities'], tags: ['Kids', 'Waterfront'] } },
+    ] } : { rows: [] } }) });
     const response = await handler(new Request(`http://localhost/api/store-settings?storeId=${storeId}`, { headers: { authorization: `Bearer ${jwt.sign({ userId: publisher }, SECRET)}` } }));
     const data = await response.json();
     assert.equal(response.status, 200);
     assert.deepEqual(data.values['catalog.pillars'], ['Activities']);
-    assert.deepEqual(data.usedCategories, ['Activities', 'Food & Drink']);
-    assert.deepEqual(data.usedTags, ['Kids', 'Outdoor']);
+    // Airtable items plus what Edit Item saved (public items and approved versions).
+    assert.deepEqual(data.usedCategories, ['Activities', 'Food & Drink', 'Night Tours']);
+    assert.deepEqual(data.usedTags, ['Glow', 'Kids', 'Outdoor', 'Sunset', 'Waterfront']);
+});
+
+test('the filter panel and search hint use pillars first, then the store’s categories', () => {
+    const linked = { id: 'recGroup111111111', fields: { Name: 'Activities', 'Item Type': 'Grouping' } };
+    const legacy = { id: storeId, fields: { Items: ['recGroup111111111'] } };
+    assert.deepEqual(getStoreCategoryNames(legacy, [linked]), ['Activities'], 'unchanged until names are saved');
+
+    const pillarsOnly = { ...legacy, fields: { ...legacy.fields, 'Store Details json': JSON.stringify({ catalog: { pillars: ['Sunset', 'activities'] } }) } };
+    assert.deepEqual(getStoreCategoryNames(pillarsOnly, [linked]), ['Sunset', 'activities']);
+
+    const both = { ...legacy, fields: { ...legacy.fields, 'Store Details json': JSON.stringify({ catalog: { pillars: ['Sunset'], categories: ['Workshops'] } }) } };
+    assert.deepEqual(getStoreCategoryNames(both, [linked]), ['Sunset', 'Workshops'], 'saved categories replace the linked records');
+    assert.equal(storeSearchPlaceholderFor(['Sunset', 'Workshops', 'More']), 'Search Sunset or Workshops');
+    assert.equal(storeSearchPlaceholderFor([]), 'Search this store');
 });
