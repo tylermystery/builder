@@ -3,6 +3,7 @@
 
 console.log('[MODULE DEBUG] main.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { storeEnabledFilters } from './utils/storeSettingsFields.mjs';
 import { refreshStatusFilterOptions } from './utils/storeStatusState.js';
 import { state, setState, getSavedManualFavorite } from './state.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY } from './config.js';
@@ -1374,7 +1375,7 @@ async function initialize() {
 
         const shopSettings = {
             shopType: activeShop.fields.ShopType || 'Events',
-            enabledFilters: activeShop.fields.EnabledFilters || ['Date & Time', 'Headcount', 'Location', 'Subcategories'],
+            enabledFilters: storeEnabledFilters(activeShop.fields) || ['Date & Time', 'Headcount', 'Location', 'Subcategories'],
             paymentOptions: activeShop.fields.PaymentOptions || 'DepositOnly',
             terms: activeShop.fields.TermsAndConditions || 'Default terms and conditions text.',
             cartLabels: {}

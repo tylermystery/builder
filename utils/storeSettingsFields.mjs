@@ -46,6 +46,22 @@ export const SECTIONS = [
 ];
 
 export const FILTER_CHOICES = ['Date & Time', 'Headcount', 'Location', 'Subcategories'];
+export const ENABLED_FILTERS_PATH = ['catalog', 'enabledFilters'];
+
+/**
+ * The filters a store shows shoppers, or null for the app default (all of them).
+ * The list saved from the dashboard (Store Details json) wins, even when empty;
+ * otherwise a list set directly in the EnabledFilters column is used.
+ */
+export function storeEnabledFilters(fields = {}) {
+    const parsed = parseJsonColumn(fields['Store Details json']);
+    const saved = parsed ? getPath(parsed, ENABLED_FILTERS_PATH) : undefined;
+    if (Array.isArray(saved)) return saved.filter(v => typeof v === 'string');
+    const column = fields.EnabledFilters;
+    const list = Array.isArray(column) ? column : typeof column === 'string' ? column.split(',') : [];
+    const clean = list.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
+    return clean.length ? clean : null;
+}
 
 export const STORE_FIELDS = [
     // Basics
@@ -64,7 +80,9 @@ export const STORE_FIELDS = [
 
     // Catalog
     { key: 'ShopType', field: 'ShopType', section: 'catalog', label: 'Shop type', type: 'text', max: 60, suggestions: ['Events'], help: 'Defaults to “Events”.' },
-    { key: 'EnabledFilters', field: 'EnabledFilters', section: 'catalog', label: 'Filters shown to shoppers', type: 'multiselect', choices: FILTER_CHOICES },
+    // Also kept in Store Details json, because Airtable drops an emptied list and
+    // the app would then read "none chosen" as "never set" and show every filter.
+    { key: 'EnabledFilters', field: 'EnabledFilters', mirrorField: 'Store Details json', mirrorPath: ENABLED_FILTERS_PATH, section: 'catalog', label: 'Filters shown to shoppers', type: 'multiselect', choices: FILTER_CHOICES },
     { key: 'DefaultStatusFilter', field: 'DefaultStatusFilter', section: 'catalog', label: 'Default availability filter', type: 'select', choices: ['', 'Available', 'Show All', 'Coming Soon', 'Sold Out', 'Public Idea'],
         choiceLabels: { '': 'App default (Available)', 'Show All': 'Show all', 'Public Idea': 'Collab ideas' }, allowCustom: true },
     { key: 'catalog.availabilityStatuses', field: 'Store Details json', path: STATUS_CONFIG_PATH, section: 'catalog', label: 'Availability statuses', type: 'statusList',
@@ -157,6 +175,11 @@ export function readValue(entry, fields = {}, context = {}) {
         return Array.isArray(raw) ? normalizeTaxonomyNames(raw.filter(v => cleanTaxonomyName(v))) || []
             : legacyTaxonomyNames(fields[entry.legacyField], context.groupingNames);
     }
+    if (entry.mirrorPath) {
+        const mirror = parseJsonColumn(fields[entry.mirrorField]);
+        const saved = mirror ? getPath(mirror, entry.mirrorPath) : undefined;
+        if (Array.isArray(saved)) raw = saved;
+    }
     if (entry.type === 'checkbox') return raw === true || raw === 'true' || raw === 1;
     if (entry.type === 'statusList') return normalizeStatusConfig(raw) || [];
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
@@ -230,17 +253,23 @@ function setPath(object, path, value, keepEmptyList = false) {
 export function buildPatch(changes, currentFields = {}) {
     const patch = {};
     const jsonColumns = new Map();
+    const jsonColumn = column => {
+        if (!jsonColumns.has(column)) {
+            const parsed = parseJsonColumn(currentFields[column]);
+            if (!parsed) throw Object.assign(new Error(`The store’s “${column}” data in Airtable is not valid JSON, so it wasn’t changed. Fix it in Airtable first.`), { status: 409 });
+            jsonColumns.set(column, structuredClone(parsed));
+        }
+        return jsonColumns.get(column);
+    };
     for (const [key, value] of Object.entries(changes)) {
         const entry = FIELD_BY_KEY.get(key);
         if (!entry.path) {
-            patch[entry.field] = value === '' ? null : value;
+            patch[entry.field] = value === '' || (Array.isArray(value) && !value.length) ? null : value;
+            // The JSON copy keeps an emptied list, which the column can't.
+            if (entry.mirrorPath) setPath(jsonColumn(entry.mirrorField), entry.mirrorPath, value, true);
             continue;
         }
-        if (!jsonColumns.has(entry.field)) {
-            const parsed = parseJsonColumn(currentFields[entry.field]);
-            if (!parsed) throw Object.assign(new Error(`The store’s “${entry.field}” data in Airtable is not valid JSON, so it wasn’t changed. Fix it in Airtable first.`), { status: 409 });
-            jsonColumns.set(entry.field, structuredClone(parsed));
-        }
+        jsonColumn(entry.field);
         // An emptied taxonomy list is kept (as []), so it doesn't fall back to the older column.
         setPath(jsonColumns.get(entry.field), entry.path, value, entry.type === 'taxonomyNames');
     }

@@ -1,6 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS of components/modal.js
 console.log('[MODULE DEBUG] modal.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { storeEnabledFilters } from '../utils/storeSettingsFields.mjs';
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
 import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
 import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
@@ -549,7 +550,7 @@ export function getShopSettings() {
 
     const settings = {
         shopType: activeShop.fields.ShopType || 'Events',
-        enabledFilters: activeShop.fields.EnabledFilters || ['Date & Time', 'Headcount', 'Location', 'Subcategories'],
+        enabledFilters: storeEnabledFilters(activeShop.fields) || ['Date & Time', 'Headcount', 'Location', 'Subcategories'],
         paymentOptions: activeShop.fields.PaymentOptions || 'DepositOnly',
         terms: activeShop.fields.TermsAndConditions || 'Default terms and conditions text.',
         cartLabels: {}
