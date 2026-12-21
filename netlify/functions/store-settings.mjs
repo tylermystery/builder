@@ -53,10 +53,14 @@ async function loadStoreForPublisher(storeId, user) {
     return store;
 }
 
-// The store's category records (Item Type "Grouping"), for the Pillars and
-// Categories pickers. Ids already selected are always included.
+const listOf = value => (Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [])
+    .filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
+
+// The store's category records (Item Type "Grouping"), offered in the Pillars and
+// Categories pickers. Records the older linked Pillars / Categories columns point
+// at are always included, so their names can be shown.
 async function loadGroupings(fields) {
-    const selected = ['Pillars', 'Categories'].flatMap(key => readValue(FIELD_BY_KEY.get(key), fields));
+    const selected = ['Pillars', 'Categories'].flatMap(column => listOf(fields[column]));
     const ids = [...new Set([...(Array.isArray(fields.Items) ? fields.Items : []), ...selected])].filter(isRecordId);
     const found = [];
     for (let i = 0; i < ids.length; i += 50) {
@@ -78,13 +82,27 @@ async function loadGroupings(fields) {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// The statuses this store's catalog items use, for the availability status list.
-// Best-effort: a failure leaves the list with the standard and saved statuses.
-async function loadUsedStatuses(storeId) {
-    const params = new URLSearchParams({ filterByFormula: "{Status}!=''", pageSize: '100' });
-    params.append('fields[]', 'Status');
-    params.append('fields[]', 'Stores');
-    const used = new Set();
+// Names for linked category records, used to show the older linked Pillars /
+// Categories columns as names. Loaded only when a store still has linked values.
+async function settingsContext(fields, groupings = null) {
+    const needsNames = ['Pillars', 'Categories'].some(column => listOf(fields[column]).some(isRecordId));
+    if (!needsNames && !groupings) return {};
+    const list = groupings || await loadGroupings(fields).catch(error => { console.error('[store-settings] groupings', error); return []; });
+    return { groupingNames: new Map(list.map(g => [g.id, g.name])) };
+}
+
+const uniqueNames = names => [...new Map(names.map(name => [name.toLowerCase(), name])).values()]
+    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+// What this store's catalog items use: statuses (for the availability status
+// list) and categories and tags (for the Pillars and Categories pickers).
+// Best-effort: a failure leaves those lists with what the store has saved.
+async function loadStoreItemFacts(storeId) {
+    const params = new URLSearchParams({ pageSize: '100' });
+    for (const field of ['Status', 'Stores', 'Categories', 'Subcategories']) params.append('fields[]', field);
+    const statuses = new Set();
+    const categories = [];
+    const tags = [];
     let offset;
     let pages = 0;
     do {
@@ -92,12 +110,15 @@ async function loadUsedStatuses(storeId) {
         const page = await airtable(`tblUA4uuS8IYlhKpD?${params}`);
         for (const record of page?.records || []) {
             const stores = Array.isArray(record.fields?.Stores) ? record.fields.Stores : [];
+            if (!stores.includes(storeId)) continue;
             const status = record.fields?.Status;
-            if (stores.includes(storeId) && typeof status === 'string' && status.trim()) used.add(status.trim());
+            if (typeof status === 'string' && status.trim()) statuses.add(status.trim());
+            categories.push(...listOf(record.fields?.Categories).filter(v => !isRecordId(v)));
+            tags.push(...listOf(record.fields?.Subcategories).filter(v => !isRecordId(v)));
         }
         offset = page?.offset;
     } while (offset && ++pages < 30);
-    return [...used];
+    return { statuses: [...statuses], categories: uniqueNames(categories), tags: uniqueNames(tags) };
 }
 
 async function readHistory(pool, storeId) {
@@ -155,7 +176,7 @@ async function assertUniqueName(storeId, name) {
 }
 
 // Saves validated changes ({ key: value }) and records their history.
-async function saveChanges(pool, store, user, changes) {
+async function saveChanges(pool, store, user, changes, context = {}) {
     const keys = Object.keys(changes);
     const patch = buildPatch(changes, store.fields);
     const { record, missing } = await patchStore(store.id, patch);
@@ -165,7 +186,7 @@ async function saveChanges(pool, store, user, changes) {
     const skipped = keys.filter(key => missing.includes(FIELD_BY_KEY.get(key).field));
     const saved = keys.filter(key => !skipped.includes(key));
     const history = saved
-        .map(key => ({ key, previous: readValue(FIELD_BY_KEY.get(key), store.fields), value: readValue(FIELD_BY_KEY.get(key), updatedFields) }))
+        .map(key => ({ key, previous: readValue(FIELD_BY_KEY.get(key), store.fields, context), value: readValue(FIELD_BY_KEY.get(key), updatedFields, context) }))
         .filter(entry => !sameValue(entry.previous, entry.value));
     let historySaved = true;
     try {
@@ -175,7 +196,7 @@ async function saveChanges(pool, store, user, changes) {
         console.error('[store-settings] Saved to Airtable but could not record history', error);
     }
     return {
-        values: valuesFromFields(updatedFields),
+        values: valuesFromFields(updatedFields, context),
         name: updatedFields.Name || '',
         saved,
         skipped: skipped.map(key => ({ key, label: FIELD_BY_KEY.get(key).label, column: FIELD_BY_KEY.get(key).field })),
@@ -187,7 +208,8 @@ async function updateSettings(pool, user, body) {
     const { storeId, changes, baseline } = body || {};
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw httpError(400, 'Nothing to save.');
     const store = await loadStoreForPublisher(storeId, user);
-    const current = valuesFromFields(store.fields);
+    const context = await settingsContext(store.fields);
+    const current = valuesFromFields(store.fields, context);
 
     const valid = {};
     const errors = {};
@@ -214,7 +236,7 @@ async function updateSettings(pool, user, body) {
     }
     if (!Object.keys(valid).length) return json(200, { values: current, name: store.fields.Name || '', saved: [], skipped: [], historySaved: true });
     if (Object.hasOwn(valid, 'Name')) await assertUniqueName(store.id, valid.Name);
-    const result = await saveChanges(pool, store, user, valid);
+    const result = await saveChanges(pool, store, user, valid, context);
     return json(200, { ...result, history: await readHistory(pool, store.id).catch(() => null) });
 }
 
@@ -253,7 +275,7 @@ async function uploadLogo(pool, user, body) {
     if (imageData.length > MAX_IMAGE_CHARS) throw httpError(413, 'That image is too large. Choose one under 4 MB.');
     const store = await loadStoreForPublisher(storeId, user);
     const { tag, url } = await uploadToCloudinary(imageData, store.id);
-    const result = await saveChanges(pool, store, user, { LogoTag: tag });
+    const result = await saveChanges(pool, store, user, { LogoTag: tag }, await settingsContext(store.fields));
     if (result.skipped.length) throw httpError(409, 'The logo was uploaded, but this store has no LogoTag column in Airtable to point at it.');
     return json(200, { ...result, logoUrl: url, history: await readHistory(pool, store.id).catch(() => null) });
 }
@@ -268,13 +290,15 @@ export function createStoreSettingsHandler({ getPool = () => getDatabase().pool 
 
             if (request.method === 'GET') {
                 const store = await loadStoreForPublisher(url.searchParams.get('storeId'), user);
-                const [groupings, history, usedStatuses] = await Promise.all([
+                const [groupings, history, itemFacts] = await Promise.all([
                     loadGroupings(store.fields).catch(error => { console.error('[store-settings] groupings', error); return []; }),
                     canEdit ? readHistory(getPool(), store.id).catch(error => { console.error('[store-settings] history', error); return null; }) : null,
-                    loadUsedStatuses(store.id).catch(error => { console.error('[store-settings] statuses', error); return []; }),
+                    loadStoreItemFacts(store.id).catch(error => { console.error('[store-settings] item facts', error); return { statuses: [], categories: [], tags: [] }; }),
                 ]);
+                const context = await settingsContext(store.fields, groupings);
                 return json(200, {
-                    storeId: store.id, name: store.fields.Name || '', values: valuesFromFields(store.fields), groupings, history, canEdit, usedStatuses,
+                    storeId: store.id, name: store.fields.Name || '', values: valuesFromFields(store.fields, context), groupings, history, canEdit,
+                    usedStatuses: itemFacts.statuses, usedCategories: itemFacts.categories, usedTags: itemFacts.tags,
                 });
             }
 

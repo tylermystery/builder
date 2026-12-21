@@ -49,6 +49,16 @@
         .settings-error:empty { display: none; }
         .settings-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
         .settings-check { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; cursor: pointer; }
+        .settings-taxonomy { display: flex; flex-direction: column; gap: 8px; }
+        .settings-taxonomy-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .settings-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: #eef0fb; color: #3b3486; font-size: 13px; }
+        .settings-chip-remove { font: inherit; font-size: 15px; line-height: 1; border: 0; background: none; color: #6b63b5; cursor: pointer; padding: 0 5px; border-radius: 50%; }
+        .settings-chip-remove:hover { background: #dcdff5; }
+        .settings-taxonomy-add { display: flex; gap: 8px; }
+        .settings-taxonomy-add input[type=text] { flex: 1; width: auto; }
+        .settings-taxonomy-browse summary { cursor: pointer; font-size: 13px; color: #5b51c8; }
+        .settings-taxonomy-browse > div { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; max-height: 260px; overflow: auto; }
+        .settings-taxonomy-group { display: flex; flex-direction: column; gap: 4px; }
         .settings-status-list { display: flex; flex-direction: column; gap: 8px; }
         .settings-status-rows { display: flex; flex-direction: column; border: 1px solid #e6e6ee; border-radius: 6px; overflow: hidden; }
         .settings-status-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 120px 70px; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid #f0f0f4; font-size: 14px; }

@@ -1,7 +1,7 @@
 // Store details editor for the store dashboard. Lets a store's publishers edit
 // the store settings that used to be changed by hand in Airtable, through
 // /api/store-settings. Fields come from utils/storeSettingsFields.mjs.
-import { SECTIONS, STORE_FIELDS, FIELD_BY_KEY, sameValue } from '../utils/storeSettingsFields.mjs';
+import { SECTIONS, STORE_FIELDS, FIELD_BY_KEY, sameValue, cleanTaxonomyName, MAX_TAXONOMY_NAME } from '../utils/storeSettingsFields.mjs';
 import { buildStoreStatuses, cleanStatusName, statusConfigFromList } from '../utils/storeStatuses.mjs';
 
 const ENDPOINT = '/api/store-settings';
@@ -39,7 +39,8 @@ async function request(method, payload) {
 }
 
 const describe = (entry, value, groupings) => {
-    if (!entry) return String(value ?? '');
+    // Changes recorded before Pillars / Categories became names hold record ids.
+    if (!entry) return Array.isArray(value) ? value.map(id => groupings.get(id) || id).join(', ') || '(none)' : String(value ?? '');
     if (entry.type === 'checkbox') return value ? 'On' : 'Off';
     if (entry.type === 'statusList') {
         if (!Array.isArray(value) || !value.length) return '(standard statuses)';
@@ -97,7 +98,7 @@ async function findLogoUrl(tag) {
 
 export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
     if (!container || !storeId) return;
-    const state = { baseline: {}, groupings: new Map(), groupingList: [], usedStatuses: [], canEdit: false, inputs: new Map(), saving: false };
+    const state = { baseline: {}, groupings: new Map(), groupingList: [], usedStatuses: [], usedCategories: [], usedTags: [], canEdit: false, inputs: new Map(), saving: false };
 
     const status = el('p', { class: 'status-msg', role: 'status', 'aria-live': 'polite' });
     const setStatus = (text, tone = '') => { status.textContent = text; status.className = `status-msg${tone ? ` ${tone}` : ''}`; };
@@ -109,6 +110,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         if (!control) return baselineValue(entry);
         if (entry.type === 'checkbox') return control.checked;
         if (entry.type === 'statusList') return statusConfigFromList(control._statuses || []);
+        if (entry.type === 'taxonomyNames') return [...(control._names || [])];
         if (entry.type === 'multiselect' || entry.type === 'groupings') {
             return [...control.querySelectorAll('input[type=checkbox]')].filter(box => box.checked).map(box => box.value);
         }
@@ -119,7 +121,10 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         const control = state.inputs.get(key);
         if (!control) return;
         if (entry.type === 'checkbox') control.checked = !!value;
-        else if (entry.type === 'statusList') {
+        else if (entry.type === 'taxonomyNames') {
+            control._names = Array.isArray(value) ? [...value] : [];
+            control._render();
+        } else if (entry.type === 'statusList') {
             control._statuses = buildStoreStatuses({ configured: Array.isArray(value) ? value : [], used: state.usedStatuses });
             control._render();
         } else if (entry.type === 'multiselect' || entry.type === 'groupings') {
@@ -130,7 +135,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
             control.value = value ?? '';
         }
     };
-    const emptyValue = entry => (entry.type === 'checkbox' ? false : ['multiselect', 'groupings', 'statusList'].includes(entry.type) ? [] : '');
+    const emptyValue = entry => (entry.type === 'checkbox' ? false : ['multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type) ? [] : '');
     const baselineValue = entry => state.baseline[entry.key] ?? emptyValue(entry);
     const pendingChanges = () => Object.fromEntries(STORE_FIELDS
         .map(entry => [entry.key, readInput(entry.key), baselineValue(entry)])
@@ -167,6 +172,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         if (entry.type === 'textarea') control = el('textarea', { id, rows: entry.max > 3000 ? 6 : 3, maxlength: entry.max });
         else if (entry.type === 'checkbox') control = el('input', { id, type: 'checkbox' });
         else if (entry.type === 'statusList') control = buildStatusList(id, entry);
+        else if (entry.type === 'taxonomyNames') control = buildTaxonomyPicker(id, entry);
         else if (entry.type === 'select') {
             control = el('select', { id }, entry.choices.map(choice => el('option', { value: choice, text: entry.choiceLabels?.[choice] || choice })));
         } else if (entry.type === 'multiselect' || entry.type === 'groupings') {
@@ -195,10 +201,95 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         if (entry.type === 'checkbox') {
             return el('div', { class: 'settings-field settings-field--checkbox' }, el('label', { for: id }, control, el('span', { text: entry.label })), help, error);
         }
-        const wide = ['textarea', 'multiselect', 'groupings', 'statusList'].includes(entry.type);
+        const wide = ['textarea', 'multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type);
         return el('div', { class: `settings-field${wide ? ' settings-field--wide' : ''}` },
-            ['multiselect', 'groupings', 'statusList'].includes(entry.type) ? el('span', { class: 'settings-label', text: entry.label }) : el('label', { class: 'settings-label', for: id, text: entry.label }),
+            ['multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type) ? el('span', { class: 'settings-label', text: entry.label }) : el('label', { class: 'settings-label', for: id, text: entry.label }),
             control, control._datalist, help, error);
+    }
+
+    // Pillars / Categories: the chosen names as removable chips, an input that
+    // suggests every category and tag the store uses (typing a new name adds it as
+    // a new category), and the full list to pick from.
+    const taxonomyPickers = [];
+    function taxonomySuggestions() {
+        const categories = new Map();
+        const add = (map, name) => { const clean = cleanTaxonomyName(name); if (clean && !map.has(clean.toLowerCase())) map.set(clean.toLowerCase(), clean); };
+        for (const name of state.usedCategories) add(categories, name);
+        for (const grouping of state.groupingList) add(categories, grouping.name);
+        const tags = new Map();
+        for (const name of state.usedTags) if (!categories.has(String(name).toLowerCase())) add(tags, name);
+        // A new name chosen for either list is a store category in its own right
+        // (a tag picked as a pillar stays a tag).
+        for (const picker of taxonomyPickers) for (const name of picker._names || []) if (!tags.has(name.toLowerCase())) add(categories, name);
+        const sorted = map => [...map.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        return { categories: sorted(categories), tags: sorted(tags) };
+    }
+    function buildTaxonomyPicker(id, entry) {
+        const control = el('div', { id, class: 'settings-taxonomy', role: 'group', 'aria-label': entry.label });
+        control._names = [];
+        taxonomyPickers.push(control);
+        const chips = el('div', { class: 'settings-taxonomy-chips' });
+        const listId = `${id}-suggestions`;
+        const datalist = el('datalist', { id: listId });
+        const input = el('input', { type: 'text', list: listId, maxlength: MAX_TAXONOMY_NAME * 4, placeholder: 'Type a category or tag, or a new name', 'aria-label': `Add to ${entry.label.toLowerCase()}` });
+        const addButton = el('button', { type: 'button', class: 'btn-secondary', text: 'Add' });
+        const error = el('p', { class: 'settings-error', role: 'alert' });
+        const browse = el('details', { class: 'settings-taxonomy-browse' }, el('summary', { text: 'Browse the store’s categories and tags' }));
+        const browseBody = el('div');
+        browse.append(browseBody);
+        const changed = () => {
+            for (const picker of taxonomyPickers) picker._render();
+            control.dispatchEvent(new Event('change'));
+        };
+        const has = name => control._names.some(n => n.toLowerCase() === name.toLowerCase());
+        const addNames = text => {
+            error.textContent = '';
+            // Commas separate names, as in the item category fields.
+            const parts = String(text).split(',').map(part => part.trim()).filter(Boolean);
+            const bad = parts.find(part => !cleanTaxonomyName(part));
+            if (bad) { error.textContent = `Names can be up to ${MAX_TAXONOMY_NAME} characters.`; return; }
+            const { categories, tags } = taxonomySuggestions();
+            const known = new Map([...categories, ...tags].map(name => [name.toLowerCase(), name]));
+            let added = 0;
+            for (const part of parts) {
+                const name = known.get(part.toLowerCase()) || cleanTaxonomyName(part);
+                if (!has(name)) { control._names.push(name); added++; }
+            }
+            if (added) { input.value = ''; changed(); }
+            else if (parts.length) error.textContent = 'Already in the list.';
+        };
+        addButton.addEventListener('click', () => addNames(input.value));
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNames(input.value); } });
+        // Picking a suggestion from the browser's list adds it straight away.
+        input.addEventListener('change', () => {
+            const value = input.value.trim();
+            if (value && [...datalist.options].some(o => o.value.toLowerCase() === value.toLowerCase())) addNames(value);
+        });
+        control._render = () => {
+            chips.replaceChildren(...(control._names.length ? control._names.map((name, index) => {
+                const remove = el('button', { type: 'button', class: 'settings-chip-remove', text: '×', 'aria-label': `Remove ${name}`, disabled: !state.canEdit });
+                remove.addEventListener('click', () => { control._names.splice(index, 1); changed(); });
+                return el('span', { class: 'settings-chip' }, el('span', { text: name }), remove);
+            }) : [el('span', { class: 'status-msg', text: 'None chosen yet.' })]));
+            const { categories, tags } = taxonomySuggestions();
+            datalist.replaceChildren(...categories.map(value => el('option', { value, label: 'Category' })), ...tags.map(value => el('option', { value, label: 'Tag' })));
+            const group = (title, names) => names.length ? el('div', { class: 'settings-taxonomy-group' },
+                el('span', { class: 'settings-help', text: title }),
+                el('div', { class: 'settings-checks' }, names.map(name => {
+                    const box = el('input', { type: 'checkbox', checked: has(name), disabled: !state.canEdit });
+                    box.addEventListener('change', () => {
+                        if (box.checked) { if (!has(name)) control._names.push(name); }
+                        else control._names = control._names.filter(n => n.toLowerCase() !== name.toLowerCase());
+                        changed();
+                    });
+                    return el('label', { class: 'settings-check' }, box, el('span', { text: name }));
+                }))) : null;
+            browseBody.replaceChildren(...[group('Categories', categories), group('Tags', tags)].filter(Boolean));
+            if (!categories.length && !tags.length) browseBody.replaceChildren(el('p', { class: 'status-msg', text: 'This store’s items have no categories or tags yet. Type a name above to add one.' }));
+        };
+        if (!state.canEdit) { input.disabled = true; addButton.disabled = true; }
+        control.append(chips, el('div', { class: 'settings-taxonomy-add' }, input, addButton), datalist, error, browse);
+        return control;
     }
 
     // Availability statuses: one row per status (standard, in use by the store's
@@ -396,6 +487,8 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         state.canEdit = data.canEdit === true;
         state.groupingList = data.groupings || [];
         state.usedStatuses = Array.isArray(data.usedStatuses) ? data.usedStatuses : [];
+        state.usedCategories = Array.isArray(data.usedCategories) ? data.usedCategories : [];
+        state.usedTags = Array.isArray(data.usedTags) ? data.usedTags : [];
         state.groupings = new Map(state.groupingList.map(g => [g.id, g.name]));
 
         const sections = SECTIONS.map((section, index) => {
