@@ -1,19 +1,34 @@
 /**
  * AI Image Generation Function
  * Generates an AI-approximated image for manually added items based on their name, description, and metadata.
- * Uses multi-provider AI with automatic fallback (Imagen → gpt-image-1)
+ * Uses multi-provider AI with automatic fallback (site Gemini key → OpenAI → Netlify AI Gateway).
+ * Written as a modern (v2) function so Netlify AI Gateway credentials are injected at runtime.
  * Uploads the result to Cloudinary for persistent storage.
  */
 
-const crypto = require('crypto');
-const { generateImage } = require('./utils/ai-provider');
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { generateImage } = require('./utils/ai-provider.js');
 
 const { CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, CLOUDINARY_CLOUD_NAME } = process.env;
 
 /**
- * Generate a descriptive prompt for image generation based on item metadata
+ * Strip control characters and collapse whitespace in user-provided prompt text.
  */
-function buildImagePrompt(itemData) {
+function cleanPromptText(value, maxLength) {
+    if (typeof value !== 'string') return '';
+    const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength).trim()}…` : cleaned;
+}
+
+/**
+ * Generate a descriptive prompt for image generation based on item metadata.
+ * Requests from the Edit Item gallery (`fullDetails`) keep longer descriptions
+ * (truncated instead of skipped) and may add the user's optional direction.
+ */
+function buildImagePrompt(itemData, { fullDetails = false, direction = '' } = {}) {
     const { name, description, category, serviceType, tags } = itemData;
 
     const parts = [];
@@ -27,13 +42,21 @@ function buildImagePrompt(itemData) {
         parts.push(`as a ${serviceType}`);
     }
 
-    if (description && description.length < 200 && !description.includes('Manually added')) {
-        parts.push(`. ${description}`);
+    if (description && !description.includes('Manually added')) {
+        if (fullDetails) {
+            parts.push(`. ${cleanPromptText(description, 600)}`);
+        } else if (description.length < 200) {
+            parts.push(`. ${description}`);
+        }
     }
 
     if (tags && tags.length > 0) {
-        const tagList = Array.isArray(tags) ? tags.slice(0, 5).join(', ') : tags;
+        const tagList = Array.isArray(tags) ? tags.slice(0, fullDetails ? 8 : 5).join(', ') : tags;
         parts.push(`. Keywords: ${tagList}`);
+    }
+
+    if (direction) {
+        parts.push(`. Additional direction from the user: ${direction}`);
     }
 
     parts.push('. Clean, professional photography style with good lighting. White or neutral background preferred. High quality product shot.');
@@ -44,7 +67,7 @@ function buildImagePrompt(itemData) {
 /**
  * Upload base64 image to Cloudinary
  */
-async function uploadToCloudinary(base64Image, itemId, sessionId) {
+async function uploadToCloudinary(base64Image, itemId, sessionId, format) {
     console.log('[AI IMAGE] Uploading to Cloudinary...');
 
     const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
@@ -71,7 +94,7 @@ async function uploadToCloudinary(base64Image, itemId, sessionId) {
 
     const signature = crypto.createHash('sha1').update(signatureString).digest('hex');
 
-    const dataUrl = `data:image/png;base64,${base64Image}`;
+    const dataUrl = `data:image/${format || 'png'};base64,${base64Image}`;
 
     const formData = new FormData();
     formData.append('file', dataUrl);
@@ -106,7 +129,7 @@ async function uploadToCloudinary(base64Image, itemId, sessionId) {
 }
 
 // Main Handler
-exports.handler = async function(event, context) {
+async function handler(event) {
     const _startTime = Date.now();
     console.log('[AI IMAGE FUNC] ====== generate-ai-image function called ======');
     console.log('[AI IMAGE FUNC] HTTP Method:', event.httpMethod);
@@ -176,7 +199,9 @@ exports.handler = async function(event, context) {
             };
         }
 
-        const { name, description, category, serviceType, tags, itemId, sessionId, customPrompt } = body;
+        const { name, description, category, serviceType, tags, itemId, sessionId, customPrompt, source } = body;
+        const direction = cleanPromptText(body.direction, 300);
+        const fullDetails = source === 'edit-item';
 
         console.log('[AI IMAGE FUNC] Parsed request body:', {
             name: name || '(empty)',
@@ -203,7 +228,7 @@ exports.handler = async function(event, context) {
         console.log('[AI IMAGE] Generating image for:', name);
 
         // Build the image generation prompt
-        const prompt = customPrompt || buildImagePrompt({ name, description, category, serviceType, tags });
+        const prompt = customPrompt || buildImagePrompt({ name, description, category, serviceType, tags }, { fullDetails, direction });
         console.log('[AI IMAGE FUNC] Generated prompt:', prompt.substring(0, 300));
         console.log('[AI IMAGE FUNC] Prompt length:', prompt.length);
 
@@ -257,7 +282,7 @@ exports.handler = async function(event, context) {
             sessionId,
         });
         const _uploadStartTime = Date.now();
-        const cloudinaryResult = await uploadToCloudinary(imageResult.base64, itemId, sessionId);
+        const cloudinaryResult = await uploadToCloudinary(imageResult.base64, itemId, sessionId, imageResult.format);
         const _uploadElapsed = Date.now() - _uploadStartTime;
         console.log('[AI IMAGE FUNC] Cloudinary upload completed in', _uploadElapsed, 'ms');
 
@@ -307,4 +332,16 @@ exports.handler = async function(event, context) {
             })
         };
     }
+}
+
+// Modern (v2) entry point. Adapts the Request to the event shape the handler expects,
+// keeping the same /.netlify/functions/generate-ai-image URL and JSON responses.
+export default async (request) => {
+    const event = {
+        httpMethod: request.method,
+        body: request.method === 'POST' ? await request.text() : null,
+        isBase64Encoded: false,
+    };
+    const result = await handler(event);
+    return new Response(result.body, { status: result.statusCode, headers: result.headers });
 };

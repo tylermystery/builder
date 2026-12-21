@@ -13280,6 +13280,99 @@ details.ucp-tasks-group[open] > summary::after {
     background: rgba(192, 57, 43, 1);
 }
 
+/* On-demand AI image generation in Edit Item */
+.item-edit-ai-image {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px dashed rgba(142, 68, 173, 0.45);
+    border-radius: 8px;
+    background: rgba(142, 68, 173, 0.05);
+}
+
+.item-edit-ai-label {
+    font-size: 0.8em;
+    font-weight: 600;
+    color: #555;
+}
+
+.item-edit-ai-generate-btn {
+    align-self: flex-start;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #8e44ad, #6c3483);
+    color: #fff;
+    font-size: 0.9em;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.item-edit-ai-generate-btn:hover:not(:disabled) {
+    box-shadow: 0 4px 12px rgba(142, 68, 173, 0.3);
+}
+
+.item-edit-ai-generate-btn:disabled {
+    opacity: 0.65;
+    cursor: progress;
+}
+
+.item-edit-ai-status {
+    font-size: 0.75em;
+    color: #666;
+}
+
+.photo-preview-item.is-cover {
+    outline: 2px solid #3498db;
+    outline-offset: 1px;
+}
+
+.photo-ai-badge,
+.photo-cover-badge {
+    position: absolute;
+    left: 4px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #fff;
+    pointer-events: none;
+}
+
+.photo-ai-badge {
+    top: 4px;
+    background: rgba(142, 68, 173, 0.9);
+}
+
+.photo-cover-badge {
+    bottom: 4px;
+    background: rgba(52, 152, 219, 0.95);
+}
+
+.photo-cover-btn {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 3px 0;
+    border: none;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+.photo-preview-item:hover .photo-cover-btn,
+.photo-cover-btn:focus-visible,
+.photo-remove-btn:focus-visible {
+    opacity: 1;
+}
+
 /* Custom photo thumbnail indicator in modal gallery */
 .custom-photo-thumb {
     position: relative;
@@ -13302,6 +13395,11 @@ details.ucp-tasks-group[open] > summary::after {
     .photo-preview-item {
         width: 60px;
         height: 60px;
+    }
+
+    .photo-cover-btn {
+        opacity: 1;
+        font-size: 9px;
     }
 
     .photo-remove-btn {

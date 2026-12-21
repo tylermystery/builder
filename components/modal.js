@@ -3802,14 +3802,14 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 <span class="photo-btn-icon">📷</span>
                 <span class="photo-btn-text">Add Photo(s)</span>
             </label>
-            <div class="item-edit-photos-preview" id="item-edit-photos-preview">
-                ${existingCustomImages.map((img, idx) => `
-                    <div class="photo-preview-item" data-index="${idx}" data-existing="true">
-                        <img src="${img.url || img}" alt="Photo ${idx + 1}" />
-                        <button type="button" class="photo-remove-btn" data-index="${idx}" title="Remove photo">&times;</button>
-                    </div>
-                `).join('')}
+            <div class="item-edit-ai-image">
+                <label class="item-edit-ai-label" for="item-edit-ai-direction">AI image direction (optional)</label>
+                <input type="text" id="item-edit-ai-direction" class="item-edit-input item-edit-ai-direction" maxlength="300"
+                    placeholder="e.g. outdoor setting at sunset" aria-describedby="item-edit-ai-status" />
+                <button type="button" class="item-edit-ai-generate-btn">✨ Generate AI image</button>
+                <small id="item-edit-ai-status" class="item-edit-ai-status" role="status">Uses the current name, description, categories and tags. The image is added to the end of the gallery.</small>
             </div>
+            <div class="item-edit-photos-preview" id="item-edit-photos-preview"></div>
         </div>
     `;
 
@@ -3822,13 +3822,71 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         descContainer.parentNode.insertBefore(photosContainer, descContainer.nextSibling);
     }
 
-    // Track pending photos for upload
-    const pendingPhotos = [];
-    const existingPhotosToKeep = [...existingCustomImages];
+    // One ordered gallery: kept photos, new uploads (data URLs, uploaded on save) and
+    // AI-generated images. The first entry is the cover.
+    const galleryItems = existingCustomImages.map(img => (typeof img === 'string' ? { url: img } : { ...img }));
+    const originalGalleryUrls = galleryItems.map(photo => photo.url).join('\n');
+    const galleryChanged = () => galleryItems.map(photo => photo.url).join('\n') !== originalGalleryUrls;
 
-    // Photo input change handler
     const photoInput = photosContainer.querySelector('#item-edit-photo-input');
     const photosPreview = photosContainer.querySelector('#item-edit-photos-preview');
+
+    const renderGallery = () => {
+        photosPreview.replaceChildren(...galleryItems.map((photo, idx) => {
+            const item = document.createElement('div');
+            item.className = 'photo-preview-item' + (photo.isAIGenerated ? ' is-ai-generated' : '') + (idx === 0 ? ' is-cover' : '');
+            item.dataset[photo.url.startsWith('data:') ? 'pending' : 'existing'] = 'true';
+
+            const img = document.createElement('img');
+            img.src = photo.url;
+            img.alt = photo.isAIGenerated ? `AI-generated image ${idx + 1}` : (photo.name || `Photo ${idx + 1}`);
+            item.appendChild(img);
+
+            if (photo.isAIGenerated) {
+                const aiBadge = document.createElement('span');
+                aiBadge.className = 'photo-ai-badge';
+                aiBadge.textContent = 'AI';
+                aiBadge.title = 'AI-generated image';
+                item.appendChild(aiBadge);
+            }
+
+            if (idx === 0) {
+                const coverBadge = document.createElement('span');
+                coverBadge.className = 'photo-cover-badge';
+                coverBadge.textContent = 'Cover';
+                item.appendChild(coverBadge);
+            } else {
+                const coverBtn = document.createElement('button');
+                coverBtn.type = 'button';
+                coverBtn.className = 'photo-cover-btn';
+                coverBtn.textContent = 'Make cover';
+                coverBtn.setAttribute('aria-label', `Make ${img.alt} the cover`);
+                coverBtn.addEventListener('click', (evt) => {
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    galleryItems.unshift(...galleryItems.splice(idx, 1));
+                    renderGallery();
+                });
+                item.appendChild(coverBtn);
+            }
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'photo-remove-btn';
+            removeBtn.title = 'Remove photo';
+            removeBtn.setAttribute('aria-label', `Remove ${img.alt}`);
+            removeBtn.innerHTML = '&times;';
+            removeBtn.addEventListener('click', (evt) => {
+                evt.preventDefault();
+                evt.stopPropagation();
+                galleryItems.splice(idx, 1);
+                renderGallery();
+            });
+            item.appendChild(removeBtn);
+            return item;
+        }));
+    };
+    renderGallery();
 
     photoInput.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files);
@@ -3848,30 +3906,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             try {
                 // Resize image if needed (handles large mobile photos)
                 const dataUrl = await resizeImageForUpload(file);
-                pendingPhotos.push({ url: dataUrl, name: file.name });
-
-                // Add preview
-                const previewItem = document.createElement('div');
-                previewItem.className = 'photo-preview-item';
-                previewItem.dataset.index = existingPhotosToKeep.length + pendingPhotos.length - 1;
-                previewItem.dataset.pending = 'true';
-                previewItem.innerHTML = `
-                    <img src="${dataUrl}" alt="${file.name}" />
-                    <button type="button" class="photo-remove-btn" title="Remove photo">&times;</button>
-                `;
-
-                // Add remove handler for this preview
-                previewItem.querySelector('.photo-remove-btn').addEventListener('click', (evt) => {
-                    evt.preventDefault();
-                    evt.stopPropagation();
-                    const idx = pendingPhotos.findIndex(p => p.url === dataUrl);
-                    if (idx !== -1) {
-                        pendingPhotos.splice(idx, 1);
-                    }
-                    previewItem.remove();
-                });
-
-                photosPreview.appendChild(previewItem);
+                galleryItems.push({ url: dataUrl, name: file.name });
+                renderGallery();
             } catch (err) {
                 console.error('[Modal] Error processing image:', err);
             }
@@ -3881,22 +3917,62 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         photoInput.value = '';
     });
 
-    // Add remove handlers for existing photos
-    photosPreview.querySelectorAll('.photo-remove-btn').forEach(btn => {
-        btn.addEventListener('click', (evt) => {
-            evt.preventDefault();
-            evt.stopPropagation();
-            const idx = parseInt(btn.dataset.index, 10);
-            if (!isNaN(idx) && idx < existingPhotosToKeep.length) {
-                existingPhotosToKeep.splice(idx, 1);
+    // On-demand AI image generation from the item's current (possibly unsaved) details
+    const aiDirectionInput = photosContainer.querySelector('.item-edit-ai-direction');
+    const aiGenerateBtn = photosContainer.querySelector('.item-edit-ai-generate-btn');
+    const aiStatus = photosContainer.querySelector('.item-edit-ai-status');
+    photosContainer._aiGenerating = false;
+    aiGenerateBtn.addEventListener('click', async (evt) => {
+        evt.preventDefault();
+        evt.stopPropagation();
+        const currentName = nameContainer.querySelector('.item-edit-name-input').value.trim();
+        if (!currentName) {
+            aiStatus.textContent = 'Add an item name before generating an image.';
+            return;
+        }
+        photosContainer._aiGenerating = true;
+        aiGenerateBtn.disabled = true;
+        aiGenerateBtn.textContent = 'Generating…';
+        aiStatus.textContent = 'Generating an AI image. This can take up to a minute.';
+        try {
+            const response = await fetch('/.netlify/functions/generate-ai-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: currentName,
+                    description: descContainer.querySelector('.item-edit-desc-input').value.trim(),
+                    category: [...selectedCategories].join(', ') || record.fields?.Category || '',
+                    serviceType: record.fields?.ServiceType || record.fields?.['Service Type'] || '',
+                    tags: selectedTags.size ? [...selectedTags] : (record.fields?.['Media Tags'] || ''),
+                    direction: aiDirectionInput.value.trim(),
+                    source: 'edit-item',
+                    itemId: record.id,
+                    sessionId: state.session?.id || 'unsaved'
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.success || !result.imageUrl) {
+                throw new Error(result.quotaExhausted
+                    ? 'AI image generation is over its usage limit right now. Try again later.'
+                    : 'The AI image could not be generated. Try again.');
             }
-            btn.closest('.photo-preview-item').remove();
-        });
+            galleryItems.push({ url: result.imageUrl, isAIGenerated: true, prompt: result.prompt });
+            renderGallery();
+            aiStatus.textContent = 'AI image added to the end of the gallery. Save changes to keep it.';
+        } catch (error) {
+            console.warn('[Modal] On-demand AI image generation failed:', error.message);
+            aiStatus.textContent = error.message.startsWith('AI image') || error.message.startsWith('The AI image')
+                ? error.message
+                : 'The AI image could not be generated. Try again.';
+        } finally {
+            photosContainer._aiGenerating = false;
+            aiGenerateBtn.disabled = false;
+            aiGenerateBtn.textContent = '✨ Generate AI image';
+        }
     });
 
     // Store references for save handler
-    photosContainer._pendingPhotos = pendingPhotos;
-    photosContainer._existingPhotosToKeep = existingPhotosToKeep;
+    photosContainer._galleryItems = galleryItems;
 
     // ============================================================
     // CATEGORIES & TAGS section (inline in edit mode)
@@ -4238,6 +4314,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     saveBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
 
+        if (photosContainer._aiGenerating) {
+            ui.showToast('Wait for the AI image to finish generating, then save.');
+            return;
+        }
+
         const newName = nameContainer.querySelector('.item-edit-name-input').value.trim();
         const newDesc = descContainer.querySelector('.item-edit-desc-input').value.trim();
         const newPrice = parseFloat(priceContainer.querySelector('.item-edit-price-input').value) || 0;
@@ -4320,7 +4401,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
-            pendingPhotos.length === 0 && existingPhotosToKeep.length === existingCustomImages.length &&
+            !galleryChanged() &&
             !categorizationChanged && !extraDetailsChanged && !calendarChanged;
         if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
             maturityInput.disabled = true;
@@ -4357,300 +4438,76 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 return;
             }
 
-            // Collect photos to save - combine existing kept photos with newly added ones
+            // Collect photos to save in gallery order (first = cover). Kept HTTP photos and
+            // AI-generated images stay as-is; base64 photos (new uploads or old base64 entries)
+            // are uploaded to Cloudinary first.
             const photosContainerEl = document.querySelector('.item-edit-photos-container');
             const allPhotos = [];
             if (photosContainerEl) {
-                const existingKept = photosContainerEl._existingPhotosToKeep || [];
-                const pending = photosContainerEl._pendingPhotos || [];
-
-                // Process existing photos - migrate base64 to Cloudinary if needed
-                const existingBase64ToMigrate = [];
-                for (const img of existingKept) {
-                    const url = img.url || img;
-                    if (url.startsWith('http')) {
-                        // Already a Cloudinary/HTTP URL, keep as-is
-                        allPhotos.push({ url });
-                    } else if (url.startsWith('data:')) {
-                        // Old base64 format - need to migrate to Cloudinary
-                        existingBase64ToMigrate.push({ url });
-                    }
+                const galleryPhotos = photosContainerEl._galleryItems || [];
+                const uploadCount = galleryPhotos.filter(photo => (photo.url || '').startsWith('data:')).length;
+                let failedUploadCount = 0;
+                if (uploadCount > 0) {
+                    saveBtn.textContent = 'Uploading photos...';
+                    log('Modal', `Uploading ${uploadCount} photos to Cloudinary...`);
                 }
 
-                // Combine existing base64 that need migration with new pending photos
-                const allToUpload = [...existingBase64ToMigrate, ...pending];
-
-                // Upload all base64 images to Cloudinary
-                let failedUploadCount = 0;
-                if (allToUpload.length > 0) {
-                    saveBtn.textContent = 'Uploading photos...';
-                    log('Modal', `Uploading ${allToUpload.length} photos to Cloudinary...`);
-
-                    for (const photo of allToUpload) {
-                        const photoUrl = photo.url || photo;
-                        // Check if it's a base64 data URL that needs uploading
-                        if (photoUrl.startsWith('data:')) {
-                            try {
-                                // Debug logging for upload request
-                                console.log('[Modal DEBUG] Preparing Cloudinary upload request');
-                                console.log('[Modal DEBUG] Photo URL length:', photoUrl.length);
-                                console.log('[Modal DEBUG] Photo URL starts with:', photoUrl.substring(0, 50));
-                                console.log('[Modal DEBUG] Session ID:', state.session?.id || 'unsaved');
-                                console.log('[Modal DEBUG] Record ID:', record.id);
-
-                                const requestBody = {
+                for (const photo of galleryPhotos) {
+                    const photoUrl = photo.url || '';
+                    if (photoUrl.startsWith('http')) {
+                        allPhotos.push(photo.isAIGenerated
+                            ? { url: photoUrl, isAIGenerated: true, ...(photo.prompt ? { prompt: photo.prompt } : {}) }
+                            : { url: photoUrl });
+                    } else if (photoUrl.startsWith('data:')) {
+                        try {
+                            const uploadResponse = await fetch('/.netlify/functions/cloudinary-upload', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
                                     imageData: photoUrl,
                                     sessionId: state.session?.id || 'unsaved',
                                     itemId: record.id
-                                };
-
-                                console.log('[Modal DEBUG] Request body keys:', Object.keys(requestBody));
-                                console.log('[Modal DEBUG] Request body imageData present:', !!requestBody.imageData);
-                                console.log('[Modal DEBUG] Request body JSON length:', JSON.stringify(requestBody).length);
-
-                                const uploadResponse = await fetch('/.netlify/functions/cloudinary-upload', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(requestBody)
-                                });
-
-                                console.log('[Modal DEBUG] Upload response status:', uploadResponse.status);
-                                console.log('[Modal DEBUG] Upload response ok:', uploadResponse.ok);
-
-                                if (uploadResponse.ok) {
-                                    const uploadResult = await uploadResponse.json();
-                                    console.log('[Modal DEBUG] Upload result:', uploadResult);
-                                    if (uploadResult.secure_url) {
-                                        allPhotos.push({ url: uploadResult.secure_url });
-                                        log('Modal', `Uploaded photo to Cloudinary: ${uploadResult.secure_url}`);
-                                    } else {
-                                        console.warn('[Modal] Upload succeeded but no secure_url returned, result:', uploadResult);
-                                        failedUploadCount++;
-                                    }
-                                } else {
-                                    const errorText = await uploadResponse.text();
-                                    console.error('[Modal DEBUG] Upload failed - status:', uploadResponse.status);
-                                    console.error('[Modal DEBUG] Upload failed - response text:', errorText);
-                                    let errorData = {};
-                                    try {
-                                        errorData = JSON.parse(errorText);
-                                    } catch (e) {
-                                        // Netlify returns "Internal Error. ID: xxx" for crashed functions
-                                        if (errorText.startsWith('Internal Error')) {
-                                            errorData = { error: 'Image upload service error. Please try again or use a smaller image.' };
-                                        } else {
-                                            errorData = { rawError: errorText };
-                                        }
-                                    }
-                                    console.error('[Modal] Failed to upload photo to Cloudinary:', errorData);
-                                    // DO NOT fall back to base64 - it will exceed Airtable field size limits
-                                    // Skip this photo and notify user
-                                    console.warn('[Modal] Skipping photo due to upload failure - base64 fallback disabled to prevent Airtable errors');
-                                    failedUploadCount++;
-                                }
-                            } catch (uploadError) {
-                                console.error('[Modal DEBUG] Upload exception:', uploadError);
-                                console.error('[Modal] Error uploading photo:', uploadError);
-                                // DO NOT fall back to base64 - it will exceed Airtable field size limits
-                                console.warn('[Modal] Skipping photo due to upload error - base64 fallback disabled to prevent Airtable errors');
-                                failedUploadCount++;
-                            }
-                        } else if (photoUrl.startsWith('http')) {
-                            // Already a URL, keep it
-                            allPhotos.push({ url: photoUrl });
-                        }
-                    }
-                    saveBtn.textContent = 'Saving...';
-
-                    // Notify user if any uploads failed
-                    if (failedUploadCount > 0) {
-                        const photoText = failedUploadCount === 1 ? 'photo' : 'photos';
-                        alert(`${failedUploadCount} ${photoText} failed to upload. The item will be saved without ${failedUploadCount === 1 ? 'this photo' : 'these photos'}. Please try again.`);
-                    }
-                }
-            }
-
-            // ============================================================
-            // AI IMAGE APPROXIMATION: Generate AI image if no photos provided
-            // ============================================================
-            let aiGeneratedImage = null;
-
-            // DEBUG: Log the decision-making process for AI image generation
-            console.log('[AI IMAGE DEBUG] === AI Image Generation Decision ===');
-            console.log('[AI IMAGE DEBUG] allPhotos.length:', allPhotos.length);
-            console.log('[AI IMAGE DEBUG] allPhotos contents:', JSON.stringify(allPhotos));
-            console.log('[AI IMAGE DEBUG] record.id:', record.id);
-            console.log('[AI IMAGE DEBUG] record.isManual:', record.isManual);
-            console.log('[AI IMAGE DEBUG] photosContainerEl._existingPhotosToKeep:', photosContainerEl?._existingPhotosToKeep?.length || 0);
-            console.log('[AI IMAGE DEBUG] photosContainerEl._pendingPhotos:', photosContainerEl?._pendingPhotos?.length || 0);
-
-            if (allPhotos.length === 0) {
-                console.log('[AI IMAGE DEBUG] No photos detected - checking if manual or solution item');
-                // Check if this is a manual or solution item that could benefit from AI image
-                const isManualItem = record.isManual === true ||
-                                     record.id?.startsWith('manual-add-') ||
-                                     record.id?.startsWith('manual-presentation-') ||
-                                     record.id?.startsWith('ai-search-') ||
-                                     record.id?.startsWith('ai-child-') ||
-                                     record.id?.startsWith('ai-presentation-');
-                const isSolutionItem = record.isSolution === true ||
-                                       record.id?.startsWith('solution-');
-                const isAIImageEligible = isManualItem || isSolutionItem;
-
-                console.log('[AI IMAGE DEBUG] isManualItem check:', {
-                    'record.isManual': record.isManual,
-                    'starts with manual-add-': record.id?.startsWith('manual-add-'),
-                    'starts with manual-presentation-': record.id?.startsWith('manual-presentation-'),
-                    'starts with ai-search-': record.id?.startsWith('ai-search-'),
-                    'starts with ai-child-': record.id?.startsWith('ai-child-'),
-                    'starts with ai-presentation-': record.id?.startsWith('ai-presentation-'),
-                    'record.isSolution': record.isSolution,
-                    'starts with solution-': record.id?.startsWith('solution-'),
-                    'final isManualItem': isManualItem,
-                    'final isSolutionItem': isSolutionItem,
-                    'final isAIImageEligible': isAIImageEligible
-                });
-
-                if (isAIImageEligible) {
-                    log('Modal', `No photos provided for ${isSolutionItem ? 'solution' : 'manual'} item "${newName}" - generating AI image approximation...`);
-                    console.log('[AI IMAGE DEBUG] TRIGGERING AI image generation for:', newName);
-                    saveBtn.textContent = 'Generating AI image...';
-
-                    try {
-                        const requestPayload = {
-                            name: newName,
-                            description: newDesc,
-                            category: record.fields?.Category || '',
-                            serviceType: record.fields?.ServiceType || record.fields?.['Service Type'] || '',
-                            tags: record.fields?.['Media Tags'] || '',
-                            itemId: record.id,
-                            sessionId: state.session?.id || 'unsaved'
-                        };
-                        console.log('[AI IMAGE DEBUG] Request payload:', JSON.stringify(requestPayload));
-                        console.log('[AI IMAGE DEBUG] Calling /.netlify/functions/generate-ai-image');
-
-                        const aiImageResponse = await fetch('/.netlify/functions/generate-ai-image', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(requestPayload)
-                        });
-
-                        console.log('[AI IMAGE DEBUG] Response status:', aiImageResponse.status);
-                        console.log('[AI IMAGE DEBUG] Response ok:', aiImageResponse.ok);
-
-                        if (aiImageResponse.ok) {
-                            const aiImageResult = await aiImageResponse.json();
-                            console.log('[AI IMAGE DEBUG] Response JSON:', JSON.stringify(aiImageResult));
-                            if (aiImageResult.success && aiImageResult.imageUrl) {
-                                aiGeneratedImage = {
-                                    url: aiImageResult.imageUrl,
-                                    isAIGenerated: true,
-                                    prompt: aiImageResult.prompt
-                                };
-                                allPhotos.push(aiGeneratedImage);
-                                console.log('[AI IMAGE DEBUG] SUCCESS - AI image added to allPhotos:', aiGeneratedImage.url);
-                                log('Modal', `AI image generated successfully: ${aiImageResult.imageUrl}`);
-                            } else {
-                                console.log('[AI IMAGE DEBUG] Response OK but missing success or imageUrl:', aiImageResult);
-                            }
-                        } else {
-                            const errorText = await aiImageResponse.text();
-                            console.warn('[AI IMAGE DEBUG] FAILED - AI image generation failed:', errorText);
-                            console.warn('[Modal] AI image generation failed:', errorText);
-                            // Continue without AI image - not a critical failure
-                        }
-                    } catch (aiError) {
-                        console.warn('[AI IMAGE DEBUG] EXCEPTION:', aiError.message);
-                        console.warn('[AI IMAGE DEBUG] EXCEPTION stack:', aiError.stack);
-                        console.warn('[Modal] AI image generation error:', aiError.message);
-                        // Continue without AI image - not a critical failure
-                    }
-
-                    saveBtn.textContent = 'Saving...';
-                } else {
-                    console.log('[AI IMAGE DEBUG] NOT a manual or solution item - skipping AI image generation');
-                }
-            } else {
-                console.log('[AI IMAGE DEBUG] Photos already exist - skipping initial AI image generation');
-
-                // ============================================================
-                // AI IMAGE REGENERATION: If description/name changed and item has AI image, regenerate it
-                // ============================================================
-                if (detailsChanged) {
-                    // Check if current images include an AI-generated one
-                    const hasExistingAIImage = allPhotos.some(p => p.isAIGenerated === true) ||
-                                               record.fields._hasAIGeneratedImage === true;
-
-                    console.log('[AI IMAGE REGEN] Checking for AI image regeneration:', {
-                        detailsChanged,
-                        hasExistingAIImage,
-                        allPhotosCount: allPhotos.length
-                    });
-
-                    if (hasExistingAIImage) {
-                        console.log('[AI IMAGE REGEN] TRIGGERING AI image regeneration due to description/name change');
-                        saveBtn.textContent = 'Regenerating AI image...';
-
-                        try {
-                            const requestPayload = {
-                                name: newName,
-                                description: newDesc,
-                                category: record.fields?.Category || '',
-                                serviceType: record.fields?.ServiceType || record.fields?.['Service Type'] || '',
-                                tags: record.fields?.['Media Tags'] || '',
-                                itemId: record.id,
-                                sessionId: state.session?.id || 'unsaved'
-                            };
-                            console.log('[AI IMAGE REGEN] Request payload:', JSON.stringify(requestPayload));
-
-                            const aiImageResponse = await fetch('/.netlify/functions/generate-ai-image', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(requestPayload)
+                                })
                             });
 
-                            console.log('[AI IMAGE REGEN] Response status:', aiImageResponse.status);
-
-                            if (aiImageResponse.ok) {
-                                const aiImageResult = await aiImageResponse.json();
-                                console.log('[AI IMAGE REGEN] Response body:', aiImageResult);
-                                if (aiImageResult.success && aiImageResult.imageUrl) {
-                                    const newAIImage = {
-                                        url: aiImageResult.imageUrl,
-                                        isAIGenerated: true,
-                                        prompt: aiImageResult.prompt
-                                    };
-
-                                    // Replace the old AI image in allPhotos
-                                    const aiImageIndex = allPhotos.findIndex(p => p.isAIGenerated === true);
-                                    if (aiImageIndex !== -1) {
-                                        allPhotos[aiImageIndex] = newAIImage;
-                                        console.log('[AI IMAGE REGEN] Replaced existing AI image at index', aiImageIndex);
-                                    } else {
-                                        // Add as first image if no AI image found (edge case)
-                                        allPhotos.unshift(newAIImage);
-                                        console.log('[AI IMAGE REGEN] Added new AI image as first image');
-                                    }
-
-                                    aiGeneratedImage = newAIImage;
-                                    console.log('[AI IMAGE REGEN] SUCCESS - New AI image:', newAIImage.url);
-                                    log('Modal', `AI image regenerated for updated details: ${aiImageResult.imageUrl}`);
+                            if (uploadResponse.ok) {
+                                const uploadResult = await uploadResponse.json();
+                                if (uploadResult.secure_url) {
+                                    allPhotos.push({ url: uploadResult.secure_url });
+                                    log('Modal', `Uploaded photo to Cloudinary: ${uploadResult.secure_url}`);
                                 } else {
-                                    console.log('[AI IMAGE REGEN] Response OK but missing success or imageUrl:', aiImageResult);
+                                    console.warn('[Modal] Upload succeeded but no secure_url returned, result:', uploadResult);
+                                    failedUploadCount++;
                                 }
                             } else {
-                                const errorText = await aiImageResponse.text();
-                                console.warn('[AI IMAGE REGEN] FAILED:', errorText);
+                                const errorText = await uploadResponse.text();
+                                // DO NOT fall back to base64 - it will exceed Airtable field size limits
+                                console.error('[Modal] Failed to upload photo to Cloudinary:', uploadResponse.status, errorText.substring(0, 300));
+                                failedUploadCount++;
                             }
-                        } catch (aiRegenError) {
-                            console.warn('[AI IMAGE REGEN] EXCEPTION:', aiRegenError.message);
-                            // Continue without regeneration - not a critical failure
+                        } catch (uploadError) {
+                            // DO NOT fall back to base64 - it will exceed Airtable field size limits
+                            console.error('[Modal] Error uploading photo:', uploadError);
+                            failedUploadCount++;
                         }
-
-                        saveBtn.textContent = 'Saving...';
                     }
                 }
+
+                if (uploadCount > 0) {
+                    saveBtn.textContent = 'Saving...';
+                }
+
+                // Notify user if any uploads failed
+                if (failedUploadCount > 0) {
+                    const photoText = failedUploadCount === 1 ? 'photo' : 'photos';
+                    alert(`${failedUploadCount} ${photoText} failed to upload. The item will be saved without ${failedUploadCount === 1 ? 'this photo' : 'these photos'}. Please try again.`);
+                }
             }
+
+            // AI images are now generated on demand from the Edit Item gallery, not on save.
+            // Track whether the saved gallery contains one so the AI indicator stays accurate.
+            const aiGeneratedImage = allPhotos.find(photo => photo.isAIGenerated === true) || null;
+            const photosChanged = photosContainerEl ? galleryChanged() : false;
 
             // ============================================================
             // INVALIDATE CACHED SOLUTIONS: Clear when description changes
@@ -4677,9 +4534,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 if (allPhotos.length > 0) {
                     state.records.all[recordIndex].fields._customImages = allPhotos;
                     // Track if any are AI-generated
-                    if (aiGeneratedImage) {
-                        state.records.all[recordIndex].fields._hasAIGeneratedImage = true;
-                    }
+                    state.records.all[recordIndex].fields._hasAIGeneratedImage = !!aiGeneratedImage;
                 }
             }
 
@@ -4692,9 +4547,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 solutionRec.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = newPricingType;
                 if (allPhotos.length > 0) {
                     solutionRec.fields._customImages = allPhotos;
-                    if (aiGeneratedImage) {
-                        solutionRec.fields._hasAIGeneratedImage = true;
-                    }
+                    solutionRec.fields._hasAIGeneratedImage = !!aiGeneratedImage;
                 }
             }
 
@@ -4715,9 +4568,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             }
             if (allPhotos.length > 0) {
                 record.fields._customImages = allPhotos;
-                if (aiGeneratedImage) {
-                    record.fields._hasAIGeneratedImage = true;
-                }
+                record.fields._hasAIGeneratedImage = !!aiGeneratedImage;
             }
 
             // ============================================================
@@ -4935,7 +4786,20 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 window.applyFiltersAndSort?.(window.imageCache);
             }
 
-            if ((optionsChanged || extraDetailsChanged) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+            if (photosChanged && allPhotos.length > 0 && typeof window.itemImagesCache !== 'undefined') {
+                // Keep the presentation view in the saved gallery order (cover first), while
+                // preserving any comment-uploaded images that live only in the cache.
+                const previousCustomUrls = new Set(existingCustomImages.map(img => (img.url || img).toLowerCase()));
+                const savedUrls = allPhotos.map(photo => photo.url);
+                const savedUrlSet = new Set(savedUrls.map(url => url.toLowerCase()));
+                const cached = window.itemImagesCache.get(record.id);
+                const extraUrls = (cached?.images || []).filter(url => typeof url === 'string' &&
+                    !savedUrlSet.has(url.toLowerCase()) && !previousCustomUrls.has(url.toLowerCase()) &&
+                    !url.includes('/l_text:'));
+                window.itemImagesCache.set(record.id, { images: [...savedUrls, ...extraUrls], currentIndex: 0 });
+            }
+
+            if ((optionsChanged || extraDetailsChanged || photosChanged) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
                 await refreshDetail();
             }
 
