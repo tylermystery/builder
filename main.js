@@ -670,6 +670,7 @@ function syncUiWithUrl(event) {
 // ===== Catalog setup deferred when the app opens straight into the plan view =====
 let pendingCatalogSetup = null;
 let catalogBackgroundStarted = false;
+let pendingBackgroundSchedule = false;
 
 function applyShopMarquee(activeShop) {
     const marqueeContainer = document.getElementById('marquee-banner-container');
@@ -696,11 +697,61 @@ function applyShopMarquee(activeShop) {
     }
 }
 
-function startCatalogBackground() {
+export function startCatalogBackground() {
     if (catalogBackgroundStarted) return;
     catalogBackgroundStarted = true;
-    backgroundEngine.initBackgroundEngine();
-    backgroundEngine.loadEffect(fluidEffect, null);
+    pendingBackgroundSchedule = false;
+    try {
+        backgroundEngine.initBackgroundEngine();
+        backgroundEngine.loadEffect(fluidEffect, null);
+        log('Main', 'Catalog background WebGL engine initialized.');
+    } catch (e) {
+        console.warn('[Main] WebGL background engine failed to initialize:', e);
+    }
+}
+
+// Expose on window so backgroundEngine wakeups or components can trigger initialization
+if (typeof window !== 'undefined') {
+    window.startCatalogBackground = startCatalogBackground;
+}
+
+/**
+ * Lazily schedules the catalog background WebGL engine to run only when the browser
+ * is idle or upon first user interaction (scroll, pointer, touch, keydown), ensuring
+ * zero contention with initial catalog rendering, images, and first contentful paint.
+ */
+function scheduleCatalogBackground() {
+    if (catalogBackgroundStarted || pendingBackgroundSchedule) return;
+    pendingBackgroundSchedule = true;
+
+    const cleanup = () => {
+        window.removeEventListener('scroll', onInteraction, { passive: true });
+        window.removeEventListener('pointerdown', onInteraction, { passive: true });
+        window.removeEventListener('touchstart', onInteraction, { passive: true });
+        window.removeEventListener('keydown', onInteraction, { passive: true });
+    };
+
+    const onInteraction = () => {
+        cleanup();
+        startCatalogBackground();
+    };
+
+    window.addEventListener('scroll', onInteraction, { passive: true, once: true });
+    window.addEventListener('pointerdown', onInteraction, { passive: true, once: true });
+    window.addEventListener('touchstart', onInteraction, { passive: true, once: true });
+    window.addEventListener('keydown', onInteraction, { passive: true, once: true });
+
+    if ('requestIdleCallback' in window) {
+        window.requestIdleCallback(() => {
+            cleanup();
+            startCatalogBackground();
+        }, { timeout: 2500 });
+    } else {
+        setTimeout(() => {
+            cleanup();
+            startCatalogBackground();
+        }, 1200);
+    }
 }
 
 /** Plan-driven catalog UI: header, plan sidebar, totals and the mobile "View Plan" bar. */
@@ -1545,9 +1596,9 @@ async function initialize() {
 
         // Skip main catalog background in presentation mode (presentation has its own background)
         if (!isInPresentationMode) {
-            // Initialize background animation immediately so it loads first
-            console.log('[INIT DEBUG] Initializing background engine...');
-            startCatalogBackground();
+            // Lazily schedule background animation so catalog content paints first
+            console.log('[INIT DEBUG] Scheduling lazy background engine...');
+            scheduleCatalogBackground();
         } else {
             console.log('[INIT DEBUG] Skipping background engine (presentation mode).');
             // Opened straight into the plan view: the catalog pieces skipped above for a
@@ -1557,7 +1608,7 @@ async function initialize() {
                 updateFooter(activeShop);
                 setupCalendarEventListeners();
                 initializeProjectsDashboard();
-                startCatalogBackground();
+                scheduleCatalogBackground();
                 if (state.session.user.isAuthenticated && state.session.user.id) {
                     api.fetchProjectHierarchy(state.session.user.id).then(projects => {
                         updateProjectsData(projects);

@@ -5,6 +5,8 @@ User-agent: *
 Allow: /
 Allow: /item/
 Allow: /start-a-plan.html
+Allow: /partner
+Allow: /shops/
 
 # Sitemap location
 Sitemap: https://whatthefun.wtf/sitemap.xml

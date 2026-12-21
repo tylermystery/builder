@@ -104,16 +104,99 @@ function generateStructuredData(item: PreviewItem, canonicalUrl: string, image: 
   }).replace(/</g, "\\u003c");
 }
 
+function buildDynamicSocialCardUrl(
+  rawImageUrl: string | null,
+  itemName: string,
+  price: number,
+  categories: string[] = [],
+): string {
+  const baseImage = rawImageUrl || DEFAULT_IMAGE;
+  if (!baseImage.includes("res.cloudinary.com") || !baseImage.includes("/upload/")) {
+    return baseImage;
+  }
+
+  const [prefix, suffix] = baseImage.split("/upload/", 2);
+  if (!prefix || !suffix) return baseImage;
+
+  const parts = suffix.split("/");
+  while (
+    parts.length > 1 &&
+    /^(?:[a-z]{1,3}_[^/]+)(?:,[a-z]{1,3}_[^/]+)*$/i.test(parts[0])
+  ) {
+    parts.shift();
+  }
+  const publicPath = parts.join("/");
+
+  // Clean title for Cloudinary text overlay (no commas, slashes, or special delimiter chars)
+  const cleanTitle = encodeURIComponent(
+    itemName
+      .replace(/[^a-zA-Z0-9\s!?-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 36)
+  );
+
+  const priceTag = price > 0 ? `$${Math.round(price)}` : "Free Experience";
+  const catTag = categories && categories[0] ? `${categories[0].replace(/[^a-zA-Z0-9\s-]/g, "")} - ` : "";
+  const subtitle = encodeURIComponent(
+    `${catTag}${priceTag} - Community Ideas Variations and Voting`.replace(/[^a-zA-Z0-9\s!?-]/g, "").slice(0, 48)
+  );
+
+  const transforms = [
+    "c_fill,g_auto,w_1200,h_630,f_jpg,q_auto",
+    "e_gradient_fade,y_-0.45,b_rgb:0e1117",
+    `l_text:Arial_48_bold:${cleanTitle},co_rgb:ffffff,g_south_west,x_60,y_92`,
+    `l_text:Arial_24:${subtitle},co_rgb:ffd166,g_south_west,x_60,y_46`,
+  ].join("/");
+
+  return `${prefix}/upload/${transforms}/${publicPath}`;
+}
+
 function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
-  const title = `${item.name} | ${SITE_NAME}`;
-  const description = (item.description || DEFAULT_DESCRIPTION).replace(/\s+/g, " ").slice(0, 160);
-  const image = item.imageUrl || DEFAULT_IMAGE;
-  const imageAlt = `${item.name} preview image`;
+  const title = `${item.name} | ${SITE_NAME} Community Experience`;
+  const cleanDesc = (item.description || DEFAULT_DESCRIPTION).replace(/\s+/g, " ").slice(0, 130);
+  const socialDescription = `${cleanDesc}... · Explore community ideas, suggest variations, add photos, and vote with democratic emoji reactions on ${SITE_NAME}.`;
+  const dynamicImage = buildDynamicSocialCardUrl(item.imageUrl, item.name, item.price, item.categories);
+  const imageAlt = `${item.name} on ${SITE_NAME} - Community Ideas & Collaborative Planning`;
   const ogType = item.itemType.toLowerCase() === "event" ? "event" : "product";
-  const cloudinarySized = image.includes("res.cloudinary.com") && image.includes("w_1200") && image.includes("h_630");
-  const imageDimensions = cloudinarySized
-    ? '<meta property="og:image:width" content="1200">\n    <meta property="og:image:height" content="630">'
-    : "";
+
+  return `
+    <title>${escapeHtml(title)}</title>
+    <meta name="title" content="${escapeHtml(title)}">
+    <meta name="description" content="${escapeHtml(socialDescription)}">
+    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+
+    <meta property="og:type" content="${ogType}">
+    <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+    <meta property="og:title" content="${escapeHtml(title)}">
+    <meta property="og:description" content="${escapeHtml(socialDescription)}">
+    <meta property="og:image" content="${escapeHtml(dynamicImage)}">
+    <meta property="og:image:secure_url" content="${escapeHtml(dynamicImage)}">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="${escapeHtml(imageAlt)}">
+    <meta property="og:site_name" content="${SITE_NAME}">
+
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="${escapeHtml(canonicalUrl)}">
+    <meta name="twitter:title" content="${escapeHtml(title)}">
+    <meta name="twitter:description" content="${escapeHtml(socialDescription)}">
+    <meta name="twitter:image" content="${escapeHtml(dynamicImage)}">
+    <meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}">
+
+    <meta name="robots" content="index, follow">
+    ${item.categories.length ? `<meta name="keywords" content="${escapeHtml(item.categories.join(", "))}">` : ""}
+    <script type="application/ld+json">${generateStructuredData(item, canonicalUrl, dynamicImage)}</script>
+  `;
+}
+
+function generatePlanMetaTags(sessionId: string, canonicalUrl: string): string {
+  const title = `Collaborative Event Plan | ${SITE_NAME}`;
+  const description =
+    `Join this interactive group plan on ${SITE_NAME}. React with democratic emojis, suggest variations, discuss activities, and build group packages together.`;
+  const ogImage =
+    "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/e_gradient_fade,y_-0.45,b_rgb:0e1117/l_text:Arial_48_bold:Collaborative%20Event%20Plan,co_rgb:ffffff,g_south_west,x_60,y_92/l_text:Arial_24:Vote%20-%20Discuss%20-%20Suggest%20Variations%20and%20Book,co_rgb:ffd166,g_south_west,x_60,y_46/ww71meppejsewxsxr4x7.jpg";
 
   return `
     <title>${escapeHtml(title)}</title>
@@ -121,27 +204,24 @@ function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
     <meta name="description" content="${escapeHtml(description)}">
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
 
-    <meta property="og:type" content="${ogType}">
+    <meta property="og:type" content="website">
     <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
     <meta property="og:title" content="${escapeHtml(title)}">
     <meta property="og:description" content="${escapeHtml(description)}">
-    <meta property="og:image" content="${escapeHtml(image)}">
-    <meta property="og:image:secure_url" content="${escapeHtml(image)}">
-    <meta property="og:image:type" content="${escapeHtml(item.imageType || "image/jpeg")}">
-    ${imageDimensions}
-    <meta property="og:image:alt" content="${escapeHtml(imageAlt)}">
+    <meta property="og:image" content="${escapeHtml(ogImage)}">
+    <meta property="og:image:secure_url" content="${escapeHtml(ogImage)}">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Collaborative Event Plan on WTFun">
     <meta property="og:site_name" content="${SITE_NAME}">
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:url" content="${escapeHtml(canonicalUrl)}">
     <meta name="twitter:title" content="${escapeHtml(title)}">
     <meta name="twitter:description" content="${escapeHtml(description)}">
-    <meta name="twitter:image" content="${escapeHtml(image)}">
-    <meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}">
-
-    <meta name="robots" content="index, follow">
-    ${item.categories.length ? `<meta name="keywords" content="${escapeHtml(item.categories.join(", "))}">` : ""}
-    <script type="application/ld+json">${generateStructuredData(item, canonicalUrl, image)}</script>
+    <meta name="twitter:image" content="${escapeHtml(ogImage)}">
+    <meta name="robots" content="noindex, follow">
   `;
 }
 

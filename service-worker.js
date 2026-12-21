@@ -1,7 +1,7 @@
 // Optimized Service Worker for cache management
 // This ensures users always see the latest version of the site
 
-const CACHE_VERSION = 'v-1780780000000'; // Bumped to purge stale JS/CSS caches (fixes stale api.js SyntaxError at line 479)
+const CACHE_VERSION = 'v-1780782000000'; // Bumped to purge stale JS/CSS caches and ensure clean modal/main load
 const STATIC_CACHE = 'wtfun-static-' + CACHE_VERSION;
 const DYNAMIC_CACHE = 'wtfun-dynamic-' + CACHE_VERSION;
 const IMAGE_CACHE = 'wtfun-images-' + CACHE_VERSION;
@@ -18,7 +18,8 @@ const FONT_CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 const STATIC_FILES = [
   '/',
   '/index.html',
-  '/main.js'
+  '/main.js',
+  '/favicon.svg'
 ];
 
 // Preload essential resources in the background during idle time

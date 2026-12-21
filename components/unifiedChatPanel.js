@@ -18,8 +18,10 @@ import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThr
 import { isPlanReadOnly } from '../utils/planAccess.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
 import { getChatLastRead, setChatPanelOpen } from './chatUnread.js';
+import { resizeImageForUpload } from '../utils/imageResizer.js';
 
 // ===== MODULE STATE =====
+let pendingUcpImage = null;
 let getCurrentUserFn = null;
 let sendChatMessageFn = null; // Setter-injected from chat.js to avoid circular dep
 let panelOpen = false;
@@ -427,6 +429,39 @@ function setupMessageForm() {
     const cancelReplyBtn = document.querySelector('.ucp-reply-cancel');
     if (cancelReplyBtn) {
         cancelReplyBtn.addEventListener('click', cancelReply);
+    }
+
+    // Image attachment handling (+ button)
+    const attachImageBtn = document.getElementById('ucp-attach-image-btn');
+    const imageFileInput = document.getElementById('ucp-image-file-input');
+    const previewContainer = document.getElementById('ucp-image-preview-container');
+    const previewImg = document.getElementById('ucp-image-preview');
+    const cancelPreviewBtn = document.getElementById('ucp-image-preview-cancel');
+
+    if (attachImageBtn && imageFileInput) {
+        attachImageBtn.addEventListener('click', () => {
+            imageFileInput.click();
+        });
+
+        imageFileInput.addEventListener('change', async () => {
+            const file = imageFileInput.files?.[0];
+            if (!file) return;
+            try {
+                const resizedDataUrl = await resizeImageForUpload(file);
+                pendingUcpImage = { file, dataUrl: resizedDataUrl };
+                if (previewImg) previewImg.src = resizedDataUrl;
+                if (previewContainer) previewContainer.style.display = 'flex';
+            } catch (err) {
+                console.error('[UCP] Failed to read selected image:', err);
+            }
+        });
+
+        cancelPreviewBtn?.addEventListener('click', () => {
+            pendingUcpImage = null;
+            if (imageFileInput) imageFileInput.value = '';
+            if (previewContainer) previewContainer.style.display = 'none';
+            if (previewImg) previewImg.src = '';
+        });
     }
 }
 
@@ -2308,7 +2343,7 @@ async function handleMessageSubmit(e) {
 
     const input = document.getElementById('ucp-message-input');
     const message = input?.value?.trim();
-    if (!message) return;
+    if (!message && !pendingUcpImage) return;
 
 
     const currentUser = getCurrentUser();
@@ -2325,10 +2360,44 @@ async function handleMessageSubmit(e) {
     shouldScrollToBottom = true;
 
     try {
+        let uploadedImageUrl = null;
+        if (pendingUcpImage?.dataUrl) {
+            try {
+                showToast('Uploading photo...', 2000);
+                const uploadRes = await fetch('/.netlify/functions/cloudinary-upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        imageData: pendingUcpImage.dataUrl,
+                        sessionId: sessionId,
+                        itemId: selectedItemId || 'discussion'
+                    })
+                });
+                if (uploadRes.ok) {
+                    const uploadData = await uploadRes.json();
+                    uploadedImageUrl = uploadData.secure_url || uploadData.url;
+                }
+            } catch (uploadErr) {
+                console.warn('[UCP] Photo upload failed:', uploadErr);
+            }
+        }
+
+        // Reset image preview state
+        pendingUcpImage = null;
+        const previewContainer = document.getElementById('ucp-image-preview-container');
+        if (previewContainer) previewContainer.style.display = 'none';
+        const imageFileInput = document.getElementById('ucp-image-file-input');
+        if (imageFileInput) imageFileInput.value = '';
+
+        let finalMessage = message || '';
+        if (uploadedImageUrl) {
+            finalMessage = finalMessage ? `${finalMessage}\n${uploadedImageUrl}` : uploadedImageUrl;
+        }
+
         if (replyingTo) {
             const result = await api.postReplyMessage(
                 replyingTo.id, sessionId, null,
-                currentUser.id, currentUser.name, message
+                currentUser.id, currentUser.name, finalMessage
             );
             if (result) {
                 cancelReply();
@@ -2344,9 +2413,9 @@ async function handleMessageSubmit(e) {
             }
 
             if (sendChatMessageFn) {
-                await sendChatMessageFn(message, itemId);
+                await sendChatMessageFn(finalMessage, itemId);
             } else {
-                await api.postChatMessage(sessionId, currentUser.id, currentUser.name, message, itemId);
+                await api.postChatMessage(sessionId, currentUser.id, currentUser.name, finalMessage, itemId);
             }
             await loadPanelData();
         }
@@ -3028,6 +3097,12 @@ function formatTime(timestamp) {
     return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
+function isChatImageUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    const clean = url.split('?')[0].toLowerCase();
+    return clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.png') || clean.endsWith('.webp') || clean.endsWith('.gif') || (url.includes('res.cloudinary.com') && url.includes('/upload/'));
+}
+
 function formatMessageContent(content) {
     if (!content) return '';
 
@@ -3035,7 +3110,12 @@ function formatMessageContent(content) {
 
     html = html.replace(
         /(https?:\/\/[^\s<]+)/g,
-        '<a href="$1" target="_blank" rel="noopener">$1</a>'
+        (match) => {
+            if (isChatImageUrl(match)) {
+                return `<a href="${match}" target="_blank" rel="noopener" class="chat-image-attachment"><img src="${match}" alt="Attached photo" loading="lazy" class="chat-attached-image" /></a>`;
+            }
+            return `<a href="${match}" target="_blank" rel="noopener">${match}</a>`;
+        }
     );
 
     html = html.replace(/\n/g, '<br>');

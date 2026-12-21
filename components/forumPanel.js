@@ -7,6 +7,9 @@ import { taskMessageText } from '../utils/taskDiscussion.js';
 import { log } from '../utils/debug.js';
 import { computeDemocraticAverage, convertMessageReactions } from '../config.js';
 import * as api from '../api.js';
+import { resizeImageForUpload } from '../utils/imageResizer.js';
+
+let pendingForumImage = null;
 
 // Store reference to getCurrentUser - will be set via setter to avoid circular dependency
 let getCurrentUserFn = null;
@@ -1238,6 +1241,12 @@ function createEventElement(event) {
     return eventEl;
 }
 
+function isChatImageUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    const clean = url.split('?')[0].toLowerCase();
+    return clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.png') || clean.endsWith('.webp') || clean.endsWith('.gif') || (url.includes('res.cloudinary.com') && url.includes('/upload/'));
+}
+
 /**
  * Format message content with basic markdown-like formatting
  */
@@ -1253,8 +1262,24 @@ function formatMessageContent(content) {
     formatted = formatted.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     formatted = formatted.replace(/_([^_]+)_/g, '<em>$1</em>');
 
+    // Markdown images: ![alt](url)
+    formatted = formatted.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (m, alt, url) => {
+        return `<a href="${url}" target="_blank" rel="noopener" class="chat-image-attachment"><img src="${url}" alt="${alt || 'Attached photo'}" loading="lazy" class="chat-attached-image" /></a>`;
+    });
+
     // Links: [text](url)
     formatted = formatted.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+    // Raw image URLs
+    formatted = formatted.replace(
+        /(https?:\/\/[^\s<]+)/g,
+        (match) => {
+            if (isChatImageUrl(match)) {
+                return `<a href="${match}" target="_blank" rel="noopener" class="chat-image-attachment"><img src="${match}" alt="Attached photo" loading="lazy" class="chat-attached-image" /></a>`;
+            }
+            return `<a href="${match}" target="_blank" rel="noopener">${match}</a>`;
+        }
+    );
 
     // Line breaks
     formatted = formatted.replace(/\n/g, '<br>');
@@ -1341,6 +1366,39 @@ function initializeForumMessageForm() {
         cancelReplyBtn.addEventListener('click', cancelForumReply);
     }
 
+    // Image attachment handling (+ button)
+    const attachImageBtn = document.getElementById('forum-attach-image-btn');
+    const imageFileInput = document.getElementById('forum-image-file-input');
+    const previewContainer = document.getElementById('forum-image-preview-container');
+    const previewImg = document.getElementById('forum-image-preview');
+    const cancelPreviewBtn = document.getElementById('forum-image-preview-cancel');
+
+    if (attachImageBtn && imageFileInput) {
+        attachImageBtn.addEventListener('click', () => {
+            imageFileInput.click();
+        });
+
+        imageFileInput.addEventListener('change', async () => {
+            const file = imageFileInput.files?.[0];
+            if (!file) return;
+            try {
+                const resizedDataUrl = await resizeImageForUpload(file);
+                pendingForumImage = { file, dataUrl: resizedDataUrl };
+                if (previewImg) previewImg.src = resizedDataUrl;
+                if (previewContainer) previewContainer.style.display = 'flex';
+            } catch (err) {
+                console.error('[ForumPanel] Failed to read selected image:', err);
+            }
+        });
+
+        cancelPreviewBtn?.addEventListener('click', () => {
+            pendingForumImage = null;
+            if (imageFileInput) imageFileInput.value = '';
+            if (previewContainer) previewContainer.style.display = 'none';
+            if (previewImg) previewImg.src = '';
+        });
+    }
+
     log('ForumPanel', 'Forum message form initialized');
 }
 
@@ -1353,7 +1411,7 @@ async function handleForumMessageSubmit(e) {
     const input = document.getElementById('forum-message-input');
     const message = input?.value?.trim();
 
-    if (!message) return;
+    if (!message && !pendingForumImage) return;
 
     const currentUser = getCurrentUser();
     if (!currentUser) {
@@ -1386,6 +1444,40 @@ async function handleForumMessageSubmit(e) {
     input.value = '';
 
     try {
+        let uploadedImageUrl = null;
+        if (pendingForumImage?.dataUrl) {
+            try {
+                const componentSelect = document.getElementById('forum-component-select');
+                const selectedComponentId = componentSelect?.value || null;
+                const uploadRes = await fetch('/.netlify/functions/cloudinary-upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        imageData: pendingForumImage.dataUrl,
+                        sessionId: sessionId,
+                        itemId: selectedComponentId || currentItemFilter || 'discussion'
+                    })
+                });
+                if (uploadRes.ok) {
+                    const uploadData = await uploadRes.json();
+                    uploadedImageUrl = uploadData.secure_url || uploadData.url;
+                }
+            } catch (uploadErr) {
+                console.warn('[ForumPanel] Image upload failed:', uploadErr);
+            }
+        }
+
+        pendingForumImage = null;
+        const previewContainer = document.getElementById('forum-image-preview-container');
+        if (previewContainer) previewContainer.style.display = 'none';
+        const imageFileInput = document.getElementById('forum-image-file-input');
+        if (imageFileInput) imageFileInput.value = '';
+
+        let finalMessage = message || '';
+        if (uploadedImageUrl) {
+            finalMessage = finalMessage ? `${finalMessage}\n${uploadedImageUrl}` : uploadedImageUrl;
+        }
+
         if (replyingToMessage) {
             // Post as a reply
             log('ForumPanel', `Posting reply to message ${replyingToMessage.id}`);
@@ -1395,7 +1487,7 @@ async function handleForumMessageSubmit(e) {
                 null, // itemId
                 currentUser.id,
                 currentUser.name,
-                message
+                finalMessage
             );
 
             if (result) {
@@ -1405,7 +1497,7 @@ async function handleForumMessageSubmit(e) {
             }
         } else if (currentFilter === FORUM_FILTER_TYPES.IDEAS) {
             // Post as an idea - prefix with [IDEA] marker for identification
-            const ideaContent = `[IDEA] ${message}`;
+            const ideaContent = `[IDEA] ${finalMessage}`;
             log('ForumPanel', 'Posting new idea');
             const messageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, ideaContent, null);
 
@@ -1419,7 +1511,7 @@ async function handleForumMessageSubmit(e) {
             const selectedComponentId = componentSelect?.value || null;
             const itemId = selectedComponentId || currentItemFilter || null;
             log('ForumPanel', `[DEBUG] Posting new forum message - componentSelect value: "${componentSelect?.value}", currentItemFilter: "${currentItemFilter}", resolved itemId: "${itemId}"`);
-            const messageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, message, itemId);
+            const messageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, finalMessage, itemId);
 
             if (messageId) {
                 log('ForumPanel', `Message posted with ID: ${messageId}`);

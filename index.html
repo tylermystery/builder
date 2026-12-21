@@ -10,7 +10,8 @@
     <meta name="keywords" content="event planning, activities, experiences, party planning, events, booking, entertainment">
     <title>WTFun - Event Planning and Activity Discovery</title>
     <link rel="canonical" href="https://whatthefun.wtf/">
-    <link rel="icon" href="data:;" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
@@ -5118,6 +5119,73 @@ body.plan-view-readonly #radial-menu-container {
     box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
 }
 
+.chat-upload-plus-btn {
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(102, 126, 234, 0.4);
+    border-radius: 50%;
+    background: rgba(102, 126, 234, 0.1);
+    color: #667eea;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.3em;
+    font-weight: 700;
+    line-height: 1;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+}
+
+.chat-upload-plus-btn:hover {
+    background: #667eea;
+    color: white;
+    transform: scale(1.05);
+}
+
+.chat-image-preview-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: rgba(102, 126, 234, 0.08);
+    border: 1px solid rgba(102, 126, 234, 0.2);
+    border-radius: 10px;
+    margin-bottom: 8px;
+}
+
+.chat-image-preview-thumb {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.chat-image-preview-cancel {
+    background: none;
+    border: none;
+    color: #e53935;
+    font-size: 1.2em;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+.chat-image-preview-cancel:hover {
+    background: rgba(229, 57, 53, 0.1);
+}
+
+.chat-attached-image {
+    max-width: 100%;
+    max-height: 220px;
+    border-radius: 8px;
+    display: block;
+    margin-top: 6px;
+    object-fit: cover;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
 .ucp-send-btn:active {
     transform: scale(0.95);
 }
@@ -5800,7 +5868,13 @@ body.plan-view-readonly #radial-menu-container {
                 <span class="reply-indicator-text"></span>
                 <button class="cancel-reply-btn" type="button">&times;</button>
             </div>
+            <div id="forum-image-preview-container" class="chat-image-preview-container" style="display: none;">
+                <img id="forum-image-preview" src="" alt="Photo preview" class="chat-image-preview-thumb">
+                <button type="button" id="forum-image-preview-cancel" class="chat-image-preview-cancel" title="Remove photo">&times;</button>
+            </div>
             <form id="forum-message-form" class="forum-message-form">
+                <button type="button" id="forum-attach-image-btn" class="chat-upload-plus-btn" title="Add photo or image" aria-label="Add photo">+</button>
+                <input type="file" id="forum-image-file-input" accept="image/*" style="display: none;">
                 <input type="text" id="forum-message-input" placeholder="Type a message..." autocomplete="off">
                 <button type="submit" id="forum-message-submit" title="Send message">Send</button>
             </form>
@@ -7292,7 +7366,13 @@ body.plan-view-readonly #radial-menu-container {
                 <span class="ucp-reply-text"></span>
                 <button class="ucp-reply-cancel" type="button">&times;</button>
             </div>
+            <div id="ucp-image-preview-container" class="chat-image-preview-container" style="display: none;">
+                <img id="ucp-image-preview" src="" alt="Photo preview" class="chat-image-preview-thumb">
+                <button type="button" id="ucp-image-preview-cancel" class="chat-image-preview-cancel" title="Remove photo">&times;</button>
+            </div>
             <form id="ucp-message-form" class="ucp-message-form">
+                <button type="button" id="ucp-attach-image-btn" class="chat-upload-plus-btn" title="Add photo or image" aria-label="Add photo">+</button>
+                <input type="file" id="ucp-image-file-input" accept="image/*" style="display: none;">
                 <textarea id="ucp-message-input" class="ucp-message-input" placeholder="Message the team..." rows="1" autocomplete="off" aria-label="Message" enterkeyhint="send"></textarea>
                 <button type="submit" class="ucp-send-btn" title="Send">
                     <span>&#10148;</span>

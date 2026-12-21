@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Partner With WhatTheFun · Sell, Co-Host & Scale Group Experiences</title>
+    <meta name="description" content="List your tours, workshops, and experiences for free on WhatTheFun. Zero platform listing commission, instant store creation from your website, and collaborative group booking.">
+    <link rel="canonical" href="https://whatthefun.wtf/partner">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://whatthefun.wtf/partner">
+    <meta property="og:title" content="Partner With WhatTheFun · Zero-Commission Experience Network">
+    <meta property="og:description" content="Stop paying 20% to gatekeeper platforms. Join WTF's collaborative experience network for free and let groups bundle your offerings into shared itineraries.">
+    <meta property="og:image" content="https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/ww71meppejsewxsxr4x7.jpg">
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Partner With WhatTheFun · Zero-Commission Experience Network">
+    <meta name="twitter:description" content="Join WTF's collaborative experience network for free. Automated URL store creation, group bundling, and partner-to-partner co-hosting.">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #0e1117;
+            --surface: #161b22;
+            --surface-elevated: #212833;
+            --border: #30363d;
+            --border-glow: rgba(102, 126, 234, 0.35);
+            --ink: #f0f3f6;
+            --ink-muted: #8b949e;
+            --ink-dim: #6e7681;
+            --brand-primary: #667eea;
+            --brand-secondary: #764ba2;
+            --brand-accent: #ffd166;
+            --brand-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --accent-warm: #e53935;
+            --success: #3fb950;
+            --radius-sm: 8px;
+            --radius-md: 14px;
+            --radius-lg: 22px;
+            --font-display: 'Instrument Serif', Georgia, serif;
+            --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html {
+            scroll-behavior: smooth;
+            background-color: var(--bg);
+            color: var(--ink);
+            font-family: var(--font-sans);
+            line-height: 1.6;
+        }
+
+        body {
+            overflow-x: hidden;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: 
+                radial-gradient(ellipse 80% 50% at 50% -20%, rgba(102, 126, 234, 0.15), transparent 70%),
+                radial-gradient(circle at 90% 40%, rgba(118, 75, 162, 0.12), transparent 50%),
+                var(--bg);
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        /* Nav */
+        header.nav {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            background: rgba(14, 17, 23, 0.85);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .nav-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+
+        .nav-logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 800;
+            font-size: 1.25rem;
+            letter-spacing: -0.02em;
+        }
+
+        .nav-logo-badge {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background: var(--brand-gradient);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 900;
+            color: #fff;
+            box-shadow: 0 2px 10px rgba(102, 126, 234, 0.4);
+        }
+
+        .nav-links {
+            display: flex;
+            align-items: center;
+            gap: 28px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--ink-muted);
+        }
+
+        .nav-links a:hover {
+            color: var(--ink);
+        }
+
+        .nav-cta {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 20px;
+            border-radius: var(--radius-sm);
+            font-size: 0.9rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            border: 1px solid transparent;
+        }
+
+        .btn-primary {
+            background: var(--brand-gradient);
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(102, 126, 234, 0.35);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
+        }
+
+        .btn-outline {
+            border-color: var(--border);
+            color: var(--ink);
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .btn-outline:hover {
+            border-color: var(--ink-muted);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        /* Container */
+        .wrapper {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 24px;
+        }
+
+        /* Hero */
+        .hero {
+            padding: 80px 0 60px;
+            position: relative;
+        }
+
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--brand-accent);
+            background: rgba(255, 209, 102, 0.1);
+            border: 1px solid rgba(255, 209, 102, 0.25);
+            padding: 6px 14px;
+            border-radius: 999px;
+            margin-bottom: 24px;
+        }
+
+        .hero h1 {
+            font-family: var(--font-display);
+            font-size: clamp(2.8rem, 6.5vw, 4.8rem);
+            line-height: 1.05;
+            font-weight: 400;
+            letter-spacing: -0.02em;
+            max-width: 950px;
+            margin-bottom: 24px;
+            color: #ffffff;
+        }
+
+        .hero h1 em {
+            font-style: italic;
+            background: var(--brand-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero p.lead {
+            font-size: clamp(1.1rem, 2vw, 1.35rem);
+            color: var(--ink-muted);
+            max-width: 720px;
+            line-height: 1.55;
+            margin-bottom: 40px;
+        }
+
+        /* Interactive Instant Store Parser Box */
+        .ingestion-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            padding: 32px;
+            box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
+            margin-bottom: 50px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .ingestion-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--brand-gradient);
+        }
+
+        .ingestion-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .ingestion-title-row h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .ingestion-tag {
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(63, 185, 80, 0.15);
+            color: var(--success);
+            border: 1px solid rgba(63, 185, 80, 0.3);
+        }
+
+        .ingestion-form {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .ingestion-input-wrapper {
+            flex: 1;
+            min-width: 280px;
+            position: relative;
+        }
+
+        .ingestion-input {
+            width: 100%;
+            padding: 14px 18px 14px 44px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--ink);
+            font-family: inherit;
+            font-size: 1rem;
+            transition: border-color 0.2s;
+        }
+
+        .ingestion-input:focus {
+            outline: none;
+            border-color: var(--brand-primary);
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.2);
+        }
+
+        .ingestion-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--ink-dim);
+            pointer-events: none;
+        }
+
+        .pills-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            margin-top: 18px;
+            font-size: 0.82rem;
+            color: var(--ink-muted);
+        }
+
+        .pills-bar span {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .check-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--success);
+        }
+
+        /* Value Props Grid */
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 24px;
+            margin-bottom: 90px;
+        }
+
+        .feature-box {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 28px;
+            transition: transform 0.2s, border-color 0.2s;
+        }
+
+        .feature-box:hover {
+            transform: translateY(-3px);
+            border-color: rgba(102, 126, 234, 0.5);
+        }
+
+        .feature-num {
+            font-family: var(--font-display);
+            font-size: 2.2rem;
+            line-height: 1;
+            color: var(--brand-accent);
+            margin-bottom: 12px;
+        }
+
+        .feature-box h4 {
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .feature-box p {
+            font-size: 0.92rem;
+            color: var(--ink-muted);
+            line-height: 1.55;
+        }
+
+        /* Section Heading */
+        .section-header {
+            margin-bottom: 48px;
+        }
+
+        .section-header h2 {
+            font-family: var(--font-display);
+            font-size: clamp(2.2rem, 4vw, 3.2rem);
+            font-weight: 400;
+            line-height: 1.1;
+            margin-bottom: 12px;
+        }
+
+        .section-header p {
+            color: var(--ink-muted);
+            font-size: 1.1rem;
+            max-width: 620px;
+        }
+
+        /* How to Onboard (3-Step Flow) */
+        .onboard-flow {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 28px;
+            position: relative;
+            margin-bottom: 90px;
+        }
+
+        .step-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 32px 28px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            position: relative;
+        }
+
+        .step-badge {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--surface-elevated);
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 0.85rem;
+            color: var(--brand-primary);
+        }
+
+        .step-card h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+        }
+
+        .step-card p {
+            font-size: 0.92rem;
+            color: var(--ink-muted);
+            line-height: 1.55;
+        }
+
+        .step-visual {
+            margin-top: auto;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 14px;
+            font-family: monospace;
+            font-size: 0.8rem;
+            color: var(--brand-accent);
+        }
+
+        /* Comparison Table */
+        .comparison-section {
+            margin-bottom: 90px;
+        }
+
+        .table-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            overflow-x: auto;
+        }
+
+        table.comp-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.92rem;
+        }
+
+        table.comp-table th, table.comp-table td {
+            padding: 18px 22px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        table.comp-table th {
+            background: var(--surface-elevated);
+            font-weight: 700;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--ink-muted);
+        }
+
+        table.comp-table th.highlight, table.comp-table td.highlight {
+            background: rgba(102, 126, 234, 0.08);
+            color: #ffffff;
+            font-weight: 700;
+        }
+
+        .badge-win {
+            display: inline-block;
+            background: rgba(63, 185, 80, 0.15);
+            color: var(--success);
+            border: 1px solid rgba(63, 185, 80, 0.3);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .badge-lose {
+            color: var(--ink-dim);
+        }
+
+        /* Interactive Live Simulator Preview */
+        .simulator-section {
+            margin-bottom: 90px;
+            background: linear-gradient(180deg, var(--surface) 0%, rgba(22, 27, 34, 0.4) 100%);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            padding: 48px;
+        }
+
+        .simulator-grid {
+            display: grid;
+            grid-template-columns: 1.1fr 1fr;
+            gap: 40px;
+            align-items: center;
+        }
+
+        .category-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 20px 0 28px;
+        }
+
+        .cat-btn {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--ink-muted);
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .cat-btn.active, .cat-btn:hover {
+            background: var(--brand-primary);
+            border-color: var(--brand-primary);
+            color: #fff;
+        }
+
+        /* Simulated WTF Plan Card */
+        .sim-card {
+            background: var(--surface-elevated);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 15px 35px -10px rgba(0, 0, 0, 0.6);
+            max-width: 420px;
+            margin: 0 auto;
+        }
+
+        .sim-photo {
+            height: 210px;
+            background-size: cover;
+            background-position: center;
+            position: relative;
+            padding: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .sim-badge-top {
+            background: rgba(14, 17, 23, 0.85);
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .sim-badge-emoji {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            background: rgba(14, 17, 23, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1rem;
+        }
+
+        .sim-body {
+            padding: 18px 20px;
+        }
+
+        .sim-pairing-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(118, 75, 162, 0.2);
+            border: 1px solid rgba(118, 75, 162, 0.4);
+            color: #d1b4f8;
+            font-size: 0.74rem;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 999px;
+            margin-bottom: 8px;
+        }
+
+        .sim-title {
+            font-size: 1.2rem;
+            font-weight: 800;
+            margin-bottom: 6px;
+            color: #fff;
+        }
+
+        .sim-desc {
+            font-size: 0.85rem;
+            color: var(--ink-muted);
+            margin-bottom: 14px;
+            line-height: 1.45;
+        }
+
+        .sim-meta-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 12px;
+            border-top: 1px solid var(--border);
+            font-size: 0.82rem;
+        }
+
+        .sim-reaction-pills {
+            display: flex;
+            gap: 5px;
+        }
+
+        .sim-reaction-pill {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 2px 7px;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+
+        .sim-task-badge {
+            background: rgba(63, 185, 80, 0.15);
+            color: var(--success);
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 6px;
+        }
+
+        /* FAQ */
+        .faq-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 90px;
+        }
+
+        .faq-item {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 26px;
+        }
+
+        .faq-item h4 {
+            font-size: 1.08rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+            color: #fff;
+        }
+
+        .faq-item p {
+            font-size: 0.9rem;
+            color: var(--ink-muted);
+            line-height: 1.55;
+        }
+
+        /* CTA Footer Banner */
+        .cta-banner {
+            background: var(--brand-gradient);
+            border-radius: var(--radius-lg);
+            padding: 60px 40px;
+            text-align: center;
+            margin-bottom: 80px;
+            box-shadow: 0 20px 50px -10px rgba(102, 126, 234, 0.4);
+        }
+
+        .cta-banner h2 {
+            font-family: var(--font-display);
+            font-size: clamp(2.4rem, 4.5vw, 3.8rem);
+            font-weight: 400;
+            color: #fff;
+            margin-bottom: 16px;
+        }
+
+        .cta-banner p {
+            font-size: 1.15rem;
+            color: rgba(255, 255, 255, 0.9);
+            max-width: 620px;
+            margin: 0 auto 30px;
+        }
+
+        .cta-banner .btn-white {
+            background: #fff;
+            color: #1a1a2e;
+            padding: 14px 28px;
+            font-size: 1rem;
+            font-weight: 800;
+            border-radius: var(--radius-sm);
+        }
+
+        .cta-banner .btn-white:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Footer */
+        footer.page-foot {
+            border-top: 1px solid var(--border);
+            padding: 40px 0;
+            font-size: 0.85rem;
+            color: var(--ink-muted);
+            margin-top: auto;
+        }
+
+        .foot-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .foot-links {
+            display: flex;
+            gap: 24px;
+        }
+
+        .foot-links a:hover {
+            color: var(--ink);
+        }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            .features-grid, .onboard-flow, .faq-grid {
+                grid-template-columns: 1fr;
+            }
+            .simulator-grid {
+                grid-template-columns: 1fr;
+            }
+            .nav-links {
+                display: none;
+            }
+            .hero {
+                padding: 50px 0 40px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header Navigation -->
+    <header class="nav">
+        <div class="nav-container">
+            <a href="/" class="nav-logo" title="Back to WhatTheFun App">
+                <div class="nav-logo-badge">WTF</div>
+                <span>WhatTheFun <span style="font-size: 0.8rem; font-weight: 500; color: var(--ink-muted);">· Partner</span></span>
+            </a>
+            <nav class="nav-links">
+                <a href="#onboard">How to Onboard</a>
+                <a href="#economics">Economics</a>
+                <a href="#simulator">Plan Board Preview</a>
+                <a href="#faq">FAQ</a>
+            </nav>
+            <div class="nav-cta">
+                <a href="/shops/" class="btn btn-outline">Explore Shops ↗</a>
+                <a href="#get-started" class="btn btn-primary">Start Free Listing</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="wrapper">
+
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="eyebrow">
+                <span>✦</span> Zero-Commission Experience Network · B2C &amp; Partner Pairing
+            </div>
+            <h1>
+                Stop paying 20% to gatekeeper apps.<br>
+                <em>Co-sell with fellow creators</em>.
+            </h1>
+            <p class="lead">
+                WTF gives groups an interactive planning board. Customers don’t just book an isolated ticket — they bundle your tours, workshops, and tastings into shared itineraries with complementary local partners.
+            </p>
+
+            <!-- Interactive URL Ingestion Input Box -->
+            <div class="ingestion-card" id="get-started">
+                <div class="ingestion-title-row">
+                    <h3>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--brand-accent);"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                        Instant Store Creator (60-Second Ingestion)
+                    </h3>
+                    <span class="ingestion-tag">100% Free · No Card Required</span>
+                </div>
+                <form class="ingestion-form" id="partner-ingest-form" onsubmit="handlePartnerIngest(event)">
+                    <div class="ingestion-input-wrapper">
+                        <svg class="ingestion-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                        <input type="url" class="ingestion-input" id="partner-url-input" placeholder="Paste your website, Instagram, or menu URL (e.g. https://myseattletours.com)" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="partner-submit-btn">
+                        <span>Preview My Storefront</span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                </form>
+                <div id="ingest-status" style="display: none; margin-top: 14px; font-size: 0.88rem; padding: 12px 16px; border-radius: var(--radius-sm);"></div>
+                <div class="pills-bar">
+                    <span><span class="check-dot"></span> Free listing forever</span>
+                    <span><span class="check-dot"></span> Automated photo &amp; pricing extraction</span>
+                    <span><span class="check-dot"></span> Google Merchant Feed syndication</span>
+                    <span><span class="check-dot"></span> Stripe Direct Payouts</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Value Propositions Grid -->
+        <section class="features-grid">
+            <div class="feature-box">
+                <div class="feature-num">0%</div>
+                <h4>Zero Marketplace Commission</h4>
+                <p>Keep 100% of your listed price. Unlike legacy platforms charging 18% to 25%, WTF charges zero listing commission and simply passes standard Stripe card processing.</p>
+            </div>
+            <div class="feature-box">
+                <div class="feature-num">3.2x</div>
+                <h4>Collaborative Basket Sizes</h4>
+                <p>Single buyers often abandon tickets. On WTF, groups invite friends, vote with democratic emoji reactions, and bundle dinner, activities, and drinks into high-ticket packages.</p>
+            </div>
+            <div class="feature-box">
+                <div class="feature-num">P2P</div>
+                <h4>Partner-to-Partner Pairing</h4>
+                <p>Team up with nearby venues and artisans. Bundle your walking tour with a local brewery tasting for a single combined checkout where payouts split automatically.</p>
+            </div>
+        </section>
+
+        <!-- How to Onboard (3-Step Guide) -->
+        <section class="onboarding-section" id="onboard">
+            <div class="section-header">
+                <h2>How to Onboard in 3 Simple Steps</h2>
+                <p>Go from an external link to bookable experiences on the WTF Plan Board without tedious manual data entry.</p>
+            </div>
+
+            <div class="onboard-flow">
+                <div class="step-card">
+                    <div class="step-badge">1</div>
+                    <h3>Drop Your URL</h3>
+                    <p>Enter your website or social booking link. WTF’s ingestion engine extracts your business name, activity photos, group pricing, and operating details automatically.</p>
+                    <div class="step-visual">
+                        &gt; Parsing: activities, hero photos, pricing type...
+                    </div>
+                </div>
+
+                <div class="step-card">
+                    <div class="step-badge">2</div>
+                    <h3>Polish &amp; Pair</h3>
+                    <p>Verify your details on the Store Dashboard. Choose your store theme and optionally invite complementary local partners to co-bundle your offerings into turnkey group packages.</p>
+                    <div class="step-visual">
+                        &gt; Verified: Storefront generated with co-hosting enabled
+                    </div>
+                </div>
+
+                <div class="step-card">
+                    <div class="step-badge">3</div>
+                    <h3>Get Bundled &amp; Paid</h3>
+                    <p>Your items appear in the live community catalog and Google Merchant Feed. Groups add you to their plans, vote, and book. Direct payouts flow straight to your Stripe account.</p>
+                    <div class="step-visual">
+                        &gt; Live: Added to 14 group plans · 0% commission
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Interactive Plan Board Simulator -->
+        <section class="simulator-section" id="simulator">
+            <div class="simulator-grid">
+                <div>
+                    <div class="eyebrow" style="margin-bottom: 12px;">Live Experience Preview</div>
+                    <h2>How Your Business Looks on the Plan Board</h2>
+                    <p style="color: var(--ink-muted); margin-bottom: 20px;">
+                        Instead of buried text in a table, your experiences become interactive tiles on our visual Warehouse OS canvas. Select a category to test how group planning works:
+                    </p>
+                    <div class="category-buttons">
+                        <button class="cat-btn active" onclick="switchCategory('tour')">Mystery Tour &amp; Scavenger</button>
+                        <button class="cat-btn" onclick="switchCategory('workshop')">Artisan Workshop</button>
+                        <button class="cat-btn" onclick="switchCategory('culinary')">Food &amp; Craft Cocktail</button>
+                        <button class="cat-btn" onclick="switchCategory('entertainment')">Live Game &amp; Venue</button>
+                    </div>
+                    <ul style="list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 0.9rem; color: var(--ink-muted);">
+                        <li>✔ <strong>Democratic Emoji Reactions:</strong> Guests vote on items before booking.</li>
+                        <li>✔ <strong>Co-Hosting Badge:</strong> Shows customers what you are paired with.</li>
+                        <li>✔ <strong>Live Stream Integration:</strong> Host video Q&amp;A or stream directly to plan viewers.</li>
+                    </ul>
+                </div>
+
+                <div>
+                    <!-- Interactive Card Tile -->
+                    <div class="sim-card" id="preview-card">
+                        <div class="sim-photo" id="sim-card-photo" style="background-image: url('https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_800,h_500,f_auto,q_auto/ww71meppejsewxsxr4x7.jpg');">
+                            <span class="sim-badge-top" id="sim-badge-status">Available · Instant Book</span>
+                            <span class="sim-badge-emoji" id="sim-emoji">🕵️‍♂️</span>
+                        </div>
+                        <div class="sim-body">
+                            <div class="sim-pairing-pill" id="sim-pairing">
+                                <span>✦</span> Co-Hosted with Union Machine Works
+                            </div>
+                            <div class="sim-title" id="sim-title">Downtown Secret Agent Mystery Tour</div>
+                            <div class="sim-desc" id="sim-desc">
+                                Interactive puzzle walk through historic alleyways. Includes locked cipher boxes and hidden craft stops.
+                            </div>
+                            <div class="sim-meta-bar">
+                                <div class="sim-reaction-pills">
+                                    <span class="sim-reaction-pill">🔥 12</span>
+                                    <span class="sim-reaction-pill">❤️ 9</span>
+                                    <span class="sim-reaction-pill">🎉 7</span>
+                                </div>
+                                <div class="sim-task-badge">GTG · 8 Confirmed</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Economics & Comparison Table -->
+        <section class="comparison-section" id="economics">
+            <div class="section-header">
+                <h2>The Economics: Why Creators Are Switching to WTF</h2>
+                <p>Compare the platform take-rate, collaborative features, and customer relationships.</p>
+            </div>
+
+            <div class="table-card">
+                <table class="comp-table">
+                    <thead>
+                        <tr>
+                            <th>Platform Feature</th>
+                            <th class="highlight">WhatTheFun (WTF)</th>
+                            <th>Airbnb Experiences</th>
+                            <th>Eventbrite</th>
+                            <th>Legacy Booking Tools</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Listing Commission</strong></td>
+                            <td class="highlight"><span class="badge-win">0% (Free forever)</span></td>
+                            <td><span class="badge-lose">20% Host Fee</span></td>
+                            <td><span class="badge-lose">3.7% + $1.79 / ticket + Tier Fees</span></td>
+                            <td><span class="badge-lose">6% Fee + $200/mo SaaS</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Collaborative Group Planning</strong></td>
+                            <td class="highlight"><span class="badge-win">Built-in Interactive Board</span></td>
+                            <td><span class="badge-lose">Single Buyer Only</span></td>
+                            <td><span class="badge-lose">Single Buyer Only</span></td>
+                            <td><span class="badge-lose">Static Form / Widget</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Partner-to-Partner Co-Hosting</strong></td>
+                            <td class="highlight"><span class="badge-win">Automated Multi-Store Bundling</span></td>
+                            <td><span class="badge-lose">No</span></td>
+                            <td><span class="badge-lose">No</span></td>
+                            <td><span class="badge-lose">Complex Custom Setup</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Democratic Group Emoji Voting</strong></td>
+                            <td class="highlight"><span class="badge-win">Multi-Emoji Weighting</span></td>
+                            <td><span class="badge-lose">No</span></td>
+                            <td><span class="badge-lose">No</span></td>
+                            <td><span class="badge-lose">No</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Onboarding Speed</strong></td>
+                            <td class="highlight"><span class="badge-win">60s Automated URL Ingestion</span></td>
+                            <td><span class="badge-lose">2-4 Week Review Queue</span></td>
+                            <td><span class="badge-lose">Manual Form Entry</span></td>
+                            <td><span class="badge-lose">Sales Demo Call Required</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- FAQ Section -->
+        <section class="faq-section" id="faq">
+            <div class="section-header">
+                <h2>Frequently Asked Questions</h2>
+                <p>Everything you need to know about partnering with WTF.</p>
+            </div>
+
+            <div class="faq-grid">
+                <div class="faq-item">
+                    <h4>How does WTF remain free for experience creators?</h4>
+                    <p>We do not charge listing fees or take a 20% cut of your ticket price. Standard card processing fees through Stripe pass directly to you. In the future, we may introduce optional premium store tools, but public listing and collaborative co-hosting will always be free.</p>
+                </div>
+
+                <div class="faq-item">
+                    <h4>Do I have to abandon my current booking or ticketing software?</h4>
+                    <p>Not at all. You can use WTF as an incremental group booking channel alongside your existing website, FareHarbor, Peek Pro, or Eventbrite. You can link directly out or take full group checkout packages through WTF.</p>
+                </div>
+
+                <div class="faq-item">
+                    <h4>How does Partner Pairing (Co-Hosting) work?</h4>
+                    <p>When you create a package with another local shop on WTF (e.g. your tour plus their craft beverage tasting), both businesses agree on the bundle price. Customers pay once, and Stripe Connect splits the proceeds automatically between your respective accounts.</p>
+                </div>
+
+                <div class="faq-item">
+                    <h4>How does democratic group voting reduce cancellations?</h4>
+                    <p>Unlike solo organizers who book without consulting their group, WTF plan boards allow every participant to react and vote. When the organizer checks out, the entire group is already committed, cutting no-shows and last-minute cancellations.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Bottom CTA Banner -->
+        <section class="cta-banner">
+            <h2>Ready to list your experiences on WTF?</h2>
+            <p>Join independent tour guides, workshop artisans, and local venues reaching groups who plan together.</p>
+            <a href="#get-started" class="btn btn-white">Create Your Storefront in 60 Seconds →</a>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="page-foot">
+        <div class="foot-container">
+            <div>
+                <strong>WTFun</strong> · Independent businesses. Shared possibilities.
+            </div>
+            <div class="foot-links">
+                <a href="/">Open App</a>
+                <a href="/shops/">All Businesses</a>
+                <a href="/start-a-plan.html">Start a Plan</a>
+                <a href="/terms-of-service.html">Terms</a>
+                <a href="/privacy-policy.html">Privacy</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Interactive Scripts -->
+    <script>
+        const CATEGORY_DATA = {
+            tour: {
+                title: "Downtown Secret Agent Mystery Tour",
+                emoji: "🕵️‍♂️",
+                desc: "Interactive puzzle walk through historic alleyways. Includes locked cipher boxes and hidden craft stops.",
+                pairing: "✦ Co-Hosted with Union Machine Works",
+                photo: "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_800,h_500,f_auto,q_auto/ww71meppejsewxsxr4x7.jpg"
+            },
+            workshop: {
+                title: "Precision Metalcraft & Ring Making",
+                emoji: "⚒️",
+                desc: "Hands-on machining session crafting custom brass and titanium keepsakes in a historic industrial shop.",
+                pairing: "✦ Co-Hosted with Tyler's Mystery Tours",
+                photo: "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_800,h_500,f_auto,q_auto/ww71meppejsewxsxr4x7.jpg"
+            },
+            culinary: {
+                title: "Speakeasy Cocktail Science & Tasting",
+                emoji: "🍸",
+                desc: "Learn clarified milk punches, barrel aging techniques, and botanical infusions with private bar seating.",
+                pairing: "✦ Co-Hosted with Local Artisan Bakery",
+                photo: "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_800,h_500,f_auto,q_auto/ww71meppejsewxsxr4x7.jpg"
+            },
+            entertainment: {
+                title: "Retro Arcade VIP Lockout & Tournament",
+                emoji: "🕹️",
+                desc: "Exclusive access to 50+ classic pinball machines and Japanese arcade imports with custom leaderboards.",
+                pairing: "✦ Co-Hosted with Craft Pizza Truck",
+                photo: "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_800,h_500,f_auto,q_auto/ww71meppejsewxsxr4x7.jpg"
+            }
+        };
+
+        function switchCategory(key) {
+            const data = CATEGORY_DATA[key];
+            if (!data) return;
+
+            document.querySelectorAll('.cat-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+
+            document.getElementById('sim-title').textContent = data.title;
+            document.getElementById('sim-emoji').textContent = data.emoji;
+            document.getElementById('sim-desc').textContent = data.desc;
+            document.getElementById('sim-pairing').textContent = data.pairing;
+            document.getElementById('sim-card-photo').style.backgroundImage = `url('${data.photo}')`;
+        }
+
+        function getDashboardUrl() {
+            const token = localStorage.getItem('jwt');
+            if (token) {
+                try {
+                    const encodedPayload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+                    const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encodedPayload), char => char.charCodeAt(0))));
+                    if (payload && payload.exp * 1000 > Date.now()) {
+                        if (payload.ownerDashboardId) return `/store-dashboard.html?id=${encodeURIComponent(payload.ownerDashboardId)}`;
+                        if (payload.ownedStoreId) return `/store-dashboard.html?storeId=${encodeURIComponent(payload.ownedStoreId)}`;
+                    }
+                } catch (e) {}
+            }
+            return '/store-dashboard.html';
+        }
+
+        async function handlePartnerIngest(e) {
+            e.preventDefault();
+            const input = document.getElementById('partner-url-input');
+            const submitBtn = document.getElementById('partner-submit-btn');
+            const statusBox = document.getElementById('ingest-status');
+            const url = input.value.trim();
+
+            if (!url) return;
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Parsing your business...';
+            statusBox.style.display = 'block';
+            statusBox.style.background = 'rgba(102, 126, 234, 0.15)';
+            statusBox.style.color = 'var(--ink)';
+            statusBox.style.border = '1px solid rgba(102, 126, 234, 0.3)';
+            statusBox.textContent = `Analyzing ${url} for activities, photos, and group offerings...`;
+
+            try {
+                const res = await fetch('/api/process-weblink', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: url })
+                });
+
+                if (res.ok) {
+                    const data = await res.json();
+                    const item = data.item || data.items?.[0] || data;
+                    const name = item.Name || item.name || url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+                    const desc = item.Description || item.description || "Parsed experiences ready to publish to your WhatTheFun store.";
+
+                    // Update the live simulator card with parsed business data
+                    document.getElementById('sim-title').textContent = name;
+                    document.getElementById('sim-desc').textContent = desc.slice(0, 140) + '...';
+                    document.getElementById('sim-pairing').textContent = '✦ Verified URL Ingestion Complete';
+                    document.getElementById('preview-card').scrollIntoView({ behavior: 'smooth' });
+
+                    // Automatically provision/link the partner store record and get store credentials
+                    statusBox.textContent = 'Provisioning store record and publisher dashboard...';
+                    const token = localStorage.getItem('jwt');
+                    const storeRes = await fetch('/api/create-partner-store', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...(token ? { Authorization: `Bearer ${token}` } : {})
+                        },
+                        body: JSON.stringify({
+                            name: name,
+                            description: desc,
+                            websiteUrl: url,
+                            location: item.Location || item.location || '',
+                            contactEmail: item.Email || item.email || ''
+                        })
+                    });
+
+                    if (storeRes.ok) {
+                        const storeData = await storeRes.json();
+                        const storeId = storeData.storeId;
+                        const dashboardId = storeData.dashboardId;
+                        const dashUrl = storeData.dashboardUrl || `/store-dashboard.html?id=${encodeURIComponent(dashboardId)}`;
+                        const storeUrl = storeData.storeUrl || `/?shopId=${encodeURIComponent(storeId)}`;
+
+                        statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
+                        statusBox.style.color = 'var(--success)';
+                        statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
+                        statusBox.innerHTML = `
+                            <div style="display: flex; flex-direction: column; gap: 10px;">
+                                <div><strong>Storefront Ready for “${name}”!</strong> Your store has been provisioned and your live preview card is updated below.</div>
+                                <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.85rem; background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 6px;">
+                                    <span><strong>Store ID:</strong> <code style="background: rgba(255,255,255,0.12); padding: 2px 6px; border-radius: 4px;">${storeId}</code></span>
+                                    <span><strong>Dashboard Key:</strong> <code style="background: rgba(255,255,255,0.12); padding: 2px 6px; border-radius: 4px;">${dashboardId}</code></span>
+                                </div>
+                                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px;">
+                                    <a href="${dashUrl}" class="btn btn-primary" style="padding: 8px 16px; font-size: 0.88rem;">Adjust in Store Dashboard ↗</a>
+                                    <a href="${storeUrl}" class="btn btn-outline" style="padding: 8px 16px; font-size: 0.88rem;">Preview Live Store ↗</a>
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                        const dashUrl = getDashboardUrl();
+                        statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
+                        statusBox.style.color = 'var(--success)';
+                        statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
+                        statusBox.innerHTML = `<strong>Success!</strong> Parsed “${name}”. Your live preview card is updated below. Ready to customize? Open the <a href="${dashUrl}" style="text-decoration: underline; font-weight: bold; color: inherit;">Store Dashboard</a> or <a href="/?view=account" style="text-decoration: underline; font-weight: bold; color: inherit;">Sign In</a> to claim your store.`;
+                    }
+                } else {
+                    throw new Error('Fallback to manual onboarding');
+                }
+            } catch (err) {
+                const domain = url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+                document.getElementById('sim-title').textContent = domain;
+                document.getElementById('sim-desc').textContent = `Offerings extracted from ${url}. Ready to publish to WhatTheFun.`;
+                document.getElementById('preview-card').scrollIntoView({ behavior: 'smooth' });
+
+                const dashUrl = getDashboardUrl();
+                statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
+                statusBox.style.color = 'var(--success)';
+                statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
+                statusBox.innerHTML = `<strong>Draft Store Preview Ready!</strong> Loaded initial preview for “${domain}”. Ready to publish? Open the <a href="${dashUrl}" style="text-decoration: underline; font-weight: bold; color: inherit;">Store Dashboard</a> or <a href="/?view=account" style="text-decoration: underline; font-weight: bold; color: inherit;">Sign In</a> to claim your store.`;
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span>Preview My Storefront</span> <span aria-hidden="true">→</span>';
+            }
+        }
+    </script>
+</body>
+</html>

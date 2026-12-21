@@ -287,3 +287,25 @@
   to = "/viewer.html"
   status = 200
 
+# Partner acquisition & onboarding landing page
+[[redirects]]
+  from = "/sell"
+  to = "/partner"
+  status = 301
+
+[[redirects]]
+  from = "/partners"
+  to = "/partner"
+  status = 301
+
+[[redirects]]
+  from = "/partner"
+  to = "/partner.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/create-partner-store"
+  to = "/.netlify/functions/create-partner-store"
+  status = 200
+
+

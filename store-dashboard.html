@@ -87,8 +87,19 @@
 </head>
 <body>
     <div id="dashboard-wrapper">
-        <header>
-            <h1 id="store-name-header">Loading Store...</h1>
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #e0e0e0;">
+            <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+                <a id="dashboard-return-btn" href="/" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; text-decoration: none;" title="Return to store">
+                    <span>←</span> Return to Store
+                </a>
+                <h1 id="store-name-header" style="font-size: 22px; margin: 0;">Loading Store...</h1>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <a id="dashboard-preview-store-btn" href="/" class="btn-primary" style="display: inline-flex; align-items: center; gap: 6px; text-decoration: none;" title="Preview this store in the app">
+                    Preview Store ↗
+                </a>
+                <a id="dashboard-close-btn" href="/" class="btn-secondary" style="padding: 8px 12px; font-size: 18px; line-height: 1; text-decoration: none;" title="Close dashboard" aria-label="Close dashboard">×</a>
+            </div>
         </header>
         <main>
             <!-- Store details (publishers) -->
