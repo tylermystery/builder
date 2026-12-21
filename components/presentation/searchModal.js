@@ -15,7 +15,7 @@ import { syncPlanState } from '../../utils/planStateSync.js';
 import { triggerSave } from '../../events.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
 import { showToast, updateCardIcon } from '../../ui.js';
-import { publishItemToPublicLayer } from '../publicCatalog.js';
+import { publishItemToPublicLayer, saveGeneratedImageToPublicLayer } from '../publicCatalog.js';
 import { adoptResearchAccuracy, getKnownItemMaturity } from '../itemDraftPaper.js';
 import { refreshWtfFavorites } from '../wtfPlansPanel.js';
 
@@ -995,6 +995,7 @@ async function createPresentationResultCard(record, isAI = false) {
 
                         // Trigger save to persist
                         triggerSave();
+                        saveGeneratedImageToPublicLayer(record);
 
                         // Update the card image in the DOM
                         const cardImageEl = card.querySelector('.presentation-result-card-image');
@@ -1457,6 +1458,7 @@ async function handleDigInto(record, button, card) {
                                         digStateRec.fields._hasAIGeneratedImage = true;
                                     }
                                     triggerSave();
+                                    saveGeneratedImageToPublicLayer(record);
 
                                     imageContainer.style.backgroundImage = `url('${digAiResult.imageUrl}')`;
                                     if (sourceIndicator) {

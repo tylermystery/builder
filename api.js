@@ -7637,6 +7637,35 @@ export async function createPublicItem(payload) {
     }
 }
 
+// Attach an item's first auto-generated AI image to its public row, so the
+// published / shared copy shows it and nobody generates another one. The server
+// only fills a row that has no image yet; a row that already has one comes back
+// unchanged (409). Returns { item, updated } or null when signed out or refused.
+export async function savePublicItemGeneratedImage(payload) {
+    const headers = publicCatalogAuthHeaders();
+    if (!headers) return null;
+    try {
+        const response = await fetch(`${PUBLIC_CATALOG_BASE}/item-image`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload)
+        });
+        if (response.status === 409) {
+            const data = await response.json().catch(() => ({}));
+            return data.item ? { item: data.item, updated: false } : null;
+        }
+        if (!response.ok) {
+            log('API', `savePublicItemGeneratedImage non-OK status ${response.status}`);
+            return null;
+        }
+        const data = await response.json();
+        return data.item ? { item: data.item, updated: true } : null;
+    } catch (error) {
+        console.error('[API] savePublicItemGeneratedImage error:', error);
+        return null;
+    }
+}
+
 // Promote a public item into the store's catalog. Publish-permission only —
 // the server re-checks against the store's PublishPermission field, so this is
 // a convenience call, not the security boundary.

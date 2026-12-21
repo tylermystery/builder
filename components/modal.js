@@ -35,7 +35,8 @@ import { syncPlanState as syncPlanStateAcrossViews } from '../utils/planStateSyn
 import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIdeaRecord,
          canOfferCatalogPublish, isRecordInStoreCatalog, setRecordCatalogMembership,
          canOfferCatalogSuggestion, isRecordAwaitingCatalogReview, suggestRecordForCatalog,
-         renderItemVariations, isCatalogEditTarget, recordEditAsVariation } from './publicCatalog.js';
+         renderItemVariations, isCatalogEditTarget, recordEditAsVariation,
+         saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 import { storeLinkedToRecord, isWtfPublisher, escalateItemToStore } from '../utils/wtfPlatform.js';
@@ -6576,6 +6577,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     if (typeof triggerSave === 'function') {
                         triggerSave();
                     }
+                    // Also save it to the item's public / published copy, so it shows
+                    // there and is not generated again on the next view.
+                    saveGeneratedImageToPublicLayer(record);
 
                     console.log('[AI IMAGE AUTO-GEN] SUCCESS - AI image stored:', aiImageResult.imageUrl);
                     log('Modal', `AI image auto-generated for ${record.fields?.Name}: ${aiImageResult.imageUrl}`);
