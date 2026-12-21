@@ -1,12 +1,16 @@
 /**
  * AI Image Generation Function
  * Generates an AI-approximated image for manually added items based on their name, description, and metadata.
- * Uses multi-provider AI with automatic fallback (Imagen → gpt-image-1)
+ * Uses multi-provider AI with automatic fallback (site Gemini key → OpenAI → Netlify AI Gateway).
+ * Written as a modern (v2) function so Netlify AI Gateway credentials are injected at runtime.
  * Uploads the result to Cloudinary for persistent storage.
  */
 
-const crypto = require('crypto');
-const { generateImage } = require('./utils/ai-provider');
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { generateImage } = require('./utils/ai-provider.js');
 
 const { CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, CLOUDINARY_CLOUD_NAME } = process.env;
 
@@ -63,7 +67,7 @@ function buildImagePrompt(itemData, { fullDetails = false, direction = '' } = {}
 /**
  * Upload base64 image to Cloudinary
  */
-async function uploadToCloudinary(base64Image, itemId, sessionId) {
+async function uploadToCloudinary(base64Image, itemId, sessionId, format) {
     console.log('[AI IMAGE] Uploading to Cloudinary...');
 
     const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
@@ -90,7 +94,7 @@ async function uploadToCloudinary(base64Image, itemId, sessionId) {
 
     const signature = crypto.createHash('sha1').update(signatureString).digest('hex');
 
-    const dataUrl = `data:image/png;base64,${base64Image}`;
+    const dataUrl = `data:image/${format || 'png'};base64,${base64Image}`;
 
     const formData = new FormData();
     formData.append('file', dataUrl);
@@ -125,7 +129,7 @@ async function uploadToCloudinary(base64Image, itemId, sessionId) {
 }
 
 // Main Handler
-exports.handler = async function(event, context) {
+async function handler(event) {
     const _startTime = Date.now();
     console.log('[AI IMAGE FUNC] ====== generate-ai-image function called ======');
     console.log('[AI IMAGE FUNC] HTTP Method:', event.httpMethod);
@@ -278,7 +282,7 @@ exports.handler = async function(event, context) {
             sessionId,
         });
         const _uploadStartTime = Date.now();
-        const cloudinaryResult = await uploadToCloudinary(imageResult.base64, itemId, sessionId);
+        const cloudinaryResult = await uploadToCloudinary(imageResult.base64, itemId, sessionId, imageResult.format);
         const _uploadElapsed = Date.now() - _uploadStartTime;
         console.log('[AI IMAGE FUNC] Cloudinary upload completed in', _uploadElapsed, 'ms');
 
@@ -328,4 +332,16 @@ exports.handler = async function(event, context) {
             })
         };
     }
+}
+
+// Modern (v2) entry point. Adapts the Request to the event shape the handler expects,
+// keeping the same /.netlify/functions/generate-ai-image URL and JSON responses.
+export default async (request) => {
+    const event = {
+        httpMethod: request.method,
+        body: request.method === 'POST' ? await request.text() : null,
+        isBase64Encoded: false,
+    };
+    const result = await handler(event);
+    return new Response(result.body, { status: result.statusCode, headers: result.headers });
 };

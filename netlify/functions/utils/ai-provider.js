@@ -3,7 +3,7 @@
  * Centralized AI text/image generation with automatic fallback across providers.
  *
  * Supported text providers:  Google Gemini, OpenAI, Anthropic
- * Supported image providers: Google Imagen, OpenAI (gpt-image-1)
+ * Supported image providers: Google Gemini image, OpenAI gpt-image, Netlify AI Gateway (fallback)
  *
  * Environment variables:
  *   GEMINI_API_KEY     - Google AI (Gemini + Imagen)
@@ -52,22 +52,34 @@ const TEXT_PROVIDERS = {
     },
 };
 
+// Gemini image model, available both with a Google AI key and through Netlify AI Gateway.
+// (The older imagen-4.0-fast-generate-001 / gpt-image-1-mini models were retired and return 404.)
+const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image';
+const OPENAI_IMAGE_MODEL = 'gpt-image-2';
+
 const IMAGE_PROVIDERS = {
     gemini: {
-        name: 'Google Imagen',
-        model: 'imagen-4.0-fast-generate-001',
+        name: 'Google Gemini Image',
+        model: GEMINI_IMAGE_MODEL,
         available: () => !!GEMINI_API_KEY,
     },
     openai: {
         name: 'OpenAI gpt-image',
-        model: 'gpt-image-1-mini',
+        model: OPENAI_IMAGE_MODEL,
         available: () => !!OPENAI_API_KEY,
+    },
+    // Netlify AI Gateway: last-resort fallback, billed to Netlify credits. Its credentials are
+    // injected at runtime for modern (v2) functions, so they are read at call time.
+    gateway: {
+        name: 'Netlify AI Gateway (Gemini Image)',
+        model: GEMINI_IMAGE_MODEL,
+        available: () => !!(process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_URL),
     },
 };
 
 // Default fallback order when preference is "auto"
 const TEXT_FALLBACK_ORDER = ['gemini', 'openai', 'anthropic'];
-const IMAGE_FALLBACK_ORDER = ['gemini', 'openai'];
+const IMAGE_FALLBACK_ORDER = ['gemini', 'openai', 'gateway'];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -119,7 +131,12 @@ function isBillingOrAccessError(bodyText) {
         lower.includes('enable billing') ||
         lower.includes('payment required') ||
         lower.includes('free tier') ||
-        lower.includes('plan does not include')
+        lower.includes('plan does not include') ||
+        // Rejected or misconfigured credentials (Google returns these as 400)
+        lower.includes('api key not valid') ||
+        lower.includes('api_key_invalid') ||
+        lower.includes('invalid api key') ||
+        lower.includes('api key expired')
     );
 }
 
@@ -135,6 +152,8 @@ function shouldFallback(status, bodyText, providerKey) {
     if (status === 429) return true;
     // Auth/credential errors → fallback (wrong API key, no access)
     if (status === 401 || status === 403) return true;
+    // Model not found / retired for this provider → fallback
+    if (status === 404) return true;
     // 400 errors that are billing/access issues, not prompt issues → fallback
     if (status === 400 && isBillingOrAccessError(bodyText)) return true;
     return false;
@@ -149,7 +168,7 @@ async function callGeminiText(prompt, config) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
 
     const body = {
-        contents: [{ parts: [{ text: prompt }] }],
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature, maxOutputTokens: maxTokens },
     };
 
@@ -372,63 +391,69 @@ const VISION_CALLERS = {
 // Provider-specific API calls — IMAGE GENERATION
 // ---------------------------------------------------------------------------
 
-async function callGeminiImage(prompt, config) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-fast-generate-001:predict`;
-
-    console.log('[ai-provider] [callGeminiImage] Making request to Imagen API');
-    console.log('[ai-provider] [callGeminiImage] Prompt length:', prompt.length);
-    console.log('[ai-provider] [callGeminiImage] Config:', { aspectRatio: config.aspectRatio || '1:1' });
-    console.log('[ai-provider] [callGeminiImage] API key present:', !!GEMINI_API_KEY);
-
-    const requestBody = {
-        instances: [{ prompt }],
-        parameters: {
-            sampleCount: 1,
-            aspectRatio: config.aspectRatio || '1:1',
-            personGeneration: 'allow_adult',
-        },
-    };
-    console.log('[ai-provider] [callGeminiImage] Request body (without prompt):', JSON.stringify({
-        instances: [{ prompt: prompt.substring(0, 100) + '...' }],
-        parameters: requestBody.parameters,
-    }));
+/**
+ * Gemini image generation via the REST generateContent API. Used both with the site's own
+ * Google AI key and with Netlify AI Gateway (which serves the same API at its base URL).
+ */
+async function requestGeminiImage(prompt, config, { baseUrl, apiKey, label }) {
+    const url = `${baseUrl.replace(/\/$/, '')}/v1beta/models/${GEMINI_IMAGE_MODEL}:generateContent`;
+    console.log(`[ai-provider] [${label}] Making request to ${GEMINI_IMAGE_MODEL}. Prompt length:`, prompt.length);
 
     const _start = Date.now();
     const response = await fetch(url, {
         method: 'POST',
         headers: {
-            'x-goog-api-key': GEMINI_API_KEY,
+            'x-goog-api-key': apiKey,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify(requestBody),
+        body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+                responseModalities: ['IMAGE'],
+                imageConfig: { aspectRatio: config.aspectRatio || '1:1' },
+            },
+        }),
     });
-    const _elapsed = Date.now() - _start;
-
-    console.log('[ai-provider] [callGeminiImage] Response status:', response.status, 'in', _elapsed, 'ms');
-    console.log('[ai-provider] [callGeminiImage] Response headers content-type:', response.headers.get('content-type'));
+    console.log(`[ai-provider] [${label}] Response status:`, response.status, 'in', Date.now() - _start, 'ms');
 
     if (!response.ok) {
         const errorText = await response.text();
-        console.error('[ai-provider] [callGeminiImage] ERROR response body:', errorText.substring(0, 500));
+        console.error(`[ai-provider] [${label}] ERROR response body:`, errorText.substring(0, 500));
         return { ok: false, status: response.status, errorText };
     }
 
     const result = await response.json();
-    const b64 = result?.predictions?.[0]?.bytesBase64Encoded;
-    console.log('[ai-provider] [callGeminiImage] Response parsed. Has predictions:', !!result?.predictions, 'predictions count:', result?.predictions?.length || 0);
-    console.log('[ai-provider] [callGeminiImage] Base64 data present:', !!b64, 'length:', b64?.length || 0);
-
-    if (!b64) {
-        console.error('[ai-provider] [callGeminiImage] No image data in response. Full response keys:', Object.keys(result || {}));
-        return { ok: false, status: 500, errorText: 'No image data in Imagen response' };
+    const parts = result?.candidates?.[0]?.content?.parts || [];
+    const imagePart = parts.find(part => part.inlineData?.data);
+    if (!imagePart) {
+        console.error(`[ai-provider] [${label}] No image data in response. finishReason:`, result?.candidates?.[0]?.finishReason);
+        // No image usually means the prompt was blocked — treat as a prompt issue (400).
+        return { ok: false, status: 400, errorText: 'No image data in Gemini image response' };
     }
-    return { ok: true, base64: b64, format: 'png' };
+    const mimeType = imagePart.inlineData.mimeType || 'image/png';
+    return { ok: true, base64: imagePart.inlineData.data, format: mimeType.split('/')[1] || 'png' };
+}
+
+async function callGeminiImage(prompt, config) {
+    return requestGeminiImage(prompt, config, {
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        apiKey: GEMINI_API_KEY,
+        label: 'callGeminiImage',
+    });
+}
+
+async function callGatewayImage(prompt, config) {
+    return requestGeminiImage(prompt, config, {
+        baseUrl: process.env.NETLIFY_AI_GATEWAY_URL,
+        apiKey: process.env.NETLIFY_AI_GATEWAY_KEY,
+        label: 'callGatewayImage',
+    });
 }
 
 async function callOpenAIImage(prompt, config) {
     const url = 'https://api.openai.com/v1/images/generations';
 
-    console.log('[ai-provider] [callOpenAIImage] Making request to gpt-image-1-mini API');
+    console.log(`[ai-provider] [callOpenAIImage] Making request to ${OPENAI_IMAGE_MODEL} API`);
     console.log('[ai-provider] [callOpenAIImage] Prompt length:', prompt.length);
     console.log('[ai-provider] [callOpenAIImage] Config size:', config.size || '1024x1024');
     console.log('[ai-provider] [callOpenAIImage] API key present:', !!OPENAI_API_KEY);
@@ -437,7 +462,7 @@ async function callOpenAIImage(prompt, config) {
     // Valid `quality` values are low | medium | high | auto (NOT dall-e's "standard").
     // "low" keeps generation fast enough to fit inside the function's execution window.
     const body = {
-        model: 'gpt-image-1-mini',
+        model: OPENAI_IMAGE_MODEL,
         prompt: prompt,
         n: 1,
         size: config.size || '1024x1024',
@@ -479,6 +504,7 @@ async function callOpenAIImage(prompt, config) {
 const IMAGE_CALLERS = {
     gemini: callGeminiImage,
     openai: callOpenAIImage,
+    gateway: callGatewayImage,
 };
 
 // ---------------------------------------------------------------------------
