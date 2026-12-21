@@ -119,3 +119,26 @@ export async function addStoreStatus(name, { available = false } = {}) {
         return { ok: false, error: 'Could not connect. Check your connection and try again.' };
     }
 }
+
+// Display groups for sorting: 0 = available now (and items with no availability
+// status, such as plan ideas), 1 = coming up (Coming Soon, Returning Soon and any
+// other status that isn't available), 2 = not available (Sold Out, Unavailable).
+const LAST_GROUP_STATUSES = new Set(['sold out', 'unavailable']);
+
+export function statusSortGroup(record) {
+    const status = record?.fields?.Status;
+    if (typeof status !== 'string' || !status.trim() || status === PUBLIC_IDEA || (record.isPublicIdea && record.catalogStatus !== 'published')) return 0;
+    if (isStatusAvailableInStore(status)) return 0;
+    return LAST_GROUP_STATUSES.has(status.trim().toLowerCase()) ? 2 : 1;
+}
+
+/**
+ * Stable-sort already ordered items into status groups: available first, then
+ * coming up, then not available, keeping each group's existing order.
+ */
+export function orderByStatusGroup(items) {
+    return items
+        .map((item, index) => ({ item, index, group: statusSortGroup(item) }))
+        .sort((a, b) => (a.group - b.group) || (a.index - b.index))
+        .map(entry => entry.item);
+}

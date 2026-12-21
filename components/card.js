@@ -360,13 +360,21 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         publicIdeaBadge = '<span class="public-idea-badge">💡 Collab idea</span>';
     }
 
-    // An item in the store catalog that is not available yet (e.g. Coming Soon or
-    // Sold Out) says so in place of its "In catalog" tag. Other items not yet
-    // available get the same tag when that corner is free.
+    // In the shop itself an item that made it into the store catalog is just a
+    // catalog item: cards tag only the exceptions (Coming Soon, Sold Out…), so
+    // its collab tags ("In catalog", "Added by the store", schedule) are left to
+    // the Collab Ideas board, where they say where the idea stands.
+    const onCollabBoard = typeof document !== 'undefined' && document.getElementById('status-filter')?.value === 'Public Idea';
+    if (!onCollabBoard && record.catalogStatus === 'published') publicIdeaBadge = '';
+
+    // An item that is not available yet (e.g. Coming Soon or Sold Out) says so,
+    // in place of its "In catalog" tag on the Collab Ideas board, or in that
+    // corner of the card whenever it is free.
     const statusDisplay = availabilityStatusDisplay(record.fields, isStatusAvailableInStore);
     if (statusDisplay && !statusDisplay.available) {
         const inCatalogTag = record.catalogStatus === 'published' && !record.deliveredAt && !record.scheduledFor;
-        if (inCatalogTag || (!publicIdeaBadge && !aiDiscoveryBadge && !isPublicIdea)) {
+        const cornerFree = !publicIdeaBadge && !aiDiscoveryBadge && (!isPublicIdea || record.catalogStatus === 'published');
+        if (inCatalogTag || cornerFree) {
             publicIdeaBadge = `<span class="item-status-badge item-status-${statusDisplay.className}">${statusDisplay.icon} ${escapeHtml(statusDisplay.label)}</span>`;
         }
     }

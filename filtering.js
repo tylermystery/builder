@@ -7,7 +7,7 @@ import * as ui from './ui.js';
 import * as api from './api.js';
 import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from './utils.js';
 import { calculateMissingCategories, buildGoalBucket, calculateRecommendationScore } from './availability.js';
-import { isStatusAvailableInStore } from './utils/storeStatusState.js';
+import { isStatusAvailableInStore, orderByStatusGroup } from './utils/storeStatusState.js';
 import { PUBLIC_IDEA_STATUS, isPublicIdeaRecord, getCommunitySentimentScore, getCollabScore } from './components/publicCatalog.js';
 
 // --- Performance: Cached record metadata to avoid re-parsing on every filter pass ---
@@ -259,7 +259,14 @@ function filterBySearchTerm(records, searchTerm) {
     return scoredRecords.map(item => item.record);
 }
 
+// Every sort lists items that can be booked now first, then upcoming items
+// (e.g. Coming Soon), then unavailable ones (e.g. Sold Out); the chosen sort
+// orders items within each group.
 function sortRecords(records, sortBy, goalBucket) {
+    return orderByStatusGroup(sortRecordsWithinGroups(records, sortBy, goalBucket));
+}
+
+function sortRecordsWithinGroups(records, sortBy, goalBucket) {
     // Defensive: ensure records is an array
     if (!Array.isArray(records)) return [];
     // Defensive: ensure goalBucket is an array
@@ -271,10 +278,12 @@ function sortRecords(records, sortBy, goalBucket) {
 
         const scoredRecords = records.map(record => ({
             record,
-            score: calculateRecommendationScore(record, goalBucket)
+            score: calculateRecommendationScore(record, goalBucket),
+            featured: record.fields?.[CONSTANTS.FIELD_NAMES.STATUS] === 'Featured'
         }));
 
-        scoredRecords.sort((a, b) => b.score - a.score);
+        // Featured items lead, as in the other sorts; then the best matches.
+        scoredRecords.sort((a, b) => (b.featured - a.featured) || (b.score - a.score));
 
         return scoredRecords.map(item => item.record);
     }
