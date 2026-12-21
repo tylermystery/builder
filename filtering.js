@@ -7,6 +7,7 @@ import * as ui from './ui.js';
 import * as api from './api.js';
 import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from './utils.js';
 import { calculateMissingCategories, buildGoalBucket, calculateRecommendationScore } from './availability.js';
+import { isStatusAvailableInStore } from './utils/storeStatusState.js';
 import { PUBLIC_IDEA_STATUS, isPublicIdeaRecord, getCommunitySentimentScore, getCollabScore } from './components/publicCatalog.js';
 
 // --- Performance: Cached record metadata to avoid re-parsing on every filter pass ---
@@ -107,7 +108,8 @@ function filterByStatus(records, statusFilter) {
         return records.filter(record => {
             if (!record || !record.fields) return false;
             const status = record.fields[CONSTANTS.FIELD_NAMES.STATUS];
-            return status && (status === 'Available' || status === 'Featured');
+            // Available and Featured, plus any status the store marks as available.
+            return status && (status === 'Available' || status === 'Featured' || isStatusAvailableInStore(status));
         });
     } else if (statusFilter === PUBLIC_IDEA_STATUS) {
         // Collab Ideas board: community ideas at every stage (suggested for their

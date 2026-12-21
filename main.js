@@ -3,6 +3,7 @@
 
 console.log('[MODULE DEBUG] main.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { refreshStatusFilterOptions } from './utils/storeStatusState.js';
 import { state, setState, getSavedManualFavorite } from './state.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY } from './config.js';
 import * as api from './api.js';
@@ -1467,7 +1468,8 @@ async function initialize() {
         let defaultFilterValue = activeShop.fields.DefaultStatusFilter || 'Available';
         if (defaultFilterValue === 'Show All') defaultFilterValue = 'all';
         const statusFilterEl = document.getElementById('status-filter');
-        if (statusFilterEl) statusFilterEl.value = defaultFilterValue;
+        // The Status filter lists this store's own statuses (minus any it hides).
+        if (statusFilterEl) refreshStatusFilterOptions(defaultFilterValue);
 
         ui.toggleLoading(false);
         updateSaveShareButton();

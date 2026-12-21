@@ -12,6 +12,8 @@ import { buildGoalBucket, calculateRecommendationScore } from '../availability.j
 // ^^^ END FINAL IMPORT FIX ^^^
 import { CONSTANTS } from '../config.js';
 import { resolveItemCalendarUrl } from '../utils/itemCalendar.js';
+import { availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
+import { isStatusAvailableInStore } from '../utils/storeStatusState.js';
 import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
@@ -356,6 +358,17 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         publicIdeaBadge = '<span class="store-added-badge">Added by the store</span>';
     } else if (isPublicIdea) {
         publicIdeaBadge = '<span class="public-idea-badge">💡 Collab idea</span>';
+    }
+
+    // An item in the store catalog that is not available yet (e.g. Coming Soon or
+    // Sold Out) says so in place of its "In catalog" tag. Other items not yet
+    // available get the same tag when that corner is free.
+    const statusDisplay = availabilityStatusDisplay(record.fields, isStatusAvailableInStore);
+    if (statusDisplay && !statusDisplay.available) {
+        const inCatalogTag = record.catalogStatus === 'published' && !record.deliveredAt && !record.scheduledFor;
+        if (inCatalogTag || (!publicIdeaBadge && !aiDiscoveryBadge && !isPublicIdea)) {
+            publicIdeaBadge = `<span class="item-status-badge item-status-${statusDisplay.className}">${statusDisplay.icon} ${escapeHtml(statusDisplay.label)}</span>`;
+        }
     }
 
     // --- VVV SCORE LOGIC REMOVED VVV ---

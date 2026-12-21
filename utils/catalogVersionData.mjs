@@ -1,3 +1,5 @@
+import { cleanStatusName, statusCountsAsAvailable } from './storeStatuses.mjs';
+
 // The extra details a store-catalog version carries beyond its name,
 // description, price and lead image: pricing type, every photo, categories,
 // tags and the option set. They travel in the variation's `data` column and are
@@ -12,12 +14,28 @@ export const DETAIL_FIELD_KEYS = ['Duration', 'Capacity', 'Location Details', 'A
 // The item's availability calendar choice (see utils/itemCalendar.js).
 export const CALENDAR_FIELD_KEYS = ['Calendar Source', 'iCal URL'];
 // The item's availability status, the same `Status` values the catalog's
-// availability filter reads. 'Featured' counts as available and is kept so a
-// featured item is never demoted by an edit that leaves the status alone.
+// Status filter reads. Each store has its own list (see storeStatuses.mjs), so
+// any valid status name is accepted here; 'Public Idea' never is.
 export const AVAILABILITY_STATUS_FIELD = 'Status';
 export const AVAILABILITY_STATUS_CHOICES = ['Available', 'Coming Soon', 'Sold Out'];
-const AVAILABILITY_STATUS_VALUES = [...AVAILABILITY_STATUS_CHOICES, 'Featured'];
-export const isAvailabilityStatus = value => AVAILABILITY_STATUS_VALUES.includes(value);
+export const isAvailabilityStatus = value => !!cleanStatusName(value) && cleanStatusName(value) === value;
+
+// What a card or the item modal shows for a record's status. `isAvailable`
+// decides whether a non-standard status counts as available in the store.
+// Returns null for records without an availability status (e.g. public ideas).
+const STATUS_DISPLAY = {
+    Available: { icon: '✅', className: 'available' },
+    Featured: { icon: '⭐', className: 'featured' },
+    'Coming Soon': { icon: '⏳', className: 'coming-soon' },
+    'Sold Out': { icon: '🚫', className: 'sold-out' },
+};
+export function availabilityStatusDisplay(fields, isAvailable = status => statusCountsAsAvailable(status)) {
+    const status = fields?.[AVAILABILITY_STATUS_FIELD];
+    if (!isAvailabilityStatus(status)) return null;
+    const available = !!isAvailable(status);
+    const display = STATUS_DISPLAY[status] || (available ? { icon: '✅', className: 'available' } : { icon: '•', className: 'custom' });
+    return { status, label: status, icon: display.icon, className: display.className, available };
+}
 
 const VERSION_DETAIL_KEYS = [...DETAIL_FIELD_KEYS, ...CALENDAR_FIELD_KEYS, AVAILABILITY_STATUS_FIELD];
 

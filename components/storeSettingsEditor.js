@@ -2,6 +2,7 @@
 // the store settings that used to be changed by hand in Airtable, through
 // /api/store-settings. Fields come from utils/storeSettingsFields.mjs.
 import { SECTIONS, STORE_FIELDS, FIELD_BY_KEY, sameValue } from '../utils/storeSettingsFields.mjs';
+import { buildStoreStatuses, cleanStatusName, statusConfigFromList } from '../utils/storeStatuses.mjs';
 
 const ENDPOINT = '/api/store-settings';
 const MAX_LOGO_SIDE = 1000;
@@ -40,6 +41,10 @@ async function request(method, payload) {
 const describe = (entry, value, groupings) => {
     if (!entry) return String(value ?? '');
     if (entry.type === 'checkbox') return value ? 'On' : 'Off';
+    if (entry.type === 'statusList') {
+        if (!Array.isArray(value) || !value.length) return '(standard statuses)';
+        return value.map(s => `${s.name}${s.available ? ' (available)' : ''}${s.hidden ? ' (hidden)' : ''}`).join(', ');
+    }
     if (Array.isArray(value)) {
         if (!value.length) return '(none)';
         if (entry.type === 'groupings') return value.map(id => groupings.get(id) || id).join(', ');
@@ -92,7 +97,7 @@ async function findLogoUrl(tag) {
 
 export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
     if (!container || !storeId) return;
-    const state = { baseline: {}, groupings: new Map(), groupingList: [], canEdit: false, inputs: new Map(), saving: false };
+    const state = { baseline: {}, groupings: new Map(), groupingList: [], usedStatuses: [], canEdit: false, inputs: new Map(), saving: false };
 
     const status = el('p', { class: 'status-msg', role: 'status', 'aria-live': 'polite' });
     const setStatus = (text, tone = '') => { status.textContent = text; status.className = `status-msg${tone ? ` ${tone}` : ''}`; };
@@ -103,6 +108,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         const control = state.inputs.get(key);
         if (!control) return baselineValue(entry);
         if (entry.type === 'checkbox') return control.checked;
+        if (entry.type === 'statusList') return statusConfigFromList(control._statuses || []);
         if (entry.type === 'multiselect' || entry.type === 'groupings') {
             return [...control.querySelectorAll('input[type=checkbox]')].filter(box => box.checked).map(box => box.value);
         }
@@ -113,7 +119,10 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         const control = state.inputs.get(key);
         if (!control) return;
         if (entry.type === 'checkbox') control.checked = !!value;
-        else if (entry.type === 'multiselect' || entry.type === 'groupings') {
+        else if (entry.type === 'statusList') {
+            control._statuses = buildStoreStatuses({ configured: Array.isArray(value) ? value : [], used: state.usedStatuses });
+            control._render();
+        } else if (entry.type === 'multiselect' || entry.type === 'groupings') {
             const set = new Set(Array.isArray(value) ? value : []);
             for (const box of control.querySelectorAll('input[type=checkbox]')) box.checked = set.has(box.value);
         } else {
@@ -121,7 +130,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
             control.value = value ?? '';
         }
     };
-    const emptyValue = entry => (entry.type === 'checkbox' ? false : entry.type === 'multiselect' || entry.type === 'groupings' ? [] : '');
+    const emptyValue = entry => (entry.type === 'checkbox' ? false : ['multiselect', 'groupings', 'statusList'].includes(entry.type) ? [] : '');
     const baselineValue = entry => state.baseline[entry.key] ?? emptyValue(entry);
     const pendingChanges = () => Object.fromEntries(STORE_FIELDS
         .map(entry => [entry.key, readInput(entry.key), baselineValue(entry)])
@@ -157,6 +166,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         let control;
         if (entry.type === 'textarea') control = el('textarea', { id, rows: entry.max > 3000 ? 6 : 3, maxlength: entry.max });
         else if (entry.type === 'checkbox') control = el('input', { id, type: 'checkbox' });
+        else if (entry.type === 'statusList') control = buildStatusList(id, entry);
         else if (entry.type === 'select') {
             control = el('select', { id }, entry.choices.map(choice => el('option', { value: choice, text: entry.choiceLabels?.[choice] || choice })));
         } else if (entry.type === 'multiselect' || entry.type === 'groupings') {
@@ -185,10 +195,63 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         if (entry.type === 'checkbox') {
             return el('div', { class: 'settings-field settings-field--checkbox' }, el('label', { for: id }, control, el('span', { text: entry.label })), help, error);
         }
-        const wide = ['textarea', 'multiselect', 'groupings'].includes(entry.type);
+        const wide = ['textarea', 'multiselect', 'groupings', 'statusList'].includes(entry.type);
         return el('div', { class: `settings-field${wide ? ' settings-field--wide' : ''}` },
-            entry.type === 'multiselect' || entry.type === 'groupings' ? el('span', { class: 'settings-label', text: entry.label }) : el('label', { class: 'settings-label', for: id, text: entry.label }),
+            ['multiselect', 'groupings', 'statusList'].includes(entry.type) ? el('span', { class: 'settings-label', text: entry.label }) : el('label', { class: 'settings-label', for: id, text: entry.label }),
             control, control._datalist, help, error);
+    }
+
+    // Availability statuses: one row per status (standard, in use by the store's
+    // items, or added), with "counts as available" and "show in the Status
+    // filter" switches, plus a row to add a new status.
+    function buildStatusList(id, entry) {
+        const control = el('div', { id, class: 'settings-status-list', role: 'group', 'aria-label': entry.label });
+        control._statuses = [];
+        const changed = () => { control._render(); control.dispatchEvent(new Event('change')); };
+        const addInput = el('input', { type: 'text', maxlength: 40, placeholder: 'New status, e.g. Returning Soon', 'aria-label': 'New status name' });
+        const addAvailable = el('input', { type: 'checkbox' });
+        const addButton = el('button', { type: 'button', class: 'btn-secondary', text: 'Add status' });
+        const addError = el('p', { class: 'settings-error', role: 'alert' });
+        const add = () => {
+            const name = cleanStatusName(addInput.value);
+            addError.textContent = '';
+            if (!name) { addError.textContent = 'Use a name of up to 40 characters (not “Public Idea” or “Show All”).'; return; }
+            if (control._statuses.some(s => s.name.toLowerCase() === name.toLowerCase())) { addError.textContent = `“${name}” is already in the list.`; return; }
+            control._statuses.push({ name, available: addAvailable.checked, hidden: false, configurable: true, canHide: true, inUse: false, listed: false, added: true });
+            addInput.value = '';
+            addAvailable.checked = false;
+            changed();
+        };
+        addButton.addEventListener('click', add);
+        addInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+        const rows = el('div', { class: 'settings-status-rows' });
+        control._render = () => {
+            rows.replaceChildren(
+                el('div', { class: 'settings-status-row settings-status-head' },
+                    el('span', { text: 'Status' }), el('span', { text: 'Counts as available' }), el('span', { text: 'In Status filter' }), el('span')),
+                ...control._statuses.map((status, index) => {
+                    const available = el('input', { type: 'checkbox', checked: status.available, disabled: !state.canEdit || !status.configurable,
+                        'aria-label': `${status.name} counts as available`, title: status.configurable ? '' : 'Fixed for standard statuses' });
+                    available.addEventListener('change', () => { status.available = available.checked; changed(); });
+                    const shown = el('input', { type: 'checkbox', checked: !status.hidden, disabled: !state.canEdit || !status.canHide,
+                        'aria-label': `Show ${status.name} in the Status filter`, title: status.canHide ? '' : 'Available is always shown' });
+                    shown.addEventListener('change', () => { status.hidden = !shown.checked; changed(); });
+                    const removable = !status.standard && !status.inUse;
+                    const remove = removable && state.canEdit
+                        ? el('button', { type: 'button', class: 'settings-status-remove', text: 'Remove', 'aria-label': `Remove ${status.name}` })
+                        : null;
+                    remove?.addEventListener('click', () => { control._statuses.splice(index, 1); changed(); });
+                    const tag = status.standard ? 'standard' : status.inUse ? 'in use' : 'added';
+                    return el('div', { class: 'settings-status-row' },
+                        el('span', { class: 'settings-status-name' }, el('strong', { text: status.name }), el('small', { text: ` ${tag}` })),
+                        el('label', {}, available), el('label', {}, shown), remove || el('span'));
+                }));
+        };
+        const addRow = el('div', { class: 'settings-status-add' }, addInput,
+            el('label', { class: 'settings-check' }, addAvailable, el('span', { text: 'Counts as available' })), addButton);
+        if (!state.canEdit) { addInput.disabled = true; addAvailable.disabled = true; addButton.disabled = true; }
+        control.append(rows, addRow, addError);
+        return control;
     }
 
     function buildLogoTools() {
@@ -332,6 +395,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         state.baseline = data.values;
         state.canEdit = data.canEdit === true;
         state.groupingList = data.groupings || [];
+        state.usedStatuses = Array.isArray(data.usedStatuses) ? data.usedStatuses : [];
         state.groupings = new Map(state.groupingList.map(g => [g.id, g.name]));
 
         const sections = SECTIONS.map((section, index) => {

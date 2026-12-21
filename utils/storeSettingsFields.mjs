@@ -1,3 +1,5 @@
+import { STATUS_CONFIG_PATH, MAX_STATUSES, normalizeStatusConfig } from './storeStatuses.mjs';
+
 // Store details a store's publishers can edit from the store dashboard.
 //
 // Shared by the dashboard (to build the form) and /api/store-settings (to
@@ -41,6 +43,8 @@ export const STORE_FIELDS = [
     { key: 'EnabledFilters', field: 'EnabledFilters', section: 'catalog', label: 'Filters shown to shoppers', type: 'multiselect', choices: FILTER_CHOICES },
     { key: 'DefaultStatusFilter', field: 'DefaultStatusFilter', section: 'catalog', label: 'Default availability filter', type: 'select', choices: ['', 'Available', 'Show All', 'Coming Soon', 'Sold Out', 'Public Idea'],
         choiceLabels: { '': 'App default (Available)', 'Show All': 'Show all', 'Public Idea': 'Collab ideas' }, allowCustom: true },
+    { key: 'catalog.availabilityStatuses', field: 'Store Details json', path: STATUS_CONFIG_PATH, section: 'catalog', label: 'Availability statuses', type: 'statusList',
+        help: 'Every status your items use is listed. Choose which count as available and which appear in the shoppers’ Status filter, or add new ones.' },
     { key: 'Pillars', field: 'Pillars', section: 'catalog', label: 'Pillar categories', type: 'groupings', help: 'Recommended categories every plan should include.' },
     { key: 'Categories', field: 'Categories', section: 'catalog', label: 'Categories', type: 'groupings' },
 
@@ -110,6 +114,7 @@ export function readValue(entry, fields = {}) {
         raw = parsed ? getPath(parsed, entry.path) : undefined;
     }
     if (entry.type === 'checkbox') return raw === true || raw === 'true' || raw === 1;
+    if (entry.type === 'statusList') return normalizeStatusConfig(raw) || [];
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
         const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
         return list.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
@@ -130,6 +135,12 @@ export function validateValue(entry, input) {
     if (entry.type === 'checkbox') {
         if (typeof input !== 'boolean') return { error: `${entry.label} must be on or off.` };
         return { value: input };
+    }
+    if (entry.type === 'statusList') {
+        if (!Array.isArray(input) || input.length > MAX_STATUSES) return { error: `${entry.label} is not a valid list.` };
+        const list = normalizeStatusConfig(input);
+        if (!list) return { error: 'Each status needs a name of up to 40 characters (not “Public Idea” or “Show All”).' };
+        return { value: list };
     }
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
         if (!Array.isArray(input) || input.length > 50 || input.some(v => typeof v !== 'string')) return { error: `${entry.label} is not a valid list.` };
@@ -159,7 +170,7 @@ function setPath(object, path, value) {
         node = node[key];
     }
     const last = path[path.length - 1];
-    if (value === '' || value === undefined) delete node[last];
+    if (value === '' || value === undefined || (Array.isArray(value) && !value.length)) delete node[last];
     else node[last] = value;
 }
 

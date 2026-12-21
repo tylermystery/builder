@@ -7,7 +7,8 @@ import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomy
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
-import { AVAILABILITY_STATUS_FIELD, AVAILABILITY_STATUS_CHOICES, isAvailabilityStatus } from '../utils/catalogVersionData.mjs';
+import { AVAILABILITY_STATUS_FIELD, isAvailabilityStatus, availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
+import { getStoreStatuses, isStatusAvailableInStore, addStoreStatus, refreshStatusFilterOptions } from '../utils/storeStatusState.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
@@ -3603,6 +3604,20 @@ function updateModalAIImageIndicator(isAIGenerated) {
  * @param {HTMLElement} nameEl - The modal item name element
  * @param {HTMLElement} descEl - The modal item description element
  */
+// The item's availability status under its price in the detail modal. Hidden for
+// records without one (public ideas show their collab stage instead).
+function renderModalAvailabilityStatus(record) {
+    const el = document.getElementById('modal-item-status');
+    if (!el) return;
+    const display = isPublicIdeaRecord(record) && record.catalogStatus !== 'published'
+        ? null : availabilityStatusDisplay(record?.fields, isStatusAvailableInStore);
+    el.hidden = !display;
+    el.className = 'modal-item-status' + (display ? ` item-status-${display.className}` : '');
+    el.textContent = display ? `${display.icon} ${display.label}` : '';
+    if (display) el.title = display.available ? 'Available to book' : `${display.label}: not available to book yet`;
+    else el.removeAttribute('title');
+}
+
 // The "additional details" shown under an item's description, editable in Edit Item.
 const ITEM_DETAIL_SPECS = [
     { fieldName: 'Duration', label: 'Duration', id: 'duration', placeholder: 'e.g. 2 hours' },
@@ -4271,38 +4286,96 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     calendarContainer.addEventListener('change', refreshCalendarControls);
     refreshCalendarControls();
 
-    // Availability status: the Status the catalog's availability filter reads.
-    // A public idea that is not in the store catalog yet keeps its idea status
-    // (that is what puts it on the Collab Ideas board), so the choice is locked.
+    // Availability status: the Status the catalog's Status filter reads, chosen
+    // from the store's own status list. A public idea that is not in the store
+    // catalog yet keeps its idea status (that is what puts it on the Collab
+    // Ideas board), so the choice is locked. Store publishers can add a status.
     const rawStatus = record.fields[AVAILABILITY_STATUS_FIELD];
     const initialAvailabilityStatus = isAvailabilityStatus(rawStatus) ? rawStatus : 'Available';
     const availabilityStatusLocked = isPublicIdeaRecord(record) && record.catalogStatus !== 'published';
-    const statusChoices = initialAvailabilityStatus === 'Featured'
-        ? ['Featured', ...AVAILABILITY_STATUS_CHOICES] : AVAILABILITY_STATUS_CHOICES;
-    const statusLabels = { Featured: 'Featured (available)' };
+    const canAddStoreStatus = !availabilityStatusLocked && canEditCatalogFromPage() &&
+        !!state.session?.user?.isAuthenticated && api.userHasPublishPermission();
+    const ADD_STATUS_VALUE = '__add-status__';
     const availabilityStatusContainer = document.createElement('div');
     availabilityStatusContainer.className = 'item-edit-container item-edit-availability-status-container';
     availabilityStatusContainer.innerHTML = `
         <label class="item-edit-label" for="item-edit-availability-status">Availability Status</label>
-        <select id="item-edit-availability-status" class="item-edit-input item-edit-pricing-type-select item-edit-availability-status" ${availabilityStatusLocked ? 'disabled' : ''}>
-            ${statusChoices.map(choice => `<option value="${choice}">${statusLabels[choice] || choice}</option>`).join('')}
-        </select>
+        <select id="item-edit-availability-status" class="item-edit-input item-edit-pricing-type-select item-edit-availability-status" ${availabilityStatusLocked ? 'disabled' : ''}></select>
+        <div class="item-edit-add-status" hidden>
+            <input type="text" class="item-edit-input item-edit-add-status-name" maxlength="40" placeholder="New status, e.g. Returning Soon" aria-label="New status name" />
+            <label class="item-edit-add-status-available"><input type="checkbox" class="item-edit-add-status-available-input"> Count as available (listed with available items)</label>
+            <div class="item-edit-add-status-actions">
+                <button type="button" class="item-edit-add-status-save">Add status</button>
+                <button type="button" class="item-edit-add-status-cancel">Cancel</button>
+            </div>
+        </div>
         <small class="item-edit-availability-status-hint"></small>
     `;
     const availabilityStatusSelect = availabilityStatusContainer.querySelector('select');
-    const availabilityStatusHint = availabilityStatusContainer.querySelector('small');
-    availabilityStatusSelect.value = initialAvailabilityStatus;
+    const availabilityStatusHint = availabilityStatusContainer.querySelector('.item-edit-availability-status-hint');
+    const addStatusForm = availabilityStatusContainer.querySelector('.item-edit-add-status');
+    const addStatusName = addStatusForm.querySelector('.item-edit-add-status-name');
+    const addStatusAvailable = addStatusForm.querySelector('.item-edit-add-status-available-input');
+    const addStatusSave = addStatusForm.querySelector('.item-edit-add-status-save');
+    const fillStatusOptions = (selected) => {
+        const names = getStoreStatuses().map(entry => entry.name);
+        if (!names.includes(selected)) names.push(selected);
+        const labelFor = name => name === 'Featured' ? 'Featured (available)'
+            : (!['Available', 'Coming Soon', 'Sold Out'].includes(name) && isStatusAvailableInStore(name)) ? `${name} (available)` : name;
+        availabilityStatusSelect.innerHTML = names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(labelFor(name))}</option>`).join('')
+            + (canAddStoreStatus ? `<option value="${ADD_STATUS_VALUE}">＋ Add a new status…</option>` : '');
+        availabilityStatusSelect.value = selected;
+    };
+    fillStatusOptions(initialAvailabilityStatus);
+    let lastStatusChoice = initialAvailabilityStatus;
     const refreshAvailabilityStatusHint = () => {
         const value = availabilityStatusSelect.value;
         availabilityStatusHint.textContent = availabilityStatusLocked
             ? 'Availability can be set once this idea is in the store catalog.'
-            : value === 'Coming Soon'
-                ? 'Listed under “Coming Soon” in the catalog instead of with available items.'
-                : value === 'Sold Out'
-                    ? 'Listed under “Sold Out” in the catalog instead of with available items.'
-                    : 'Shown with the available items in the catalog.';
+            : isStatusAvailableInStore(value)
+                ? 'Shown with the available items in the catalog.'
+                : `Listed under “${value}” in the catalog instead of with available items.`;
     };
-    availabilityStatusSelect.addEventListener('change', refreshAvailabilityStatusHint);
+    const closeAddStatusForm = () => {
+        addStatusForm.hidden = true;
+        addStatusName.value = '';
+        addStatusAvailable.checked = false;
+        availabilityStatusSelect.disabled = availabilityStatusLocked;
+    };
+    availabilityStatusSelect.addEventListener('change', () => {
+        if (availabilityStatusSelect.value === ADD_STATUS_VALUE) {
+            availabilityStatusSelect.value = lastStatusChoice;
+            availabilityStatusSelect.disabled = true;
+            addStatusForm.hidden = false;
+            addStatusName.focus();
+            return;
+        }
+        lastStatusChoice = availabilityStatusSelect.value;
+        refreshAvailabilityStatusHint();
+    });
+    addStatusForm.querySelector('.item-edit-add-status-cancel').addEventListener('click', closeAddStatusForm);
+    addStatusName.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); addStatusSave.click(); }
+        if (e.key === 'Escape') { e.preventDefault(); closeAddStatusForm(); }
+    });
+    addStatusSave.addEventListener('click', async () => {
+        addStatusSave.disabled = true;
+        addStatusSave.textContent = 'Adding…';
+        const result = await addStoreStatus(addStatusName.value, { available: addStatusAvailable.checked });
+        addStatusSave.disabled = false;
+        addStatusSave.textContent = 'Add status';
+        if (!result.ok) {
+            ui.showToast(result.error, 5000, 'error');
+            return;
+        }
+        closeAddStatusForm();
+        fillStatusOptions(result.name);
+        lastStatusChoice = result.name;
+        refreshAvailabilityStatusHint();
+        ui.showToast(result.existed
+            ? `“${result.name}” is already one of this store’s statuses.`
+            : `Added “${result.name}” to this store’s statuses. Save the item to use it.`, 4500, 'success');
+    });
     refreshAvailabilityStatusHint();
     detailsContainer.after(availabilityStatusContainer);
     availabilityStatusContainer.after(calendarContainer);
@@ -4438,7 +4511,8 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         const availabilityStatusChanged = newAvailabilityStatus !== initialAvailabilityStatus;
         // A version records the status only when the item has a real one or it was changed,
         // so an edit that leaves it alone never invents a status for the item.
-        const statusDetails = !availabilityStatusLocked && (availabilityStatusChanged || isAvailabilityStatus(rawStatus))
+        const statusDetails = !availabilityStatusLocked && isAvailabilityStatus(newAvailabilityStatus) &&
+            (availabilityStatusChanged || isAvailabilityStatus(rawStatus))
             ? { [AVAILABILITY_STATUS_FIELD]: newAvailabilityStatus } : {};
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
@@ -4759,6 +4833,10 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
 
             // Show or hide the 📅 button on catalog cards to match the new calendar,
             // and move the item between availability filters to match its status.
+            if (availabilityStatusChanged) {
+                renderModalAvailabilityStatus(record);
+                refreshStatusFilterOptions();
+            }
             if (calendarChanged || availabilityStatusChanged) {
                 invalidateRecordsIndex();
                 window.applyFiltersAndSort?.(window.imageCache);
@@ -6202,6 +6280,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Use the shareable id so the address bar can be copied as-is. A store-
     // published item seen from its publisher's draft record gets its public id.
     const urlItemId = !draft && record.planSourceId ? record.id : (crowdfundKeyFor(record) || record.id);
+    renderModalAvailabilityStatus(record);
     updateUrl({ openItem: urlItemId }, { itemName: record.fields.Name });
     const modalHeaderActions = document.getElementById('modal-header-actions');
     const modalItemName = document.getElementById('modal-item-name');

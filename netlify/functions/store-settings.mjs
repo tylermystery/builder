@@ -78,6 +78,28 @@ async function loadGroupings(fields) {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// The statuses this store's catalog items use, for the availability status list.
+// Best-effort: a failure leaves the list with the standard and saved statuses.
+async function loadUsedStatuses(storeId) {
+    const params = new URLSearchParams({ filterByFormula: "{Status}!=''", pageSize: '100' });
+    params.append('fields[]', 'Status');
+    params.append('fields[]', 'Stores');
+    const used = new Set();
+    let offset;
+    let pages = 0;
+    do {
+        if (offset) params.set('offset', offset);
+        const page = await airtable(`tblUA4uuS8IYlhKpD?${params}`);
+        for (const record of page?.records || []) {
+            const stores = Array.isArray(record.fields?.Stores) ? record.fields.Stores : [];
+            const status = record.fields?.Status;
+            if (stores.includes(storeId) && typeof status === 'string' && status.trim()) used.add(status.trim());
+        }
+        offset = page?.offset;
+    } while (offset && ++pages < 30);
+    return [...used];
+}
+
 async function readHistory(pool, storeId) {
     const { rows } = await pool.query(
         `SELECT id, field_key, previous_value, new_value, changed_by_name, created_at
@@ -246,12 +268,13 @@ export function createStoreSettingsHandler({ getPool = () => getDatabase().pool 
 
             if (request.method === 'GET') {
                 const store = await loadStoreForPublisher(url.searchParams.get('storeId'), user);
-                const [groupings, history] = await Promise.all([
+                const [groupings, history, usedStatuses] = await Promise.all([
                     loadGroupings(store.fields).catch(error => { console.error('[store-settings] groupings', error); return []; }),
                     canEdit ? readHistory(getPool(), store.id).catch(error => { console.error('[store-settings] history', error); return null; }) : null,
+                    loadUsedStatuses(store.id).catch(error => { console.error('[store-settings] statuses', error); return []; }),
                 ]);
                 return json(200, {
-                    storeId: store.id, name: store.fields.Name || '', values: valuesFromFields(store.fields), groupings, history, canEdit,
+                    storeId: store.id, name: store.fields.Name || '', values: valuesFromFields(store.fields), groupings, history, canEdit, usedStatuses,
                 });
             }
 
