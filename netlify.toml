@@ -80,14 +80,10 @@
 [images]
   remote_images = ["https://res.cloudinary.com/.*"]
 
-# Edge function for SEO prerendering of item pages & shared plan sessions
+# Edge function for SEO prerendering of item pages
 # This runs BEFORE redirects and injects meta tags for crawlers
 [[edge_functions]]
   path = "/item/*"
-  function = "seo-prerender"
-
-[[edge_functions]]
-  path = "/"
   function = "seo-prerender"
 
 [[redirects]]

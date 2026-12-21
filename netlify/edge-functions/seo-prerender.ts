@@ -245,30 +245,7 @@ function isCrawler(userAgent: string): boolean {
 
 export default async function handler(req: Request, context: Context): Promise<Response> {
   const requestUrl = new URL(req.url);
-  const isItemPath = requestUrl.pathname.startsWith("/item/");
-  const openItemParam = requestUrl.searchParams.get("openItem");
-  const sessionParam = requestUrl.searchParams.get("sessionId") || requestUrl.searchParams.get("session");
-
-  if (!isItemPath && !openItemParam && !sessionParam) return context.next();
-
-  // If it's a shared collaborative plan session link
-  if (sessionParam && !isItemPath && !openItemParam) {
-    const response = await context.next();
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("text/html")) return response;
-
-    const canonicalUrl = `${requestUrl.origin}/?session=${encodeURIComponent(sessionParam)}`;
-    const html = removeConflictingMetadata(await response.text());
-    const modifiedHtml = html.replace(
-      /<head([^>]*)>/i,
-      `<head$1>\n${generatePlanMetaTags(sessionParam, canonicalUrl)}`,
-    );
-    const headers = new Headers(response.headers);
-    headers.set("content-type", "text/html; charset=utf-8");
-    headers.set("cache-control", "public, max-age=300, stale-while-revalidate=86400");
-    return new Response(modifiedHtml, { status: response.status, headers });
-  }
-
+  if (!requestUrl.pathname.startsWith("/item/")) return context.next();
   const itemId = extractItemId(requestUrl);
   if (!itemId) return context.next();
 
@@ -302,5 +279,5 @@ export default async function handler(req: Request, context: Context): Promise<R
 }
 
 export const config: Config = {
-  path: ["/item/*", "/"],
+  path: "/item/*",
 };

@@ -8058,8 +8058,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Note: isAIRecord was already declared earlier in this function (line ~2093)
 
     if (searchPhotosContainer && searchPhotosBtn) {
-        // Show button so community members can search, contribute, and discover photos for this focal point
-        searchPhotosContainer.style.display = 'block';
+        // Show button for AI records that might benefit from additional photo searches
+        if (isAIRecord) {
+            searchPhotosContainer.style.display = 'block';
 
             // Reset the photo selection UI state
             if (searchPhotosResults) {
