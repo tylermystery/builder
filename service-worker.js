@@ -18,7 +18,8 @@ const FONT_CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 const STATIC_FILES = [
   '/',
   '/index.html',
-  '/main.js'
+  '/main.js',
+  '/favicon.svg'
 ];
 
 // Preload essential resources in the background during idle time

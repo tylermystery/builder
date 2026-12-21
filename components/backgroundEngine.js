@@ -49,6 +49,10 @@ let hasDrawnFirstFrame = false;
  */
 function shouldKeepAnimating() {
     if (!currentEffect) return true;                 // waiting for loadEffect
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        // If user prefers reduced motion, draw once and park the render loop
+        if (hasDrawnFirstFrame) return false;
+    }
     if (currentEffect.type !== 'webgl') return true; // 2D effects are continuously animated
     if (!hasDrawnFirstFrame) return true;
     return !isAtmosphereSettled();
@@ -62,6 +66,9 @@ function shouldKeepAnimating() {
  *   holding the compositor at 60fps for the rest of the session.
  */
 export function requestRender(delayMs = 0) {
+    if (!currentEffect && typeof window !== 'undefined' && typeof window.startCatalogBackground === 'function') {
+        window.startCatalogBackground();
+    }
     if (animationFrameId !== null) return;
 
     if (delayMs > 0) {
