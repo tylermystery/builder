@@ -303,4 +303,9 @@
   to = "/partner.html"
   status = 200
 
+[[redirects]]
+  from = "/api/create-partner-store"
+  to = "/.netlify/functions/create-partner-store"
+  status = 200
+
 

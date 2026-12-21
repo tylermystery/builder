@@ -119,8 +119,10 @@ async function initializeDashboard() {
     }
 
     if (!resolvedOwnerId && !resolvedStoreId) {
-        const wrapper = document.getElementById('dashboard-wrapper') || document.body;
-        wrapper.innerHTML = `
+        const storeHeader = document.getElementById('store-name-header');
+        if (storeHeader) storeHeader.textContent = 'Store Dashboard Access';
+        const main = document.querySelector('main') || document.getElementById('dashboard-wrapper') || document.body;
+        main.innerHTML = `
             <div class="dashboard-section" style="text-align: center; padding: 48px 24px; max-width: 620px; margin: 40px auto; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
                 <div style="font-size: 2.8rem; margin-bottom: 16px;">🏪</div>
                 <h2 style="font-size: 1.6rem; margin-bottom: 12px; color: #1a1a2e;">Store Dashboard Access</h2>
@@ -176,6 +178,15 @@ async function initializeDashboard() {
         const { store, items } = await response.json();
 
         document.getElementById('store-name-header').textContent = `${store.fields.Name} Dashboard`;
+
+        // Configure return to store and live preview links
+        const storeUrl = `/?shopId=${encodeURIComponent(store.id)}`;
+        const returnBtn = document.getElementById('dashboard-return-btn');
+        if (returnBtn) returnBtn.href = storeUrl;
+        const previewBtn = document.getElementById('dashboard-preview-store-btn');
+        if (previewBtn) previewBtn.href = storeUrl;
+        const closeBtn = document.getElementById('dashboard-close-btn');
+        if (closeBtn) closeBtn.href = storeUrl;
 
         // Point the promotions tool at this store, with its record id pre-filled
         // so the publisher never has to copy/paste it by hand.

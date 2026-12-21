@@ -1161,11 +1161,54 @@
                     document.getElementById('sim-pairing').textContent = '✦ Verified URL Ingestion Complete';
                     document.getElementById('preview-card').scrollIntoView({ behavior: 'smooth' });
 
-                    const dashUrl = getDashboardUrl();
-                    statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
-                    statusBox.style.color = 'var(--success)';
-                    statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
-                    statusBox.innerHTML = `<strong>Success!</strong> Parsed “${name}”. Your live preview card is updated below. Ready to publish? Open the <a href="${dashUrl}" style="text-decoration: underline; font-weight: bold; color: inherit;">Store Dashboard</a> or <a href="/?view=account" style="text-decoration: underline; font-weight: bold; color: inherit;">Sign In</a> to claim your store.`;
+                    // Automatically provision/link the partner store record and get store credentials
+                    statusBox.textContent = 'Provisioning store record and publisher dashboard...';
+                    const token = localStorage.getItem('jwt');
+                    const storeRes = await fetch('/api/create-partner-store', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...(token ? { Authorization: `Bearer ${token}` } : {})
+                        },
+                        body: JSON.stringify({
+                            name: name,
+                            description: desc,
+                            websiteUrl: url,
+                            location: item.Location || item.location || '',
+                            contactEmail: item.Email || item.email || ''
+                        })
+                    });
+
+                    if (storeRes.ok) {
+                        const storeData = await storeRes.json();
+                        const storeId = storeData.storeId;
+                        const dashboardId = storeData.dashboardId;
+                        const dashUrl = storeData.dashboardUrl || `/store-dashboard.html?id=${encodeURIComponent(dashboardId)}`;
+                        const storeUrl = storeData.storeUrl || `/?shopId=${encodeURIComponent(storeId)}`;
+
+                        statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
+                        statusBox.style.color = 'var(--success)';
+                        statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
+                        statusBox.innerHTML = `
+                            <div style="display: flex; flex-direction: column; gap: 10px;">
+                                <div><strong>Storefront Ready for “${name}”!</strong> Your store has been provisioned and your live preview card is updated below.</div>
+                                <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.85rem; background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 6px;">
+                                    <span><strong>Store ID:</strong> <code style="background: rgba(255,255,255,0.12); padding: 2px 6px; border-radius: 4px;">${storeId}</code></span>
+                                    <span><strong>Dashboard Key:</strong> <code style="background: rgba(255,255,255,0.12); padding: 2px 6px; border-radius: 4px;">${dashboardId}</code></span>
+                                </div>
+                                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px;">
+                                    <a href="${dashUrl}" class="btn btn-primary" style="padding: 8px 16px; font-size: 0.88rem;">Adjust in Store Dashboard ↗</a>
+                                    <a href="${storeUrl}" class="btn btn-outline" style="padding: 8px 16px; font-size: 0.88rem;">Preview Live Store ↗</a>
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                        const dashUrl = getDashboardUrl();
+                        statusBox.style.background = 'rgba(63, 185, 80, 0.15)';
+                        statusBox.style.color = 'var(--success)';
+                        statusBox.style.border = '1px solid rgba(63, 185, 80, 0.3)';
+                        statusBox.innerHTML = `<strong>Success!</strong> Parsed “${name}”. Your live preview card is updated below. Ready to customize? Open the <a href="${dashUrl}" style="text-decoration: underline; font-weight: bold; color: inherit;">Store Dashboard</a> or <a href="/?view=account" style="text-decoration: underline; font-weight: bold; color: inherit;">Sign In</a> to claim your store.`;
+                    }
                 } else {
                     throw new Error('Fallback to manual onboarding');
                 }
