@@ -3361,24 +3361,24 @@ async function initModalComments(recordId) {
 
     if (!discussionBtn) return;
 
-    // Only show discussion button if we have a session (plan context)
+    // Show discussion button for all contexts (both within plans and on standalone/social item views)
     const hasSession = state.session.id && state.session.id.startsWith('rec');
     const isPresentationActive = document.body.classList.contains('presentation-active');
 
-    if (!hasSession && !isPresentationActive) {
-        discussionBtn.style.display = 'none';
-        return;
-    }
-
     discussionBtn.style.display = 'inline-flex';
 
-    // Load comment count for this item (non-blocking)
-    loadModalCommentCount(recordId, countEl);
-
-    // Open the unified conversation view filtered to this item's comments.
-    discussionBtn.onclick = () => {
-        openUCPForItem(recordId);
-    };
+    if (hasSession || isPresentationActive) {
+        // Load comment count for this item (non-blocking)
+        loadModalCommentCount(recordId, countEl);
+        discussionBtn.onclick = () => {
+            openUCPForItem(recordId);
+        };
+    } else {
+        // Direct item social view: open community conversation
+        discussionBtn.onclick = () => {
+            openUCPGlobalForItem(recordId);
+        };
+    }
 }
 
 /**
@@ -8058,9 +8058,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Note: isAIRecord was already declared earlier in this function (line ~2093)
 
     if (searchPhotosContainer && searchPhotosBtn) {
-        // Show button for AI records that might benefit from additional photo searches
-        if (isAIRecord) {
-            searchPhotosContainer.style.display = 'block';
+        // Show button so community members can search, contribute, and discover photos for this focal point
+        searchPhotosContainer.style.display = 'block';
 
             // Reset the photo selection UI state
             if (searchPhotosResults) {
@@ -8672,6 +8671,19 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                          record.id?.startsWith('ai-presentation-') ||
                          record.isSolution === true ||
                          record.id?.startsWith('solution-');
+
+    // Item social hub: provide direct community discussion access
+    const communityChatBtn = document.createElement('button');
+    communityChatBtn.className = 'card-action-btn community-chat-btn';
+    communityChatBtn.id = 'modal-community-chat-btn';
+    communityChatBtn.innerHTML = '💬 Community Hub';
+    communityChatBtn.title = 'Open community discussion, ideas, and variations for this item';
+    communityChatBtn.style.marginRight = '8px';
+    communityChatBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openUCPGlobalForItem(record.id);
+    });
+    modalHeaderActions.appendChild(communityChatBtn);
 
     // Publish-access users can edit (and, via the in-edit Delete button, remove) ANY
     // non-event item — including curated catalog items and community "Public Idea"
