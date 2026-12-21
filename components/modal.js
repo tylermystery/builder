@@ -262,25 +262,64 @@ function buildItemShareUrl(record, extraParams = {}) {
 
 /**
  * Copies share text to clipboard and provides visual feedback on the button.
+ * Uses navigator.clipboard with legacy execCommand fallback for non-secure HTTP deploy previews.
  * @param {string} text - The share URL, optionally with accompanying text.
  * @param {HTMLButtonElement} buttonEl - The button element to show feedback on.
  */
 async function copyShareTextToClipboard(text, buttonEl) {
+    let success = false;
     try {
-        await navigator.clipboard.writeText(text);
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+            success = true;
+        } else {
+            // Fallback for non-secure contexts (e.g. plain HTTP deploy preview) or older browsers
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            textArea.style.top = '0';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            success = document.execCommand('copy');
+            textArea.remove();
+        }
+    } catch (err) {
+        console.warn('Clipboard writeText failed, attempting execCommand fallback:', err);
+        try {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            textArea.style.top = '0';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            success = document.execCommand('copy');
+            textArea.remove();
+        } catch (execErr) {
+            console.error('All clipboard copy methods failed:', execErr);
+        }
+    }
+
+    if (success) {
         const originalHTML = buttonEl.innerHTML;
         buttonEl.innerHTML = '<span class="share-icon">&#10003;</span> Copied!';
         buttonEl.classList.add('share-copied');
         log('Modal', 'Copied item share text to clipboard');
+        if (typeof ui?.showToast === 'function') {
+            ui.showToast('Link copied! Share it on iMessage, WhatsApp, Slack, or Twitter to see your dynamic preview card.', 4500, 'info');
+        }
         setTimeout(() => {
             buttonEl.innerHTML = originalHTML;
             buttonEl.classList.remove('share-copied');
         }, 1500);
-    } catch (err) {
-        console.error('Failed to copy share link:', err);
-        // Show error feedback briefly
+    } else {
         const originalHTML = buttonEl.innerHTML;
         buttonEl.innerHTML = '<span class="share-icon">&#x26A0;</span> Failed';
+        // Provide prompt fallback so user can still manually copy
+        window.prompt('Copy this link to share:', text);
         setTimeout(() => {
             buttonEl.innerHTML = originalHTML;
         }, 1500);
@@ -8401,10 +8440,27 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     shareBtn.dataset.itemName = record.fields.Name || '';
     modalHeaderActions.appendChild(shareBtn);
 
-    // Share button click handler
+    // Share button click handler with Web Share API for mobile and clipboard fallback
     shareBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        await copyShareTextToClipboard(buildItemShareUrl(record).toString(), shareBtn);
+        const shareUrl = buildItemShareUrl(record).toString();
+        const shareData = {
+            title: record.fields?.Name || 'WTFun Experience',
+            text: `Check out ${record.fields?.Name || 'this experience'} on WhatTheFun!`,
+            url: shareUrl
+        };
+
+        if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
+            try {
+                await navigator.share(shareData);
+                log('Modal', `Shared item link via Web Share API: ${record.fields?.Name}`);
+                return;
+            } catch (err) {
+                if (err.name === 'AbortError') return; // User cancelled native share sheet
+                console.warn('[Modal] Web Share API failed, falling back to clipboard:', err);
+            }
+        }
+        await copyShareTextToClipboard(shareUrl, shareBtn);
     });
 
     // Add "Dig Info" button for AI-generated solution items, AI items, and manually added items
