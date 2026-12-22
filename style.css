@@ -4656,9 +4656,9 @@ body.presentation-active #chat-widget {
 .collaborators-modal-content {
     background: #fff;
     border-radius: 12px;
-    max-width: 400px;
+    max-width: 520px;
     width: 90%;
-    max-height: 70vh;
+    max-height: 80vh;
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -4673,10 +4673,21 @@ body.presentation-active #chat-widget {
     border-bottom: 1px solid #dee2e6;
 }
 
+.collaborators-modal-header-titles {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
 .collaborators-modal-header h3 {
     margin: 0;
-    font-size: 1.1em;
-    color: #333;
+    font-size: 1.15em;
+    color: #212529;
+}
+
+.collaborators-modal-subtitle {
+    font-size: 0.8em;
+    color: #6c757d;
 }
 
 .collaborators-modal-close {
@@ -4704,38 +4715,207 @@ body.presentation-active #chat-widget {
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
 }
 
 .collaborators-modal-list .collaborator-item {
-    justify-content: flex-start;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
     width: 100%;
+    box-sizing: border-box;
 }
 
-/* Collaborator remove button (for authenticated users removing unauthenticated collaborators) */
-.collaborator-remove-btn {
+.collaborator-item.pending-invite-item {
+    background: #fffdfa;
+    border-color: #ffe8cc;
+}
+
+.collaborator-item .collaborator-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #007bff, #0056b3);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 0.9em;
+    flex-shrink: 0;
+}
+
+.collaborator-item .collaborator-avatar.pending-avatar {
+    background: linear-gradient(135deg, #fd7e14, #e8590c);
+    font-size: 0.8em;
+}
+
+.collaborator-item.unauthenticated .collaborator-avatar {
+    background: linear-gradient(135deg, #adb5bd, #6c757d);
+}
+
+.collaborator-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.collaborator-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.collaborators-modal-list .collaborator-name {
+    font-weight: 600;
+    color: #212529;
+    font-size: 0.92em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.collaborator-role-pill {
+    display: inline-block;
+    font-size: 0.72em;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.collaborator-role-pill.role-owner {
+    background: #e6f4ea;
+    color: #137333;
+    border: 1px solid #ceead6;
+}
+
+.collaborator-role-pill.role-editor {
+    background: #e8f0fe;
+    color: #1a73e8;
+    border: 1px solid #d2e3fc;
+}
+
+.collaborator-role-pill.role-guest {
+    background: #f1f3f4;
+    color: #5f6368;
+    border: 1px solid #dadce0;
+}
+
+.collaborator-role-pill.role-pending {
+    background: #fef7e0;
+    color: #b06000;
+    border: 1px solid #feefc3;
+}
+
+.collaborator-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin-left: auto;
-    background: transparent;
-    border: none;
-    color: #6c757d;
-    cursor: pointer;
-    font-size: 1em;
-    padding: 4px 8px;
+    flex-shrink: 0;
+}
+
+.collaborator-owner-toggle-btn {
+    background: #fff;
+    border: 1px solid #28a745;
+    color: #28a745;
+    padding: 3px 8px;
     border-radius: 4px;
-    transition: background-color 0.2s, color 0.2s;
+    font-size: 0.75em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.collaborator-owner-toggle-btn:hover {
+    background: #28a745;
+    color: #fff;
+}
+
+.collaborator-demote-btn {
+    background: #fff;
+    border: 1px solid #d97706;
+    color: #d97706;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 0.75em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.collaborator-demote-btn:hover {
+    background: #fffbeb;
+}
+
+.collaborator-remove-btn {
+    background: #fff;
+    border: 1px solid #dc3545;
+    color: #dc3545;
+    cursor: pointer;
+    font-size: 0.75em;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 4px;
+    transition: all 0.2s;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
 .collaborator-remove-btn:hover {
-    background-color: #fee;
-    color: #dc3545;
+    background-color: #dc3545;
+    color: #fff;
 }
 
-/* Visual indicator for unauthenticated collaborators */
-.collaborator-item.unauthenticated .collaborator-avatar {
-    background: linear-gradient(135deg, #adb5bd, #6c757d);
+.collaborator-leave-btn {
+    background: #fff;
+    border: 1px solid #6c757d;
+    color: #6c757d;
+    cursor: pointer;
+    font-size: 0.75em;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 4px;
+    transition: all 0.2s;
+}
+
+.collaborator-leave-btn:hover {
+    background-color: #6c757d;
+    color: #fff;
+}
+
+.collaborators-modal-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
+    border-top: 1px solid #dee2e6;
+    background: #fdfdfd;
+}
+
+.collaborators-modal-invite-btn {
+    background: #007bff;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 14px;
+    font-size: 0.85em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.collaborators-modal-invite-btn:hover {
+    background: #0056b3;
 }
 
 .no-collaborators {

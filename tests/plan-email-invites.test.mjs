@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import roster from '../netlify/functions/utils/plan-email-invites.mjs';
 
-const { getPlanTeam, recordSentInvite, readInviteRoster } = roster;
+const { getPlanTeam, recordSentInvite, readInviteRoster, deletePlanInvite } = roster;
 
 const sessionId = 'recTestPlan000000';
 const owner = { id: 'recTestOwner00000', email: 'owner@example.test' };
@@ -77,5 +77,26 @@ test('an active invitation links the joined account to the same roster entry', a
     assert.deepEqual(rows.map(({ id, status }) => [id, status]), [[inviteId, 'joined'], ['pending', 'invited'], ['expired', 'expired']]);
     assert.equal(rows[0].userId, invitee.id);
     assert.equal(rows[0].name, invitee.name);
+    pool.verify();
+});
+
+test('a plan owner can delete a pending invitation', async () => {
+    const pool = mockPool([
+        { sql: /SELECT id, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId], rows: [{ id: inviteId, inviter_id: owner.id, joined_user_id: null }] },
+        { sql: /DELETE FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId] }
+    ]);
+    const result = await deletePlanInvite(sessionId, inviteId, owner, { pool, loadTeam: async () => getPlanTeam(session) });
+    assert.deepEqual(result, { success: true });
+    pool.verify();
+});
+
+test('a non-owner cannot delete another user’s invitation', async () => {
+    const pool = mockPool([
+        { sql: /SELECT 1 FROM plan_email_invite_owners/, values: [sessionId, guest.id], rows: [] },
+        { sql: /SELECT id, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId], rows: [{ id: inviteId, inviter_id: owner.id, joined_user_id: null }] }
+    ]);
+    const result = await deletePlanInvite(sessionId, inviteId, guest, { pool, loadTeam: async () => getPlanTeam(session) });
+    assert.equal(result.success, false);
+    assert.equal(result.status, 403);
     pool.verify();
 });

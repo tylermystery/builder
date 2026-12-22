@@ -31,10 +31,10 @@ function logWriteFailure(stage, method, table, error, status = error?.status) {
 export async function readHistoryAccess(actor, planId) {
     const { plan, storeId, permissions } = await readTaskPlanAccess({ userId: actor.id, isOwner: actor.isOwner }, planId);
     if (!plan) return null;
-    const { members, creatorId } = getPlanTeam(plan);
+    const { members, creatorId, owners = [] } = getPlanTeam(plan);
     const roles = permissions.filter(row => row.fields?.ProjectId?.includes(planId)).map(row => String(row.fields.Role || '').toLowerCase());
     const left = Array.isArray(planData(plan).leftCollaborators) && planData(plan).leftCollaborators.includes(actor.id);
-    const owner = !left && (creatorId === actor.id || (storeId && plan.fields?.Stores?.includes(storeId)) || roles.includes('owner'));
+    const owner = !left && (creatorId === actor.id || owners.includes(actor.id) || (storeId && plan.fields?.Stores?.includes(storeId)) || roles.includes('owner'));
     const member = !left && (owner || members.includes(actor.id) || roles.some(role => ['editor', 'viewer'].includes(role)));
     return { plan, owner, member, explicit: !left && roles.some(role => ['editor', 'viewer'].includes(role)),
         editor: member && (owner || !roles.length || roles.every(role => role === 'editor')) };

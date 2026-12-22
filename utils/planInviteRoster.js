@@ -53,6 +53,29 @@ export function initializePlanInviteRoster() {
     }
 }
 
+export async function deletePlanInvite(inviteId, sessionId) {
+    const { token } = context();
+    const sid = sessionId || state.session.id;
+    if (!token || !sid || !inviteId) return false;
+    try {
+        const response = await fetch('/api/plan-email-invites', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ sessionId: sid, inviteId, action: 'delete' })
+        });
+        if (response.ok) {
+            await refreshPlanInviteRoster();
+            return true;
+        }
+        return false;
+    } catch {
+        return false;
+    }
+}
+
 export function sendPlanInvite(details) {
     const { token } = context();
     return fetch('/api/send-invite', {
