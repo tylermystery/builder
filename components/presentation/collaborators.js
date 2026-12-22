@@ -5,13 +5,26 @@
  */
 
 import { state } from '../../state.js';
-import { saveSessionToAirtable } from '../../api.js';
+import {
+    saveSessionToAirtable,
+    isCurrentPlanOwner,
+    removeCollaboratorFromSession,
+    addPlanOwner,
+    removePlanOwner,
+    leaveSession
+} from '../../api.js';
 import { getCurrentUser } from '../../chat.js';
 import { triggerSave } from '../../events.js';
 import { log } from '../../utils/debug.js';
 import { applyOnlineDots } from '../../utils/onlinePresence.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
-import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../../utils/planInviteRoster.js';
+import {
+    createPendingInviteChip,
+    getPlanInviteRoster,
+    refreshPlanInviteRoster,
+    sendPlanInvite,
+    deletePlanInvite
+} from '../../utils/planInviteRoster.js';
 
 // DOM element caches (set via init or lazy lookup)
 let collaboratorsListEl = null;
@@ -47,6 +60,35 @@ export function init({ updateAccountButton, elements }) {
         collaboratorsAddShareBtn = elements.collaboratorsAddShareBtn;
         presentationAccountBtn = elements.presentationAccountBtn;
     }
+
+    if (collaboratorsListEl && !collaboratorsListEl._clickBound) {
+        collaboratorsListEl._clickBound = true;
+        collaboratorsListEl.addEventListener('click', (e) => {
+            // Open modal when clicking the list area if not handled by a specific button
+            if (e.target === collaboratorsListEl) {
+                showCollaboratorsModal();
+            }
+        });
+    }
+
+    const modalInviteBtn = document.getElementById('collaborators-modal-invite-btn');
+    if (modalInviteBtn && !modalInviteBtn._clickBound) {
+        modalInviteBtn._clickBound = true;
+        modalInviteBtn.addEventListener('click', () => {
+            hideCollaboratorsModal();
+            showInviteModal();
+        });
+    }
+
+    const inviteManageBtn = document.getElementById('invite-manage-team-btn');
+    if (inviteManageBtn && !inviteManageBtn._clickBound) {
+        inviteManageBtn._clickBound = true;
+        inviteManageBtn.addEventListener('click', () => {
+            hideInviteModal();
+            showCollaboratorsModal();
+        });
+    }
+
     if (!rosterListenerBound) {
         rosterListenerBound = true;
         document.addEventListener('planInviteRosterChanged', () => {
@@ -89,11 +131,24 @@ export function renderCollaborators() {
         button.dataset.collaboratorId = userId;
         button.dataset.collaboratorName = name;
         if (inviteIds.has(userId)) button.dataset.planInviteId = inviteIds.get(userId);
-        button.title = name;
+        button.title = `${name} · View team members`;
         button.textContent = name;
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            showCollaboratorsModal();
+        });
         fragment.append(button);
     }
-    fragment.append(...pending.map(createPendingInviteChip));
+    for (const invitee of pending) {
+        const chip = createPendingInviteChip(invitee);
+        chip.style.cursor = 'pointer';
+        chip.title = `${invitee.email} · View team members`;
+        chip.addEventListener('click', (e) => {
+            e.stopPropagation();
+            showCollaboratorsModal();
+        });
+        fragment.append(chip);
+    }
     collaboratorsListEl.replaceChildren(fragment);
     applyOnlineDots(collaboratorsListEl);
 }
@@ -144,6 +199,14 @@ export function showInviteModal() {
         const cancelBtn = document.getElementById('invite-cancel-btn');
         if (cancelBtn) {
             cancelBtn.addEventListener('click', hideInviteModal);
+        }
+
+        const manageBtn = document.getElementById('invite-manage-team-btn');
+        if (manageBtn) {
+            manageBtn.addEventListener('click', () => {
+                hideInviteModal();
+                showCollaboratorsModal();
+            });
         }
 
         overlay.addEventListener('click', (e) => {
@@ -228,79 +291,250 @@ async function handleSendInvite() {
 }
 
 /**
- * Show the expanded collaborators modal with full list.
+ * Show the expanded collaborators modal with full list, roles, and management actions.
  */
 export function showCollaboratorsModal() {
     if (!collaboratorsModal || !collaboratorsModalList) return;
 
     const { profiles, pending } = getDisplayRoster();
-    const currentUserIsAuthenticated = state.session.user.isAuthenticated;
+    const currentUserId = state.session.user?.id;
+    const currentUserIsOwner = isCurrentPlanOwner(currentUserId);
+
+    // Update modal subtitle
+    const subtitleEl = document.getElementById('collaborators-modal-subtitle');
+    if (subtitleEl) {
+        subtitleEl.textContent = currentUserIsOwner
+            ? 'Plan Owner — manage members, roles, and invitations.'
+            : 'Members and invitations collaborating on this plan.';
+    }
+
+    // Modal footer count info
+    const countInfoEl = document.getElementById('collaborators-count-info');
+    if (countInfoEl) {
+        const memberCount = profiles.size;
+        const pendingCount = pending.length;
+        const memberText = `${memberCount} ${memberCount === 1 ? 'member' : 'members'}`;
+        const pendingText = pendingCount > 0 ? ` · ${pendingCount} pending` : '';
+        countInfoEl.textContent = `${memberText}${pendingText}`;
+    }
+
+    // Determine plan creator and co-owners
+    const creatorId = state.session.planActivity?.createdBy || (state.session.loadedCollaborators || [])[0] || null;
+    const coOwners = new Set(Array.isArray(state.session.planActivity?.owners) ? state.session.planActivity.owners : []);
+    const storeOwnerId = (state.session.user?.isOwner && state.session.user?.ownedStoreId && state.session.storeId === state.session.user.ownedStoreId)
+        ? state.session.user.id
+        : null;
 
     const fragment = document.createDocumentFragment();
+
+    // Render joined profiles
     for (const [userId, name] of profiles) {
-        const isCurrentUser = state.session.user.id === userId;
+        const isCurrentUser = currentUserId === userId;
         const isGuest = !userId.startsWith('rec');
+        const isCreator = Boolean(creatorId && creatorId === userId);
+        const isCoOwner = coOwners.has(userId);
+        const isOwner = isCreator || isCoOwner || (storeOwnerId === userId);
+
         const item = document.createElement('div');
         item.className = `collaborator-item${isGuest ? ' unauthenticated' : ''}`;
+
         const avatar = document.createElement('span');
         avatar.className = 'collaborator-avatar';
         avatar.textContent = String(name || '?').charAt(0).toUpperCase();
+
+        const info = document.createElement('div');
+        info.className = 'collaborator-info';
+
+        const nameRow = document.createElement('div');
+        nameRow.className = 'collaborator-name-row';
+
         const label = document.createElement('span');
         label.className = 'collaborator-name';
         label.textContent = name;
+        nameRow.append(label);
+
+        const roleBadge = document.createElement('span');
+        roleBadge.className = `collaborator-role-pill ${isOwner ? 'role-owner' : isGuest ? 'role-guest' : 'role-editor'}`;
+        roleBadge.textContent = isCreator ? 'Creator & Owner' : isOwner ? 'Co-Owner' : isGuest ? 'Guest' : 'Editor';
+        nameRow.append(roleBadge);
+
         if (isCurrentUser) {
-            const badge = document.createElement('span');
-            badge.className = 'collaborator-badge';
-            badge.textContent = 'You';
-            label.append(badge);
+            const youBadge = document.createElement('span');
+            youBadge.className = 'collaborator-badge';
+            youBadge.textContent = 'You';
+            nameRow.append(youBadge);
         }
-        item.append(avatar, label);
-        if (currentUserIsAuthenticated && isGuest && !isCurrentUser) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'collaborator-remove-btn';
-            button.title = 'Remove this collaborator';
-            button.textContent = '✕';
-            button.addEventListener('click', event => {
+
+        info.append(nameRow);
+        item.append(avatar, info);
+
+        const actions = document.createElement('div');
+        actions.className = 'collaborator-actions';
+
+        // Actions for plan owners
+        if (currentUserIsOwner) {
+            // Ability to add / remove owner status for other authenticated collaborators
+            if (!isCurrentUser && !isGuest && !isCreator) {
+                if (!isCoOwner) {
+                    const promoteBtn = document.createElement('button');
+                    promoteBtn.type = 'button';
+                    promoteBtn.className = 'collaborator-owner-toggle-btn';
+                    promoteBtn.title = 'Make this member a co-owner';
+                    promoteBtn.textContent = '+ Owner';
+                    promoteBtn.addEventListener('click', async (event) => {
+                        event.stopPropagation();
+                        if (confirm(`Make "${name}" a co-owner of this plan? They will have full ownership permissions.`)) {
+                            promoteBtn.disabled = true;
+                            promoteBtn.textContent = 'Updating...';
+                            await addPlanOwner(state.session.id, userId);
+                            showCollaboratorsModal();
+                            renderCollaborators();
+                        }
+                    });
+                    actions.append(promoteBtn);
+                } else {
+                    const demoteBtn = document.createElement('button');
+                    demoteBtn.type = 'button';
+                    demoteBtn.className = 'collaborator-demote-btn';
+                    demoteBtn.title = 'Remove co-owner status (demote to editor)';
+                    demoteBtn.textContent = 'Remove Owner';
+                    demoteBtn.addEventListener('click', async (event) => {
+                        event.stopPropagation();
+                        if (confirm(`Remove co-owner permissions from "${name}"? They will remain an editor.`)) {
+                            demoteBtn.disabled = true;
+                            demoteBtn.textContent = 'Updating...';
+                            await removePlanOwner(state.session.id, userId);
+                            showCollaboratorsModal();
+                            renderCollaborators();
+                        }
+                    });
+                    actions.append(demoteBtn);
+                }
+            }
+
+            // Remove button (for everyone except the current user)
+            if (!isCurrentUser) {
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'collaborator-remove-btn';
+                removeBtn.title = 'Remove this collaborator from plan';
+                removeBtn.textContent = '✕ Remove';
+                removeBtn.addEventListener('click', async (event) => {
+                    event.stopPropagation();
+                    const confirmMsg = isGuest
+                        ? `Remove guest "${name}" from this plan?`
+                        : `Remove "${name}" from this plan? They will lose access to this plan.`;
+                    if (confirm(confirmMsg)) {
+                        removeBtn.disabled = true;
+                        removeBtn.textContent = 'Removing...';
+                        await removeCollaboratorFromSession(state.session.id, userId);
+                        showCollaboratorsModal();
+                        renderCollaborators();
+                    }
+                });
+                actions.append(removeBtn);
+            }
+        } else if (isCurrentUser && state.session.user.isAuthenticated && !isOwner) {
+            // Non-owner member can leave the plan
+            const leaveBtn = document.createElement('button');
+            leaveBtn.type = 'button';
+            leaveBtn.className = 'collaborator-leave-btn';
+            leaveBtn.title = 'Leave this plan';
+            leaveBtn.textContent = 'Leave Plan';
+            leaveBtn.addEventListener('click', async (event) => {
                 event.stopPropagation();
-                void removeUnauthenticatedCollaborator(userId);
+                if (confirm('Are you sure you want to leave this plan? It will no longer appear in your saved plans.')) {
+                    leaveBtn.disabled = true;
+                    leaveBtn.textContent = 'Leaving...';
+                    await leaveSession(state.session.id, currentUserId);
+                    window.location.reload();
+                }
             });
-            item.append(button);
+            actions.append(leaveBtn);
+        }
+
+        if (actions.hasChildNodes()) {
+            item.append(actions);
         }
         fragment.append(item);
     }
-    fragment.append(...pending.map(createPendingInviteChip));
-    collaboratorsModalList.replaceChildren(fragment);
 
+    // Render pending and expired email invitations
+    for (const invitee of pending) {
+        const inviteItem = document.createElement('div');
+        inviteItem.className = 'collaborator-item pending-invite-item';
+
+        const avatar = document.createElement('span');
+        avatar.className = 'collaborator-avatar pending-avatar';
+        avatar.textContent = '✉';
+
+        const info = document.createElement('div');
+        info.className = 'collaborator-info';
+
+        const nameRow = document.createElement('div');
+        nameRow.className = 'collaborator-name-row';
+
+        const label = document.createElement('span');
+        label.className = 'collaborator-name';
+        label.textContent = invitee.email;
+        nameRow.append(label);
+
+        const roleBadge = document.createElement('span');
+        roleBadge.className = 'collaborator-role-pill role-pending';
+        roleBadge.textContent = invitee.status === 'expired' ? 'Invite Expired' : `Invited (${invitee.role || 'Editor'})`;
+        nameRow.append(roleBadge);
+
+        info.append(nameRow);
+        inviteItem.append(avatar, info);
+
+        // Plan owner (or the inviter) can revoke/cancel the invitation
+        if (currentUserIsOwner || invitee.inviterId === currentUserId) {
+            const actions = document.createElement('div');
+            actions.className = 'collaborator-actions';
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'collaborator-remove-btn invite-remove-btn';
+            cancelBtn.title = 'Cancel and remove invitation';
+            cancelBtn.textContent = '✕ Remove';
+            cancelBtn.addEventListener('click', async (event) => {
+                event.stopPropagation();
+                if (confirm(`Cancel invitation to "${invitee.email}"?`)) {
+                    cancelBtn.disabled = true;
+                    cancelBtn.textContent = 'Canceling...';
+                    await deletePlanInvite(invitee.id, state.session.id);
+                }
+            });
+            actions.append(cancelBtn);
+            inviteItem.append(actions);
+        }
+
+        fragment.append(inviteItem);
+    }
+
+    if (!fragment.hasChildNodes()) {
+        const empty = document.createElement('div');
+        empty.className = 'no-collaborators';
+        empty.style.textAlign = 'center';
+        empty.style.padding = '24px 16px';
+        empty.style.color = '#6c757d';
+        empty.textContent = 'No collaborators yet. Use the Share button to invite team members.';
+        fragment.append(empty);
+    }
+
+    collaboratorsModalList.replaceChildren(fragment);
     collaboratorsModal.classList.add('active');
 }
 
 /**
- * Remove an unauthenticated collaborator from the plan.
+ * Remove an unauthenticated collaborator from the plan (legacy compatibility wrapper).
  * @param {string} collaboratorId
  */
-async function removeUnauthenticatedCollaborator(collaboratorId) {
+export async function removeUnauthenticatedCollaborator(collaboratorId) {
     if (!collaboratorId) return;
-
-    if (collaboratorId.startsWith('rec')) {
-        console.warn('Cannot remove authenticated collaborators via this function');
-        return;
-    }
-
-    const collaboratorName = state.session.userProfiles.get(collaboratorId) || 'Unknown';
-
-    if (!confirm(`Remove "${collaboratorName}" from this plan? Their reactions will remain but they won't appear in the team list.`)) {
-        return;
-    }
-
-    state.session.userProfiles.delete(collaboratorId);
-
-    await triggerSave();
-
+    await removeCollaboratorFromSession(state.session.id, collaboratorId);
     showCollaboratorsModal();
     renderCollaborators();
-
-    log('Presentation', `Removed unauthenticated collaborator: ${collaboratorName} (${collaboratorId})`);
 }
 
 /**

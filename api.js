@@ -1701,7 +1701,7 @@ export async function saveSessionToAirtable() {
  * or saves immediately via saveSessionToAirtable.
  */
 export function triggerSave() {
-    if (typeof window.triggerSave === 'function') {
+    if (typeof window !== 'undefined' && typeof window.triggerSave === 'function') {
         return window.triggerSave();
     }
     return saveSessionToAirtable();
@@ -6658,6 +6658,193 @@ export async function leaveSession(sessionId, userId) {
         return true;
     } catch (error) {
         console.error('Error leaving session:', error);
+        return false;
+    }
+}
+
+/**
+ * Checks whether the specified user (or the current user by default) is a plan owner.
+ * Owners include the creator, users in planActivity.owners, and store owners for linked stores.
+ * @param {string} [userId]
+ * @returns {boolean}
+ */
+export function isCurrentPlanOwner(userId = state.session?.user?.id) {
+    if (!userId) return false;
+    const s = state.session || {};
+    const creatorId = s.planActivity?.createdBy || (s.loadedCollaborators || [])[0] || null;
+    if (creatorId && creatorId === userId) return true;
+    const owners = Array.isArray(s.planActivity?.owners) ? s.planActivity.owners : [];
+    if (owners.includes(userId)) return true;
+    if (s.user?.isOwner && s.user?.ownedStoreId && s.storeId && s.user.ownedStoreId === s.storeId && userId === s.user?.id) return true;
+    return false;
+}
+
+/**
+ * Removes a collaborator from a plan. Must be called by a plan owner or the user leaving.
+ * Removes them from Collaborators in Airtable, adds to leftCollaborators, cleans up local state,
+ * cleans up planActivity.owners, and removes any Collaborator_Permissions record.
+ * @param {string} sessionId
+ * @param {string} userId
+ * @returns {Promise<boolean>}
+ */
+export async function removeCollaboratorFromSession(sessionId, userId) {
+    if (!sessionId || !userId) return false;
+    try {
+        // 1. Guest / unauthenticated collaborator
+        if (!userId.startsWith('rec')) {
+            if (state.session?.userProfiles instanceof Map) {
+                state.session.userProfiles.delete(userId);
+            }
+            if (typeof triggerSave === 'function') {
+                await triggerSave();
+            }
+            return true;
+        }
+
+        // 2. Authenticated collaborator: update in-memory state
+        if (state.session?.loadedCollaborators) {
+            state.session.loadedCollaborators = state.session.loadedCollaborators.filter(id => id !== userId);
+        }
+        if (state.session?.userProfiles instanceof Map) {
+            state.session.userProfiles.delete(userId);
+        }
+        state.session.leftCollaborators = Array.isArray(state.session.leftCollaborators)
+            ? [...state.session.leftCollaborators]
+            : [];
+        if (!state.session.leftCollaborators.includes(userId)) {
+            state.session.leftCollaborators.push(userId);
+        }
+        if (Array.isArray(state.session?.planActivity?.owners)) {
+            state.session.planActivity.owners = state.session.planActivity.owners.filter(id => id !== userId);
+        }
+
+        // 3. Remove permission record in Airtable if any exists
+        try {
+            const permissions = await fetchProjectPermissions(sessionId);
+            for (const perm of permissions) {
+                if (perm.fields?.UserId?.includes(userId)) {
+                    await deletePermissionRecord(perm.id);
+                }
+            }
+        } catch (permErr) {
+            console.warn('[API] Could not clean up permission record on collaborator remove:', permErr);
+        }
+
+        // 4. Update session record in Airtable
+        const latest = await fetchLatestSessionRecord(sessionId);
+        if (latest) {
+            let data = {};
+            try { data = JSON.parse(latest.fields?.['Items with Variations'] || '{}') || {}; } catch (e) { data = {}; }
+            const left = Array.isArray(data.leftCollaborators) ? data.leftCollaborators : [];
+            if (!left.includes(userId)) left.push(userId);
+            data.leftCollaborators = left;
+            if (data.planActivity && Array.isArray(data.planActivity.owners)) {
+                data.planActivity.owners = data.planActivity.owners.filter(id => id !== userId);
+            }
+            const collaborators = (latest.fields?.Collaborators || []).filter(id => id !== userId);
+
+            const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
+            const response = await fetch(url, {
+                method: 'PATCH',
+                headers: {
+                    'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    fields: {
+                        Collaborators: collaborators,
+                        'Items with Variations': JSON.stringify(data, null, 2)
+                    }
+                })
+            });
+            if (!response.ok) {
+                console.error('[API] Airtable error removing collaborator:', await response.text());
+                return false;
+            }
+        } else if (typeof triggerSave === 'function') {
+            await triggerSave();
+        }
+
+        log('API', `Removed collaborator ${userId} from session ${sessionId}`);
+        return true;
+    } catch (error) {
+        console.error('[API] Error removing collaborator from session:', error);
+        return false;
+    }
+}
+
+/**
+ * Adds an authenticated collaborator as a co-owner of the plan.
+ * @param {string} sessionId
+ * @param {string} userId
+ * @returns {Promise<boolean>}
+ */
+export async function addPlanOwner(sessionId, userId) {
+    if (!sessionId || !userId || !userId.startsWith('rec')) return false;
+    try {
+        state.session.planActivity ??= {};
+        const owners = Array.isArray(state.session.planActivity.owners)
+            ? [...state.session.planActivity.owners]
+            : [];
+        if (!owners.includes(userId)) {
+            owners.push(userId);
+            state.session.planActivity.owners = owners;
+        }
+
+        // Create or update permission record in Airtable
+        try {
+            const permissions = await fetchProjectPermissions(sessionId);
+            const userPerm = permissions.find(p => p.fields?.UserId?.includes(userId));
+            if (userPerm) {
+                await updatePermissionRole(userPerm.id, PERMISSION_ROLES.OWNER);
+            } else {
+                await createPermissionRecord(sessionId, userId, PERMISSION_ROLES.OWNER);
+            }
+        } catch (permErr) {
+            console.warn('[API] Could not update permission record for owner:', permErr);
+        }
+
+        if (typeof triggerSave === 'function') {
+            await triggerSave();
+        }
+        log('API', `Added ${userId} as co-owner on session ${sessionId}`);
+        return true;
+    } catch (error) {
+        console.error('[API] Error adding plan owner:', error);
+        return false;
+    }
+}
+
+/**
+ * Removes owner status from an authenticated co-owner (demoting to editor).
+ * @param {string} sessionId
+ * @param {string} userId
+ * @returns {Promise<boolean>}
+ */
+export async function removePlanOwner(sessionId, userId) {
+    if (!sessionId || !userId || !userId.startsWith('rec')) return false;
+    try {
+        if (state.session.planActivity?.owners) {
+            state.session.planActivity.owners = state.session.planActivity.owners.filter(id => id !== userId);
+        }
+
+        try {
+            const permissions = await fetchProjectPermissions(sessionId);
+            const userPerm = permissions.find(p => p.fields?.UserId?.includes(userId));
+            if (userPerm) {
+                await updatePermissionRole(userPerm.id, PERMISSION_ROLES.EDITOR);
+            }
+        } catch (permErr) {
+            console.warn('[API] Could not update permission record on demoting owner:', permErr);
+        }
+
+        if (typeof triggerSave === 'function') {
+            await triggerSave();
+        }
+        log('API', `Removed co-owner status from ${userId} on session ${sessionId}`);
+        return true;
+    } catch (error) {
+        console.error('[API] Error removing plan owner:', error);
         return false;
     }
 }

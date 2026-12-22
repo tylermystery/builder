@@ -5898,7 +5898,10 @@ body.plan-view-readonly #radial-menu-container {
                 </div>
                 <div id="invite-status" class="invite-status" style="display: none;"></div>
             </form>
-            <button id="invite-cancel-btn" class="invite-cancel-btn">Close</button>
+            <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid #eee; padding-top: 12px;">
+                <button type="button" id="invite-manage-team-btn" class="invite-manage-team-btn" style="background: none; border: 1px solid #007bff; color: #007bff; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85em;">Manage Team Members</button>
+                <button id="invite-cancel-btn" class="invite-cancel-btn">Close</button>
+            </div>
         </div>
     </div>
 
@@ -7004,10 +7007,17 @@ body.plan-view-readonly #radial-menu-container {
                         <div id="collaborators-modal" class="collaborators-modal">
                             <div class="collaborators-modal-content">
                                 <div class="collaborators-modal-header">
-                                    <h3>Team Members</h3>
+                                    <div class="collaborators-modal-header-titles">
+                                        <h3>Team Members</h3>
+                                        <span id="collaborators-modal-subtitle" class="collaborators-modal-subtitle"></span>
+                                    </div>
                                     <button id="collaborators-modal-close" class="collaborators-modal-close">&times;</button>
                                 </div>
                                 <div id="collaborators-modal-list" class="collaborators-modal-list"></div>
+                                <div id="collaborators-modal-footer" class="collaborators-modal-footer">
+                                    <span id="collaborators-count-info" class="collaborators-count-info" style="font-size: 0.82em; color: #6c757d;"></span>
+                                    <button type="button" id="collaborators-modal-invite-btn" class="collaborators-modal-invite-btn">+ Invite People</button>
+                                </div>
                             </div>
                         </div>
                     </div>

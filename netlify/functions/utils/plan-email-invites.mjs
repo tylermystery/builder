@@ -28,10 +28,11 @@ function getPlanTeam(session) {
     try {
         activity = JSON.parse(fields['Items with Variations'] || '{}')?.planActivity;
     } catch {
-        return { members, creatorId: null };
+        return { members, creatorId: null, owners: [] };
     }
     const creatorId = activity?.createdBy || (!activity ? members[0] : null);
-    return { members, creatorId: isRecordId(creatorId) ? creatorId : null };
+    const owners = Array.isArray(activity?.owners) ? activity.owners.filter(isRecordId) : [];
+    return { members, creatorId: isRecordId(creatorId) ? creatorId : null, owners };
 }
 
 async function canReadTeamInvites(pool, sessionId, team, actor) {
@@ -39,13 +40,13 @@ async function canReadTeamInvites(pool, sessionId, team, actor) {
     const result = await pool.query(`SELECT 1 FROM plan_email_invite_owners WHERE session_id = $1 AND user_id = $2
         UNION ALL SELECT 1 FROM plan_email_invites WHERE session_id = $1 AND joined_user_id = $2 AND team_invite
         LIMIT 1`, [sessionId, actor.id]);
-    return result.rows.length > 0;
+    return result.rows.length > 0 || (Array.isArray(team.owners) && team.owners.includes(actor.id));
 }
 
 async function recordSentInvite(actor, { sessionId, session, email, role, expiresAt }, pool) {
     pool ??= await openPool();
     const team = getPlanTeam(session);
-    if (actor && team.creatorId === actor.id && team.members.includes(actor.id)) {
+    if (actor && (team.creatorId === actor.id || (Array.isArray(team.owners) && team.owners.includes(actor.id))) && team.members.includes(actor.id)) {
         await pool.query(`INSERT INTO plan_email_invite_owners (session_id, user_id)
             VALUES ($1, $2) ON CONFLICT (session_id) DO NOTHING`, [sessionId, actor.id]);
     }
@@ -95,4 +96,27 @@ async function readInviteRoster(sessionId, actor, { pool, loadTeam = loadPlanTea
     }));
 }
 
-export default { getActor, isRecordId, getPlanTeam, recordSentInvite, readInviteRoster };
+async function deletePlanInvite(sessionId, inviteId, actor, { pool, loadTeam = loadPlanTeam } = {}) {
+    pool ??= await openPool();
+    const team = await loadTeam(sessionId);
+    if (!team) return { success: false, status: 404, error: 'Plan not found.' };
+
+    const isOwner = team.creatorId === actor.id ||
+        (Array.isArray(team.owners) && team.owners.includes(actor.id)) ||
+        (await canReadTeamInvites(pool, sessionId, team, actor));
+
+    const inviteRes = await pool.query(
+        'SELECT id, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = $1 AND id = $2',
+        [sessionId, inviteId]
+    );
+    if (!inviteRes.rows.length) return { success: false, status: 404, error: 'Invitation not found.' };
+    const invite = inviteRes.rows[0];
+
+    const canDelete = isOwner || invite.inviter_id === actor.id;
+    if (!canDelete) return { success: false, status: 403, error: 'Only plan owners or the inviter can remove invitations.' };
+
+    await pool.query('DELETE FROM plan_email_invites WHERE session_id = $1 AND id = $2', [sessionId, inviteId]);
+    return { success: true };
+}
+
+export default { getActor, isRecordId, getPlanTeam, recordSentInvite, readInviteRoster, deletePlanInvite };
