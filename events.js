@@ -11,7 +11,7 @@ import * as api from './api.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
-import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, calculateDynamicPackagePrice, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration } from './utils.js';
+import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
@@ -28,6 +28,8 @@ import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js
 import { blockIfReadOnly } from './utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
+import { addPackageInstance, packageOfItem } from './components/packages/packageActions.js';
+import { packageBlock } from './components/planItemActions.js';
 import { initializeUnifiedChatPanel, showUnifiedChatPanel, toggleUnifiedChatPanel, setUCPGetCurrentUser, setUCPSendMessage } from './components/unifiedChatPanel.js';
 
 console.log('[MODULE DEBUG] events.js imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -2625,7 +2627,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
 
         const healthSuggestionBtn = e.target.closest('.health-suggestion-btn');
 
-        // Handle "Add Package to Plan" button - Decision 6: populate locked items and ideas
+        // Add a package to the plan as a new instance: its items stay inside it
         if (addPackageBtn) {
             e.stopPropagation();
             const recordId = addPackageBtn.dataset.recordId || addPackageBtn.closest('[data-record-id]')?.dataset.recordId;
@@ -2639,204 +2641,16 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 return;
             }
 
-            // Get the package card to read stored data and selected headcount
-            const packageCard = addPackageBtn.closest('.package-card');
-
-            // Also check if this is from the detail modal
-            const modalOverlay = addPackageBtn.closest('#detail-modal-overlay');
-            const isFromModal = !!modalOverlay;
-
-            // Fetch package contents from linked session
-            let packageContents = { includedItems: [], addOnItems: [], tiers: [] };
-            let packageMetadata = { discount: 0, tiers: [], price: 0, pricingType: null };
-            const linkedSessionId = packageRecord.fields['LinkedSession'] ? packageRecord.fields['LinkedSession'][0] : null;
-
-            if (linkedSessionId) {
-                try {
-                    const linkedSession = await api.fetchSessionById(linkedSessionId);
-                    if (linkedSession && linkedSession.fields['Items with Variations']) {
-                        const sessionData = JSON.parse(linkedSession.fields['Items with Variations']);
-
-                        // Extract locked items as included items
-                        const includedItems = [];
-                        for (const [id, info] of Object.entries(sessionData.lockedInItems || {})) {
-                            includedItems.push({
-                                id,
-                                quantity: info.quantity || 1,
-                                options: info.selections || null,
-                                locked: true
-                            });
-                        }
-
-                        // Extract ideas as add-on items
-                        const addOnItems = [];
-                        for (const [id, info] of Object.entries(sessionData.ideasItems || {})) {
-                            addOnItems.push({
-                                id,
-                                quantity: info.quantity || 1,
-                                options: info.selections || null
-                            });
-                        }
-
-                        packageContents = {
-                            includedItems,
-                            addOnItems,
-                            tiers: sessionData.packageMetadata?.tiers || []
-                        };
-
-                        // Get package metadata if available
-                        if (sessionData.packageMetadata) {
-                            packageMetadata = sessionData.packageMetadata;
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[Events] Could not fetch linked session for package', recordId, e);
-                }
+            const place = addPackageBtn.closest('.package-card, #detail-modal-overlay');
+            const headcount = parseInt(place?.querySelector('.package-headcount-input')?.value, 10) || 1;
+            addPackageBtn.disabled = true;
+            try {
+                if (await addPackageInstance(recordId, { headcount })) updateProgress(0.0005);
+            } catch (error) {
+                ui.showToast(error.message, 4000, 'error');
+            } finally {
+                addPackageBtn.disabled = false;
             }
-
-            const includedItems = packageContents.includedItems || [];
-            const addOnItems = packageContents.addOnItems || [];
-
-            // Get selected tier if any
-            const selectedTierBtn = packageCard?.querySelector('.tier-btn.selected');
-            const selectedTierIndex = selectedTierBtn ? parseInt(selectedTierBtn.dataset.tierIndex, 10) : 0;
-
-            // Get user-selected headcount from the package card or modal (for per-guest items)
-            let selectedHeadcount = null;
-            let defaultHeadcount = 1;
-
-            if (isFromModal && modalOverlay) {
-                // Get headcount from modal
-                const modalHeadcountInput = modalOverlay.querySelector('.package-headcount-input');
-                selectedHeadcount = modalHeadcountInput ? parseInt(modalHeadcountInput.value, 10) : null;
-                // Also check the stored headcount in modal overlay's dataset
-                if (!selectedHeadcount && modalOverlay.dataset.packageHeadcount) {
-                    selectedHeadcount = parseInt(modalOverlay.dataset.packageHeadcount, 10);
-                }
-                defaultHeadcount = 1; // Modal sets proper defaults
-            } else if (packageCard) {
-                // Get headcount from catalog card
-                const headcountInput = packageCard.querySelector('.package-headcount-input');
-                selectedHeadcount = headcountInput ? parseInt(headcountInput.value, 10) : null;
-                defaultHeadcount = packageCard.dataset.defaultHeadcount ? parseInt(packageCard.dataset.defaultHeadcount, 10) : 1;
-            }
-
-            const packageHeadcount = selectedHeadcount || defaultHeadcount;
-
-            log('Events', `Adding package ${packageRecord.fields.Name} to plan`);
-            log('Events', `Package has ${includedItems.length} included items and ${addOnItems.length} add-ons`);
-            log('Events', `Package headcount: ${packageHeadcount}`);
-
-            // Add all included items to lockedItems (Event Plan)
-            let addedCount = 0;
-            for (const itemRef of includedItems) {
-                const itemId = itemRef.id || itemRef;
-                const itemRecord = state.records.all.find(r => r.id === itemId);
-
-                if (itemRecord && !state.cart.lockedItems.has(itemId)) {
-                    // Check if this is a per-guest item - if so, use package headcount
-                    // Items with null/missing pricing type are treated as flat rate (no headcount multiplication)
-                    const pricingType = itemRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE];
-                    const isPerGuest = pricingType && pricingType.toLowerCase().includes('per guest');
-
-                    // Use package headcount for per-guest items, otherwise use item's original quantity
-                    let itemQuantity = itemRef.quantity || 1;
-                    if (isPerGuest && packageHeadcount > itemQuantity) {
-                        itemQuantity = packageHeadcount;
-                    }
-
-                    const itemInfo = {
-                        quantity: itemQuantity,
-                        selectedOptionIndex: itemRef.options?.group0 || 0,
-                        selections: itemRef.options || {},
-                        note: `From package: ${packageRecord.fields.Name}`,
-                        packageId: recordId,
-                        packageLocked: itemRef.locked !== false, // Locked items from package
-                        packageHeadcount: isPerGuest ? packageHeadcount : null // Store headcount for per-guest items
-                    };
-
-                    // Enforce effective minimum quantity
-                    const effectiveMin = getEffectiveMinQuantity(itemRecord);
-                    if (itemInfo.quantity < effectiveMin) {
-                        itemInfo.quantity = effectiveMin;
-                    }
-
-                    state.cart.lockedItems.set(itemId, itemInfo);
-                    state.cart.items.delete(itemId); // Remove from ideas if present
-                    addedCount++;
-                    log('Events', `Added included item ${itemRecord.fields.Name} to locked items (qty: ${itemInfo.quantity}, perGuest: ${isPerGuest})`);
-                }
-            }
-
-            // Add all add-on items to ideas (Save for Later section)
-            let addOnCount = 0;
-            for (const itemRef of addOnItems) {
-                const itemId = itemRef.id || itemRef;
-                const itemRecord = state.records.all.find(r => r.id === itemId);
-
-                if (itemRecord && !state.cart.lockedItems.has(itemId) && !state.cart.items.has(itemId)) {
-                    // Check if this is a per-guest item
-                    // Items with null/missing pricing type are treated as flat rate (no headcount multiplication)
-                    const pricingType = itemRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE];
-                    const isPerGuest = pricingType && pricingType.toLowerCase().includes('per guest');
-
-                    let itemQuantity = itemRef.quantity || 1;
-                    if (isPerGuest && packageHeadcount > itemQuantity) {
-                        itemQuantity = packageHeadcount;
-                    }
-
-                    const itemInfo = {
-                        quantity: itemQuantity,
-                        selectedOptionIndex: itemRef.options?.group0 || 0,
-                        selections: itemRef.options || {},
-                        note: `Add-on from package: ${packageRecord.fields.Name}`,
-                        packageId: recordId,
-                        isPackageAddOn: true,
-                        packageHeadcount: isPerGuest ? packageHeadcount : null
-                    };
-
-                    state.cart.items.set(itemId, itemInfo);
-                    addOnCount++;
-                    log('Events', `Added add-on item ${itemRecord.fields.Name} to ideas (qty: ${itemInfo.quantity}, perGuest: ${isPerGuest})`);
-                }
-            }
-
-            // Store package metadata in session for reference
-            if (!state.session.activePackages) {
-                state.session.activePackages = new Map();
-            }
-            state.session.activePackages.set(recordId, {
-                name: packageRecord.fields.Name,
-                tierIndex: selectedTierIndex,
-                headcount: packageHeadcount,
-                discount: packageMetadata.discount || 0,
-                addedAt: new Date().toISOString()
-            });
-
-            // Update progress
-            const progressDelta = 0.0005 * (addedCount + addOnCount);
-            updateProgress(progressDelta);
-
-            // Update all UI
-            ui.updateCardIcon(recordId);
-            await ui.updateIdeasCarousel();
-            await ui.updateEventPlanSection();
-            ui.updateTotalCost();
-            await updateAllCardAvailabilityIcons();
-            await ui.updateLockedItemStatusIcons();
-            updateMobileBarAvailability();
-
-            // Close the modal if package was added from there
-            if (isFromModal) {
-                ui.hideDetailModal();
-            }
-
-            // Show success notification
-            const notification = `Added package "${packageRecord.fields.Name}": ${addedCount} items to plan` +
-                (addOnCount > 0 ? `, ${addOnCount} add-ons available in Ideas` : '');
-            ui.showEventPlanNotification(notification);
-
-            triggerSave();
             return;
         }
 
@@ -3465,6 +3279,10 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             e.stopPropagation();
             const recordId = demoteBtn.closest('[data-record-id]')?.dataset.recordId;
             if (!recordId || !state.cart.lockedItems.has(recordId)) return;
+            if (packageOfItem(recordId)) {
+                ui.showToast(packageBlock(recordId), 4500, 'info');
+                return;
+            }
 
             // Check if this is Union Machine Works being removed
             const record = state.records.all.find(r => r.id === recordId);

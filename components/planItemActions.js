@@ -6,6 +6,7 @@ import { blockIfReadOnly } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { applyPlanItemRemoval, applyPlanItemStatus, getPlanItemStatus, isAdditionalInstance } from '../utils/planItemStatus.js';
 import { log } from '../utils/debug.js';
+import { packageOfItem } from './packages/packageActions.js';
 
 const VERBS = { idea: 'move an item to ideas', confirmed: 'confirm an item', done: 'mark an item done', archived: 'archive an item' };
 const RESULTS = {
@@ -30,6 +31,9 @@ async function loadEffects() {
 async function attempt(label, fn) {
     try { await fn(); } catch (error) { console.warn(`[Plan item] ${label} did not update:`, error); }
 }
+
+/** What a package contains can't change while it is a package. */
+export const packageBlock = (itemId) => `This item is part of “${packageOfItem(itemId)?.name || 'a package'}”. Break the package apart first.`;
 
 const inPlanView = () => !!globalThis.document?.body?.classList.contains('presentation-active');
 
@@ -93,6 +97,7 @@ export async function setPlanItemStatus(recordId, status, { add = false } = {}) 
     const say = (message) => { effects.ui.showToast(message, 3000, 'info'); return false; };
     if (!current && !(add && status === 'confirmed')) return say('This item isn’t in the plan');
     if (current === status) return say(`Item is ${ALREADY[status]}`);
+    if (status === 'idea' && packageOfItem(recordId)) return say(packageBlock(recordId));
     if (status === 'idea' && isAdditionalInstance(recordId, record)) return say('An additional instance can’t be moved to Ideas');
 
     const moved = applyPlanItemStatus(state, recordId, status);
@@ -109,6 +114,10 @@ export const movePlanItemToIdeas = (recordId) => setPlanItemStatus(recordId, 'id
  */
 export async function removePlanItem(recordId, { confirmed = false } = {}) {
     if (!recordId || blockIfReadOnly('remove an item')) return false;
+    if (packageOfItem(recordId)) {
+        (await import('../ui.js')).showToast(packageBlock(recordId), 4500, 'info');
+        return false;
+    }
     let record = getRecordById(recordId);
     const name = record?.fields?.Name || 'Item';
     if (!confirmed && !window.confirm(`Are you sure you want to remove "${name}" from the plan?`)) return false;

@@ -47,6 +47,10 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
+import { applyDiscount } from '../utils/packageInstances.mjs';
+import { getPackageInstances, loadCatalogPackage, packageOfItem, packageRecords } from './packages/packageActions.js';
+import { activityText, element, fullPlanSections, includedCarousel } from './packages/packageView.js';
 import { storeLinkedToRecord, isWtfPublisher, escalateItemToStore } from '../utils/wtfPlatform.js';
 
 // Decorate the detail-modal price with an active promotion (struck-through
@@ -537,12 +541,13 @@ function buildPromotableCartLines(quoteStoreId) {
         } else {
             const locked = state.cart && state.cart.lockedItems;
             if (locked && typeof locked.forEach === 'function') {
+                const discountFor = openPlanDiscounts();
                 locked.forEach((info, recordId) => {
                     const record = getRecordById(recordId);
                     if (!record) return;
                     const priceParam = (info.selections && Object.keys(info.selections).length > 0)
                         ? info.selections : info.selectedOptionIndex;
-                    const unit = (info.overridePrice != null) ? info.overridePrice : getRecordPrice(record, priceParam);
+                    const unit = applyDiscount((info.overridePrice != null) ? info.overridePrice : getRecordPrice(record, priceParam), discountFor(info));
                     const l = toLine(record, unit, info.quantity, info.itemDate);
                     if (l) lines.push(l);
                 });
@@ -2614,7 +2619,7 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     const optIndex = canAddPlanItemInstance(record) && Object.keys(itemState?.selections || {}).length
         ? itemState.selections : (itemState?.selectedOptionIndex || 0);
     let unitPrice = 0;
-    try { unitPrice = getRecordPrice(record, optIndex) || 0; } catch (_) {}
+    try { unitPrice = applyDiscount(itemState?.packageInstance ? itemState.overridePrice ?? getRecordPrice(record, optIndex) : getRecordPrice(record, optIndex), openPlanDiscounts()(itemState)) || 0; } catch (_) {}
     const total = unitPrice * qty;
     const note = (itemState && itemState.note) ? String(itemState.note) : '';
 
@@ -2640,7 +2645,7 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     block.innerHTML = `
         <div class="in-plan-head">
             <span class="in-plan-check">✓</span>
-            <span class="in-plan-title">In your plan${record.planSourceId ? ' · Additional instance' : ''}</span>
+            <span class="in-plan-title">${itemState?.packageInstance ? `In “${escapeHtml(itemState.packageInstance.name)}”` : `In your plan${record.planSourceId ? ' · Additional instance' : ''}`}</span>
             ${planStatusHTML(record.id, 'detail')}
         </div>
         <div class="in-plan-details">${details.join('<span class="in-plan-sep">·</span>')}</div>
@@ -2659,10 +2664,12 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         if (hasAddInstance) {
             itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-add-instance">Add another instance</button>';
         }
+        const packaged = packageOfItem(record.id);
+        if (packaged) itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-package">View package</button>';
         if (!isInstance) {
             itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-downgrade">Move to Ideas</button>';
         }
-        itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
+        if (!packaged) itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
 
         menu.innerHTML = `
             <summary aria-label="More plan item actions" title="More plan item actions">&hellip;</summary>
@@ -2689,6 +2696,11 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
                 movePlanItemToIdeas(record.id);
             });
         }
+
+        menu.querySelector('.in-plan-menu-package')?.addEventListener('click', async () => {
+            closeDetailModal();
+            (await import('./presentation/planPackages.js')).openInstance(packaged.id);
+        });
 
         const removeBtn = menu.querySelector('.in-plan-menu-remove');
         if (removeBtn) {
@@ -7405,8 +7417,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             }
         }
 
-        const lockedComponentIds = lockedInHistory.map(item => item.id).filter(id => id);
-        const ideaComponentIds = ideasHistory.map(item => item.id).filter(id => id);
+        // Packages list what's inside in their own section, so only Edit Plan is added here.
+        const listComponents = record.fields['Item Type'] !== 'Package';
+        const lockedComponentIds = listComponents ? lockedInHistory.map(item => item.id).filter(id => id) : [];
+        const ideaComponentIds = listComponents ? ideasHistory.map(item => item.id).filter(id => id) : [];
 
         // Fetch any missing component items (ghost items) that aren't in state.records.all
         // Use Sets for O(1) lookups instead of O(n) .some() calls
@@ -7724,6 +7738,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Store package data for use throughout modal (will be populated if isPackage)
     let packageContents = null;
+    let packageView = null;
+    let packageItemRecords = [];
     let packageMetadata = null;
     let packageHeadcount = 1;
     let packagePricing = null;
@@ -7732,61 +7748,23 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const range = getGroupPriceRange(record);
         modalItemPrice.innerHTML = (range && typeof range.min === 'number') ? (range.min === range.max ? (range.min === 0 ? 'Free' : `$${range.min.toFixed(2)}`) : `$${range.min.toFixed(2)} - $${range.max.toFixed(2)}`) : 'Price Varies';
     } else if (isPackage) {
-        // Handle package pricing - fetch contents and calculate dynamic price
-        const linkedSessionId = record.fields['LinkedSession'] ? record.fields['LinkedSession'][0] : null;
-
-        if (linkedSessionId) {
-            try {
-                const linkedSession = await api.fetchSessionById(linkedSessionId);
-                if (linkedSession && linkedSession.fields['Items with Variations']) {
-                    const sessionData = JSON.parse(linkedSession.fields['Items with Variations']);
-
-                    // Extract locked items as included items
-                    const includedItems = [];
-                    for (const [id, info] of Object.entries(sessionData.lockedInItems || {})) {
-                        includedItems.push({
-                            id,
-                            quantity: info.quantity || 1,
-                            options: info.selections || null,
-                            locked: true
-                        });
-                    }
-
-                    // Extract ideas as add-on items
-                    const addOnItems = [];
-                    for (const [id, info] of Object.entries(sessionData.ideasItems || {})) {
-                        addOnItems.push({
-                            id,
-                            quantity: info.quantity || 1,
-                            options: info.selections || null
-                        });
-                    }
-
-                    packageContents = {
-                        includedItems,
-                        addOnItems,
-                        tiers: sessionData.packageMetadata?.tiers || []
-                    };
-
-                    if (sessionData.packageMetadata) {
-                        packageMetadata = sessionData.packageMetadata;
-                    } else {
-                        packageMetadata = { discount: 0, tiers: [], price: 0, pricingType: null };
-                    }
-                }
-            } catch (e) {
-                log('Modal', `Could not fetch linked session for package ${record.id}: ${e.message}`);
-            }
+        try {
+            packageView = await loadCatalogPackage(record.id);
+            packageContents = packageView;
+            packageMetadata = { discount: packageView.discount };
+            packageItemRecords = packageRecords(packageView);
+        } catch (e) {
+            log('Modal', `Could not load package ${record.id}: ${e.message}`);
         }
 
         // Calculate default headcount and dynamic pricing
         if (packageContents) {
-            packageHeadcount = getPackageDefaultHeadcount(packageContents, state.records.all);
-            packagePricing = calculateDynamicPackagePrice(packageContents, packageMetadata, state.records.all, packageHeadcount);
+            packageHeadcount = getPackageDefaultHeadcount(packageContents, packageItemRecords);
+            packagePricing = calculateDynamicPackagePrice(packageContents, packageMetadata, packageItemRecords, packageHeadcount);
 
             const discount = parseFloat(packageMetadata?.discount || 0);
             const perGuestLabel = packagePricing.hasPerGuestItems ? '<span class="pricing-type"> / per guest pricing</span>' : '';
-            let priceText = packagePricing.totalPrice === 0 ? 'Free' : `$${packagePricing.totalPrice.toFixed(2)}`;
+            let priceText = !packageView.available ? 'Price unavailable' : packagePricing.totalPrice === 0 ? 'Free' : `$${packagePricing.totalPrice.toFixed(2)}`;
 
             // Show savings if there's a discount
             if (discount > 0 && packagePricing.discountAmount > 0) {
@@ -8067,7 +8045,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Fetch images for each component in parallel
             const componentImagePromises = allPackageItems.map(async (itemRef) => {
                 const itemId = itemRef.id || itemRef;
-                const itemRecord = getRecordById(itemId);
+                const itemRecord = packageItemRecords.find(item => item.id === itemId);
                 if (!itemRecord) return null;
 
                 let componentImageUrls = [];
@@ -10789,50 +10767,31 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         modalActionsContainer.style.display = 'block';
         modalNotesContainer.style.display = 'none'; // No notes for packages
 
-        // Build package contents display
-        const includedItems = packageContents.includedItems || [];
-        const addOnItems = packageContents.addOnItems || [];
         const discount = parseFloat(packageMetadata?.discount || 0);
-
-        // Create package contents section in the options container
-        let packageContentsHTML = '<div class="package-modal-contents">';
-        packageContentsHTML += `<h4 class="package-contents-header">What's Included (${includedItems.length} items)</h4>`;
-        packageContentsHTML += '<ul class="package-included-list">';
-
-        for (const itemRef of includedItems) {
-            const itemId = itemRef.id || itemRef;
-            const itemRecord = getRecordById(itemId);
-            if (itemRecord) {
-                const itemName = itemRecord.fields[CONSTANTS.FIELD_NAMES.NAME] || 'Unknown Item';
-                const itemQty = itemRef.quantity || 1;
-                const pricingType = itemRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE];
-                const isPerGuest = pricingType && pricingType.toLowerCase().includes('per guest');
-                const qtyLabel = isPerGuest ? '(per guest)' : `x${itemQty}`;
-                packageContentsHTML += `<li class="package-item"><span class="package-item-name">${itemName}</span> <span class="package-item-qty">${qtyLabel}</span></li>`;
-            }
+        const packageEntry = (ref) => {
+            const itemRecord = packageItemRecords.find(item => item.id === ref.id);
+            return {
+                name: itemRecord.fields.Name || 'Unknown item', quantity: ref.quantity, nested: ref.nested, record: itemRecord, itemId: ref.itemId,
+                perGuest: String(itemRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || '').toLowerCase().includes('per guest')
+            };
+        };
+        const openPackageItem = (entry) => {
+            const itemRecord = entry.itemId ? getRecordById(entry.itemId) : null;
+            return itemRecord ? () => { void showDetailModal(itemRecord); } : null;
+        };
+        const packageSection = element('div', '', 'package-modal-contents');
+        packageSection.append(element('p', activityText(packageView), 'package-activity'));
+        packageSection.append(includedCarousel(packageContents.includedItems.map(packageEntry), [], openPackageItem));
+        const addOnNames = packageContents.addOnItems.map(ref => getRecordById(ref.id)?.fields?.Name).filter(Boolean);
+        if (addOnNames.length) {
+            packageSection.append(element('h4', `Available add-ons (${addOnNames.length})`, 'package-contents-header package-addons-header'));
+            const list = element('ul', '', 'package-addon-list');
+            list.append(...addOnNames.map(name => element('li', name, 'package-item package-addon-item')));
+            packageSection.append(list);
         }
-        packageContentsHTML += '</ul>';
-
-        if (addOnItems.length > 0) {
-            packageContentsHTML += `<h4 class="package-contents-header package-addons-header">Available Add-ons (${addOnItems.length})</h4>`;
-            packageContentsHTML += '<ul class="package-addon-list">';
-            for (const itemRef of addOnItems) {
-                const itemId = itemRef.id || itemRef;
-                const itemRecord = getRecordById(itemId);
-                if (itemRecord) {
-                    const itemName = itemRecord.fields[CONSTANTS.FIELD_NAMES.NAME] || 'Unknown Item';
-                    packageContentsHTML += `<li class="package-item package-addon-item">${itemName}</li>`;
-                }
-            }
-            packageContentsHTML += '</ul>';
-        }
-
-        if (discount > 0) {
-            packageContentsHTML += `<div class="package-discount-badge">${discount}% package discount applied</div>`;
-        }
-
-        packageContentsHTML += '</div>';
-        modalOptionsContainer.innerHTML = packageContentsHTML;
+        if (discount > 0) packageSection.append(element('div', `${discount}% package discount applied`, 'package-discount-badge'));
+        if (packageView.full) packageSection.append(fullPlanSections(packageView.full));
+        modalOptionsContainer.replaceChildren(packageSection);
 
         // Build headcount selector if package has per-guest items
         if (packagePricing && packagePricing.hasPerGuestItems) {
@@ -10854,7 +10813,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
             const updatePackageModalPrice = () => {
                 const currentHeadcount = parseInt(headcountInput.value, 10) || packageHeadcount;
-                const updatedPricing = calculateDynamicPackagePrice(packageContents, packageMetadata, state.records.all, currentHeadcount);
+                const updatedPricing = calculateDynamicPackagePrice(packageContents, packageMetadata, packageItemRecords, currentHeadcount);
 
                 const perGuestLabel = updatedPricing.hasPerGuestItems ? '<span class="pricing-type"> / per guest pricing</span>' : '';
                 let priceText = updatedPricing.totalPrice === 0 ? 'Free' : `$${updatedPricing.totalPrice.toFixed(2)}`;
@@ -10902,22 +10861,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
         // Update Add to Plan button for packages
         if (addToPlanBtn) {
-            // Check if this package is already in the plan
-            const isPackageInPlan = state.session.activePackages && state.session.activePackages.has(record.id);
-
-            // Also check if any locked items have this package as their source
-            let hasPackageItemsInPlan = false;
-            for (const [itemId, itemInfo] of state.cart.lockedItems.entries()) {
-                if (itemInfo.packageId === record.id) {
-                    hasPackageItemsInPlan = true;
-                    break;
-                }
-            }
-
-            const packageAlreadyAdded = isPackageInPlan || hasPackageItemsInPlan;
-
-            addToPlanBtn.textContent = packageAlreadyAdded ? 'Update Plan' : 'Add Package to Plan';
-            addToPlanBtn.dataset.tooltip = packageAlreadyAdded ? 'Update plan with any changes' : 'Add all package items to your plan';
+            const packageAlreadyAdded = getPackageInstances().some(pack => pack.packageId === record.id);
+            addToPlanBtn.textContent = packageAlreadyAdded ? 'Add another instance' : 'Add to Plan';
+            addToPlanBtn.dataset.tooltip = 'Adds your own copy of this package, with its items kept together';
+            addToPlanBtn.disabled = !packageView.available;
             addToPlanBtn.classList.add('add-package-btn');
             addToPlanBtn.dataset.recordId = record.id;
         }
@@ -12284,6 +12231,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         `;
         summaryList.appendChild(emptyLi);
     } else {
+        const discountFor = openPlanDiscounts();
         for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
             const record = getRecordById(recordId);
             if (!record) continue;
@@ -12291,7 +12239,8 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
             const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
                 ? itemInfo.selections
                 : itemInfo.selectedOptionIndex;
-            const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
+            const packageDiscount = discountFor(itemInfo);
+            const price = applyDiscount(itemInfo.overridePrice ?? getRecordPrice(record, priceParam), packageDiscount);
 
             const itemTotal = price * (itemInfo.quantity || 1);
             finalTotal += itemTotal;
@@ -12314,6 +12263,9 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
             let noteHtml = '';
             if (itemInfo.note && itemInfo.note.trim() !== '') {
                 noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
+            }
+            if (itemInfo.packageInstance) {
+                noteHtml = `<small class="checkout-summary-note">Part of ${escapeHtml(itemInfo.packageInstance.name)}${packageDiscount > 0 ? ` · ${packageDiscount}% off` : ''}</small>${noteHtml}`;
             }
 
             const scheduleStr = formatItemSchedule(itemInfo);

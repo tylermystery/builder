@@ -4,8 +4,10 @@ import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { createPlanPackagesHandler } from '../netlify/functions/plan-packages.js';
 import { summarizePackage } from '../netlify/functions/utils/plan-packages.mjs';
-import { combinedPackageCents, remainingCents } from '../utils/planPackageTotals.mjs';
+import { createPublicationsHandler } from '../netlify/functions/package-publications.js';
+import checkoutEmails from '../netlify/functions/utils/checkout-emails.js';
 
+const { getCheckoutItems } = checkoutEmails;
 const owner = 'recOwner111111111';
 const guest = 'recGuest111111111';
 const parent = 'recParent11111111';
@@ -29,52 +31,76 @@ function fixture({ useActualAuth = false } = {}) {
     const linkRow = { id: link, parent_plan_id: parent, child_plan_id: child };
     const rows = [linkRow];
     const operations = [];
+    const publications = [];
+    const team = new Set();
     const query = async (sql, args = []) => {
         operations.push(sql);
-        if (sql.includes('ORDER BY created_at')) return { rows: rows.filter(row => row.parent_plan_id === args[0]) };
-        if (sql.includes('OR child_plan_id = ANY')) {
-            return { rows: rows.filter(row => args[0].includes(row.parent_plan_id) || args[0].includes(row.child_plan_id)) };
+        if (sql.includes('RECURSIVE tree')) {
+            const reached = new Set(args[0]);
+            for (const id of reached) rows.filter(row => row.parent_plan_id === id).forEach(row => reached.add(row.child_plan_id));
+            return { rows: rows.filter(row => reached.has(row.parent_plan_id)) };
         }
-        if (sql.includes('OR child_plan_id')) {
-            return { rows: rows.filter(row => row.parent_plan_id === args[0] || row.child_plan_id === args[0] || args[1]?.includes(row.parent_plan_id)) };
+        if (sql.includes('RECURSIVE above')) {
+            const reached = new Set([args[0]]);
+            for (const id of reached) rows.filter(row => row.child_plan_id === id).forEach(row => reached.add(row.parent_plan_id));
+            return { rows: [...reached].map(plan_id => ({ plan_id })) };
         }
-        if (sql.includes('SELECT DISTINCT')) return { rows: rows.filter(row => args[0].includes(row.parent_plan_id)) };
+        if (sql.includes('FROM package_publications WHERE store_id')) return { rows: publications.filter(row => row.store_id === args[0] && row.audience === 'team') };
+        if (sql.includes("audience = 'team'")) return { rows: publications.filter(row => args[0].includes(row.plan_id) && row.audience === 'team') };
+        if (sql.includes('FROM package_publications')) return { rows: publications.filter(row => args[0].includes(row.plan_id)) };
+        if (sql.includes('FROM store_members')) return { rows: team.has(args[1]) ? [{}] : [] };
+        if (sql.includes('FROM plan_package_links WHERE id')) return { rows: rows.filter(row => row.id === args[0]) };
+        if (sql.includes('parent_plan_id = ANY')) return { rows: rows.filter(row => args[0].includes(row.parent_plan_id)) };
+        if (sql.startsWith('SELECT') && sql.includes('FROM plan_package_links')) return { rows: rows.filter(row => row.parent_plan_id === args[0]) };
         return { rows: [] };
     };
+    const messages = [];
+    const permissions = [];
+    const tasks = [];
     const handler = createPlanPackagesHandler({
         getPool: () => ({ query, connect: async () => ({ query, release() {} }) }),
         authenticate: useActualAuth ? undefined : request => request.headers.has('authorization') ? { id: request.headers.get('authorization') } : null,
         load: async (path, params) => {
-            if (!params) return plans.get(path.split('/').at(-1));
+            if (path.startsWith('Stores/')) return { id: store, fields: { PublishPermission: [] } };
+            if (!params) return plans.get(path.split('/').at(-1)) || items.find(item => item.id === path.split('/').at(-1));
             const formula = params.get('filterByFormula');
+            if (path === 'Messages') return { records: messages };
+            if (path === 'Tasks') return { records: tasks };
+            if (path === 'Collaborator_Permissions') return { records: permissions };
             const records = path === 'Sessions' ? [...plans.values()] : items;
             return { records: records.filter(record => formula.startsWith('FIND(')
                 ? record.fields.Collaborators?.some(id => formula.includes(id)) : formula.includes(record.id)) };
         }
     });
-    const request = ({ planId = parent, actor, method = 'GET', body, choices = false, sourceIds } = {}) => {
-        const params = new URLSearchParams(sourceIds ? { destinations: '1' } : { planId });
+    const request = ({ planId = parent, actor, method = 'GET', body, options = false, sourceIds, item, linkId } = {}) => {
+        const params = new URLSearchParams(item ? { item } : linkId ? { link: linkId } : sourceIds ? { destinations: '1' } : { planId });
         sourceIds?.forEach(id => params.append('sourcePlanId', id));
-        if (choices) params.set('choices', '1');
+        if (options) params.set('options', '1');
         return handler(new Request(`https://example.test/api/plan-packages?${params}`, {
             method, headers: actor ? { Authorization: actor } : {}, body: body && JSON.stringify(body)
         }));
     };
-    return { request, plans, items, rows, operations };
+    return { request, plans, items, rows, operations, publications, team, messages, tasks, permissions };
 }
 
-test('shared parent exposes only the package summary, not the underlying plan data or link', async () => {
+const quiet = { reactions: 0, topEmojis: [], comments: 0 };
+const kayak = { name: 'Kayak', quantity: 2, itemId: catalog };
+const nestedPlan = 'recNested11111111';
+const linkTo = (rows, parentId, childId, number) => rows.push({ id: `00000000-0000-0000-0000-${String(number).padStart(12, '0')}`, parent_plan_id: parentId, child_plan_id: childId });
+const publish = (publications, planId, audience, detail = 'totals', extra = {}) => publications.push({ plan_id: planId, store_id: store, audience, detail, name: planId, description: '', discount: '0', ...extra });
+
+test('people who are not on a private plan see its name and numbers, never what is inside', async () => {
     const { request } = fixture();
     const response = await request();
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
-    assert.deepEqual(await response.json(), {
-        canManage: false,
-        packages: [{ id: link, name: 'Weekend trip', items: [{ name: 'Kayak', quantity: 2 }], dueCents: 7700 }]
-    });
+    const hidden = { id: link, name: 'Weekend trip', dueCents: 7700, ...quiet, private: true, items: [] };
+    assert.deepEqual(await response.json(), { canManage: false, linkedDueCents: 7700, packages: [hidden] });
+    assert.deepEqual(await (await request({ linkId: link, actor: guest })).json(), hidden);
     const authorized = await (await request({ actor: owner })).json();
     assert.equal(authorized.canManage, true);
     assert.equal(authorized.packages[0].sourcePlanId, child);
+    assert.deepEqual(authorized.packages[0].items, [kayak]);
 });
 
 test('stored links resolve the latest titles, contents and payments and flag unavailable plans', async () => {
@@ -84,40 +110,111 @@ test('stored links resolve the latest titles, contents and payments and flag una
         lockedInItems: { manualBoat: { quantity: 3, overridePrice: 30 } },
         aiRecords: { manualBoat: { fields: { Name: 'Canoe' } } }
     }, { 'Amount Received': 15 }));
-    const updated = (await (await request()).json()).packages[0];
-    assert.deepEqual(updated, { id: link, name: 'Updated trip', items: [{ name: 'Canoe', quantity: 3 }], dueCents: 7500 });
+    const updated = (await (await request({ actor: owner })).json()).packages[0];
+    assert.deepEqual([updated.name, updated.items, updated.dueCents, updated.totalCents], ['Updated trip', [{ name: 'Canoe', quantity: 3 }], 7500, 9000]);
     plans.delete(child);
-    assert.deepEqual((await (await request()).json()).packages[0], { id: link, unavailable: true, items: [], dueCents: null });
+    const gone = await (await request()).json();
+    assert.deepEqual(gone.packages[0], { id: link, unavailable: true, items: [], dueCents: null });
+    assert.equal(gone.linkedDueCents, null);
 });
 
-test('only creators can link their own plans, and self-links and nested bundles are rejected', async () => {
-    const { request, operations } = fixture();
+test('published packages show items and totals, or the read-only plan, but never payments', async () => {
+    const { request, publications, tasks, messages } = fixture();
+    publish(publications, child, 'public');
+    tasks.push({ id: 'recTask', fields: { Name: 'Book the van', Status: 'pending', ProjectId: [child] } });
+    messages.push({ id: 'recNote', fields: { SessionID: [child], SenderName: 'Sam', Content: '[PLAN_COMMENT:header] Looks great' } });
+    let seen = await (await request({ linkId: link })).json();
+    assert.deepEqual(seen.items, [kayak]);
+    assert.equal(seen.full, undefined);
+    assert.doesNotMatch(JSON.stringify(seen), /Private notes|Private item memo|Book the van|Looks great|totalCents|sourcePlanId/);
+    publications[0].detail = 'full';
+    seen = await (await request({ linkId: link })).json();
+    assert.deepEqual(seen.full.notes, [{ item: 'Kayak', text: 'Private item memo' }]);
+    assert.deepEqual(seen.full.tasks, [{ name: 'Book the van', status: 'pending', due: '' }]);
+    assert.deepEqual(seen.full.comments, [{ author: 'Sam', at: '', text: 'Looks great' }]);
+    assert.doesNotMatch(JSON.stringify(seen), /PaymentHistory|totalCents|recOwner/);
+});
+
+test('team packages open only for the shop’s team, who can link them without being on the plan', async () => {
+    const { request, publications, team, plans, rows } = fixture();
+    const mine = 'recGuestPlan11111';
+    plans.set(mine, plan(mine, guest));
+    publish(publications, child, 'team');
+    const add = { planId: mine, method: 'POST', body: { planIds: [child] }, actor: guest };
+    assert.equal((await request({ linkId: link, actor: guest }).then(response => response.json())).private, true);
+    assert.equal((await request(add)).status, 403);
+    assert.deepEqual((await (await request({ planId: mine, actor: guest, options: true })).json()).options.map(option => option.planId), [other]);
+    team.add(guest);
+    assert.deepEqual((await (await request({ linkId: link, actor: guest })).json()).items, [kayak]);
+    assert.deepEqual((await (await request({ planId: mine, actor: guest, options: true })).json()).options.map(option => [option.planId, option.kind]), [[child, 'team'], [other, 'plan']]);
+    assert.equal((await request(add)).status, 200);
+    assert.equal(rows.length, 1);
+});
+
+test('packages nest, loops are refused at any depth, and shared plans count once', async () => {
+    const { request, plans, rows, operations, messages } = fixture();
+    const second = 'recSecond11111111';
+    plans.set(second, plan(second, owner, { lockedInItems: { a: { quantity: 1, overridePrice: 10 } } }));
+    plans.set(nestedPlan, plan(nestedPlan, owner, {
+        lockedInItems: { b: { quantity: 1, overridePrice: 5 } },
+        itemReactions: { b: { ann: ['👍', '🎉'], bo: ['👍'] } }
+    }));
+    linkTo(rows, parent, second, 2);
+    linkTo(rows, child, nestedPlan, 3);
+    linkTo(rows, second, nestedPlan, 4);
+    messages.push(
+        { id: 'recM1', fields: { SessionID: [nestedPlan], Content: '[PLAN_COMMENT:item:b] Nice', Reactions: '{"👍":["cy"]}' } },
+        { id: 'recM2', fields: { SessionID: [nestedPlan], Content: 'A reply', ParentMessageID: 'recM1' } },
+        { id: 'recM3', fields: { SessionID: [nestedPlan], Content: 'General chat' } },
+        { id: 'recM4', fields: { SessionID: [nestedPlan], Content: '[PLAN_COMMENT:item:b] Gone', IsDeleted: true } }
+    );
+    const data = await (await request({ actor: owner })).json();
+    assert.deepEqual(data.packages.map(pack => pack.dueCents), [8200, 1500]);
+    assert.equal(data.linkedDueCents, 9200); // 7700 + 1000 + the shared 500 once
+    assert.deepEqual(data.packages.map(pack => [pack.reactions, pack.comments, pack.topEmojis[0]]), [[4, 2, '👍'], [4, 2, '👍']]);
+    assert.deepEqual(data.packages[0].packages, [{ id: rows[2].id, name: nestedPlan, count: 1, dueCents: 500 }]);
+
+    const inserts = () => operations.filter(sql => sql.includes('INSERT')).length;
+    for (const [planId, target] of [[child, parent], [nestedPlan, parent], [nestedPlan, child]]) {
+        assert.equal((await request({ planId, actor: owner, method: 'POST', body: { planIds: [target] } })).status, 409);
+    }
+    assert.equal(inserts(), 0);
+    assert.deepEqual((await (await request({ planId: nestedPlan, actor: owner, options: true })).json()).options, []);
+});
+
+test('collaborators can link their plans, but guests, viewers and self-links are refused', async () => {
+    const { request, plans, permissions } = fixture();
     const add = { method: 'POST', body: { planIds: [child] } };
     assert.equal((await request(add)).status, 401);
     assert.equal((await request({ ...add, actor: guest })).status, 403);
     assert.equal((await request({ ...add, actor: owner, body: { planIds: [other] } })).status, 403);
     assert.equal((await request({ ...add, actor: owner, body: { planIds: [parent] } })).status, 400);
-    assert.equal((await request({ planId: child, actor: owner, method: 'POST', body: { planIds: [parent] } })).status, 409);
-    assert.equal(operations.some(sql => sql.includes('INSERT')), false);
-    assert.equal(await request({ ...add, actor: owner }).then(result => result.status), 200);
-    assert.ok(operations.some(sql => sql.includes('ON CONFLICT (parent_plan_id, child_plan_id) DO NOTHING')));
+    plans.get(parent).fields.Collaborators.push(guest);
+    assert.equal((await request({ ...add, actor: guest })).status, 403); // not on the package's plan
+    plans.get(child).fields.Collaborators.push(guest);
+    assert.equal((await request({ ...add, actor: guest })).status, 200);
+    permissions.push({ fields: { UserId: [guest], ProjectId: [parent], Role: 'Viewer' } });
+    assert.equal((await request({ ...add, actor: guest })).status, 403);
     assert.equal((await request({ method: 'DELETE', body: { id: link }, actor: guest })).status, 403);
     assert.equal((await request({ method: 'DELETE', body: { id: link }, actor: owner })).status, 200);
-    assert.ok(operations.some(sql => sql.includes('DELETE FROM plan_package_links WHERE parent_plan_id = $1 AND id = $2')));
 });
 
-test('the picker excludes linked plans, other creators, and plans already acting as parents', async () => {
-    const { request, plans, rows } = fixture();
-    const available = 'recAvailable11111';
-    const bundle = 'recBundle11111111';
-    plans.set(available, plan(available, owner, {}, { Name: 'Available plan' }));
-    plans.set(bundle, plan(bundle, owner));
-    rows.push({ parent_plan_id: bundle, child_plan_id: child });
-    assert.deepEqual(await (await request({ choices: true, actor: owner })).json(), { choices: [{ id: available, name: 'Available plan' }] });
-    assert.deepEqual(await (await request({ planId: child, choices: true, actor: owner })).json(), { nested: true, choices: [] });
+test('a catalog package carries what a new instance needs, with nested packages as one priced item', async () => {
+    const { request, plans, rows, items, publications } = fixture();
+    const item = 'recPackage1111111';
+    items.push({ id: item, fields: { Name: 'Trip package', 'Item Type': 'Package', Status: 'Available', LinkedSession: [child] } });
+    plans.set(nestedPlan, plan(nestedPlan, owner, { lockedInItems: { b: { quantity: 2, overridePrice: 5, note: 'secret' } } }));
+    linkTo(rows, child, nestedPlan, 3);
+    publish(publications, child, 'public', 'totals', { discount: '10.00' });
+    const found = await (await request({ item })).json();
+    assert.equal(found.discount, 10);
+    assert.deepEqual(found.includedItems.map(ref => [ref.fields.Name, ref.quantity, ref.overridePrice, ref.nested]), [['Kayak', 2, undefined, undefined], [nestedPlan, 1, 10, true]]);
+    assert.doesNotMatch(JSON.stringify(found), /secret|Private item memo|sourcePlanId/);
+    publications[0].audience = 'team';
+    assert.equal((await request({ item })).status, 404);
 });
 
-test('destinations must belong to the creator and cannot be selected sources, nested packages, full, or already linked', async () => {
+test('destinations leave out the sources, plans they contain, full plans, and ones already linked', async () => {
     const { request, plans, rows } = fixture();
     const available = 'recAvailable11111';
     const full = 'recFull1111111111';
@@ -125,7 +222,7 @@ test('destinations must belong to the creator and cannot be selected sources, ne
     for (const [id, name] of [[available, 'Available'], [full, 'Full'], [nested, 'Nested']]) {
         plans.set(id, plan(id, owner, {}, { Name: name }));
     }
-    rows.push({ parent_plan_id: parent, child_plan_id: nested });
+    rows.push({ parent_plan_id: child, child_plan_id: nested });
     for (let index = 0; index < 25; index++) rows.push({ parent_plan_id: full, child_plan_id: `child-${index}` });
 
     assert.deepEqual(await (await request({ sourceIds: [child], actor: owner })).json(), {
@@ -133,7 +230,6 @@ test('destinations must belong to the creator and cannot be selected sources, ne
     });
     assert.equal((await request({ sourceIds: [child] })).status, 401);
     assert.equal((await request({ sourceIds: [child, other], actor: owner })).status, 403);
-    assert.equal((await request({ sourceIds: [parent], actor: owner })).status, 409);
     assert.equal((await request({ sourceIds: [], actor: owner })).status, 400);
 });
 
@@ -187,15 +283,62 @@ test('summary prices selected versions, quantities, option modifiers, and discou
     const records = new Map([[catalog, { fields: { Name: 'Base', Price: 50, Options: '[Upgrade]\nDeluxe [price: +20]\n[Discount]\nEarly [price: -10%]' } }]]);
     const versions = new Map([['11', { name: 'New version', price: 100, catalog_item_id: catalog, store_id: store }]]);
     const summary = summarizePackage(source, data, records, new Map([['old-package', 25]]), versions);
-    assert.deepEqual(summary.items, [{ name: 'New version', quantity: 2 }]);
+    assert.deepEqual(summary.items, [{ name: 'New version', quantity: 2, itemId: catalog }]);
     assert.equal(summary.dueCents, 14700);
     assert.equal(summarizePackage(source, data, records, new Map(), versions).dueCents, null);
     assert.equal(summarizePackage(source, data, records, new Map([['old-package', 25]]), new Map()).dueCents, null);
 });
 
-test('combined balance does not offset a plan with another plan’s overpayment or silently omit unavailable packages', () => {
-    const paidOff = remainingCents(50, 100);
-    assert.equal(combinedPackageCents(2000, [{ dueCents: paidOff }, { dueCents: 3500 }]), 5500);
-    assert.equal(combinedPackageCents(2000, [{ dueCents: null }]), null);
-    assert.equal(combinedPackageCents(null, [{ dueCents: 2000 }]), null);
+test('a new instance’s discount applies only while all of its items are in the plan', () => {
+    const tag = { id: 'one', name: 'Trip', discount: 50, size: 2 };
+    const items = { a: { quantity: 1, overridePrice: 10, packageInstance: tag }, b: { quantity: 1, overridePrice: 30, packageInstance: tag } };
+    const due = lockedInItems => summarizePackage(plan(child, owner), { lockedInItems }, new Map(), new Map(), new Map()).dueCents;
+    assert.equal(due(items), 2000);
+    assert.equal(due({ a: items.a }), 1000);
+    const receipt = lockedInItems => getCheckoutItems({ lockedInItems }).map(item => item.unitPrice);
+    assert.deepEqual(receipt(items), [5, 15]);
+    assert.deepEqual(receipt({ a: items.a }), [10]);
 });
+
+test('publishing checks the shop role, keeps team packages out of the catalog, and archives on unpublish', async () => {
+    const { plans } = fixture();
+    const saved = new Map();
+    const writes = [];
+    let publishers = [];
+    const query = async (sql, args) => {
+        if (sql.startsWith('SELECT * FROM package_publications')) return { rows: saved.has(args[0]) ? [saved.get(args[0])] : [] };
+        if (sql.startsWith('INSERT')) saved.set(args[0], { plan_id: args[0], audience: args[2], detail: args[3], name: args[4], description: args[5], discount: args[6], item_id: args[7] });
+        if (sql.startsWith('DELETE')) saved.delete(args[0]);
+        return { rows: sql.includes('store_members') ? [{}] : [] };
+    };
+    const itemId = 'recPackage1111111';
+    const catalogItem = { id: itemId, fields: {} };
+    const handler = createPublicationsHandler({
+        getPool: () => ({ query }), authenticate: request => request.headers.has('authorization') ? { id: request.headers.get('authorization') } : null,
+        load: async (path, params) => params ? { records: path === 'tblUA4uuS8IYlhKpD' && catalogItem.fields.Name ? [catalogItem] : [] } : path.startsWith('Stores/') ? { id: store, fields: { PublishPermission: publishers } }
+            : path.endsWith(itemId) ? catalogItem : plans.get(path.split('/').at(-1)),
+        write: async (path, method, fields) => { writes.push([method, fields.Status]); if (!path.startsWith('Sessions')) Object.assign(catalogItem.fields, fields); return catalogItem; }
+    });
+    const send = async (method, body, actor = owner) => {
+        const response = await handler(new Request(`https://example.test/?planId=${child}`, { method, headers: actor ? { Authorization: actor } : {}, body: body && JSON.stringify(body) }));
+        return { status: response.status, data: await response.json() };
+    };
+    const settings = { audience: 'public', detail: 'totals', name: 'Trip', description: '', discount: '10' };
+    assert.equal((await send('POST', settings, null)).status, 401);
+    assert.equal((await send('POST', settings, guest)).status, 403);
+    assert.equal((await send('POST', settings)).status, 403); // on the team, but can't publish for the shop
+    assert.equal((await send('POST', { ...settings, audience: 'team' })).status, 200);
+    assert.deepEqual(writes, []);
+    publishers = [owner];
+    assert.equal((await send('POST', { ...settings, discount: 101 })).status, 400);
+    assert.equal((await send('POST', settings)).data.record.id, itemId);
+    assert.deepEqual(writes, [['POST', 'Available']]);
+    assert.equal((await send('GET')).data.publication.discount, 10);
+    assert.equal((await send('DELETE')).status, 200);
+    assert.deepEqual(writes.at(-1), ['PATCH', 'Unavailable']);
+    assert.equal((await send('GET')).data.publication, null);
+    // Publishing again reuses the plan's catalog item instead of making a second one.
+    assert.equal((await send('POST', settings)).status, 200);
+    assert.deepEqual(writes.at(-1), ['PATCH', 'Available']);
+});
+

@@ -1,6 +1,8 @@
 // REPLACE THE ENTIRE CONTENTS of components/card.js
 console.log('[MODULE DEBUG] card.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { loadCatalogPackage, packageRecords } from './packages/packageActions.js';
+import { activityText } from './packages/packageView.js';
 import { collabSupHTML } from './collab/collabControl.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { confidenceTier } from '../utils/itemMaturity.mjs';
@@ -542,63 +544,25 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         const packageCard = eventCard;
         packageCard.className = 'event-card package-card';
 
-        // Fetch package contents from linked session (stored in session's Items with Variations field)
-        let packageContents = { includedItems: [], addOnItems: [], tiers: [] };
-        let packageMetadata = { discount: 0, tiers: [], price: 0, pricingType: null };
-        const linkedSessionId = fields['LinkedSession'] ? fields['LinkedSession'][0] : null;
-
-        if (linkedSessionId) {
-            try {
-                const linkedSession = await api.fetchSessionById(linkedSessionId);
-                if (linkedSession && linkedSession.fields['Items with Variations']) {
-                    const sessionData = JSON.parse(linkedSession.fields['Items with Variations']);
-
-                    // Extract locked items as included items
-                    const includedItems = [];
-                    for (const [id, info] of Object.entries(sessionData.lockedInItems || {})) {
-                        includedItems.push({
-                            id,
-                            quantity: info.quantity || 1,
-                            options: info.selections || null,
-                            locked: true
-                        });
-                    }
-
-                    // Extract ideas as add-on items
-                    const addOnItems = [];
-                    for (const [id, info] of Object.entries(sessionData.ideasItems || {})) {
-                        addOnItems.push({
-                            id,
-                            quantity: info.quantity || 1,
-                            options: info.selections || null
-                        });
-                    }
-
-                    packageContents = {
-                        includedItems,
-                        addOnItems,
-                        tiers: sessionData.packageMetadata?.tiers || []
-                    };
-
-                    // Get package metadata if available
-                    if (sessionData.packageMetadata) {
-                        packageMetadata = sessionData.packageMetadata;
-                    }
-                }
-            } catch (e) {
-                console.warn('[Package] Could not fetch linked session for package', record.id, e);
-            }
+        let contents = { includedItems: [], addOnItems: [], tiers: [], discount: 0 };
+        let packageAvailable = true;
+        try {
+            contents = await loadCatalogPackage(record.id);
+            packageAvailable = contents.available;
+        } catch (error) {
+            packageAvailable = false;
+            console.warn('[Package] Could not load', record.id, error.message);
         }
+        const packageContents = contents;
+        const packageMetadata = { discount: contents.discount, pricingType: null };
+        const contentRecords = packageRecords(contents);
 
         // Calculate total included items count
         const includedCount = (packageContents.includedItems || []).length;
         const addOnCount = (packageContents.addOnItems || []).length;
 
         // Get images from included items for collage
-        const includedItemIds = (packageContents.includedItems || []).map(item => item.id || item);
-        const includedRecords = includedItemIds.slice(0, 4).map(id =>
-            allRecords.find(r => r.id === id)
-        ).filter(Boolean);
+        const includedRecords = contentRecords.slice(0, Math.min(4, includedCount));
 
         const imagePromises = includedRecords.map(item => api.fetchImagesForRecord(item, allRecords, new Map()));
         const imageResults = await Promise.all(imagePromises);
@@ -622,8 +586,8 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         imageContainerHTML += `</div>`;
 
         // DYNAMIC PRICING: Calculate package price from current component item prices
-        const defaultHeadcount = getPackageDefaultHeadcount(packageContents, allRecords);
-        const dynamicPricing = calculateDynamicPackagePrice(packageContents, packageMetadata, allRecords, defaultHeadcount);
+        const defaultHeadcount = getPackageDefaultHeadcount(packageContents, contentRecords);
+        const dynamicPricing = calculateDynamicPackagePrice(packageContents, packageMetadata, contentRecords, defaultHeadcount);
 
         const discount = parseFloat(packageMetadata.discount || 0);
         const pricingType = fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || packageMetadata.pricingType;
@@ -667,21 +631,20 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             ? dynamicPricing.totalPrice / defaultHeadcount
             : dynamicPricing.totalPrice;
         const perGuestLabel = dynamicPricing.hasPerGuestItems ? '<span class="pricing-type">/ per guest</span>' : '';
-        const priceHTML = displayPrice === 0 ? 'Free' : `$${displayPrice.toFixed(2)} ${perGuestLabel}`;
+        const priceHTML = !packageAvailable ? 'Price unavailable' : displayPrice === 0 ? 'Free' : `$${displayPrice.toFixed(2)} ${perGuestLabel}`;
 
         // Store package data on the card for dynamic updates
-        packageCard.dataset.packageContents = JSON.stringify(packageContents);
-        packageCard.dataset.packageMetadata = JSON.stringify(packageMetadata);
         packageCard.dataset.defaultHeadcount = defaultHeadcount;
 
         packageCard.innerHTML = `
             ${imageContainerHTML}
             <div class="event-card-content">
-                <h3>${fields.Name || 'Untitled Package'}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
+                <h3>${escapeHtml(fields.Name || 'Untitled Package')}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
                 <div class="description rich-text-description">${renderRichText(fields.Description)}</div>
                 <div class="package-summary">
-                    <span class="package-item-count">${includedCount} items included</span>
+                    <span class="package-item-count">${includedCount} item${includedCount === 1 ? '' : 's'} included</span>
                     ${addOnCount > 0 ? `<span class="package-addon-count">+ ${addOnCount} add-ons available</span>` : ''}
+                    ${contents.reactions || contents.comments ? `<span class="package-activity">${escapeHtml(activityText(contents))}</span>` : ''}
                 </div>
             </div>
             <div class="card-footer">
@@ -691,7 +654,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
                     <div class="package-savings-wrapper">${savingsHTML}</div>
                 </div>
                 ${tiersHTML}
-                <button class="card-action-btn add-package-btn" data-record-id="${record.id}">Add Package to Plan</button>
+                <button class="card-action-btn add-package-btn" data-record-id="${record.id}" ${packageAvailable ? '' : 'disabled'}>Add to Plan</button>
             </div>
         `;
 
@@ -705,7 +668,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
 
             const updatePackagePrice = () => {
                 const currentHeadcount = parseInt(headcountInput.value, 10) || defaultHeadcount;
-                const updatedPricing = calculateDynamicPackagePrice(packageContents, packageMetadata, allRecords, currentHeadcount);
+                const updatedPricing = calculateDynamicPackagePrice(packageContents, packageMetadata, contentRecords, currentHeadcount);
 
                 // Update price display - show per-guest cost when applicable
                 const updatedDisplayPrice = updatedPricing.hasPerGuestItems

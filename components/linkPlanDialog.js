@@ -13,7 +13,7 @@ export async function showLinkPlanDialog(sourceIds, trigger = document.activeEle
         <p class="plan-packages-kicker">Linked packages</p>
         <h2 id="link-plan-title">Add to another plan</h2>
         <p class="link-plan-description"></p>
-        <p>Anyone who can view the destination can see the linked plans’ names, included items, and balances. The originals stay separate and aren’t published.</p>
+        <p>People who can view the destination see the linked plans’ names, balances, and reaction and comment counts. Only collaborators on a private plan see what’s inside it.</p>
         <form>
             <label for="link-plan-destination">Destination plan</label>
             <select id="link-plan-destination" required disabled><option value="">Loading your plans…</option></select>
@@ -62,7 +62,7 @@ export async function showLinkPlanDialog(sourceIds, trigger = document.activeEle
             choices = new Map(data.choices.map(choice => [choice.id, choice]));
             if (!choices.size) {
                 select.replaceChildren(new Option('No eligible plans', ''));
-                status.textContent = 'No other plan you created can accept this selection. It may already be linked or exceed the destination’s package limit.';
+                status.textContent = 'None of your other plans can take this selection. It may already be linked there, contain that plan, or go over the package limit.';
                 return;
             }
             select.replaceChildren(new Option('Choose a plan', ''), ...[...choices.values()].map(choice => new Option(choice.name, choice.id)));

@@ -13,16 +13,7 @@
 @media (max-width: 600px) {
     .presentation-totals.has-bundle-total { flex-direction: column; align-items: flex-end; }
 }
-.presentation-link-plans {
-    padding: .45rem .7rem;
-    border: 1px solid #d9c6fa88;
-    border-radius: .6rem;
-    background: #392560;
-    color: #fff;
-    font: inherit;
-    cursor: pointer;
-}
-.presentation-link-plans[hidden], #presentation-bundle-total[hidden] { display: none; }
+#presentation-bundle-total[hidden] { display: none; }
 .presentation-bundle-card { min-width: 0; }
 .presentation-bundle-open {
     display: block;
@@ -39,7 +30,7 @@
     transition: transform .18s ease, box-shadow .18s ease;
 }
 .presentation-bundle-open:hover { transform: translateY(-2px); box-shadow: 0 8px 24px #140c2f55; }
-.presentation-bundle-open:focus-visible, .presentation-link-plans:focus-visible { outline: 2px solid #e3caff; outline-offset: 2px; }
+.presentation-bundle-open:focus-visible { outline: 2px solid #e3caff; outline-offset: 2px; }
 .presentation-bundle-cover {
     display: grid;
     aspect-ratio: 16 / 10;
@@ -95,26 +86,105 @@
 .link-plan-actions button:disabled { opacity: .55; cursor: not-allowed; }
 .link-plan-dialog :is(button, select, a):focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
 
-.presentation-bundle-dialog { overflow-wrap: anywhere; }
-.presentation-bundle-close {
-    float: inline-end;
-    padding: .35rem .6rem;
-    border: 1px solid #bcaadf;
-    border-radius: .5rem;
-    background: white;
-    color: #5835a3;
+.presentation-bundle-card { position: relative; }
+.presentation-bundle-cover.has-photo { background: #392560 center / cover; }
+.presentation-bundle-cover.has-photo svg { display: none; }
+.presentation-bundle-collab { position: absolute; inset-block-start: .5rem; inset-inline-end: .5rem; padding: .15rem .45rem; border-radius: 1rem; background: #261b3ce6; color: #fff; }
+.package-activity { color: inherit; font-size: .78rem; opacity: .9; }
+
+/* What's included, side by side: the same in the item view and the package view. */
+.package-included h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.package-carousel {
+    display: flex;
+    gap: .65rem;
+    margin: 0;
+    padding: .2rem .2rem .6rem;
+    overflow-x: auto;
+    list-style: none;
+    scroll-snap-type: x proximity;
+}
+.package-carousel li { flex: 0 0 8.5rem; scroll-snap-align: start; }
+.package-carousel-card {
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    gap: .25rem;
+    width: 100%;
+    height: 100%;
+    padding: 0 0 .55rem;
+    overflow: hidden;
+    border: 1px solid #e5daf5;
+    border-radius: .65rem;
+    background: #fff;
+    color: #2c2143;
     font: inherit;
-    font-size: .85rem;
+    font-size: .82rem;
+    line-height: 1.3;
+    text-align: start;
+}
+button.package-carousel-card { cursor: pointer; }
+button.package-carousel-card:hover { border-color: #5835a3; }
+.package-carousel-card > :not(.package-carousel-photo) { margin-inline: .6rem; overflow-wrap: anywhere; }
+.package-carousel-photo { display: grid; aspect-ratio: 4 / 3; place-items: center; background: #efe7fc center / cover; font-size: 1.6rem; }
+.package-carousel-meta { color: #5b4f70; font-size: .76rem; }
+.package-carousel:focus-visible, .package-carousel-card:focus-visible, .package-full-plan summary:focus-visible, .plan-package-group summary:focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
+.package-full-plan { display: grid; gap: .4rem; margin-top: .9rem; }
+.package-full-plan details { border: 1px solid #e5daf5; border-radius: .6rem; background: #fff; color: #2c2143; }
+.package-full-plan summary { padding: .6rem .75rem; font-size: .88rem; font-weight: 700; cursor: pointer; }
+.package-full-plan ul { display: grid; gap: .55rem; max-height: 15rem; margin: 0; padding: .2rem .75rem .75rem; overflow: auto; list-style: none; }
+.package-full-plan li { display: grid; gap: .1rem; font-size: .84rem; overflow-wrap: anywhere; }
+.package-full-plan li span { color: #514763; white-space: pre-wrap; }
+
+.link-plan-dialog.package-detail { width: min(38rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 2rem); padding: 0; overflow: auto; overflow-wrap: anywhere; }
+.package-detail-hero { display: flex; height: clamp(9rem, 32vh, 15rem); background: radial-gradient(ellipse at 40% 27%, #7355a5, #392560 75%); }
+.package-detail-hero span { flex: 1; background: center / cover; }
+.package-detail-hero span:not(.has-photo) { opacity: .4; }
+.package-detail-body { padding: 1.1rem 1.25rem .5rem; }
+.link-plan-dialog .package-detail-price { margin: 0; color: #5835a3; font-size: 1.25rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.package-detail-contents { margin-top: 1rem; }
+.link-plan-dialog .package-detail-description { margin-top: .9rem; white-space: pre-wrap; }
+.package-detail > .link-plan-actions { position: sticky; inset-block-end: 0; padding: .75rem 1.25rem; border-top: 1px solid #e5daf5; background: #fff; }
+.package-detail > .link-plan-actions[hidden] { display: none; }
+.package-detail-close {
+    position: absolute;
+    inset-block-start: .75rem;
+    inset-inline-end: .75rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    color: #2c2143;
+    font-size: 1.4rem;
+    line-height: 1;
     cursor: pointer;
 }
-.presentation-bundle-pricing { margin: .85rem 0; padding: .7rem .85rem; border-radius: .6rem; background: #efe7fc; }
-.presentation-bundle-pricing strong { color: #5835a3; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
-.presentation-bundle-pricing p { margin: .2rem 0 0; }
-.presentation-bundle-contents { margin-bottom: .9rem; }
-.presentation-bundle-contents h3 { margin: 0 0 .45rem; padding-bottom: .35rem; border-bottom: 2px solid #b39adc; font-size: .98rem; }
-.presentation-bundle-contents ul { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
-.presentation-bundle-contents li { display: flex; justify-content: space-between; gap: .65rem; padding: .55rem .65rem; border: 1px solid #e5daf5; border-radius: .4rem; background: white; }
-.presentation-bundle-contents li strong { flex-shrink: 0; color: #5835a3; }
+.package-detail-back { padding: .2rem 0; border: 0; background: none; color: #5835a3; font: inherit; font-size: .88rem; font-weight: 650; cursor: pointer; }
+
+.publish-package-dialog { max-height: calc(100dvh - 2rem); overflow: auto; }
+.publish-package-dialog fieldset { display: grid; gap: .45rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.publish-package-dialog :is(input[type="text"], input[type="number"], textarea) { width: 100%; box-sizing: border-box; padding: .55rem .65rem; border: 1px solid #bcaadf; border-radius: .5rem; background: #fff; color: #2c2143; font: inherit; }
+.publish-package-dialog input[type="number"] { max-width: 8rem; }
+.publish-package-dialog :is(input, textarea):focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
+.publish-package-dialog .publish-group-label { margin: .4rem 0 .2rem; color: #2c2143; font-size: .85rem; font-weight: 700; }
+.publish-choice { display: flex; align-items: flex-start; gap: .6rem; padding: .45rem 0; font-weight: 400; cursor: pointer; }
+.publish-choice input { flex-shrink: 0; margin-top: .2rem; accent-color: #5835a3; }
+.publish-choice span { display: grid; gap: .1rem; }
+.publish-choice small { color: #514763; font-size: .8rem; font-weight: 400; line-height: 1.35; }
+.publish-choice:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.publish-package-dialog .publish-note { margin: .3rem 0 0; font-size: .8rem; }
+
+.presentation-package-results[hidden] { display: none; }
+.presentation-package-image { display: grid; place-items: center; background: #392560 center / cover; font-size: 2rem; }
+.presentation-package-card .presentation-quick-add-btn + .presentation-quick-add-btn { margin-top: .4rem; }
+.presentation-package-status { margin: .35rem 0 0; font-size: .8rem; }
+.presentation-package-status:empty { display: none; }
+
+.plan-package-group { margin-bottom: .6rem; border: 1px solid #cdbbea; border-radius: .6rem; background: #faf7ff; color: #2c2143; }
+.plan-package-group summary { display: grid; grid-template-columns: 1fr auto; gap: .1rem .6rem; padding: .6rem .75rem; cursor: pointer; overflow-wrap: anywhere; }
+.plan-package-group summary small { grid-column: 1 / -1; color: #514763; }
+.plan-package-group-price { font-variant-numeric: tabular-nums; font-weight: 700; }
+.plan-package-group-items { padding: 0 .5rem .5rem; }
+.plan-package-group-open { margin: 0 0 .5rem .25rem; padding: .2rem 0; border: 0; background: none; color: #5835a3; font: inherit; font-size: .85rem; font-weight: 650; text-decoration: underline; cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
     .presentation-bundle-open { transition: none; }
@@ -124,3 +194,24 @@
 .move-item-summary { display: grid; gap: .35rem; }
 .move-item-summary:empty { display: none; }
 .move-item-summary p { margin: 0; padding: .5rem .65rem; border-radius: .5rem; background: #f4effc; }
+
+#modal-price-action-row #modal-item-price:has(.package-modal-savings, .pricing-type) { flex-shrink: 1; min-width: 0; }
+#modal-item-price .package-modal-savings { font-size: .65em; }
+
+/* Catalog tile: the same parts as an item tile, with room for the guest count. */
+.package-card .package-collage { position: relative; }
+.package-card .package-badge { position: absolute; inset-block-end: .6rem; inset-inline-start: .6rem; padding: .25rem .6rem; border-radius: 1rem; background: #261b3ce6; color: #fff; font-size: .75rem; font-weight: 700; }
+.package-card .package-summary { display: flex; flex-wrap: wrap; gap: .15rem .6rem; font-size: .85rem; }
+.package-card .package-summary .package-activity { flex-basis: 100%; }
+.package-card .card-footer { flex-wrap: wrap; gap: .6rem; }
+.package-card .package-headcount-selector { display: flex; flex-basis: 100%; align-items: center; justify-content: space-between; gap: .5rem; font-size: .85rem; }
+.package-card .price-wrapper { flex: 1 1 7rem; min-width: 0; }
+.package-card .add-package-btn { flex: 0 0 auto; }
+.package-card .package-savings, .package-discount-badge { color: #1b6e33; font-size: .8rem; font-weight: 650; }
+
+/* Item view: the carousel scrolls on its own rather than widening the column. */
+.package-modal-contents { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+.package-modal-contents .package-carousel { max-width: 100%; }
+/* Keep the photo collage inside its frame when the frame is short, as it is on phones. */
+#modal-main-image .package-collage-overlay { grid-auto-rows: minmax(0, 1fr); overflow: hidden; }
+#modal-main-image .package-collage-overlay > .package-collage-img { min-height: 0; }

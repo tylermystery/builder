@@ -12,8 +12,3 @@ export function getPlanLineTotal(record, itemInfo, discount = 0) {
 export function remainingCents(subtotal, payments = 0) {
     return Math.max(0, Math.round((subtotal - payments) * 100));
 }
-
-export function combinedPackageCents(parentCents, packages) {
-    if (!Number.isSafeInteger(parentCents) || packages.some(pack => !Number.isSafeInteger(pack.dueCents))) return null;
-    return packages.reduce((total, pack) => total + pack.dueCents, parentCents);
-}

@@ -6,6 +6,8 @@ import { state, getRecordById, getAggregateReactions } from '../state.js';
 import { log } from './debug.js';
 import { CONSTANTS, computeDemocraticAverage, REACTION_SCORES } from '../config.js';
 import { getRecordPrice } from '../utils.js';
+import { openPlanDiscounts } from './planPackageDiscounts.js';
+import { applyDiscount } from './packageInstances.mjs';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 
 // Track pending updates to debounce rapid changes
@@ -86,6 +88,7 @@ export function getPlanSummary() {
     // Calculate total cost
     let totalCost = 0;
     let subtotal = 0;
+    const discountFor = openPlanDiscounts();
 
     state.cart.lockedItems.forEach((itemInfo, recordId) => {
         const record = getRecordById(recordId);
@@ -101,13 +104,7 @@ export function getPlanSummary() {
             unitPrice = getRecordPrice(record, priceParam);
         }
 
-        // Apply package discount if applicable
-        if (itemInfo.packageId && state.session.activePackages) {
-            const packageInfo = state.session.activePackages.get(itemInfo.packageId);
-            if (packageInfo && packageInfo.discount > 0) {
-                unitPrice = unitPrice * (1 - packageInfo.discount / 100);
-            }
-        }
+        unitPrice = applyDiscount(unitPrice, discountFor(itemInfo));
 
         const quantity = parseFloat(itemInfo.quantity) || 1;
         subtotal += unitPrice * quantity;

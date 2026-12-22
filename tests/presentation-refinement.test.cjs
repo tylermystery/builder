@@ -2,8 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { packageDiscounts, applyDiscount } = require('../utils/packageInstances.mjs');
 const { activePaymentEntries } = require('../utils/paymentHistory.mjs');
-const { combinedPackageCents, getPlanLineTotal, remainingCents } = require('../utils/planPackageTotals.mjs');
+const { getPlanLineTotal, remainingCents } = require('../utils/planPackageTotals.mjs');
 
 function loadModule(path, globals) {
     const source = fs.readFileSync(path, 'utf8')
@@ -49,7 +50,7 @@ test('plan panel and presentation header price fractional quantities without rou
     };
     let bundleBalance;
     const globals = {
-        state,
+        state, applyDiscount, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems),
         getRecordById: () => ({ fields: { Price: 80 } }),
         getRecordPrice: () => 80,
         getPlanLineTotal,
@@ -94,12 +95,12 @@ test('presentation totals include linked balances without increasing the parent 
     };
     const checkout = element();
     const total = { parentElement: { classList: { toggle() {} } } };
-    const packages = loadModule('components/presentation/planPackages.js', { state, combinedPackageCents });
-    packages("view = { id: 'parent', packages: [{ dueCents: 2250 }, { dueCents: 1500 }] }");
+    const packages = loadModule('components/presentation/planPackages.js', { state, formatCents: cents => Number.isSafeInteger(cents) ? `$${(cents / 100).toFixed(2)}` : null });
+    packages("view = { id: 'parent', packages: [{ dueCents: 2250 }, { dueCents: 1500 }], linkedDueCents: 3750 }");
     const bundleTotalSetter = packages('(node) => { total = node; }');
     bundleTotalSetter(total);
     const header = loadModule('components/presentation/headerSummary.js', {
-        state, getRecordById: () => ({ fields: { Price: 60 } }), getPlanLineTotal, remainingCents,
+        state, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems), getRecordById: () => ({ fields: { Price: 60 } }), getPlanLineTotal, remainingCents,
         setCurrentPlanBalance: packages('setCurrentPlanBalance'), document: { getElementById: () => checkout }
     });
 
@@ -126,7 +127,7 @@ test('a presentation with only a linked package shows that card instead of the e
     const run = loadModule('components/presentation/itemRendering.js', {
         state, grid, document: { getElementById: () => null }, sessionStorage: { getItem: () => 'true' },
         initCollabBoardToggle() {}, isCollabBoardToggled: () => false, renderCollabBoard: () => assert.fail('Plan is not empty'),
-        getPlanPackages: () => [pack], createPlanPackageCard: bundle => bundle,
+        getPlanPackages: () => [pack], getPackageInstances: () => [], packageOfItem: () => null, createPlanPackageCard: bundle => bundle,
         requestAnimationFrame() {}
     });
     run('init({ getState: () => state, getItineraryItemsListEl: () => grid, onAfterRenderAllItems() {} })');

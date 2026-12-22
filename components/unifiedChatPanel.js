@@ -12,6 +12,7 @@ import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { isTaskRoot, taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
 import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope, openCollabReactions } from './collab/collabControl.js';
+import { packageNameForKey } from './packages/packageActions.js';
 import { createTaskLine, openTask, refreshTaskLines } from './collab/taskCard.js';
 import { registerTaskCollab } from './collab/taskCollab.js';
 import { messageReplies } from './collab/conversationList.js';
@@ -566,7 +567,7 @@ function populateAttachSelect() {
     const entries = [];
     planItemIds.forEach(id => {
         const record = getRecordById(id);
-        const name = record?.fields?.Name || record?.fields?.['Item Name'] || 'Unknown';
+        const name = record?.fields?.Name || record?.fields?.['Item Name'] || packageNameForKey(id) || 'Unknown';
         entries.push({ id, name });
     });
 
@@ -2874,7 +2875,7 @@ export function populateFocusSelect() {
     const entries = [];
     planItemIds.forEach(id => {
         const record = getRecordById(id);
-        const name = record?.fields?.Name || record?.fields?.['Item Name'] || 'Unknown';
+        const name = record?.fields?.Name || record?.fields?.['Item Name'] || packageNameForKey(id) || 'Unknown';
         entries.push({ id, name });
     });
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -3107,7 +3108,7 @@ function showPinPicker(messageId, actionsContainer) {
     const entries = [];
     planItemIds.forEach(id => {
         const record = getRecordById(id);
-        const name = record?.fields?.Name || record?.fields?.['Item Name'] || 'Unknown';
+        const name = record?.fields?.Name || record?.fields?.['Item Name'] || packageNameForKey(id) || 'Unknown';
         entries.push({ id, name });
     });
     entries.sort((a, b) => a.name.localeCompare(b.name));

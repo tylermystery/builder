@@ -12,6 +12,7 @@ import { registerSyncCallback, getPlanSummary } from '../utils/planStateSync.js'
 import { getOpenConversationSnapshot, readSavedOpenConversations, describeOpenCounts } from '../utils/openConversations.js';
 import { isPlanDataBlank, isSavedPlanBlank } from '../utils/planBlank.js';
 import { showLinkPlanDialog } from './linkPlanDialog.js';
+import { applyDiscount, packageDiscounts } from '../utils/packageInstances.mjs';
 
 // Filter types for the WTF Plans panel
 export const WTF_PLAN_TYPES = {
@@ -886,6 +887,7 @@ function parsePlanItemsData(plan) {
             itemCount = Object.keys(lockedInItems).length;
 
             // Calculate total cost from locked items
+            const discountFor = packageDiscounts(lockedInItems);
             Object.entries(lockedInItems).forEach(([recordId, itemInfo]) => {
                 const record = state.records.all.find(r => r.id === recordId) || parsed.aiRecords?.[recordId];
                 if (!record) return;
@@ -897,7 +899,7 @@ function parsePlanItemsData(plan) {
                 }
 
                 const quantity = parseFloat(itemInfo.quantity) || 1;
-                totalCost += unitPrice * quantity;
+                totalCost += applyDiscount(unitPrice, discountFor(itemInfo)) * quantity;
             });
         }
     } catch (e) {

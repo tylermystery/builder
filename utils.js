@@ -1549,7 +1549,7 @@ export function calculateDynamicPackagePrice(packageContents, packageMetadata, a
 
         // Get base price with selected options
         const selections = itemRef.options || itemRef.selections || {};
-        const basePrice = getRecordPrice(itemRecord, selections);
+        const basePrice = itemRef.overridePrice ?? getRecordPrice(itemRecord, selections);
 
         // Check if this is a per-guest item (multiplied by headcount)
         // Items with null/missing/empty pricing type are treated as flat rate (no headcount multiplication)
@@ -1562,7 +1562,7 @@ export function calculateDynamicPackagePrice(packageContents, packageMetadata, a
 
         if (isPerGuest) {
             hasPerGuestItems = true;
-            effectiveQuantity = headcount;
+            effectiveQuantity = Math.max(headcount, itemQuantity); // the quantity that adding the package uses
         }
 
         const itemTotal = basePrice * effectiveQuantity;
@@ -1610,7 +1610,8 @@ export function getPackageDefaultHeadcount(packageContents, allRecords) {
         const itemRecord = allRecords.find(r => r.id === itemId);
 
         if (itemRecord) {
-            const minHeadcount = itemRecord.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
+            const perGuest = String(itemRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || '').toLowerCase().includes('per guest');
+            const minHeadcount = Math.max(itemRecord.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1, perGuest ? Number(itemRef.quantity) || 1 : 1);
             if (minHeadcount > maxMinHeadcount) {
                 maxMinHeadcount = minHeadcount;
             }

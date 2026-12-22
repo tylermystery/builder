@@ -238,6 +238,15 @@ function getSelectedOptionLines(record, itemInfo) {
   return lines;
 }
 
+// Same rule as packageDiscounts() in utils/packageInstances.mjs (this file is CommonJS): a
+// package's discount applies only while all of its items are in the plan.
+function getPackageDiscount(itemInfo, lockedInItems) {
+  const tag = itemInfo?.packageInstance;
+  if (!tag?.id) return 0;
+  const present = Object.values(lockedInItems).filter(info => info?.packageInstance?.id === tag.id).length;
+  return present === Number(tag.size) ? Math.min(100, Math.max(0, Number(tag.discount) || 0)) : 0;
+}
+
 function getCheckoutItems(sessionData, itemRecords = []) {
   const recordsById = new Map(itemRecords.map(record => [record.id, record]));
   const customRecords = sessionData?.aiRecords || {};
@@ -251,7 +260,8 @@ function getCheckoutItems(sessionData, itemRecords = []) {
     const selections = itemInfo?.selections && Object.keys(itemInfo.selections).length > 0
       ? itemInfo.selections
       : itemInfo?.selectedOptionIndex;
-    const unitPrice = itemInfo?.overridePrice != null ? Number(itemInfo.overridePrice) : getRecordPrice(record, selections);
+    const listPrice = itemInfo?.overridePrice != null ? Number(itemInfo.overridePrice) : getRecordPrice(record, selections);
+    const unitPrice = listPrice * (1 - getPackageDiscount(itemInfo, sessionData.lockedInItems) / 100);
     return {
       id: recordId,
       name: fields.Name || itemInfo?.itemName || itemInfo?.name || 'Item',

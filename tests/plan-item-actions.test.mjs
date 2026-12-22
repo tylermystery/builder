@@ -15,9 +15,10 @@ const stub = (path, namedExports) => mock.module(url(path), { namedExports });
 stub('../state.js', {
     state,
     getRecordById: id => state.records.all.find(r => r.id === id),
-    invalidateRecordsIndex: () => { removedInvalidations++; }
+    invalidateRecordsIndex: () => { removedInvalidations++; },
+    getAggregateReactions: () => new Map()
 });
-stub('../utils/planAccess.js', { blockIfReadOnly: () => access.readOnly });
+stub('../utils/planAccess.js', { blockIfReadOnly: () => access.readOnly, isPlanReadOnly: () => access.readOnly });
 stub('../components/guestNamePrompt.js', { ensureGuestNameConfirmed: async () => track('guestName')() });
 stub('../ui.js', Object.fromEntries(['showToast', 'updateCardIcon', 'updateCardButtonText', 'updateEventPlanSection',
     'updateIdeasCarousel', 'updateTotalCost', 'updateLockedItemStatusIcons', 'updateMobileBarAvailability'].map(n => [n, track(n)])));
