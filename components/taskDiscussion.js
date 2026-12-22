@@ -44,10 +44,8 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
     input.required = true;
     const send = element('button', 'Send reply');
     send.type = 'submit';
-    const taskReactions = element('div', null, 'task-discussion-reactions');
-    taskReactions.setAttribute('aria-label', 'React to task');
     composer.append(target, cancel, input, send);
-    container.append(summary, taskReactions, list, status, retry, composer);
+    container.append(summary, list, status, retry, composer);
 
     function resetTarget() {
         replyTo = null;
@@ -65,8 +63,6 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
         discussion = getTaskDiscussion(records, task, state.eventDetails.combined.get('_commentTaskLinks') || {});
         const reactionSummary = discussion.reactions.map(([emoji, count]) => `${emoji} ${count}`).join(' · ');
         summary.textContent = `${discussion.replyCount} ${discussion.replyCount === 1 ? 'reply' : 'replies'} · ${discussion.reactionCount} ${discussion.reactionCount === 1 ? 'reaction' : 'reactions'}${reactionSummary ? ` — ${reactionSummary}` : ''}`;
-        taskReactions.replaceChildren();
-        addReactions(taskReactions, discussion.roots.find(record => !record.fields?.IsDeleted));
         list.replaceChildren();
         if (!discussion.messages.length) list.appendChild(element('p', 'No discussion yet. Add a reply or reaction to start.'));
         for (const record of discussion.messages) {
@@ -103,10 +99,13 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
     }
     function addReactions(parent, record) {
         const reactions = messageReactions(record?.fields?.Reactions);
-        for (const emoji of new Set([...QUICK_REACTIONS, ...Object.keys(reactions)])) {
+        const activeEmojis = Object.keys(reactions).filter(emoji => (reactions[emoji] || []).length > 0);
+
+        // Active reaction pills (only emojis with at least 1 reaction)
+        for (const emoji of activeEmojis) {
             const users = reactions[emoji] || [];
             const selected = users.includes(getUser()?.id);
-            const button = element('button', `${emoji}${users.length ? ` ${users.length}` : ''}`);
+            const button = element('button', `${emoji} ${users.length}`, 'task-discussion-reaction-pill');
             button.type = 'button';
             button.setAttribute('aria-label', `${selected ? 'Remove' : 'Add'} ${emoji} reaction (${users.length})`);
             button.setAttribute('aria-pressed', String(selected));
@@ -118,6 +117,43 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
             }));
             parent.appendChild(button);
         }
+
+        // "+😀" reaction picker toggle button
+        const addBtn = element('button', '+😀', 'task-discussion-add-reaction-btn');
+        addBtn.type = 'button';
+        addBtn.setAttribute('aria-label', 'Add reaction');
+        addBtn.title = 'Add reaction';
+
+        const picker = element('div', null, 'task-discussion-picker');
+        picker.hidden = true;
+
+        for (const emoji of QUICK_REACTIONS) {
+            const users = reactions[emoji] || [];
+            const selected = users.includes(getUser()?.id);
+            const pickBtn = element('button', emoji, 'task-discussion-pick-btn');
+            pickBtn.type = 'button';
+            pickBtn.setAttribute('aria-label', `${selected ? 'Remove' : 'Add'} ${emoji} reaction (${users.length})`);
+            pickBtn.setAttribute('aria-pressed', String(selected));
+            pickBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                picker.hidden = true;
+                mutate(async user => {
+                    const root = record || await ensureRoot(user);
+                    const result = await api.toggleMessageReaction(root.id, user.id, emoji, !selected);
+                    if (result === null) throw new Error('Unable to save reaction. Please retry.');
+                    root.fields.Reactions = result;
+                });
+            });
+            picker.appendChild(pickBtn);
+        }
+
+        addBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            picker.hidden = !picker.hidden;
+        });
+
+        parent.appendChild(addBtn);
+        parent.appendChild(picker);
     }
     async function ensureRoot(user) {
         const root = discussion.roots.find(record => !record.fields?.IsDeleted);

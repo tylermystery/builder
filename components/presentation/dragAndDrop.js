@@ -6,7 +6,7 @@
  */
 
 // Dependencies injected via init()
-import { openCollabMenuFor } from '../collab/collabControl.js';
+import { openCollabConversationFor } from '../collab/collabControl.js';
 let deps = {};
 
 // ─── State variables ────────────────────────────────────────────────────────
@@ -1141,9 +1141,9 @@ function handleItemPointerMove(event, itemElement) {
                 }
             }
 
-            // A sideways swipe opens the same collab menu as the title superscript.
+            // A sideways swipe opens the item's conversation, like the 💬 after its title.
             if (swipedRecordId && itemElement) {
-                openCollabMenuFor(itemElement);
+                openCollabConversationFor(itemElement);
             }
 
             cleanupRadialEventListeners();

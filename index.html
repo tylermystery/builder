@@ -3948,7 +3948,7 @@ body.ucp-panel-open .unified-chat-panel {
 }
 .ucp-more-item:hover,
 .ucp-more-item:focus-visible { background: rgba(102, 126, 234, 0.1); outline: none; }
-.ucp-actions.menu-open { opacity: 1; }
+.ucp-actions.menu-open, .ucp-actions:has(.ucp-emoji-picker.open) { opacity: 1; }
 /* Touch screens have no hover: keep message actions reachable */
 @media (hover: none) {
     .ucp-actions { opacity: 1; }
@@ -4311,6 +4311,17 @@ body.plan-view-readonly #radial-menu-container {
     background: #e8edff;
     border-color: #667eea;
     color: #667eea;
+}
+
+.ucp-reaction-add {
+    color: #555;
+    font-weight: 600;
+}
+
+.ucp-reaction-add:hover {
+    color: #111;
+    background: #e8edff;
+    border-color: #c7d2fe;
 }
 
 .ucp-reaction-count {

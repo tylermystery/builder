@@ -1,7 +1,7 @@
 // FILE: components/collab/communityComments.js
 //
 // Community comments as collab targets, for the conversations panel's combined
-// timeline: each comment's superscript opens one-click reactions under it.
+// timeline: each comment has the same summary and reactions sheet as everything else.
 // id = "<recordId>::<commentId>"
 import { state, getRecordById } from '../../state.js';
 import * as api from '../../api.js';
@@ -54,6 +54,14 @@ registerCollabKind('ccomment', {
         if (!result.reacted) { entry.users = entry.users.filter(u => u !== who); entry.count = Math.max(0, entry.count - 1); }
         if (entry.count > 0) comment.reactions[emoji] = entry; else delete comment.reactions[emoji];
         return !!result.reacted;
+    },
+    excerpt: (id) => findCommunityComment(id).comment?.body || '',
+    // Replies are listed right under the comment, so 💬 starts one.
+    openConversation: (id, supEl) => {
+        const host = supEl?.closest('.ucp-msg');
+        const open = host?.querySelector('.ucp-community-composer input');
+        if (open) open.focus();
+        else host?.querySelector('.ucp-community-reply-btn')?.click();
     },
     openCount: (id) => {
         const { row, comment } = findCommunityComment(id);

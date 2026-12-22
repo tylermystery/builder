@@ -11,7 +11,7 @@ import { showTaskModal } from './taskManager.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
-import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope } from './collab/collabControl.js';
+import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope, openCollabReactions } from './collab/collabControl.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
 import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots } from '../utils/openConversations.js';
@@ -293,6 +293,13 @@ export function initializeUnifiedChatPanel() {
     });
     document.getElementById('ucp-attach-clear')?.addEventListener('click', () => setUCPItemScope(null));
     window.addEventListener('open-conversations-updated', updateTabCounts);
+    // Reactions changed elsewhere (e.g. the reactions sheet): redraw only the item
+    // header, so a half-written reply or edit in the list below is left alone.
+    window.addEventListener('collab-updated', (event) => {
+        const { kind, id } = event.detail || {};
+        if (!panelOpen || kind !== 'item' || !selectedItemId || id !== selectedItemId) return;
+        document.querySelector('#ucp-content .ucp-item-collab')?.replaceWith(buildScopedItemHeader());
+    });
     document.addEventListener('click', (event) => {
         if (!event.target.closest?.('.ucp-more-menu, .ucp-more-btn')) closeMessageMenus();
     });
@@ -783,12 +790,16 @@ function buildViewChips(hiddenCount = 0) {
     return row;
 }
 
+function buildScopedItemHeader() {
+    itemCollabScope = resolveItemScope(selectedItemId, itemCollabScope);
+    return buildItemCollabHeader(selectedItemId, { scope: itemCollabScope, onChange: () => renderContent() });
+}
+
 // Item header (when scoped to an item) and the view chips, above every view.
 function prependPanelTop(container, hiddenCount = 0) {
     const top = document.createDocumentFragment();
     if (selectedItemId) {
-        itemCollabScope = resolveItemScope(selectedItemId, itemCollabScope);
-        top.appendChild(buildItemCollabHeader(selectedItemId, { scope: itemCollabScope, onChange: () => renderContent() }));
+        top.appendChild(buildScopedItemHeader());
     }
     top.appendChild(buildViewChips(hiddenCount));
     container.insertBefore(top, container.firstChild);
@@ -1023,7 +1034,7 @@ function buildCommunityCommentActions(recordId, comment, bodyEl, host, { canRepl
     if (canReply) {
         const replyBtn = document.createElement('button');
         replyBtn.type = 'button';
-        replyBtn.className = 'ucp-action-btn';
+        replyBtn.className = 'ucp-action-btn ucp-community-reply-btn';
         replyBtn.textContent = replyLabel;
         let composer = null;
         replyBtn.addEventListener('click', (e) => {
@@ -1066,7 +1077,6 @@ function buildCommunityCommentActions(recordId, comment, bodyEl, host, { canRepl
 function createCommunityEntry(entry) {
     const el = document.createElement('div');
     el.className = 'ucp-msg ucp-msg-community';
-    el.setAttribute('data-collab-inline-host', '');
     const supFor = (c) => collabSupHTML('ccomment', `${entry.recordId}::${c.id}`, `${c.senderName || c.author}'s comment`);
     el.innerHTML = `
         <div class="ucp-msg-header">
@@ -1080,7 +1090,6 @@ function createCommunityEntry(entry) {
     for (const reply of entry.replies) {
         const r = document.createElement('div');
         r.className = 'ucp-community-reply';
-        r.setAttribute('data-collab-inline-host', '');
         r.innerHTML = `
             <div class="ucp-msg-header">
                 <span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${entry.recordId}::${reply.id}`, `${reply.author}'s reply`)}
@@ -1129,7 +1138,6 @@ function createTimelineMessage(message) {
     if (isResolved) classes += ' ucp-msg-resolved';
     el.className = classes;
     el.dataset.messageId = message.id;
-    el.setAttribute('data-collab-inline-host', '');
     if (selectedItemId) {
         const scopeMark = document.createElement('span');
         scopeMark.className = 'ucp-msg-scope-mark';
@@ -1189,7 +1197,6 @@ function createTimelineMessage(message) {
         for (const reply of communityReplies) {
             const r = document.createElement('div');
             r.className = 'ucp-community-reply';
-            r.setAttribute('data-collab-inline-host', '');
             r.innerHTML = `<div class="ucp-msg-header"><span class="ucp-msg-scope" title="Community">🌐</span><span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${message.componentId}::${reply.id}`, `${reply.author}'s reply`)}<span class="ucp-msg-time">${formatTime(reply.at)}</span></div><div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
             const replyActions = buildCommunityCommentActions(message.componentId, reply, r.querySelector('.ucp-msg-body'), r, { canReply: false });
             if (replyActions) r.appendChild(replyActions);
@@ -1236,8 +1243,10 @@ function createReactionsRow(message) {
     const currentUser = getCurrentUser();
     const row = document.createElement('div');
     row.className = 'ucp-reactions';
-    for (const [emoji, users] of Object.entries(message.reactions)) {
+    let hasActivePills = false;
+    for (const [emoji, users] of Object.entries(message.reactions || {})) {
         if (users && users.length > 0) {
+            hasActivePills = true;
             const badge = document.createElement('button');
             badge.className = 'ucp-reaction';
             const hasReacted = users.includes(currentUser?.id);
@@ -1250,6 +1259,20 @@ function createReactionsRow(message) {
             });
             row.appendChild(badge);
         }
+    }
+    if (hasActivePills && !message.isDeleted) {
+        const addBtn = document.createElement('button');
+        addBtn.className = 'ucp-reaction ucp-reaction-add';
+        addBtn.innerHTML = '+😀';
+        addBtn.title = 'Add reaction';
+        addBtn.setAttribute('aria-label', 'Add reaction');
+        addBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const host = row.closest('.ucp-msg, .ucp-reply');
+            const actions = host?.querySelector('.ucp-actions') || row;
+            openReactionPicker(actions, message.id);
+        });
+        row.appendChild(addBtn);
     }
     return row;
 }
@@ -1266,7 +1289,15 @@ function createActionsRow(message, isOwn) {
     replyBtn.addEventListener('click', () => startReply(message));
     actions.appendChild(replyBtn);
 
-    // Reacting happens in the collab menu (the superscript after the sender's name).
+    const reactBtn = document.createElement('button');
+    reactBtn.className = 'ucp-action-btn ucp-react-btn';
+    reactBtn.innerHTML = '😀 React';
+    reactBtn.title = 'Add reaction';
+    reactBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openReactionPicker(actions, message.id);
+    });
+    actions.appendChild(reactBtn);
 
     // Everything else lives in a ⋯ menu.
     const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
@@ -2139,7 +2170,6 @@ function createReplyMessage(reply) {
     const el = document.createElement('div');
     el.className = isNewMessage(reply) ? 'ucp-reply ucp-reply-new' : 'ucp-reply';
     el.dataset.messageId = reply.id;
-    el.setAttribute('data-collab-inline-host', '');
 
     const header = document.createElement('div');
     header.className = 'ucp-reply-header';
@@ -2173,7 +2203,15 @@ function createReplyMessage(reply) {
         actions.className = 'ucp-actions ucp-reply-actions';
         actions.style.position = 'relative';
 
-        // Reacting happens in the collab menu (the superscript after the name).
+        const reactBtn = document.createElement('button');
+        reactBtn.className = 'ucp-action-btn ucp-react-btn';
+        reactBtn.innerHTML = '😀';
+        reactBtn.title = 'Add reaction';
+        reactBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openReactionPicker(actions, reply.id);
+        });
+        actions.appendChild(reactBtn);
 
         if (isOwn) {
             const editBtn = document.createElement('button');
@@ -2220,6 +2258,7 @@ function toggleEmojiPicker(messageId, actionsContainer) {
     const existing = document.querySelector('.ucp-emoji-picker.open');
     if (existing) {
         existing.classList.remove('open');
+        existing.closest('.ucp-actions')?.classList.remove('menu-open');
         if (openEmojiPicker === messageId) {
             openEmojiPicker = null;
             return;
@@ -2236,26 +2275,51 @@ function toggleEmojiPicker(messageId, actionsContainer) {
             btn.textContent = emoji;
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                toggleReaction(messageId, emoji, true);
+                const msg = findMessageById(messageId);
+                const currentUser = getCurrentUser();
+                const already = (msg?.reactions?.[emoji] || []).includes(currentUser?.id);
+                toggleReaction(messageId, emoji, !already);
                 picker.classList.remove('open');
+                actionsContainer.classList.remove('menu-open');
                 openEmojiPicker = null;
             });
             picker.appendChild(btn);
         });
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'ucp-emoji-pick ucp-emoji-more';
+        more.textContent = '+';
+        more.title = 'More reactions';
+        more.setAttribute('aria-label', 'More reactions');
+        more.setAttribute('aria-haspopup', 'dialog');
+        more.addEventListener('click', (e) => {
+            e.stopPropagation();
+            picker.classList.remove('open');
+            actionsContainer.classList.remove('menu-open');
+            openEmojiPicker = null;
+            openCollabReactions('message', messageId, { showAll: true });
+        });
+        picker.appendChild(more);
         actionsContainer.appendChild(picker);
     }
 
+    actionsContainer.classList.add('menu-open');
     picker.classList.add('open');
     openEmojiPicker = messageId;
 
     const closeHandler = (e) => {
-        if (!picker.contains(e.target) && !e.target.closest('.ucp-action-btn')) {
+        if (!picker.contains(e.target) && !e.target.closest('.ucp-action-btn') && !e.target.closest('.ucp-reaction-add')) {
             picker.classList.remove('open');
+            actionsContainer.classList.remove('menu-open');
             openEmojiPicker = null;
             document.removeEventListener('click', closeHandler);
         }
     };
     setTimeout(() => document.addEventListener('click', closeHandler), 10);
+}
+
+function openReactionPicker(actionsContainer, messageId) {
+    toggleEmojiPicker(messageId, actionsContainer);
 }
 
 // ===== REACTIONS =====
@@ -2559,7 +2623,7 @@ export function updateUCPOnlineCount(count) {
  * Keeps the current plan/task tab and pre-selects the item for new messages.
  * @param {string} recordId - The item record ID to filter discussion for
  */
-export async function openUCPForItem(recordId) {
+export async function openUCPForItem(recordId, { focusInput = true } = {}) {
     // Ensure the panel is visible
     const panel = document.getElementById('unified-chat-panel');
     if (!panel) return;
@@ -2596,7 +2660,7 @@ export async function openUCPForItem(recordId) {
     const input = document.getElementById('ucp-message-input');
     if (input && currentFilter !== 'tasks') {
         updateInputPlaceholder();
-        setTimeout(() => input.focus(), 100);
+        if (focusInput) setTimeout(() => input.focus(), 100);
     }
 }
 
@@ -2605,10 +2669,10 @@ export async function openUCPForItem(recordId) {
  * given. Used by the open chat/task badges in the plan view.
  * @param {string|null} recordId
  */
-export async function openUCPConversations(recordId = null) {
+export async function openUCPConversations(recordId = null, { focusInput = true } = {}) {
     if (recordId) {
         currentFilter = 'all';
-        return openUCPForItem(recordId);
+        return openUCPForItem(recordId, { focusInput });
     }
     initializeUnifiedChatPanel();
     currentFilter = 'all';
@@ -3255,6 +3319,20 @@ registerCollabKind('message', {
         const add = !(m.reactions?.[emoji] || []).includes(me.id);
         await toggleReaction(id, emoji, add);
         return add;
+    },
+    selfId: () => getCurrentUser()?.id || null,
+    excerpt: (id) => findMessageById(id)?.content || '',
+    // Show the replies when there are some, otherwise start one.
+    openConversation: (id) => {
+        const m = findMessageById(id);
+        if (!m) return;
+        const root = m.parentMessageId ? findMessageById(m.parentMessageId) || m : m;
+        if (root !== m || !(m.replyCount > 0)) { startReply(root); return; }
+        const wrapper = document.querySelector(`#ucp-content .ucp-msg[data-message-id="${CSS.escape(id)}"] .ucp-subthread`);
+        if (!wrapper) return;
+        if (collapsedThreads.has(id)) toggleSubThread(id, wrapper);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        wrapper.querySelector('.ucp-subthread-toggle')?.focus({ preventScroll: true });
     },
     commentCount: (id) => findMessageById(id)?.replyCount || 0,
     openCount: (id) => {

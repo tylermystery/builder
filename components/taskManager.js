@@ -919,8 +919,9 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
         overlay.classList.add('active');
     });
 
-    // Focus on name input
-    (readOnly ? closeBtn : document.getElementById('task-name')).focus();
+    // Focus on close button instead of the name input to prevent the on-screen
+    // keyboard from opening automatically on mobile when opening a task.
+    closeBtn.focus({ preventScroll: true });
 }
 
 const CATALOG_ITEM_OPTION = 'make-catalog-item';
