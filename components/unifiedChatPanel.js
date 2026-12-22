@@ -8,13 +8,16 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
-import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskCollaborators.js';
+import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
-import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
-import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope } from './collab/collabControl.js';
+import { isTaskRoot, taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
+import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope, openCollabReactions } from './collab/collabControl.js';
+import { createTaskLine, openTask, refreshTaskLines } from './collab/taskCard.js';
+import { registerTaskCollab } from './collab/taskCollab.js';
+import { messageReplies } from './collab/conversationList.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
-import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots } from '../utils/openConversations.js';
+import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, getPlanMessages, initOpenConversations } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
@@ -41,6 +44,9 @@ let collapsedThreads = new Set();
 let openEmojiPicker = null;
 let initialized = false;
 let shouldScrollToBottom = true;
+let waitingDraw = null; // a redraw held back while something in the list is being written
+let drawnTasks = null; // the messages drawn as tasks, and the chats that were not open
+let drawnView = null; // the view currently drawn, so the task list keeps its place when a task changes
 let hideCompleted = false; // Toggle to hide/show completed tasks and their linked comments
 let isFullscreen = false; // v3.8: Full-screen mode state
 let newSinceTime = null; // Messages from others after this moment are highlighted as new (set on open)
@@ -246,6 +252,8 @@ export function initializeUnifiedChatPanel() {
         commentTaskLinks: state.eventDetails.combined.get('_commentTaskLinks')
     });
 
+    // The panel, task window and detail view all read the same copy of the plan's messages.
+    initOpenConversations({ fetchChatMessages: api.fetchChatMessages });
     setupPanelClose();
     setupFilters();
     setupMessageForm();
@@ -292,7 +300,35 @@ export function initializeUnifiedChatPanel() {
         }
     });
     document.getElementById('ucp-attach-clear')?.addEventListener('click', () => setUCPItemScope(null));
-    window.addEventListener('open-conversations-updated', updateTabCounts);
+    window.addEventListener('open-conversations-updated', () => { updateTabCounts(); followConversationTasks(); });
+    // Messages arrived or changed for everyone (components/collab/liveUpdates.js).
+    window.addEventListener('plan-messages-changed', () => {
+        if (isLoading || !messagesSessionId || messagesSessionId !== state.session?.id || !planMessagesLoaded()) return;
+        takeMessages(getPlanMessages());
+        renderAround();
+    });
+    // Reactions changed elsewhere (e.g. the reactions sheet): redraw only the item
+    // header, so a half-written reply or edit in the list below is left alone.
+    window.addEventListener('collab-updated', (event) => {
+        const { kind, id } = event.detail || {};
+        if (!panelOpen || kind !== 'item' || !selectedItemId || id !== selectedItemId) return;
+        document.querySelector('#ucp-content .ucp-item-collab')?.replaceWith(buildScopedItemHeader());
+    });
+    // The same for a chat: only its row of reactions is drawn again.
+    window.addEventListener('plan-message-reactions', (event) => {
+        const { id, reactions } = event.detail || {};
+        const message = findMessageById(id);
+        if (!message || message.reactions === reactions) return;
+        message.reactions = reactions;
+        const row = messageElement(id);
+        if (!row) return;
+        const before = row.querySelector(':scope > .ucp-reactions');
+        const after = createReactionsRow(message);
+        const focused = before ? [...before.children].indexOf(document.activeElement) : -1;
+        if (before) before.replaceWith(after);
+        else row.insertBefore(after, row.querySelector(':scope > .ucp-actions'));
+        if (focused >= 0) (after.children[focused] || after.lastElementChild)?.focus({ preventScroll: true });
+    });
     document.addEventListener('click', (event) => {
         if (!event.target.closest?.('.ucp-more-menu, .ucp-more-btn')) closeMessageMenus();
     });
@@ -308,7 +344,7 @@ export function initializeUnifiedChatPanel() {
         if (panelOpen) loadTaskData();
         if (panelOpen) {
             if (messagesSessionId !== state.session?.id) loadPanelData();
-            else renderContent();
+            else renderAround();
         }
     });
 
@@ -392,7 +428,7 @@ export async function toggleUnifiedChatPanel() {
 export async function refreshUnifiedChatPanel() {
     if (!panelOpen) return;
     shouldScrollToBottom = false;
-    await loadPanelData();
+    await loadPanelData({ draw: renderAround });
 }
 
 export function onUCPNewItem(itemType, data) {
@@ -559,7 +595,38 @@ async function loadTaskData(force = false) {
     if (panelOpen && currentFilter === 'tasks' && state.session.id === projectId) renderContent();
 }
 
-async function loadPanelData() {
+/** The panel's threads and plan events, from message records as they are stored. */
+function takeMessages(records) {
+    ucpMessages = [];
+    ucpPlanEvents = [];
+    if (Array.isArray(records)) {
+        records.forEach(record => {
+            const fields = record.fields || record;
+            const senderId = fields.SenderID;
+            const content = fields.Content || '';
+
+            if (senderId === 'system') {
+                try {
+                    const eventData = JSON.parse(content);
+                    ucpPlanEvents.push({
+                        id: record.id,
+                        type: eventData.type,
+                        data: eventData.data,
+                        timestamp: record.createdTime || fields.Timestamp || new Date().toISOString(),
+                        ...eventData
+                    });
+                } catch (e) {
+                    ucpMessages.push(createMessageObj(record));
+                }
+            } else {
+                ucpMessages.push(createMessageObj(record));
+            }
+        });
+    }
+    buildThreads();
+}
+
+async function loadPanelData({ draw = renderContent } = {}) {
     const sessionId = state.session?.id;
     if (!sessionId) {
         ucpMessages = [];
@@ -582,49 +649,22 @@ async function loadPanelData() {
         const messages = await api.fetchChatMessages(sessionId);
         if (revision !== conversationMoveRevision) {
             isLoading = false;
-            return loadPanelData();
+            return loadPanelData({ draw });
         }
 
-        ucpMessages = [];
-        ucpPlanEvents = [];
-
-        if (messages && Array.isArray(messages)) {
-            messages.forEach(record => {
-                const fields = record.fields || record;
-                const senderId = fields.SenderID;
-                const content = fields.Content || '';
-
-                if (senderId === 'system') {
-                    try {
-                        const eventData = JSON.parse(content);
-                        ucpPlanEvents.push({
-                            id: record.id,
-                            type: eventData.type,
-                            data: eventData.data,
-                            timestamp: record.createdTime || fields.Timestamp || new Date().toISOString(),
-                            ...eventData
-                        });
-                    } catch (e) {
-                        ucpMessages.push(createMessageObj(record));
-                    }
-                } else {
-                    ucpMessages.push(createMessageObj(record));
-                }
-            });
-        }
+        takeMessages(messages);
 
         // Ignore responses from a plan that is no longer active.
         if (state.session?.id !== sessionId) {
             ucpMessages = [];
             isLoading = false;
-            return loadPanelData();
+            return loadPanelData({ draw });
         }
         messagesSessionId = sessionId;
-        buildThreads();
         populateAttachSelect();
 
         isLoading = false;
-        renderContent();
+        draw();
 
     } catch (error) {
         log('UCP', 'Error loading panel data:', error);
@@ -657,6 +697,7 @@ function createMessageObj(record) {
             content = content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '');
         }
     }
+    const isTaskOnly = isTaskRoot(content);
     content = taskMessageText(content);
     const isIdea = fields.MessageType === 'idea' || content.startsWith('[IDEA]');
 
@@ -671,6 +712,7 @@ function createMessageObj(record) {
         isEdited: fields.IsEdited || false,
         isDeleted: fields.IsDeleted || false,
         isIdea,
+        isTaskOnly, // holds a task's own thread; nobody wrote it as a chat
         componentId,
         isSent: fields.SenderID === currentUser?.id,
         replies: [],
@@ -699,9 +741,15 @@ function buildThreads() {
 
     ucpMessages.forEach(msg => {
         if (msg.parentMessageId && messageMap.has(msg.parentMessageId)) {
-            const parent = messageMap.get(msg.parentMessageId);
-            parent.replies.push(msg);
-            parent.replyCount++;
+            // A reply to a reply is part of the same thread (the task window can make these).
+            const above = new Set([msg]);
+            let parent = messageMap.get(msg.parentMessageId);
+            while (parent && !above.has(parent)) {
+                parent.replies.push(msg);
+                parent.replyCount++;
+                above.add(parent);
+                parent = messageMap.get(parent.parentMessageId);
+            }
         } else if (!msg.parentMessageId) {
             topLevel.push(msg);
         }
@@ -754,13 +802,30 @@ function updateScopeChip() {
     if (clear) clear.hidden = !selectedItemId;
 }
 
-// A top-level chat is "done" when someone resolved it or the task made from it is complete.
-function isThreadDone(message) {
-    const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
-    const taskId = links[message.id];
-    const task = getTaskInProject(taskId, state.session.id);
-    if (task) return ['completed', 'archived'].includes(task.fields?.Status);
-    return isThreadResolved(message.id);
+/** The task a chat or reply became, or null (also when that task is gone: then it is a chat again). */
+function taskOfMessage(message) {
+    return getTaskInProject((state.eventDetails.combined.get('_commentTaskLinks') || {})[message.id], state.session.id);
+}
+
+/** Open chats are the ones nobody has resolved or turned into a task. Tasks have their own view. */
+function isThreadOpen(message) {
+    if (taskOfMessage(message)) return false;
+    const linked = (state.eventDetails.combined.get('_commentTaskLinks') || {})[message.id];
+    if (linked) {
+        const load = getProjectTaskLoadState(state.session.id);
+        if (!load.loaded && !load.error) return false; // its task is still on its way
+    }
+    return !isThreadResolved(message.id);
+}
+
+/** Which messages are shown as tasks, to know when the conversation has to be drawn again. */
+function tasksInConversation() {
+    return ucpMessages.flatMap(m => [m, ...(m.replies || [])]).filter(taskOfMessage).map(m => m.id)
+        .concat(ucpMessages.filter(m => !isThreadOpen(m)).map(m => `-${m.id}`)).join();
+}
+
+function followConversationTasks() {
+    if (panelOpen && currentFilter === 'all' && drawnTasks !== null && tasksInConversation() !== drawnTasks) renderAround();
 }
 
 // One chat, one row of view chips: Open · All · Tasks · History.
@@ -770,28 +835,76 @@ function currentViewChip() {
     return chatView === 'all' ? 'all' : 'open';
 }
 
-function buildViewChips(hiddenCount = 0) {
+function buildViewChips(hiddenCount = 0, hiddenNew = false) {
     syncViewSelect();
     const row = document.createElement('div');
     row.className = 'ucp-view-chips';
     if (currentViewChip() === 'open' && hiddenCount > 0) {
         const note = document.createElement('span');
         note.className = 'ucp-view-note';
-        note.textContent = `${hiddenCount} resolved or done hidden · choose “All” to see them`;
+        note.textContent = `${hiddenCount} resolved or now ${hiddenCount === 1 ? 'a task' : 'tasks'}${hiddenNew ? ', with new messages' : ''} · choose “All” to see ${hiddenCount === 1 ? 'it' : 'them'}`;
         row.appendChild(note);
     }
     return row;
 }
 
+function buildScopedItemHeader() {
+    itemCollabScope = resolveItemScope(selectedItemId, itemCollabScope);
+    return buildItemCollabHeader(selectedItemId, { scope: itemCollabScope, onChange: () => renderContent() });
+}
+
 // Item header (when scoped to an item) and the view chips, above every view.
-function prependPanelTop(container, hiddenCount = 0) {
+function prependPanelTop(container, hiddenCount = 0, hiddenNew = false) {
     const top = document.createDocumentFragment();
     if (selectedItemId) {
-        itemCollabScope = resolveItemScope(selectedItemId, itemCollabScope);
-        top.appendChild(buildItemCollabHeader(selectedItemId, { scope: itemCollabScope, onChange: () => renderContent() }));
+        top.appendChild(buildScopedItemHeader());
     }
-    top.appendChild(buildViewChips(hiddenCount));
+    top.appendChild(buildViewChips(hiddenCount, hiddenNew));
     container.insertBefore(top, container.firstChild);
+}
+
+/** Something half-written or half-chosen in the list that drawing it again would lose. */
+function isListInUse(container) {
+    return !!container.querySelector('.ucp-edit-input, .ucp-emoji-picker.open, .ucp-more-menu, .ucp-pin-picker.open');
+}
+
+/**
+ * Draw the list again because of something that happened elsewhere: what the person is
+ * reading, and the button they are on, stay where they are. While they are in the middle
+ * of something in the list, this waits.
+ */
+function renderAround() {
+    clearTimeout(waitingDraw);
+    const container = document.getElementById('ucp-content');
+    if (!panelOpen || !container) return;
+    if (isListInUse(container)) { waitingDraw = setTimeout(renderAround, 500); return; }
+    if (shouldScrollToBottom || currentFilter !== 'all') { renderContent(); return; }
+
+    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 40;
+    const scrollTop = container.scrollTop;
+    const top = container.getBoundingClientRect().top;
+    const reading = [...container.querySelectorAll('.ucp-msg[data-message-id], .ucp-reply[data-message-id]')].find(el => {
+        const box = el.getBoundingClientRect();
+        return box.height && box.top >= top;
+    });
+    const readingAt = reading ? { id: reading.dataset.messageId, y: reading.getBoundingClientRect().top } : null;
+    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+    const focusedIn = focused?.closest('.ucp-reply[data-message-id], .ucp-msg[data-message-id]');
+    const focusables = (el) => [...el.querySelectorAll('button, a, [tabindex]')];
+    const focusAt = focusedIn ? { id: focusedIn.dataset.messageId, index: focusables(focusedIn).indexOf(focused), label: focused.textContent } : null;
+
+    renderContent();
+
+    const goTo = (y) => container.scrollTo({ top: y, behavior: 'instant' }); // not the panel's smooth scrolling
+    goTo(atBottom ? container.scrollHeight : scrollTop);
+    const again = !atBottom && readingAt && messageElement(readingAt.id);
+    if (again) goTo(container.scrollTop + again.getBoundingClientRect().top - readingAt.y);
+    const host = focusAt && messageElement(focusAt.id);
+    if (host) {
+        const all = focusables(host);
+        const same = all[focusAt.index]?.textContent === focusAt.label ? all[focusAt.index] : all.find(el => el.textContent === focusAt.label);
+        same?.focus({ preventScroll: true });
+    }
 }
 
 function renderContent() {
@@ -814,10 +927,16 @@ function renderContent() {
 
     // Tasks view has its own rendering path
     if (currentFilter === 'tasks') {
+        const scrollTop = drawnView === 'tasks' ? container.scrollTop : 0;
+        const archivedOpen = !!container.querySelector('details.ucp-tasks-group')?.open;
+        drawnView = 'tasks';
         renderTasksTab(container);
         prependPanelTop(container);
+        if (archivedOpen) container.querySelector('details.ucp-tasks-group')?.setAttribute('open', '');
+        container.scrollTop = scrollTop;
         return;
     }
+    drawnView = currentFilter;
 
     // Plan History view (read-only timeline of saved plan changes)
     if (currentFilter === 'history') {
@@ -843,18 +962,20 @@ function renderContent() {
 
     items = items.filter(messageMatchesScope);
     const scopedCount = items.length;
-    if (chatView === 'open') items = items.filter(msg => !isThreadDone(msg));
+    const hidden = chatView === 'open' ? items.filter(msg => !isThreadOpen(msg)) : [];
+    items = items.filter(msg => !hidden.includes(msg));
+    drawnTasks = tasksInConversation();
     const communityComments = selectedItemId ? communityCommentsForRecord(getRecordById(selectedItemId)) : [];
     const community = communityComments.length && sourceFilter !== 'plan'
-        ? communityEntries(selectedItemId, communityComments, items) : [];
-    prependPanelTop(container, scopedCount - items.length);
+        ? communityEntries(selectedItemId, communityComments, [...items, ...hidden.filter(taskOfMessage)]) : []; // nor the shared copy of a chat that is now a task
+    prependPanelTop(container, hidden.length, hidden.some(msg => isNewMessage(msg) || (msg.replies || []).some(isNewMessage)));
     if (communityComments.length > 0 || (selectedItemId && sourceFilter !== 'all')) container.appendChild(buildSourceFilter());
     items = [...items, ...community].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
         const text = scopedCount > 0
-            ? 'No open chats. Everything here is resolved or done — choose “All” to see it.'
+            ? 'No open chats. Everything here is resolved or a task — choose “All” or “Tasks” to see it.'
             : selectedItemId && sourceFilter === 'community'
                 ? 'No community comments for this item yet.'
                 : selectedItemId && sourceFilter === 'plan'
@@ -1023,7 +1144,7 @@ function buildCommunityCommentActions(recordId, comment, bodyEl, host, { canRepl
     if (canReply) {
         const replyBtn = document.createElement('button');
         replyBtn.type = 'button';
-        replyBtn.className = 'ucp-action-btn';
+        replyBtn.className = 'ucp-action-btn ucp-community-reply-btn';
         replyBtn.textContent = replyLabel;
         let composer = null;
         replyBtn.addEventListener('click', (e) => {
@@ -1066,7 +1187,6 @@ function buildCommunityCommentActions(recordId, comment, bodyEl, host, { canRepl
 function createCommunityEntry(entry) {
     const el = document.createElement('div');
     el.className = 'ucp-msg ucp-msg-community';
-    el.setAttribute('data-collab-inline-host', '');
     const supFor = (c) => collabSupHTML('ccomment', `${entry.recordId}::${c.id}`, `${c.senderName || c.author}'s comment`);
     el.innerHTML = `
         <div class="ucp-msg-header">
@@ -1080,7 +1200,6 @@ function createCommunityEntry(entry) {
     for (const reply of entry.replies) {
         const r = document.createElement('div');
         r.className = 'ucp-community-reply';
-        r.setAttribute('data-collab-inline-host', '');
         r.innerHTML = `
             <div class="ucp-msg-header">
                 <span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${entry.recordId}::${reply.id}`, `${reply.author}'s reply`)}
@@ -1129,7 +1248,6 @@ function createTimelineMessage(message) {
     if (isResolved) classes += ' ucp-msg-resolved';
     el.className = classes;
     el.dataset.messageId = message.id;
-    el.setAttribute('data-collab-inline-host', '');
     if (selectedItemId) {
         const scopeMark = document.createElement('span');
         scopeMark.className = 'ucp-msg-scope-mark';
@@ -1159,7 +1277,7 @@ function createTimelineMessage(message) {
     const header = document.createElement('div');
     header.className = 'ucp-msg-header';
     header.innerHTML = `
-        <span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
+        <span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
         <span class="ucp-msg-time">${formatTime(message.timestamp)}</span>
     `;
     el.appendChild(header);
@@ -1168,6 +1286,7 @@ function createTimelineMessage(message) {
     const body = document.createElement('div');
     body.className = 'ucp-msg-body';
     body.dataset.messageId = message.id;
+    body.hidden = !!linkedTask; // the task names it now; what was written is in the task's discussion
     if (message.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">This message was deleted</em>';
     } else {
@@ -1184,12 +1303,19 @@ function createTimelineMessage(message) {
         const badge = document.createElement('div');
         badge.className = 'ucp-shared-badge';
         badge.textContent = '🌐 Shared with community';
+        if (linkedTask && isOwn) { // a task has no ⋯ menu to do this from
+            const stop = document.createElement('button');
+            stop.type = 'button';
+            stop.className = 'ucp-action-btn';
+            stop.textContent = 'Stop sharing';
+            stop.addEventListener('click', () => toggleSharing(message, true));
+            badge.append(' ', stop);
+        }
         el.appendChild(badge);
         const communityReplies = communityCommentsForRecord(getRecordById(message.componentId)).filter(c => c.parentId === sharedComment.id);
         for (const reply of communityReplies) {
             const r = document.createElement('div');
             r.className = 'ucp-community-reply';
-            r.setAttribute('data-collab-inline-host', '');
             r.innerHTML = `<div class="ucp-msg-header"><span class="ucp-msg-scope" title="Community">🌐</span><span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${message.componentId}::${reply.id}`, `${reply.author}'s reply`)}<span class="ucp-msg-time">${formatTime(reply.at)}</span></div><div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
             const replyActions = buildCommunityCommentActions(message.componentId, reply, r.querySelector('.ucp-msg-body'), r, { canReply: false });
             if (replyActions) r.appendChild(replyActions);
@@ -1219,8 +1345,8 @@ function createTimelineMessage(message) {
         el.appendChild(createReactionsRow(message));
     }
 
-    // Actions row (Reply, React, Edit, Task) - shown on hover
-    if (!message.isDeleted && message.id) {
+    // Actions row (Reply, React, ⋯). A task's own controls do these.
+    if (!message.isDeleted && message.id && !linkedTask) {
         el.appendChild(createActionsRow(message, isOwn));
     }
 
@@ -1236,13 +1362,15 @@ function createReactionsRow(message) {
     const currentUser = getCurrentUser();
     const row = document.createElement('div');
     row.className = 'ucp-reactions';
-    for (const [emoji, users] of Object.entries(message.reactions)) {
+    let hasActivePills = false;
+    for (const [emoji, users] of Object.entries(message.reactions || {})) {
         if (users && users.length > 0) {
+            hasActivePills = true;
             const badge = document.createElement('button');
             badge.className = 'ucp-reaction';
             const hasReacted = users.includes(currentUser?.id);
             if (hasReacted) badge.classList.add('reacted');
-            badge.innerHTML = `${emoji} <span class="ucp-reaction-count">${users.length}</span>`;
+            badge.innerHTML = `${escapeHtml(emoji)} <span class="ucp-reaction-count">${users.length}</span>`;
             badge.title = `${users.length} reaction${users.length !== 1 ? 's' : ''}`;
             badge.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -1251,7 +1379,31 @@ function createReactionsRow(message) {
             row.appendChild(badge);
         }
     }
+    if (hasActivePills && !message.isDeleted) {
+        const addBtn = document.createElement('button');
+        addBtn.className = 'ucp-reaction ucp-reaction-add';
+        addBtn.innerHTML = '+😀';
+        addBtn.title = 'Add reaction';
+        addBtn.setAttribute('aria-label', 'Add reaction');
+        addBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const host = row.closest('.ucp-msg, .ucp-reply');
+            const actions = host?.querySelector(':scope > .ucp-actions:not(.ucp-community-actions)');
+            if (actions) openReactionPicker(actions, message.id);
+            else openCollabReactions('message', message.id);
+        });
+        row.appendChild(addBtn);
+    }
     return row;
+}
+
+async function toggleSharing(message, shared) {
+    const ok = shared
+        ? await unsharePlanMessage(message.componentId, message.id)
+        : !!(await sharePlanMessage(message.componentId, message));
+    showToast(ok ? (shared ? 'No longer shared with the community.' : 'Shared with the community. Edits stay in sync.') : 'Could not update sharing.', 2500, ok ? 'success' : 'error');
+    window.dispatchEvent(new CustomEvent('collab-updated', { detail: { kind: 'item', id: message.componentId } }));
+    renderContent();
 }
 
 function createActionsRow(message, isOwn) {
@@ -1266,7 +1418,15 @@ function createActionsRow(message, isOwn) {
     replyBtn.addEventListener('click', () => startReply(message));
     actions.appendChild(replyBtn);
 
-    // Reacting happens in the collab menu (the superscript after the sender's name).
+    const reactBtn = document.createElement('button');
+    reactBtn.className = 'ucp-action-btn ucp-react-btn';
+    reactBtn.innerHTML = '😀 React';
+    reactBtn.title = 'Add reaction';
+    reactBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openReactionPicker(actions, message.id);
+    });
+    actions.appendChild(reactBtn);
 
     // Everything else lives in a ⋯ menu.
     const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
@@ -1293,14 +1453,7 @@ function createActionsRow(message, isOwn) {
         const shared = !!findSharedComment(message.componentId, message.id);
         menuItems.push({
             label: shared ? '🌐 Stop sharing with community' : '🌐 Share with community',
-            run: async () => {
-                const ok = shared
-                    ? await unsharePlanMessage(message.componentId, message.id)
-                    : !!(await sharePlanMessage(message.componentId, message));
-                showToast(ok ? (shared ? 'No longer shared with the community.' : 'Shared with the community. Edits stay in sync.') : 'Could not update sharing.', 2500, ok ? 'success' : 'error');
-                window.dispatchEvent(new CustomEvent('collab-updated', { detail: { kind: 'item', id: message.componentId } }));
-                renderContent();
-            }
+            run: () => toggleSharing(message, shared)
         });
     }
     if (state.stream?.isActive) {
@@ -1310,6 +1463,18 @@ function createActionsRow(message, isOwn) {
         });
     }
 
+    actions.appendChild(createMoreButton(actions, menuItems));
+
+    // Keep actions row visible when a task is linked
+    if (hasLinkedTask) {
+        actions.classList.add('has-linked-task');
+    }
+
+    return actions;
+}
+
+/** The ⋯ button and its menu. Items are { label, run }. */
+function createMoreButton(actions, menuItems) {
     const moreBtn = document.createElement('button');
     moreBtn.type = 'button';
     moreBtn.className = 'ucp-action-btn ucp-more-btn';
@@ -1344,14 +1509,7 @@ function createActionsRow(message, isOwn) {
         moreBtn.setAttribute('aria-expanded', 'true');
         menu.querySelector('button')?.focus();
     });
-    actions.appendChild(moreBtn);
-
-    // Keep actions row visible when a task is linked
-    if (hasLinkedTask) {
-        actions.classList.add('has-linked-task');
-    }
-
-    return actions;
+    return moreBtn;
 }
 
 function closeMessageMenus() {
@@ -1363,76 +1521,17 @@ function closeMessageMenus() {
     });
 }
 
-// ===== TASK LINK BADGE =====
+// ===== TASK LINE =====
 
-/**
- * Get a human-readable label for task status.
- * @param {string} status
- * @returns {string}
- */
-function getTaskStatusLabel(status) {
-    switch (status) {
-        case 'pending': return 'Pending';
-        case 'in_progress': return 'In Progress';
-        case 'blocked': return 'Blocked';
-        case 'completed': return 'Completed';
-        default: return status || 'Pending';
-    }
-}
-
-/**
- * Apply the correct status CSS class to a task link badge element.
- * Removes any existing task-badge-* class and adds the new one.
- * @param {HTMLElement} badge
- * @param {string} status
- */
-function applyBadgeStatusClass(badge, status) {
-    // Remove any existing status class
-    badge.classList.remove('task-badge-pending', 'task-badge-in_progress', 'task-badge-blocked', 'task-badge-completed');
-    const statusClass = `task-badge-${status || 'pending'}`;
-    badge.classList.add(statusClass);
-}
-
-/**
- * Create a clickable badge showing that this message has been turned into a task.
- * Returns null if no linked task exists.
- * @param {Object} message - The message object
- * @returns {HTMLElement|null}
- */
+/** The task a chat or reply was turned into, shown on its card. Null when there is none. */
 function createTaskLinkBadge(message) {
-    const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
-    const linkedTaskId = linksObj[message.id];
-    if (!linkedTaskId) return null;
+    const linkedTaskId = (state.eventDetails.combined.get('_commentTaskLinks') || {})[message.id];
+    return linkedTaskId ? createTaskLine(linkedTaskId) : null;
+}
 
-    // Look up task at render time for initial display, but always re-lookup at click time
-    const task = getTaskInProject(linkedTaskId, state.session.id);
-    const taskName = task?.fields?.Name || 'Task';
-    const taskStatus = task?.fields?.Status || 'pending';
-
-    console.log('[UCP-TASK DEBUG] createTaskLinkBadge:', { messageId: message.id, linkedTaskId, taskName, taskStatus, taskFound: !!task });
-
-    const badge = document.createElement('div');
-    badge.className = 'ucp-task-link-badge';
-    badge.dataset.taskId = linkedTaskId;
-    badge.dataset.messageId = message.id;
-    applyBadgeStatusClass(badge, taskStatus);
-    badge.innerHTML = `<span class="ucp-task-link-icon">☑</span> <span class="ucp-task-link-name">${escapeHtml(taskName)}</span> <span class="ucp-task-link-status">${escapeHtml(getTaskStatusLabel(taskStatus))}</span>`;
-    badge.title = `Click to open task: ${taskName}`;
-    badge.style.cursor = 'pointer';
-
-    badge.addEventListener('click', (e) => {
-        e.stopPropagation();
-        // Always look up the latest task at click time, not the stale closure reference
-        const latestTask = getTaskInProject(linkedTaskId, state.session.id);
-        console.log('[UCP-TASK DEBUG] Task link badge clicked:', { linkedTaskId, found: !!latestTask });
-        if (latestTask) {
-            showTaskModal(latestTask, state.session.id);
-        } else {
-            showToast('This task is no longer in this plan or has not loaded yet.', 3000);
-        }
-    });
-
-    return badge;
+/** A message's element in the panel, whether it is a chat or a reply. */
+function messageElement(id) {
+    return document.querySelector(`#ucp-content :is(.ucp-msg, .ucp-reply)[data-message-id="${CSS.escape(id)}"]`);
 }
 
 /**
@@ -1447,191 +1546,56 @@ function setupTaskCreationListener() {
     window.addEventListener('task-conversation-moved', ({ detail }) => {
         conversationMoveRevision++;
         const removed = new Set(detail.movedMessageIds);
-        ucpMessages = ucpMessages.filter(message => !removed.has(message.id));
+        ucpMessages = ucpMessages.flatMap(message => [message, ...message.replies]).filter(message => !removed.has(message.id));
         buildThreads();
-        if (panelOpen) renderContent();
+        if (panelOpen) renderAround();
     });
     // Handle new task created from a message
     window.addEventListener('task-created-from-message', (e) => {
         const { messageId, taskId, task } = e.detail;
-        console.log('[UCP-TASK DEBUG] Received task-created-from-message event:', { messageId, taskId });
-        upsertTaskBadgeForMessage(messageId, taskId, task);
+        addTaskLineToMessage(messageId, taskId);
         // Bidirectional: sync task's LinkedItem to the message's context badge
         syncMessageContextFromTask(messageId, task);
-        // Refresh tasks tab if it's currently active
-        if (currentFilter === 'tasks') {
-            const container = document.getElementById('ucp-content');
-            if (container) renderTasksTab(container);
-        }
+        refreshTaskCards();
     });
 
-    // Handle task updated (name/status changed) — update all badges referencing this task
+    // Handle task updated (name/status changed)
     window.addEventListener('task-updated-in-chat', (e) => {
         const { taskId, task } = e.detail;
-        console.log('[UCP-TASK DEBUG] Received task-updated-in-chat event:', { taskId, name: task?.fields?.Name });
-        updateAllBadgesForTask(taskId, task);
         // Bidirectional: sync task's LinkedItem to any linked message's context badge
         const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
         const linkedMessageId = Object.keys(linksObj).find(msgId => linksObj[msgId] === taskId);
         if (linkedMessageId) {
             syncMessageContextFromTask(linkedMessageId, task);
         }
-        // Refresh tasks tab if it's currently active
-        if (currentFilter === 'tasks') {
-            const container = document.getElementById('ucp-content');
-            if (container) renderTasksTab(container);
-        }
+        refreshTaskCards();
     });
 
-    // When tasks finish loading (e.g. after page refresh), refresh all badges
-    // that may have rendered with stale/missing data
-    window.addEventListener('tasks-state-updated', () => {
-        refreshAllTaskBadges();
-        // Refresh tasks tab if it's currently active
-        if (currentFilter === 'tasks') {
-            const container = document.getElementById('ucp-content');
-            if (container) renderTasksTab(container);
-        }
-    });
+    // When tasks finish loading, cards that were drawn before then fill in.
+    window.addEventListener('tasks-state-updated', refreshTaskCards);
 }
 
-/**
- * Insert or update a task link badge for a specific message, and update the action button.
- */
-function upsertTaskBadgeForMessage(messageId, taskId, task) {
-    const msgEl = document.querySelector(`.ucp-msg[data-message-id="${messageId}"]`);
+/** Show the task on the card of the message it was just made from. */
+function addTaskLineToMessage(messageId, taskId) {
+    const msgEl = messageElement(messageId);
     if (!msgEl) return;
-
-    const taskName = task?.fields?.Name || 'Task';
-    const taskStatus = task?.fields?.Status || 'pending';
-
-    // Check if badge already exists
-    let badge = msgEl.querySelector('.ucp-task-link-badge');
-    if (badge) {
-        // Update existing badge content
-        badge.dataset.taskId = taskId;
-        applyBadgeStatusClass(badge, taskStatus);
-        const nameEl = badge.querySelector('.ucp-task-link-name');
-        const statusEl = badge.querySelector('.ucp-task-link-status');
-        if (nameEl) nameEl.textContent = taskName;
-        if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
-        badge.title = `Click to open task: ${taskName}`;
-    } else {
-        // Create new badge
-        badge = document.createElement('div');
-        badge.className = 'ucp-task-link-badge';
-        badge.dataset.taskId = taskId;
-        badge.dataset.messageId = messageId;
-        applyBadgeStatusClass(badge, taskStatus);
-        badge.innerHTML = `<span class="ucp-task-link-icon">☑</span> <span class="ucp-task-link-name">${escapeHtml(taskName)}</span> <span class="ucp-task-link-status">${escapeHtml(getTaskStatusLabel(taskStatus))}</span>`;
-        badge.title = `Click to open task: ${taskName}`;
-        badge.style.cursor = 'pointer';
-
-        badge.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            const latestTask = getTaskInProject(taskId, state.session.id);
-            if (latestTask) {
-                showTaskModal(latestTask, state.session.id);
-            } else {
-                showToast('Task not found.', 3000);
-            }
-        });
-
-        // Insert badge after the message body
-        const body = msgEl.querySelector('.ucp-msg-body');
-        if (body) {
-            body.after(badge);
-        } else {
-            msgEl.appendChild(badge);
-        }
-    }
-
-    // Update the task button text in the actions row
-    const taskBtn = msgEl.querySelector('.ucp-task-btn');
-    if (taskBtn) {
-        taskBtn.innerHTML = '☑ View Task';
-        taskBtn.classList.add('has-task');
-    }
-    // Keep actions row visible when task is linked
-    const actionsRow = msgEl.querySelector('.ucp-actions');
-    if (actionsRow) {
-        actionsRow.classList.add('has-linked-task');
-    }
+    const line = createTaskLine(taskId);
+    const existing = msgEl.querySelector(':scope > .task-line');
+    if (existing) existing.replaceWith(line);
+    else msgEl.querySelector(':scope > .ucp-msg-body, :scope > .ucp-reply-body')?.after(line);
+    msgEl.querySelector(':scope > .ucp-actions')?.classList.add('has-linked-task');
 }
 
-/**
- * Update all task link badges in the DOM that reference a specific task (after edit).
- */
-function updateAllBadgesForTask(taskId, task) {
-    const taskName = task?.fields?.Name || 'Task';
-    const taskStatus = task?.fields?.Status || 'pending';
-
-    // Find all badges for this task
-    const badges = document.querySelectorAll(`.ucp-task-link-badge[data-task-id="${taskId}"]`);
-    badges.forEach(badge => {
-        applyBadgeStatusClass(badge, taskStatus);
-        const nameEl = badge.querySelector('.ucp-task-link-name');
-        const statusEl = badge.querySelector('.ucp-task-link-status');
-        if (nameEl) nameEl.textContent = taskName;
-        if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
-        badge.title = `Click to open task: ${taskName}`;
+/** Task lines and the look of finished chats, without drawing the conversation again. */
+function refreshTaskCards() {
+    refreshTaskLines();
+    const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
+    document.querySelectorAll('#ucp-content .ucp-msg[data-message-id]').forEach(el => {
+        const task = getTaskInProject(links[el.dataset.messageId], state.session.id);
+        el.classList.toggle('ucp-msg-task-completed', task?.fields?.Status === 'completed');
     });
-}
-
-/**
- * Refresh all task link badges currently in the DOM with the latest task data from state.
- * Called when tasks finish loading to fix badges that rendered before task data was available.
- */
-function refreshAllTaskBadges() {
-    const badges = document.querySelectorAll('.ucp-task-link-badge[data-task-id]');
-    if (badges.length === 0) return;
-
-    console.log('[UCP-TASK DEBUG] Refreshing all task badges after tasks-state-updated:', badges.length);
-    badges.forEach(badge => {
-        const taskId = badge.dataset.taskId;
-        const task = getTaskInProject(taskId, state.session.id);
-        if (task) {
-            const taskStatus = task.fields?.Status || 'pending';
-            applyBadgeStatusClass(badge, taskStatus);
-            const nameEl = badge.querySelector('.ucp-task-link-name');
-            const statusEl = badge.querySelector('.ucp-task-link-status');
-            if (nameEl) nameEl.textContent = task.fields?.Name || 'Task';
-            if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
-            badge.title = `Click to open task: ${task.fields?.Name || 'Task'}`;
-            console.log('[UCP-TASK DEBUG] Badge refreshed:', { taskId, status: taskStatus, name: task.fields?.Name });
-        } else {
-            applyBadgeStatusClass(badge, 'pending');
-            const nameEl = badge.querySelector('.ucp-task-link-name');
-            const statusEl = badge.querySelector('.ucp-task-link-status');
-            if (nameEl) nameEl.textContent = 'Task';
-            if (statusEl) statusEl.textContent = '';
-            badge.title = 'Linked task unavailable in this plan';
-        }
-    });
-
-    // Also refresh the action buttons to reflect linked task state and status color
-    const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
-    for (const [messageId, taskId] of Object.entries(linksObj)) {
-        const msgEl = document.querySelector(`.ucp-msg[data-message-id="${messageId}"]`);
-        if (msgEl) {
-            const taskBtn = msgEl.querySelector('.ucp-task-btn');
-            if (taskBtn) {
-                if (!taskBtn.classList.contains('has-task')) {
-                    taskBtn.innerHTML = '☑ View Task';
-                    taskBtn.classList.add('has-task');
-                }
-                // Update status color class on the button
-                const task = getTaskInProject(taskId, state.session.id);
-                const taskStatus = task?.fields?.Status || 'pending';
-                taskBtn.classList.remove('task-btn-pending', 'task-btn-in_progress', 'task-btn-blocked', 'task-btn-completed');
-                taskBtn.classList.add(`task-btn-${taskStatus}`);
-            }
-            const actionsRow = msgEl.querySelector('.ucp-actions');
-            if (actionsRow && !actionsRow.classList.contains('has-linked-task')) {
-                actionsRow.classList.add('has-linked-task');
-            }
-        }
-    }
+    if (panelOpen && currentFilter === 'tasks') renderContent();
+    else followConversationTasks();
 }
 
 /**
@@ -1965,7 +1929,8 @@ function renderTasksTab(container) {
 }
 
 /**
- * Create a task card element for the tasks tab in the UCP.
+ * A task in the Tasks view: its task line, under who wrote the chat it was made from.
+ * What they wrote is in the task's discussion.
  * @param {Object} task - The task record
  * @param {Object} statusDef - Status definition {key, label, color}
  * @returns {HTMLElement}
@@ -1973,49 +1938,39 @@ function renderTasksTab(container) {
 function createTaskTabCard(task, statusDef) {
     const fields = task.fields || {};
     const name = fields.Name || 'Untitled Task';
-    const status = fields.Status || 'pending';
-    const dueDate = fields.DueDate;
-    const assignees = getTaskCollaboratorLabels(state.session.id, task.id);
-    const isCompleted = status === 'completed';
+    const { root } = getTaskThread(task);
+    const chat = root && !isTaskRoot(root.fields?.Content || '') ? lookupMessage(root.id) : null;
 
     const card = document.createElement('div');
-    card.className = `ucp-task-card${isCompleted ? ' ucp-task-card-completed' : ''}`;
+    card.className = `ucp-task-card${statusDef.key === 'completed' ? ' ucp-task-card-completed' : ''}`;
     card.dataset.taskId = task.id;
+    card.innerHTML = `<div class="ucp-task-card-status-bar" style="background:${statusDef.color}"></div><div class="ucp-task-card-body"></div>`;
+    const body = card.lastElementChild;
+    const summary = collabSupHTML('task', task.id, name);
+    if (chat) {
+        body.insertAdjacentHTML('beforeend', `
+            <div class="ucp-msg-header">
+                <span class="ucp-msg-sender">${escapeHtml(chat.senderName)}</span>${summary}
+                <span class="ucp-msg-time">${formatTime(chat.timestamp)}</span>
+            </div>`);
+        body.appendChild(createTaskLine(task.id));
+    } else {
+        const head = document.createElement('div');
+        head.className = 'ucp-task-card-head';
+        head.appendChild(createTaskLine(task.id));
+        head.insertAdjacentHTML('beforeend', summary);
+        body.appendChild(head);
+    }
 
-    let metaHtml = '';
-    const itemIds = typeof getTaskItemIds === 'function' ? getTaskItemIds(task) : new Set(fields.LinkedItem || []);
-    const linkedItemId = fields.LinkedItem?.[0] || [...itemIds][0];
+    const linkedItemId = fields.LinkedItem?.[0] || [...getTaskItemIds(task)][0];
     if (linkedItemId) {
-        const itemRecord = getRecordById(linkedItemId);
-        const itemName = itemRecord?.fields?.Name || 'Plan Item';
-        metaHtml += `<span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span>`;
+        const itemName = getRecordById(linkedItemId)?.fields?.Name || 'Plan Item';
+        body.insertAdjacentHTML('beforeend', `<div class="ucp-task-card-meta"><span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span></div>`);
     }
-    if (dueDate) {
-        const dateObj = new Date(dueDate);
-        const formatted = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        const isPast = dateObj < new Date() && !isCompleted && status !== 'archived';
-        metaHtml += `<span class="ucp-task-card-due${isPast ? ' overdue' : ''}">${formatted}</span>`;
-    }
-    metaHtml += assignees.map(name => `<span class="ucp-task-card-assignee">${escapeHtml(name)}</span>`).join('');
 
-    card.innerHTML = `
-        <div class="ucp-task-card-status-bar" style="background:${statusDef.color}"></div>
-        <div class="ucp-task-card-body">
-            <span class="ucp-task-card-name${isCompleted ? ' completed' : ''}">${escapeHtml(name)}</span>
-            ${metaHtml ? `<div class="ucp-task-card-meta">${metaHtml}</div>` : ''}
-        </div>
-    `;
-
-    card.style.cursor = 'pointer';
-    card.addEventListener('click', () => {
-        const latestTask = getTaskInProject(task.id, state.session.id);
-        if (latestTask) {
-            showTaskModal(latestTask, state.session.id);
-        } else {
-            showToast('Task not found.', 3000);
-        }
+    card.addEventListener('click', (e) => {
+        if (!e.target.closest('button, a')) openTask(task.id);
     });
-
     return card;
 }
 
@@ -2139,18 +2094,19 @@ function createReplyMessage(reply) {
     const el = document.createElement('div');
     el.className = isNewMessage(reply) ? 'ucp-reply ucp-reply-new' : 'ucp-reply';
     el.dataset.messageId = reply.id;
-    el.setAttribute('data-collab-inline-host', '');
+    const linkedTask = taskOfMessage(reply);
 
     const header = document.createElement('div');
     header.className = 'ucp-reply-header';
     header.innerHTML = `
-        <span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
+        <span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
         <span class="ucp-reply-time">${formatTime(reply.timestamp)}</span>
     `;
     el.appendChild(header);
 
     const body = document.createElement('div');
     body.className = 'ucp-reply-body';
+    body.hidden = !!linkedTask;
     body.dataset.messageId = reply.id;
     if (reply.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">Deleted</em>';
@@ -2162,18 +2118,29 @@ function createReplyMessage(reply) {
     }
     el.appendChild(body);
 
+    const taskLine = createTaskLinkBadge(reply);
+    if (taskLine) el.appendChild(taskLine);
+
     // Reactions on replies
     if (reply.reactions && Object.keys(reply.reactions).length > 0) {
         el.appendChild(createReactionsRow(reply));
     }
 
     // Reply actions (react, edit for own)
-    if (!reply.isDeleted && reply.id) {
+    if (!reply.isDeleted && reply.id && !linkedTask) {
         const actions = document.createElement('div');
         actions.className = 'ucp-actions ucp-reply-actions';
         actions.style.position = 'relative';
 
-        // Reacting happens in the collab menu (the superscript after the name).
+        const reactBtn = document.createElement('button');
+        reactBtn.className = 'ucp-action-btn ucp-react-btn';
+        reactBtn.innerHTML = '😀';
+        reactBtn.title = 'Add reaction';
+        reactBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openReactionPicker(actions, reply.id);
+        });
+        actions.appendChild(reactBtn);
 
         if (isOwn) {
             const editBtn = document.createElement('button');
@@ -2220,6 +2187,7 @@ function toggleEmojiPicker(messageId, actionsContainer) {
     const existing = document.querySelector('.ucp-emoji-picker.open');
     if (existing) {
         existing.classList.remove('open');
+        existing.closest('.ucp-actions')?.classList.remove('menu-open');
         if (openEmojiPicker === messageId) {
             openEmojiPicker = null;
             return;
@@ -2236,26 +2204,51 @@ function toggleEmojiPicker(messageId, actionsContainer) {
             btn.textContent = emoji;
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                toggleReaction(messageId, emoji, true);
+                const msg = findMessageById(messageId);
+                const currentUser = getCurrentUser();
+                const already = (msg?.reactions?.[emoji] || []).includes(currentUser?.id);
+                toggleReaction(messageId, emoji, !already);
                 picker.classList.remove('open');
+                actionsContainer.classList.remove('menu-open');
                 openEmojiPicker = null;
             });
             picker.appendChild(btn);
         });
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'ucp-emoji-pick ucp-emoji-more';
+        more.textContent = '+';
+        more.title = 'More reactions';
+        more.setAttribute('aria-label', 'More reactions');
+        more.setAttribute('aria-haspopup', 'dialog');
+        more.addEventListener('click', (e) => {
+            e.stopPropagation();
+            picker.classList.remove('open');
+            actionsContainer.classList.remove('menu-open');
+            openEmojiPicker = null;
+            openCollabReactions('message', messageId, { showAll: true });
+        });
+        picker.appendChild(more);
         actionsContainer.appendChild(picker);
     }
 
+    actionsContainer.classList.add('menu-open');
     picker.classList.add('open');
     openEmojiPicker = messageId;
 
     const closeHandler = (e) => {
-        if (!picker.contains(e.target) && !e.target.closest('.ucp-action-btn')) {
+        if (!picker.contains(e.target) && !e.target.closest('.ucp-action-btn') && !e.target.closest('.ucp-reaction-add')) {
             picker.classList.remove('open');
+            actionsContainer.classList.remove('menu-open');
             openEmojiPicker = null;
             document.removeEventListener('click', closeHandler);
         }
     };
     setTimeout(() => document.addEventListener('click', closeHandler), 10);
+}
+
+function openReactionPicker(actionsContainer, messageId) {
+    toggleEmojiPicker(messageId, actionsContainer);
 }
 
 // ===== REACTIONS =====
@@ -2269,9 +2262,55 @@ async function toggleReaction(messageId, emoji, add) {
         const msg = findMessageById(messageId);
         if (msg) {
             msg.reactions = result;
+            renderContent();
         }
-        renderContent();
+        setPlanMessageReactions(messageId, result);
     }
+}
+
+/** A message by id, including when the panel hasn't been opened and has none loaded. */
+function lookupMessage(id) {
+    const loaded = messagesSessionId === state.session?.id ? findMessageById(id) : null;
+    if (loaded) return loaded;
+    const record = planMessagesLoaded() ? getPlanMessage(id) : null;
+    if (!record) return null;
+    const message = createMessageObj(record);
+    message.replies = getPlanReplies(id).map(createMessageObj);
+    message.replyCount = message.replies.length;
+    return message;
+}
+
+/** The top message of the thread a message is in. */
+function threadRoot(message) {
+    let root = message;
+    for (let hops = 0; root.parentMessageId && hops < 50; hops++) {
+        const parent = lookupMessage(root.parentMessageId);
+        if (!parent) break;
+        root = parent;
+    }
+    return root;
+}
+
+/** Bring a message into view in the panel, opening the panel on its thread if needed. */
+async function revealMessage(id) {
+    const message = lookupMessage(id);
+    if (!message) return null;
+    const root = threadRoot(message);
+    collapsedThreads.delete(root.id);
+    if (!panelOpen || currentFilter !== 'all' || !messageElement(id)) {
+        currentFilter = 'all';
+        sourceFilter = 'all';
+        if (!isThreadOpen(root)) chatView = 'all';
+        await openUCPConversations(root.componentId || null, { focusInput: false });
+        // Another read may already be under way; its result is drawn when it arrives.
+        for (let tries = 0; !messageElement(id) && tries < 30; tries++) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const el = messageElement(id);
+    if (!el) return null;
+    el.scrollIntoView({ block: 'nearest' });
+    el.classList.add('is-revealed');
+    setTimeout(() => el.classList.remove('is-revealed'), 1600);
+    return el;
 }
 
 function findMessageById(id) {
@@ -2286,7 +2325,7 @@ function findMessageById(id) {
 
 // ===== REPLY SYSTEM =====
 
-function startReply(message) {
+function startReply(message, { focus = true } = {}) {
     replyingTo = { id: message.id, sender: message.senderName, preview: message.content };
 
     const indicator = document.getElementById('ucp-reply-indicator');
@@ -2297,7 +2336,7 @@ function startReply(message) {
     }
 
     const input = document.getElementById('ucp-message-input');
-    if (input) input.focus();
+    if (input && focus) input.focus();
 }
 
 function cancelReply() {
@@ -2559,7 +2598,7 @@ export function updateUCPOnlineCount(count) {
  * Keeps the current plan/task tab and pre-selects the item for new messages.
  * @param {string} recordId - The item record ID to filter discussion for
  */
-export async function openUCPForItem(recordId) {
+export async function openUCPForItem(recordId, { focusInput = true } = {}) {
     // Ensure the panel is visible
     const panel = document.getElementById('unified-chat-panel');
     if (!panel) return;
@@ -2596,7 +2635,7 @@ export async function openUCPForItem(recordId) {
     const input = document.getElementById('ucp-message-input');
     if (input && currentFilter !== 'tasks') {
         updateInputPlaceholder();
-        setTimeout(() => input.focus(), 100);
+        if (focusInput) setTimeout(() => input.focus(), 100);
     }
 }
 
@@ -2605,10 +2644,10 @@ export async function openUCPForItem(recordId) {
  * given. Used by the open chat/task badges in the plan view.
  * @param {string|null} recordId
  */
-export async function openUCPConversations(recordId = null) {
+export async function openUCPConversations(recordId = null, { focusInput = true } = {}) {
     if (recordId) {
         currentFilter = 'all';
-        return openUCPForItem(recordId);
+        return openUCPForItem(recordId, { focusInput });
     }
     initializeUnifiedChatPanel();
     currentFilter = 'all';
@@ -3152,7 +3191,7 @@ function isChatImageUrl(url) {
     return clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.png') || clean.endsWith('.webp') || clean.endsWith('.gif') || (url.includes('res.cloudinary.com') && url.includes('/upload/'));
 }
 
-function formatMessageContent(content) {
+export function formatMessageContent(content) {
     if (!content) return '';
 
     let html = escapeHtml(content);
@@ -3205,8 +3244,11 @@ function syncViewSelect() {
         const { plan, byItem } = getOpenConversationCounts();
         counts = selectedItemId ? (byItem.get(selectedItemId) || counts) : plan;
     }
+    // What the view lists, once it is known.
+    const open = messagesSessionId && messagesSessionId === state.session?.id
+        ? ucpMessages.filter(m => messageMatchesScope(m) && isThreadOpen(m)).length : counts.chats;
     const labels = {
-        open: `Open${counts.chats + counts.tasks ? ` (${counts.chats + counts.tasks})` : ''}`,
+        open: `Open${open ? ` (${open})` : ''}`,
         tasks: `Tasks${counts.tasks ? ` (${counts.tasks})` : ''}`,
         all: 'All',
         history: 'History',
@@ -3227,11 +3269,11 @@ function syncViewSelect() {
 // ===== Collab on chat messages (same interface as items) =====
 registerCollabKind('message', {
     title: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         return m ? `${m.senderName}'s message` : 'this message';
     },
     sources: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         const out = [{ scope: 'plan', label: 'in this plan', icon: '👥', map: emojiUsersToMap(m?.reactions) }];
         const shared = m?.componentId ? findSharedComment(m.componentId, m.id) : null;
         if (shared) {
@@ -3243,33 +3285,58 @@ registerCollabKind('message', {
         }
         return out;
     },
-    scopes: (id) => (findMessageById(id) && getCurrentUser() && !isPlanReadOnly() ? ['plan'] : []),
+    scopes: (id) => (lookupMessage(id) && getCurrentUser() && !isPlanReadOnly() ? ['plan'] : []),
     mine: (id) => {
         const me = getCurrentUser();
-        return emojiUsersToMap(findMessageById(id)?.reactions).get(me?.id) || new Set();
+        return emojiUsersToMap(lookupMessage(id)?.reactions).get(me?.id) || new Set();
     },
     toggle: async (id, scope, emoji) => {
         const me = getCurrentUser();
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         if (!m || !me) return null;
         const add = !(m.reactions?.[emoji] || []).includes(me.id);
         await toggleReaction(id, emoji, add);
         return add;
     },
-    commentCount: (id) => findMessageById(id)?.replyCount || 0,
+    selfId: () => getCurrentUser()?.id || null,
+    excerpt: (id) => lookupMessage(id)?.content || '',
+    // Show the replies when there are some, otherwise start one.
+    openConversation: async (id) => {
+        // In the task window, the reply box there is the one on screen.
+        const inTask = document.querySelector(`#task-modal-overlay .task-discussion-message[data-message-id="${CSS.escape(id)}"] .task-discussion-reply`);
+        if (inTask) { inTask.click(); return; }
+        const m = lookupMessage(id);
+        if (!m) return;
+        const root = threadRoot(m);
+        const shown = panelOpen && currentFilter === 'all' && messageElement(id);
+        if (!shown) {
+            await revealMessage(id);
+            // Opening the panel shouldn't bring up the keyboard on touch screens.
+            if (root !== m || !(m.replyCount > 0)) startReply(root, { focus: !window.matchMedia?.('(pointer: coarse)').matches });
+            return;
+        }
+        if (root !== m || !(m.replyCount > 0)) { startReply(root); return; }
+        const wrapper = messageElement(id).querySelector('.ucp-subthread');
+        if (!wrapper) return;
+        if (collapsedThreads.has(id)) toggleSubThread(id, wrapper);
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        wrapper.querySelector('.ucp-subthread-toggle')?.focus({ preventScroll: true });
+    },
+    conversations: (id) => messageReplies(id),
+    reveal: (id) => revealMessage(id),
+    commentCount: (id) => lookupMessage(id)?.replyCount || 0,
     openCount: (id) => {
-        const m = findMessageById(id);
-        if (!m || m.parentMessageId) return 0;
-        return m.replyCount || 0;
+        const m = lookupMessage(id);
+        return (m?.replies || []).filter(r => !r.isDeleted).length;
     },
     latestComments: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         return (m?.replies || []).filter(r => !r.isDeleted).slice(-2).reverse()
             .map(r => ({ author: r.senderName, text: r.content, at: r.timestamp, scope: 'plan' }));
     },
     comment: async (id, scope, text) => {
         const me = getCurrentUser();
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         if (!m || !me || !state.session?.id) return false;
         const root = m.parentMessageId || m.id;
         const result = await api.postReplyMessage(root, state.session.id, null, me.id, me.name, text);
@@ -3277,7 +3344,7 @@ registerCollabKind('message', {
         return !!result;
     },
     statusActions: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         if (!m || m.parentMessageId || isPlanReadOnly() || !getCurrentUser()) return [];
         const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
         if (links[id]) return [{ label: '☑ View task', run: () => openTaskModalFromMessage(m) }];
@@ -3288,3 +3355,5 @@ registerCollabKind('message', {
         ];
     }
 });
+
+registerTaskCollab(getCurrentUser);

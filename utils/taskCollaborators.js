@@ -57,7 +57,9 @@ export async function saveTaskCollaborators(planId, taskId, refs) {
     if (data && scope() === userId) data.assignments[taskId] = result.pending || [];
     const task = state.tasks.all.get(taskId);
     if (task && Array.isArray(result.assignee)) {
-        upsertProjectTask({ ...task, fields: { ...task.fields, Assignee: result.assignee } });
+        const assigned = { ...task, fields: { ...task.fields, Assignee: result.assignee } };
+        upsertProjectTask(assigned);
+        globalThis.dispatchEvent?.(new CustomEvent('plan-live-change', { detail: { type: 'task', task: assigned } }));
     }
     document.dispatchEvent(new CustomEvent('task-collaborators-changed', { detail: { planId } }));
     return result.refs;

@@ -17,6 +17,7 @@ import { refreshUnifiedChatPanel, onUCPNewItem, updateUCPOnlineCount } from './c
 import { registerChatThread, registerRealtimeChatThread } from './components/planAtmosphere.js';
 import { seedChatUnread, noteIncomingChat } from './components/chatUnread.js';
 import { setOnlineMembers } from './utils/onlinePresence.js';
+import { bindLiveUpdates } from './components/collab/liveUpdates.js';
 
 let currentUser = null;
 let pusher = null;
@@ -1996,6 +1997,7 @@ export async function initializeSessionChat() {
     const channelName = `presence-session-${sessionId}`;
     sessionChatChannel = pusher.subscribe(channelName);
     bindPresenceEvents();
+    bindLiveUpdates(sessionChatChannel);
     // A collaborator saved the plan: bring this device up to date (see components/planSync.js).
     sessionChatChannel.bind('client-plan-updated', (data) => {
         window.dispatchEvent(new CustomEvent('remote-plan-updated', { detail: data || {} }));

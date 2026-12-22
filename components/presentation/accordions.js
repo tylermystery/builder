@@ -6,7 +6,7 @@
 
 import { log } from '../../utils/debug.js';
 import { openActionMenu } from '../actionMenu.js';
-import { openCollabMenuFor } from '../collab/collabControl.js';
+import { openCollabReactionsFor } from '../collab/collabControl.js';
 
 // Accordion state (all sections start expanded)
 const accordionState = {
@@ -155,9 +155,9 @@ export function handleItemAccordionClick(e) {
         e.stopPropagation();
         const recordId = emojiIndicator.dataset.recordId;
         if (recordId) {
-            // The same collab menu as the title superscript.
+            // The same reactions sheet as the summary after the title.
             const host = emojiIndicator.closest('.compact-card, .itinerary-item-section, .itinerary-item') || emojiIndicator.parentElement;
-            if (!openCollabMenuFor(host)) {
+            if (!openCollabReactionsFor(host)) {
                 const rect = emojiIndicator.getBoundingClientRect();
                 openActionMenu(recordId, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
             }

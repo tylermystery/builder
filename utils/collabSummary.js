@@ -5,7 +5,7 @@
 // then everyone is weighted equally. When an item has both plan reactions (its
 // collaborators) and community reactions (the whole store), they are combined:
 // one person's reactions in both places count once, as one voice.
-import { computeDemocraticAverage, scoreToAdjective, EMOJI_REACTIONS } from '../config.js';
+import { computeDemocraticAverage, scoreToAdjective, EMOJI_REACTIONS, EMOJI_CATEGORIES, EMOJI_TIERS, REACTION_SCORES } from '../config.js';
 
 /** Collab reactions: the scored set, used everywhere. */
 export const COLLAB_REACTIONS = EMOJI_REACTIONS;
@@ -61,4 +61,32 @@ export function summarizeReactions(userMap) {
         total,
         counts
     };
+}
+
+/**
+ * Every reaction the app scores, grouped by feeling, each emoji listed once.
+ * Only scored emojis are offered, so every reaction counts toward the summary.
+ * @param {string[]} except - emojis already offered elsewhere on screen
+ * @returns {{ label: string, emojis: string[] }[]}
+ */
+export function allReactionGroups(except = []) {
+    const seen = new Set(except);
+    const take = (emojis) => emojis.filter(e => Object.hasOwn(REACTION_SCORES, e) && !seen.has(e) && seen.add(e));
+    const groups = Object.values(EMOJI_CATEGORIES).map(g => ({ label: g.label, emojis: take(g.emojis) }));
+    const rarer = [...take(EMOJI_TIERS.flatMap(t => t.emojis)), ...take(Object.keys(REACTION_SCORES))];
+    return [...groups, { label: 'More to explore', emojis: rarer }].filter(g => g.emojis.length > 0);
+}
+
+/**
+ * Who reacted, and with what. The viewer comes first, then the most active people.
+ * @param {Map<string, Set<string>>} userMap
+ * @param {string|null} selfId
+ * @param {string|null} emoji - only people who used this emoji
+ * @returns {{ userId: string, emojis: string[], isSelf: boolean }[]}
+ */
+export function listReactors(userMap, selfId = null, emoji = null) {
+    return [...(userMap instanceof Map ? userMap : new Map())]
+        .filter(([, set]) => set.size > 0 && (!emoji || set.has(emoji)))
+        .map(([userId, set]) => ({ userId, emojis: [...set], isSelf: selfId != null && userId === selfId }))
+        .sort((a, b) => (b.isSelf - a.isSelf) || (b.emojis.length - a.emojis.length));
 }

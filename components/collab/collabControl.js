@@ -3,11 +3,11 @@
 // One collab interface for everything collab-able: items, variants, chat messages
 // and comments (options and portions of text/images later).
 //
-//   • A superscript sentiment emoji right after the thing's title — the summary of
-//     everyone's reactions — so people see the response at a glance.
-//   • Hover (mouse) or tap/Enter opens the collab menu: the details behind the
-//     summary, the 8 scored reactions (one click to weigh in), Comment, and status
-//     actions where the viewer can change status.
+//   • Right after the thing's name, a two-part summary: the sentiment emoji with
+//     the number of reactions, then 💬 with the number of open chats (or replies).
+//     Both are always there; they are gray while there is nothing to count.
+//   • Selecting the emoji opens the reactions sheet (see reactionsSheet.js).
+//     Selecting 💬 goes to the conversation.
 //
 // Each kind of thing registers an adapter; the UI is the same for all of them.
 // Storage stays where it is today (plan data, chat messages, community database).
@@ -19,10 +19,13 @@ import { COLLAB_REACTIONS, mergeReactionMaps, summarizeReactions } from '../../u
 import {
     toggleCommunityReactionForRecord, addCommunityCommentForRecord, communityUserMapForRecord,
     communityCommentCountForRecord, COLLAB_GUEST_ID, isPublicIdeaRecord, collabStageOf, COLLAB_STAGE_LABELS,
-    latestCommunityComments, collabIdeaStageActions
+    latestCommunityComments
 } from '../publicCatalog.js';
 import { getOpenConversationCounts, planMessagesForItem } from '../../utils/openConversations.js';
 import { taskMessageText } from '../../utils/taskDiscussion.js';
+import { initPlanStatusControl, planStatusHTML } from './planStatusControl.js';
+import { initTaskCards } from './taskCard.js';
+import { itemConversations } from './conversationList.js';
 
 const adapters = new Map();
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -35,11 +38,15 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
  *   mine(id, scope)                -> Set<emoji> the viewer reacted in that scope
  *   toggle(id, scope, emoji)       -> Promise<boolean|null>
  *   commentCount?(id)              -> number
- *   openCount?(id)                 -> open comment count shown in the superscript
+ *   openCount?(id)                 -> open chat/reply count shown beside 💬
+ *   selfId?(id)                    -> the viewer's user id in this thing's reactions
+ *   excerpt?(id)                   -> a line of the thing's text, shown in the sheet
  *   latestComments?(id)            -> [{ author, text, scope }] newest first (menu preview)
  *   moreDetails?(id)               -> open the full detail view
  *   comment?(id, scope, text)      -> Promise<boolean>
- *   openConversation?(id, scope)   -> void
+ *   conversations?(id)              -> its chats, tasks or replies (see conversationList.js)
+ *   reveal?(id)                    -> bring it into view where it was written
+ *   openConversation?(id, supEl)   -> go to the thing's chats or replies
  *   statusActions?(id)             -> [{ label, run }]
  *   stage?(id)                     -> short status label shown in the menu
  */
@@ -61,49 +68,54 @@ function supParts(kind, id) {
     return { s, open };
 }
 
-function supInner({ s, open }) {
-    return `<span class="collab-sup-emoji">${s.has ? esc(s.emoji) : '☺'}</span>${open > 0 ? `<span class="collab-sup-count">${open}</span>` : ''}`;
+function reactLabel({ s }, title) {
+    const summary = s.has ? `${s.label}, ${s.total} reaction${s.total === 1 ? '' : 's'}` : 'No reactions yet';
+    return `${summary}. See reactions to ${title || 'this'}`;
 }
 
-function supLabel({ s, open }, title) {
-    const parts = [s.has ? `${s.label}, ${s.total} reaction${s.total === 1 ? '' : 's'}` : 'No reactions yet'];
-    if (open > 0) parts.push(`${open} open comment${open === 1 ? '' : 's'}`);
-    return `${parts.join(' · ')}. Collab on ${title || 'this'}`;
+function chatLabel({ open }, kind, title) {
+    const noun = kind === 'item' ? (open === 1 ? 'open chat' : 'open chats') : (open === 1 ? 'reply' : 'replies');
+    return `${open > 0 ? open : 'No'} ${noun}. Open the conversation about ${title || 'this'}`;
 }
 
-/** The superscript markup to place right after a title: sentiment emoji + open comment count. */
+/** The summary to place right after a name: sentiment emoji + reactions, 💬 + open chats. */
 export function collabSupHTML(kind, id, title = '') {
     if (!kind || id == null) return '';
     const parts = supParts(kind, id);
-    const label = supLabel(parts, title);
-    return `<sup class="collab-sup${parts.s.has ? ' has-reactions' : ''}${parts.open ? ' has-open' : ''}" data-collab-kind="${esc(kind)}" data-collab-id="${esc(id)}" data-collab-title="${esc(title)}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="${esc(label)}" title="${esc(label)}">${supInner(parts)}</sup>`;
+    const { s, open } = parts;
+    const react = reactLabel(parts, title);
+    const chat = chatLabel(parts, kind, title);
+    return `<span class="collab-sup" data-collab-kind="${esc(kind)}" data-collab-id="${esc(id)}" data-collab-title="${esc(title)}">`
+        + `<span class="collab-sup-part collab-sup-react${s.has ? '' : ' is-empty'}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="${esc(react)}" title="${esc(react)}"><span class="collab-sup-emoji">${s.has ? esc(s.emoji) : '☺'}</span><span class="collab-sup-count">${s.total || ''}</span></span>`
+        + `<span class="collab-sup-part collab-sup-chat${open > 0 ? '' : ' is-empty'}" role="button" tabindex="0" aria-label="${esc(chat)}" title="${esc(chat)}"><span class="collab-sup-emoji">💬</span><span class="collab-sup-count">${open || ''}</span></span>`
+        + '</span>';
 }
 
-/** Re-draw every superscript for one thing (or all of them). */
-export function refreshCollabSups(kind = null, id = null) {
-    const selector = kind
+function supSelector(kind = null, id = null) {
+    return kind
         ? `.collab-sup[data-collab-kind="${CSS.escape(kind)}"]${id != null ? `[data-collab-id="${CSS.escape(String(id))}"]` : ''}`
         : '.collab-sup';
-    document.querySelectorAll(selector).forEach(el => {
+}
+
+/** Re-draw every summary for one thing (or all of them), in place so focus is kept. */
+export function refreshCollabSups(kind = null, id = null) {
+    document.querySelectorAll(supSelector(kind, id)).forEach(el => {
         const parts = supParts(el.dataset.collabKind, el.dataset.collabId);
-        el.innerHTML = supInner(parts);
-        el.classList.toggle('has-reactions', parts.s.has);
-        el.classList.toggle('has-open', parts.open > 0);
-        const label = supLabel(parts, el.dataset.collabTitle || '');
-        el.setAttribute('aria-label', label);
-        el.title = label;
+        const title = el.dataset.collabTitle || '';
+        const draw = (part, emoji, count, label) => {
+            if (!part) return;
+            part.querySelector('.collab-sup-emoji').textContent = emoji;
+            part.querySelector('.collab-sup-count').textContent = count || '';
+            part.classList.toggle('is-empty', !count);
+            part.setAttribute('aria-label', label);
+            part.title = label;
+        };
+        draw(el.querySelector('.collab-sup-react'), parts.s.has ? parts.s.emoji : '☺', parts.s.total, reactLabel(parts, title));
+        draw(el.querySelector('.collab-sup-chat'), '💬', parts.open, chatLabel(parts, el.dataset.collabKind, title));
     });
 }
 
-// ===== Selecting a superscript =====
-//
-// Everything collab happens in the conversations panel:
-//   • an item's (or version's) superscript opens the panel scoped to that item —
-//     its reactions, status and combined conversation;
-//   • a message or comment superscript inside the panel opens a one-click reaction
-//     row right under that message.
-
-const ITEM_KINDS = new Set(['item', 'variant']);
+// ===== Selecting a summary =====
 
 function recordIdFor(kind, id) {
     if (kind === 'variant') return String(id).slice(0, String(id).lastIndexOf('::'));
@@ -112,59 +124,41 @@ function recordIdFor(kind, id) {
 
 async function openPanelForItem(recordId) {
     const { openUCPConversations } = await import('../unifiedChatPanel.js');
-    openUCPConversations(recordId);
+    // On touch screens, focusing the message box would bring up the keyboard.
+    openUCPConversations(recordId, { focusInput: !window.matchMedia?.('(pointer: coarse)').matches });
 }
 
-function closeInlineRows(except = null) {
-    document.querySelectorAll('.collab-inline-react').forEach(row => {
-        if (row === except) return;
-        row.previousSupEl?.setAttribute?.('aria-expanded', 'false');
-        row.remove();
-    });
+/** The adapter registered for a kind of thing, or null. */
+export function getCollabAdapter(kind) {
+    return adapters.get(kind) || null;
 }
 
-function renderInlineRow(sup) {
-    const kind = sup.dataset.collabKind;
-    const id = sup.dataset.collabId;
+/** Combined reactions on a thing: its sources and the merged Map<user, Set<emoji>>. */
+export function getCollabReactions(kind, id) {
+    const sources = adapters.get(kind)?.sources(id) || [];
+    return { sources, map: mergeReactionMaps(...sources.map(s => s.map)) };
+}
+
+/** Go to a thing's chats: the conversations panel for an item, the replies for a chat. */
+export function openCollabConversation(kind, id, supEl = null) {
     const adapter = adapters.get(kind);
-    if (!adapter) return;
-    const host = sup.closest('[data-collab-inline-host]') || sup.parentElement;
-    const existing = host.querySelector(':scope > .collab-inline-react');
-    const scope = (adapter.scopes(id) || [])[0] || null;
-    const s = summaryFor(kind, id);
-    const mine = scope ? (adapter.mine(id, scope) || new Set()) : new Set();
-    const row = existing || document.createElement('div');
-    row.className = 'collab-inline-react';
-    row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', `React to ${adapter.title(id)}`);
-    row.innerHTML = scope
-        ? COLLAB_REACTIONS.map(emoji => `<button type="button" class="collab-react-btn${mine.has(emoji) ? ' mine' : ''}" data-emoji="${esc(emoji)}" aria-pressed="${mine.has(emoji)}">${esc(emoji)}${s.counts[emoji] ? `<span class="collab-react-count">${s.counts[emoji]}</span>` : ''}</button>`).join('')
-        : '<span class="collab-menu-note">Sign in to react.</span>';
-    row.querySelectorAll('.collab-react-btn').forEach(b => b.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        b.disabled = true;
-        await adapter.toggle(id, scope, b.dataset.emoji);
-        refreshCollabSups(kind, id);
-        const freshSup = document.querySelector(`.collab-sup[data-collab-kind="${CSS.escape(kind)}"][data-collab-id="${CSS.escape(String(id))}"]`);
-        if (freshSup) renderInlineRow(freshSup); else row.remove();
-    }));
-    row.previousSupEl = sup;
-    if (!existing) host.appendChild(row);
-    sup.setAttribute('aria-expanded', 'true');
-    closeInlineRows(row);
-}
-
-function activateSup(sup) {
-    const kind = sup.dataset.collabKind;
-    if (ITEM_KINDS.has(kind)) {
-        closeInlineRows();
-        openPanelForItem(recordIdFor(kind, sup.dataset.collabId));
+    if (adapter?.openConversation) {
+        adapter.openConversation(id, supEl || document.querySelector(supSelector(kind, id)));
         return;
     }
-    const host = sup.closest('[data-collab-inline-host]') || sup.parentElement;
-    const open = host?.querySelector(':scope > .collab-inline-react');
-    if (open) { open.remove(); sup.setAttribute('aria-expanded', 'false'); }
-    else renderInlineRow(sup);
+    openPanelForItem(recordIdFor(kind, id));
+}
+
+/** Open the reactions sheet for a thing. `showAll` starts with every emoji listed. */
+export async function openCollabReactions(kind, id, { showAll = false } = {}) {
+    if (!adapters.has(kind)) return;
+    const { openReactionsSheet } = await import('./reactionsSheet.js');
+    openReactionsSheet(kind, id, { showAll });
+}
+
+/** Put focus back on a thing's summary (it may have been re-drawn meanwhile). */
+export function focusCollabSup(kind, id) {
+    document.querySelector(`${supSelector(kind, id)} .collab-sup-react`)?.focus({ preventScroll: true });
 }
 
 /** Where an item's reactions and comments go right now ('plan' | 'community' | null). */
@@ -179,11 +173,23 @@ export function getCollabStatusActions(kind, id) {
     return adapter?.statusActions ? adapter.statusActions(id) : [];
 }
 
-/** Act as if the superscript inside (or equal to) `el` was selected. */
-export function openCollabMenuFor(el) {
-    const sup = el?.classList?.contains('collab-sup') ? el : el?.querySelector?.('.collab-sup');
+function supWithin(el) {
+    return el?.classList?.contains('collab-sup') ? el : el?.querySelector?.('.collab-sup') || null;
+}
+
+/** Open the reactions sheet for the thing whose summary is inside (or is) `el`. */
+export function openCollabReactionsFor(el) {
+    const sup = supWithin(el);
     if (!sup) return false;
-    activateSup(sup);
+    openCollabReactions(sup.dataset.collabKind, sup.dataset.collabId);
+    return true;
+}
+
+/** Open the conversation for the thing whose summary is inside (or is) `el`. */
+export function openCollabConversationFor(el) {
+    const sup = supWithin(el);
+    if (!sup) return false;
+    openCollabConversation(sup.dataset.collabKind, sup.dataset.collabId, sup);
     return true;
 }
 
@@ -191,7 +197,7 @@ export function openCollabMenuFor(el) {
  * The item header shown at the top of the conversations panel when it is scoped
  * to one item: combined summary, 👥/🌐 breakdown, one-click reactions with the
  * This plan / Community choice (which also decides where comments go), and the
- * status actions this person may take.
+ * item's plan status, which opens the actions this person may take.
  * @param {string} recordId
  * @param {{ scope: string|null, onScopeChange: Function, onChange: Function }} opts
  */
@@ -220,8 +226,9 @@ export function buildItemCollabHeader(recordId, { scope = null, onScopeChange = 
         </div>
         ${active ? `<div class="collab-menu-reactions" role="group" aria-label="React">
             ${COLLAB_REACTIONS.map(emoji => `<button type="button" class="collab-react-btn${mine.has(emoji) ? ' mine' : ''}" data-emoji="${esc(emoji)}" aria-pressed="${mine.has(emoji)}" title="${esc(emoji)}">${esc(emoji)}${s.counts[emoji] ? `<span class="collab-react-count">${s.counts[emoji]}</span>` : ''}</button>`).join('')}
+            <button type="button" class="collab-more-btn" aria-haspopup="dialog" aria-label="More reactions" title="More reactions">+</button>
         </div>` : '<div class="collab-menu-note">Sign in to collab on this.</div>'}
-        <div class="collab-menu-actions"></div>`;
+        <div class="collab-menu-actions">${planStatusHTML(recordId, 'panel')}</div>`;
     el.querySelectorAll('.collab-react-btn').forEach(b => b.addEventListener('click', async () => {
         b.disabled = true;
         await adapter.toggle(recordId, active, b.dataset.emoji);
@@ -229,15 +236,7 @@ export function buildItemCollabHeader(recordId, { scope = null, onScopeChange = 
         window.dispatchEvent(new CustomEvent('collab-updated', { detail: { kind: 'item', id: recordId } }));
         onChange();
     }));
-    const actions = el.querySelector('.collab-menu-actions');
-    for (const action of getCollabStatusActions('item', recordId)) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'collab-menu-action is-status';
-        b.textContent = action.label;
-        b.addEventListener('click', async () => { await action.run(); refreshCollabSups('item', recordId); onChange(); });
-        actions.appendChild(b);
-    }
+    el.querySelector('.collab-more-btn')?.addEventListener('click', () => openCollabReactions('item', recordId, { showAll: true }));
     return el;
 }
 
@@ -245,28 +244,23 @@ let wired = false;
 export function initCollabControl() {
     if (wired) return;
     wired = true;
-    // Capture phase, so selecting a superscript never also opens/drags the card under it.
-    document.addEventListener('click', (e) => {
+    initPlanStatusControl();
+    initTaskCards();
+    // Capture phase, so selecting a summary never also opens/drags the card under it.
+    const activate = (e) => {
         const sup = e.target.closest?.('.collab-sup');
-        if (sup) {
-            e.preventDefault();
-            e.stopPropagation();
-            activateSup(sup);
-            return;
-        }
-        if (!e.target.closest?.('.collab-inline-react')) closeInlineRows();
-    }, true);
+        if (!sup) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.target.closest('.collab-sup-chat')) openCollabConversationFor(sup);
+        else openCollabReactionsFor(sup);
+    };
+    document.addEventListener('click', activate, true);
     document.addEventListener('pointerdown', (e) => {
         if (e.target.closest?.('.collab-sup')) e.stopPropagation();
     }, true);
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { closeInlineRows(); return; }
-        const sup = e.target.closest?.('.collab-sup');
-        if (sup && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            e.stopPropagation();
-            activateSup(sup);
-        }
+        if (e.key === 'Enter' || e.key === ' ') activate(e);
     }, true);
     // Reactions arrive from collaborators, saves and the community load: keep sups current.
     document.addEventListener('planStateChanged', () => refreshCollabSups());
@@ -329,6 +323,7 @@ registerCollabKind('item', {
         const record = getRecordById(id);
         return record ? toggleCommunityReactionForRecord(record, emoji) : null;
     },
+    conversations: (id) => itemConversations(id),
     commentCount: (id) => communityCommentCountForRecord(getRecordById(id)) + planMessagesForItem(id).length,
     // Open comments: this plan's open chats/tasks on the item, plus community comments.
     openCount: (id) => {
@@ -371,31 +366,6 @@ registerCollabKind('item', {
         const { showDetailModal } = await import('../modal.js');
         await showDetailModal(record);
         setTimeout(() => document.getElementById('modal-item-variations')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
-    },
-    statusActions: (id) => {
-        const record = getRecordById(id);
-        const list = [];
-        // Plan status, for plan collaborators (in the plan view).
-        if (document.body.classList.contains('presentation-active') && planWritable(id)) {
-            const locked = state.cart.lockedItems.has(id);
-            const completed = state.session.completedItems?.has?.(id);
-            const run = (fn) => async () => { const m = await import('../presentation/itemActions.js'); await m[fn](id); };
-            if (!locked) list.push({ label: '🔒 Lock in', run: run('lockItem') });
-            if (locked) list.push({ label: '💡 Move to Ideas', run: run('moveToIdeas') });
-            if (!completed) list.push({ label: '✓ Mark complete', run: run('completeItem') });
-            list.push({ label: '📦 Archive', run: run('archiveItem') });
-            list.push({ label: '✕ Remove from plan', run: run('deleteItem') }); // asks to confirm
-        }
-        // Move the item, with all of its chats and tasks, to another plan (any view).
-        if (planWritable(id)) {
-            list.push({ label: '↪ Move to another plan', run: async () => {
-                const { showMoveItemDialog } = await import('../moveItemDialog.js');
-                await showMoveItemDialog(id);
-            } });
-        }
-        // Collab stage, for store admins.
-        if (record && isPublicIdeaRecord(record)) list.push(...collabIdeaStageActions(record));
-        return list;
     }
 });
 

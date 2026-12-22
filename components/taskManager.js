@@ -15,7 +15,10 @@ import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCat
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
-import { getTaskThreadRoots } from '../utils/openConversations.js';
+import { formatMessageContent } from './unifiedChatPanel.js';
+import { addPlanMessage, getPlanMessages, getTaskThreadRoots, setPlanMessageReactions } from '../utils/openConversations.js';
+import { isPlanReadOnly } from '../utils/planAccess.js';
+import { collabSupHTML, openCollabReactions } from './collab/collabControl.js';
 import { mountTaskCollaboratorPicker } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators, saveTaskCollaborators } from '../utils/taskCollaborators.js';
 import {
@@ -736,10 +739,11 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     // Create modal HTML
     const modalHtml = `
-        <div id="task-modal-overlay" class="task-modal-overlay">
+        <div id="task-modal-overlay" class="task-modal-overlay" data-task-id="${escapeHtml(editingTaskId || '')}">
             <div class="task-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title" tabindex="-1">
                 <div class="task-modal-header">
                     <h3 id="task-modal-title">${isEditing ? (readOnly ? 'View Task' : 'Edit Task') : 'New Task'}</h3>
+                    ${isEditing ? `<span class="task-modal-collab">${collabSupHTML('task', task.id, fields.Name || 'this task')}</span>` : ''}
                     <button class="task-modal-close" id="task-modal-close" aria-label="Close task">&times;</button>
                 </div>
                 <form id="task-form" class="task-form">
@@ -851,8 +855,40 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     }
     const cleanupDiscussion = isEditing ? mountTaskDiscussion(
         overlay.querySelector('.task-discussion'), task, currentProjectId, getCurrentUser,
-        () => window.dispatchEvent(new CustomEvent('task-discussion-updated'))
+        change => {
+            if (change?.message) addPlanMessage(change.message);
+            if (change?.reactions) setPlanMessageReactions(change.id, change.reactions);
+            if (!change?.started) window.dispatchEvent(new CustomEvent('task-discussion-updated'));
+        },
+        {
+            summaryHTML: (id, title) => collabSupHTML('message', id, title),
+            contentHTML: text => formatMessageContent(text),
+            openReactions: id => openCollabReactions('message', id, { showAll: true }),
+            readOnly: isPlanReadOnly,
+            subscribe: fn => {
+                const update = () => fn(getPlanMessages());
+                window.addEventListener('open-conversations-updated', update);
+                return () => window.removeEventListener('open-conversations-updated', update);
+            }
+        }
     ) : null;
+    const replies = overlay.querySelector('.task-discussion');
+    // From 💬 on a task: go to its replies. The keyboard only comes up for a new reply.
+    replies?.addEventListener('show-replies', ({ detail }) => {
+        const show = () => {
+            if (!replies.isConnected) return;
+            replies.scrollIntoView({ block: 'start' });
+            const box = replies.querySelector('textarea');
+            if (detail?.write && box && !box.disabled) box.focus();
+        };
+        show();
+        if (replies.querySelector('.task-discussion-message, .task-discussion-empty')) return;
+        const loaded = new MutationObserver(() => {
+            loaded.disconnect();
+            setTimeout(show, 50); // once the box can be used
+        });
+        loaded.observe(replies.querySelector('.task-discussion-messages'), { childList: true });
+    });
     disposeTaskDiscussion = cleanupDiscussion;
 
     // Close modal handlers
@@ -914,13 +950,16 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
         statusSelect.addEventListener('change', updateIndicator);
     }
 
+    if (isEditing) followTaskInForm(form, task);
+
     // Show modal with animation
     requestAnimationFrame(() => {
         overlay.classList.add('active');
     });
 
-    // Focus on name input
-    (readOnly ? closeBtn : document.getElementById('task-name')).focus();
+    // Focus on close button instead of the name input to prevent the on-screen
+    // keyboard from opening automatically on mobile when opening a task.
+    closeBtn.focus({ preventScroll: true });
 }
 
 const CATALOG_ITEM_OPTION = 'make-catalog-item';
@@ -1185,6 +1224,29 @@ function buildPlanItemsOptions(selectedItemId = '') {
 
         return `<option value="${itemId}" ${isSelected}>${escapeHtml(displayName)}</option>`;
     }).join('');
+}
+
+/**
+ * Saving sends the whole form, so when someone else changes the task while it is open,
+ * the parts this person hasn't touched follow. What they have written stays.
+ */
+function followTaskInForm(form, task) {
+    const inputs = { Name: '#task-name', Description: '#task-description', Status: '#task-status', DueDate: '#task-due-date' };
+    const valueOf = (from, field) => from?.fields?.[field] || (field === 'Status' ? api.TASK_STATUS.PENDING : '');
+    let known = task;
+    const follow = () => {
+        if (!form.isConnected) { window.removeEventListener('tasks-state-updated', follow); return; }
+        const latest = state.tasks.all.get(task.id);
+        if (!latest || latest === known) return;
+        for (const [field, selector] of Object.entries(inputs)) {
+            const input = form.querySelector(selector);
+            if (!input || input.value !== valueOf(known, field) || valueOf(latest, field) === valueOf(known, field)) continue;
+            input.value = valueOf(latest, field);
+            input.dispatchEvent(new Event('change'));
+        }
+        known = latest;
+    };
+    window.addEventListener('tasks-state-updated', follow);
 }
 
 function getTaskFormData(form, picker) {

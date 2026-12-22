@@ -201,7 +201,7 @@ test('editing a converted chat keeps its persisted task and custom-item affiliat
     const requests = [];
     const context = vm.createContext({
         BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages', PERSONAL_ACCESS_TOKEN: '',
-        console: { log() {}, error() {} }, log() {},
+        console: { log() {}, error() {} }, log() {}, announceLive() {},
         async fetch(url, options) {
             requests.push(options);
             if (options.method === 'PATCH') return { ok: true, json: async () => ({ id: 'recRoot', fields: JSON.parse(options.body).fields }) };
@@ -221,7 +221,7 @@ test('task thread placeholders skip notifications while normal chat keeps existi
     const calls = [];
     const context = vm.createContext({
         BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages', PERSONAL_ACCESS_TOKEN: '',
-        console: { log() {}, error() {} }, log() {}, registerChatThread() {}, notePlanParticipation() {},
+        console: { log() {}, error() {} }, log() {}, registerChatThread() {}, notePlanParticipation() {}, announceLive() {},
         async fetch(url) {
             calls.push(url);
             return { ok: true, json: async () => ({ records: [{ id: 'recRoot' }] }) };

@@ -27,6 +27,7 @@ import { EMOJI_REACTIONS, computeDemocraticAverage } from '../config.js';
 import { showUserModal } from '../auth.js';
 import { showToast } from '../ui.js';
 import { togglePendingReaction, queuePendingComment } from '../utils/pendingCollab.js';
+import { collabSupHTML } from './collab/collabControl.js';
 import { log } from '../utils/debug.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 import { applyVersionData, snapshotVersionFields, restoreVersionFields, isAvailabilityStatus } from '../utils/catalogVersionData.mjs';
@@ -1984,7 +1985,7 @@ function buildVariationCard(ctx, variation, index) {
     card.innerHTML = `
         <div class="variation-card-head">
             <span class="variation-source">${sourceBadge}</span>
-            <span class="variation-title">${escapeHtml(title)}</span>
+            <span class="variation-title">${escapeHtml(title)}</span>${variation && ctx.canEditCatalog ? collabSupHTML('variant', `${record.id}::${variation.id}`, title) : ''}
             <span class="variation-author">by ${escapeHtml(author)}</span>
             ${priceText}
             <span class="variation-chips">${chips.join('')}</span>
@@ -1994,7 +1995,22 @@ function buildVariationCard(ctx, variation, index) {
         ${variation && variation.reviewNote ? `<div class="variation-review-note">Reviewer: ${escapeHtml(variation.reviewNote)}</div>` : ''}
     `;
 
-    if (ctx.canEditCatalog) card.appendChild(buildVariationReactionRow(ctx, variation));
+    if (ctx.canEditCatalog) {
+        let reactionRow = buildVariationReactionRow(ctx, variation);
+        card.appendChild(reactionRow);
+        // Reacted from the reactions sheet: redraw just this row, so an open comment
+        // box further down the card keeps its text.
+        const targetKind = variation ? 'variant' : 'item';
+        const targetId = variation ? `${record.id}::${variation.id}` : record.id;
+        const onUpdate = (event) => {
+            if (!card.isConnected) { window.removeEventListener('collab-updated', onUpdate); return; }
+            if (event.detail?.kind !== targetKind || event.detail?.id !== targetId) return;
+            const next = buildVariationReactionRow(ctx, variation);
+            reactionRow.replaceWith(next);
+            reactionRow = next;
+        };
+        window.addEventListener('collab-updated', onUpdate);
+    }
     card.appendChild(buildVariationActions(ctx, variation, { isCurrent, isPlanned, status }));
     if (ctx.canEditCatalog) card.appendChild(buildVariationComments(ctx, variation));
     return card;

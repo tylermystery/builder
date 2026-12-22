@@ -91,6 +91,10 @@ const itemImagesCache = {
 // Plan Sync Handler
 // ============================================
 
+// Dragging plan tiles (to reorder or combine them) and swiping them sideways (to open their
+// chats) are off for now. Saved orders and combined items are kept. Set to true to bring both back.
+const TILE_GESTURES = false;
+
 async function handlePlanSyncUpdate(changeType, summary, changeData) {
     switch (changeType) {
         case 'itemAdded':
@@ -280,11 +284,13 @@ function ensureDOMElements() {
             requestAnimationFrame(() => {
                 reactionRankings.renderReactionsSummary();
                 reactions.updateEventEmojiIndicator();
-                dragAndDrop.initializeItemDragDrop().catch(err => {
-                    console.error('[Presentation] initializeItemDragDrop error:', err);
-                });
-                dragAndDrop.initializeRadialMenu();
-                dragAndDrop.attachRadialMenuListeners();
+                if (TILE_GESTURES) {
+                    dragAndDrop.initializeItemDragDrop().catch(err => {
+                        console.error('[Presentation] initializeItemDragDrop error:', err);
+                    });
+                    dragAndDrop.initializeRadialMenu();
+                    dragAndDrop.attachRadialMenuListeners();
+                }
                 registerActionHandler(dragAndDrop.handleActionMenuAction);
                 headerSummary.updatePlanSummaryDashboard();
                 recalculateVitality();
@@ -608,7 +614,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     document.addEventListener('keydown', handleKeyDown);
 
     // Show drag buckets
-    dragAndDrop.activateBuckets();
+    if (TILE_GESTURES) dragAndDrop.activateBuckets();
 
     // Start the background animation
     backgroundEngine.startAnimation();

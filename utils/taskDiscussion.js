@@ -7,6 +7,23 @@ export function taskMessageText(content = '') {
     return content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').replace(/^\[(?:CHAT_TASK|TASK):[^\]]+\]\s*/, '');
 }
 
+const taskRootText = task => `Task: ${task.fields?.Name || 'Untitled task'}`;
+
+/** Whether a message only holds a task's own thread, rather than being a chat someone wrote. */
+export function isTaskRoot(content = '') {
+    return /^\[TASK:[^\]]+\]\s*Task: /.test(content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, ''));
+}
+
+// Persist the task reference in the message itself, so discovery does not
+// depend on a separate session save or a transient client-side mapping.
+export async function createTaskRoot(api, task, sessionId, user) {
+    const content = `[TASK:${task.id}] ${taskRootText(task)}`;
+    const name = user.name || 'Anonymous';
+    const id = await api.postChatMessage(sessionId, user.id, name, content, task.fields?.LinkedItem?.[0] || null, { notify: false });
+    if (!id) throw new Error('Unable to start task discussion. Please retry.');
+    return { id, createdTime: new Date().toISOString(), fields: { Content: content, SenderID: user.id, SenderName: name } };
+}
+
 export function messageReactions(value) {
     try {
         const parsed = typeof value === 'string' ? JSON.parse(value) : value;

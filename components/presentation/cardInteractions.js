@@ -46,7 +46,7 @@ export function initializeCompactCardClicks() {
     itemCards.forEach(card => {
         card.addEventListener('click', (e) => {
             // Don't trigger on status badge, emoji indicator, vitality badge, or split button clicks
-            const isExcluded = e.target.closest('.compact-card-status') || e.target.closest('.compact-card-emoji') || e.target.closest('.compact-card-split-btn') || e.target.closest('.compact-card-vitality') || e.target.closest('.valuation-vitality-emoji') || e.target.closest('.vitality-score-badge');
+            const isExcluded = e.target.closest('.compact-card-status') || e.target.closest('.plan-status') || e.target.closest('.compact-card-emoji') || e.target.closest('.compact-card-split-btn') || e.target.closest('.compact-card-vitality') || e.target.closest('.valuation-vitality-emoji') || e.target.closest('.vitality-score-badge');
             if (isExcluded) {
                 return;
             }
@@ -57,6 +57,7 @@ export function initializeCompactCardClicks() {
             }
         });
         card.addEventListener('keydown', (e) => {
+            if (e.target.closest('.plan-status')) return;
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 const recordId = card.dataset.recordId;

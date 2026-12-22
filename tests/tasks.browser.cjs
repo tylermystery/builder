@@ -73,12 +73,14 @@ const assert = require('node:assert/strict');
                 { id: 'recItemB', fields: { Name: 'Item B' } },
                 { id: manualId, fields: { Name: 'Manual item' } }
             ];
+            await import('/chat.js');
+            (await import('/components/collab/collabControl.js')).initCollabControl();
             const panel = await import('/components/unifiedChatPanel.js');
             await panel.openUCPWorkspaceTab('tasks');
         }, manualId);
     }
     async function organizeTask(itemId, name) {
-        await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"]`).click();
+        await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"] .task-line-name`).click();
         if (name) await page.locator('#task-name').fill(name);
         await page.getByLabel('Organize').selectOption(itemId);
         await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
@@ -100,7 +102,7 @@ const assert = require('node:assert/strict');
     assert.equal(await cards.count(), 1, 'Moving a task updates its item scope');
     await page.selectOption('#ucp-attach-select', 'recItemB');
     assert.equal(await cards.count(), 2);
-    assert.match(await page.locator(`[data-task-id="${newTaskId}"]`).innerText(), /Renamed task/);
+    assert.match(await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"]`).innerText(), /Renamed task/);
     await organizeTask(manualId);
     assert.equal(await cards.count(), 1, 'Moving to a custom item removes the task from the catalog item');
     await page.selectOption('#ucp-attach-select', '');

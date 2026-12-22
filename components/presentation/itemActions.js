@@ -1,10 +1,12 @@
 /**
  * Item Actions
- * Item lifecycle actions: archive, complete, lock, delete, goal, reactions, comments.
+ * Item actions in the plan view: goal, reactions, comments. Status changes and Remove
+ * are the shared ones in components/planItemActions.js.
  * Extracted from presentation.js — Phase 4A modularization.
  */
 
 import { log } from '../../utils/debug.js';
+import { movePlanItemToIdeas, removePlanItem, setPlanItemStatus } from '../planItemActions.js';
 
 // Dependencies injected via init()
 let _deps = null;
@@ -25,74 +27,23 @@ export function cleanup() {
 }
 
 /**
- * Archive an item (keeps it in position, changes status).
+ * Draw the plan view again after an item's status changed or it was removed.
  */
-export async function archiveItem(recordId) {
-    if (!recordId) return;
-
-    const state = _deps.getState();
-
-    // Initialize archivedItems if not exists
-    if (!state.session.archivedItems) {
-        state.session.archivedItems = new Set();
-    }
-
-    // Add to archived items (item stays in its position, just changes status)
-    state.session.archivedItems.add(recordId);
-
-    // Get item name for toast
-    const record = _deps.getRecordById(recordId);
-    const itemName = record?.fields?.Name || 'Item';
-
-    // Re-render items
+export async function refreshPlanView() {
+    if (!_deps) return;
     await _deps.renderAllItems();
     _deps.generateItemsSummary();
     _deps.updatePresentationHeaderTotal();
     _deps.updatePlanSummaryDashboard();
-
-    // Show toast notification
-    _deps.showToast(`"${itemName}" archived`, 'info');
-
-    // Save session
-    _deps.triggerSave();
-
-    log('Presentation', `Item ${recordId} archived`);
+    _deps.planFocus?.renderGoalChips();
 }
 
-/**
- * Mark an item as completed.
- */
-export async function completeItem(recordId) {
-    if (!recordId) return;
-
-    const state = _deps.getState();
-
-    // Initialize completedItems if not exists
-    if (!state.session.completedItems) {
-        state.session.completedItems = new Set();
-    }
-
-    // Add to completed items (item stays in its position, just changes status)
-    state.session.completedItems.add(recordId);
-
-    // Get item name for toast
-    const record = _deps.getRecordById(recordId);
-    const itemName = record?.fields?.Name || 'Item';
-
-    // Re-render items
-    await _deps.renderAllItems();
-    _deps.generateItemsSummary();
-    _deps.updatePresentationHeaderTotal();
-    _deps.updatePlanSummaryDashboard();
-
-    // Show toast notification
-    _deps.showToast(`"${itemName}" marked complete`, 'success');
-
-    // Save session
-    _deps.triggerSave();
-
-    log('Presentation', `Item ${recordId} marked completed`);
-}
+// Status changes and Remove are shared with the detail view and the conversations panel.
+export const archiveItem = (recordId) => setPlanItemStatus(recordId, 'archived');
+export const completeItem = (recordId) => setPlanItemStatus(recordId, 'done');
+export const moveToIdeas = (recordId) => movePlanItemToIdeas(recordId);
+export const lockItem = (recordId) => setPlanItemStatus(recordId, 'confirmed', { add: true });
+export const deleteItem = (recordId) => removePlanItem(recordId);
 
 /**
  * Set item as a goal/inspiration (toggle).
@@ -131,159 +82,6 @@ export async function setItemAsGoal(recordId) {
     _deps.triggerSave();
 
     log('Presentation', `Item ${recordId} goal status toggled`);
-}
-
-/**
- * Move item to Ideas bucket (from lockedItems to items).
- */
-export async function moveToIdeas(recordId) {
-    if (!recordId) return;
-
-    const state = _deps.getState();
-
-    // Check if item is currently in lockedItems
-    const itemInfo = state.cart.lockedItems.get(recordId);
-    if (itemInfo) {
-        // Move from lockedItems to items
-        state.cart.lockedItems.delete(recordId);
-        state.cart.items.set(recordId, itemInfo);
-        state.session.completedItems?.delete(recordId);
-
-        // Get item name for toast
-        const record = _deps.getRecordById(recordId);
-        const itemName = record?.fields?.Name || 'Item';
-        _deps.showToast(`"${itemName}" moved to Ideas`, 'info');
-    } else {
-        // Item might already be in ideas, just confirm
-        _deps.showToast('Item is already in Ideas', 'info');
-    }
-
-    // Re-render items
-    await _deps.renderAllItems();
-    _deps.generateItemsSummary();
-    _deps.updatePresentationHeaderTotal();
-
-    // Save session
-    _deps.triggerSave();
-
-    log('Presentation', `Item ${recordId} moved to Ideas`);
-}
-
-/**
- * Lock an item (move from items to lockedItems if not already).
- */
-export async function lockItem(recordId) {
-    if (!recordId) return;
-
-    const state = _deps.getState();
-
-    // Check if item is in items (Ideas)
-    const itemInfo = state.cart.items.get(recordId);
-    if (itemInfo) {
-        // Move from items to lockedItems
-        state.cart.items.delete(recordId);
-        state.cart.lockedItems.set(recordId, itemInfo);
-        state.session.completedItems?.delete(recordId);
-
-        const record = _deps.getRecordById(recordId);
-        const itemName = record?.fields?.Name || 'Item';
-        _deps.showToast(`"${itemName}" locked in plan`, 'success');
-    } else if (state.cart.lockedItems.has(recordId)) {
-        _deps.showToast('Item is already locked', 'info');
-    } else {
-        // Item not found, add it to locked
-        state.cart.lockedItems.set(recordId, { quantity: 1, selections: {} });
-        const record = _deps.getRecordById(recordId);
-        const itemName = record?.fields?.Name || 'Item';
-        _deps.showToast(`"${itemName}" locked in plan`, 'success');
-    }
-
-    // Re-render items
-    await _deps.renderAllItems();
-    _deps.generateItemsSummary();
-    _deps.updatePresentationHeaderTotal();
-
-    // Save session
-    _deps.triggerSave();
-
-    log('Presentation', `Item ${recordId} locked in plan`);
-}
-
-/**
- * Demote an item (move from locked to idea status while keeping in view).
- */
-export async function demoteItem(recordId) {
-    if (!recordId) return;
-
-    const state = _deps.getState();
-
-    // Move from lockedItems to items if applicable
-    const itemInfo = state.cart.lockedItems.get(recordId);
-    if (itemInfo) {
-        state.cart.lockedItems.delete(recordId);
-        state.cart.items.set(recordId, itemInfo);
-
-        const record = _deps.getRecordById(recordId);
-        const itemName = record?.fields?.Name || 'Item';
-        _deps.showToast(`"${itemName}" demoted to idea`, 'info');
-    } else {
-        _deps.showToast('Item is already an idea', 'info');
-    }
-
-    // Re-render items
-    await _deps.renderAllItems();
-    _deps.generateItemsSummary();
-    _deps.updatePresentationHeaderTotal();
-
-    // Save session
-    _deps.triggerSave();
-
-    log('Presentation', `Item ${recordId} demoted to idea`);
-}
-
-/**
- * Delete an item (remove from plan entirely with confirmation).
- */
-export async function deleteItem(recordId) {
-    if (!recordId) return;
-
-    const state = _deps.getState();
-
-    // Get item name for confirmation
-    const record = _deps.getRecordById(recordId);
-    const itemName = record?.fields?.Name || 'Item';
-
-    // Show confirmation dialog
-    const confirmed = confirm(`Are you sure you want to remove "${itemName}" from the plan?`);
-    if (!confirmed) return;
-
-    // Remove from all collections
-    state.cart.lockedItems.delete(recordId);
-    state.cart.items.delete(recordId);
-    state.session.archivedItems?.delete(recordId);
-    state.session.completedItems?.delete(recordId);
-    state.session.goalItems?.delete(recordId);
-
-    // Remove from plan order if present
-    const orderIndex = state.session.planItemOrder?.indexOf(recordId);
-    if (orderIndex !== -1 && orderIndex !== undefined) {
-        state.session.planItemOrder.splice(orderIndex, 1);
-    }
-
-    _deps.showToast(`"${itemName}" removed from plan`, 'info');
-
-    // Re-render items
-    await _deps.renderAllItems();
-    _deps.generateItemsSummary();
-    _deps.updatePresentationHeaderTotal();
-
-    // Update goal chips if the deleted item was a goal
-    _deps.planFocus.renderGoalChips();
-
-    // Save session
-    _deps.triggerSave();
-
-    log('Presentation', `Item ${recordId} deleted from plan`);
 }
 
 /**
