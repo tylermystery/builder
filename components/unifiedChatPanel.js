@@ -16,6 +16,7 @@ import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedCom
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
 import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
+import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
 import { getChatLastRead, setChatPanelOpen } from './chatUnread.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
@@ -265,6 +266,31 @@ export function initializeUnifiedChatPanel() {
             if (panelOpen && currentFilter === 'history') renderContent();
         });
     }
+    window.addEventListener('guest-user-migrated', (e) => {
+        const { oldUserId, newUserId, newUserName } = e.detail || {};
+        if (!oldUserId || !newUserId) return;
+        let changed = false;
+        ucpMessages.forEach(msg => {
+            if (msg.senderId === oldUserId) {
+                msg.senderId = newUserId;
+                msg.senderName = newUserName;
+                msg.isSent = true;
+                changed = true;
+            }
+            if (Array.isArray(msg.replies)) {
+                msg.replies.forEach(r => {
+                    if (r.senderId === oldUserId) {
+                        r.senderId = newUserId;
+                        r.senderName = newUserName;
+                        changed = true;
+                    }
+                });
+            }
+        });
+        if (changed && panelOpen) {
+            renderContent();
+        }
+    });
     document.getElementById('ucp-attach-clear')?.addEventListener('click', () => setUCPItemScope(null));
     window.addEventListener('open-conversations-updated', updateTabCounts);
     document.addEventListener('click', (event) => {
@@ -418,6 +444,9 @@ function setupMessageForm() {
     // Multi-line composer: Enter sends, Shift+Enter adds a line.
     const input = document.getElementById('ucp-message-input');
     if (input) {
+        input.addEventListener('focus', () => {
+            ensureGuestNameConfirmed({ action: 'chat' });
+        });
         input.addEventListener('input', () => autoSizeComposer(input));
         input.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -2345,6 +2374,7 @@ async function handleMessageSubmit(e) {
     const message = input?.value?.trim();
     if (!message && !pendingUcpImage) return;
 
+    await ensureGuestNameConfirmed({ action: 'send message' });
 
     const currentUser = getCurrentUser();
     if (!currentUser) {

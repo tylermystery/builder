@@ -2613,3 +2613,19 @@ export function addPlanEventToHistory(record) {
     // Refresh forum panel if open to show new plan event
     refreshForumData();
 }
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('guest-name-updated', (e) => {
+        const { id, name } = e.detail || {};
+        if (currentUser && currentUser.id === id && name) {
+            currentUser.name = name;
+        }
+    });
+    window.addEventListener('guest-user-migrated', (e) => {
+        const { newUserId, newUserName } = e.detail || {};
+        if (currentUser && newUserId) {
+            currentUser.id = newUserId;
+            if (newUserName) currentUser.name = newUserName;
+        }
+    });
+}

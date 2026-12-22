@@ -22,6 +22,7 @@ import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
+import { blockIfCannotManagePlan } from '../utils/planAccess.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -1681,7 +1682,7 @@ async function handleDeletePlan() {
         return;
     }
 
-    if (!isCurrentUserPlanCreator()) {
+    if (!isCurrentUserPlanCreator() || blockIfCannotManagePlan('delete this plan')) {
         alert('Only the person who created this plan can delete it. You can leave it instead.');
         return;
     }

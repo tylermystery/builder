@@ -140,6 +140,57 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
         console.error('[Auth] Error flushing pending guest RSVPs:', e);
     }
 
+    // Migrate guest user activity (userProfiles, itemReactions, chat messages) to the newly authenticated account
+    const guestUserId = localStorage.getItem('chatUserId');
+    const authUserId = payload.user?.id;
+    const authUserName = payload.user?.name || 'User';
+
+    if (guestUserId && authUserId && guestUserId !== authUserId) {
+        log('Auth', `Reattributing guest activity from ${guestUserId} to ${authUserId} (${authUserName})`);
+
+        // 1. Migrate userProfiles in session state
+        if (state.session?.userProfiles instanceof Map) {
+            state.session.userProfiles.delete(guestUserId);
+            state.session.userProfiles.set(authUserId, authUserName);
+        }
+
+        // 2. Migrate item reactions in session state
+        if (state.session?.reactions instanceof Map) {
+            state.session.reactions.forEach((itemReactions) => {
+                if (itemReactions instanceof Map && itemReactions.has(guestUserId)) {
+                    const guestEmojis = itemReactions.get(guestUserId);
+                    itemReactions.delete(guestUserId);
+                    const existingUserEmojis = itemReactions.get(authUserId) || new Set();
+                    if (guestEmojis instanceof Set || Array.isArray(guestEmojis)) {
+                        guestEmojis.forEach(e => existingUserEmojis.add(e));
+                    }
+                    itemReactions.set(authUserId, existingUserEmojis);
+                }
+            });
+        }
+
+        // 3. Re-attribute chat messages in memory and broadcast migration
+        try {
+            window.dispatchEvent(new CustomEvent('guest-user-migrated', {
+                detail: {
+                    oldUserId: guestUserId,
+                    newUserId: authUserId,
+                    newUserName: authUserName,
+                    sessionId: state.session?.id
+                }
+            }));
+        } catch (_) {}
+
+        // 4. Save the plan session with updated editors, userProfiles, and reactions
+        if (state.session?.id) {
+            api.triggerSave();
+        }
+
+        // 5. Clear guest identity keys from localStorage
+        localStorage.removeItem('chatUserId');
+        localStorage.removeItem('guestNameConfirmed');
+    }
+
     // Trigger events and update UI
     console.log(`[LOGIN-ASSOC] Dispatching 'userLoggedIn' event. Session: ${state.session.id}, User: ${state.session.user.id}`);
     document.dispatchEvent(new CustomEvent('userLoggedIn'));

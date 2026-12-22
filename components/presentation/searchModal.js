@@ -18,6 +18,7 @@ import { showToast, updateCardIcon } from '../../ui.js';
 import { publishItemToPublicLayer, saveGeneratedImageToPublicLayer } from '../publicCatalog.js';
 import { adoptResearchAccuracy, getKnownItemMaturity } from '../itemDraftPaper.js';
 import { refreshWtfFavorites } from '../wtfPlansPanel.js';
+import { ensureGuestNameConfirmed } from '../guestNamePrompt.js';
 
 // Module-level DOM element references
 let presentationAddBtn = null;
@@ -651,6 +652,7 @@ function createPresentationManualAddOption(searchTerm) {
             };
 
             // Add to records
+            await ensureGuestNameConfirmed({ action: 'add an item' });
             state.records.all.push(manualRecord);
             invalidateRecordsIndex();
             // Add to plan (cart.items as idea first)
@@ -1226,6 +1228,7 @@ async function handleQuickAdd(record, button, isAI) {
         }
 
         // Add to cart.items (ideas list) so it appears in presentation view and catalog event plan panel
+        await ensureGuestNameConfirmed({ action: 'add an item' });
         if (!state.cart.items.has(record.id) && !state.cart.lockedItems.has(record.id)) {
             const itemInfo = {
                 quantity: 1,
