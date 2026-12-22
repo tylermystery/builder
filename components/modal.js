@@ -18,7 +18,7 @@ import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelected
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
-import { triggerSave, updateAllCardAvailabilityIcons, handleUmwRemoval } from '../events.js';
+import { triggerSave, updateAllCardAvailabilityIcons, handleUmwRemoval, handleUmwAddition } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
@@ -11605,7 +11605,9 @@ export function hideDetailModal() {
             resetModalState();
         }, 300);
         const checkoutOverlay = document.getElementById('checkout-modal-overlay');
-        if (!checkoutOverlay?.classList.contains('active')) {
+        if (checkoutOverlay?.classList.contains('active')) {
+            refreshCheckoutPlanSummary();
+        } else {
             document.body.classList.remove('modal-open');
         }
         if (modalOverlay?.dataset) delete modalOverlay.dataset.returnToCheckout;
@@ -12279,6 +12281,329 @@ function buildCheckoutPlanContextElement() {
     return contextEl;
 }
 
+function buildOptionLinesHtml(record, itemInfo) {
+    let optionDetailsHtml = '';
+    const optionGroups = parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]);
+    if (optionGroups && optionGroups.length > 0) {
+        const optionLines = [];
+        if (itemInfo.selections && Object.keys(itemInfo.selections).length > 0) {
+            const sortedKeys = Object.keys(itemInfo.selections).sort((a, b) => {
+                return (parseInt(a.replace('group', ''), 10) || 0) - (parseInt(b.replace('group', ''), 10) || 0);
+            });
+            for (const groupKey of sortedKeys) {
+                const optionValue = itemInfo.selections[groupKey];
+                const groupIndexMatch = groupKey.match(/^group(\d+)$/);
+                if (!groupIndexMatch) continue;
+                const groupIndex = parseInt(groupIndexMatch[1], 10);
+                const group = optionGroups[groupIndex];
+                if (!group || !group.options) continue;
+                const optionIndices = Array.isArray(optionValue) ? optionValue : [optionValue];
+                for (const optIdx of optionIndices) {
+                    const option = group.options[optIdx];
+                    if (!option || !option.name) continue;
+                    const groupLabel = group.name && group.name !== 'Options' ? `${group.name}: ` : '';
+                    optionLines.push(`${groupLabel}${option.name}`);
+                }
+            }
+        } else if (itemInfo.selectedOptionIndex != null) {
+            const flatOptions = flattenOptionGroups(optionGroups);
+            const option = flatOptions[itemInfo.selectedOptionIndex];
+            if (option && option.name) {
+                optionLines.push(option.name);
+            }
+        }
+        if (optionLines.length > 0) {
+            optionDetailsHtml = optionLines.map(line => `<small class="checkout-option-detail">› ${escapeHtml(line)}</small>`).join('');
+        }
+    }
+    return optionDetailsHtml;
+}
+
+export async function promoteIdeaToPlan(recordId) {
+    if (!recordId) return;
+    if (blockIfReadOnly('add an item to your plan')) return;
+    const itemInfo = state.cart.items.get(recordId);
+    if (!itemInfo) return;
+
+    const record = getRecordById(recordId);
+    if (!record) return;
+
+    const isUmwBeingAdded = record.fields?.Name && record.fields.Name.includes("Union Machine Works");
+
+    state.cart.items.delete(recordId);
+    state.cart.lockedItems.set(recordId, itemInfo);
+
+    try {
+        const progressDelta = 0.0002 * (itemInfo.quantity || 1);
+        updateProgress(progressDelta);
+    } catch (_) {}
+
+    try {
+        ui.updateCardIcon(recordId);
+        ui.updateCardButtonText(recordId, true);
+        await ui.updateEventPlanSection();
+        await ui.updateIdeasCarousel();
+        ui.updateTotalCost();
+        try { await updateAllCardAvailabilityIcons(); } catch (_) {}
+        try { await ui.updateLockedItemStatusIcons(); } catch (_) {}
+        try { ui.updateMobileBarAvailability(); } catch (_) {}
+    } catch (err) {
+        console.warn('Error updating UI on idea promotion:', err);
+    }
+
+    if (isUmwBeingAdded && typeof handleUmwAddition === 'function') {
+        try { handleUmwAddition(); } catch (_) {}
+    }
+
+    triggerSave();
+    ui.showToast(`"${record.fields?.Name || 'Item'}" added to plan`, 'success');
+}
+
+export function renderCheckoutPlanItems(summaryDetailsEl) {
+    let finalTotal = 0;
+    const summaryList = document.createElement('ul');
+    summaryList.className = 'checkout-summary-list checkout-confirmed-list';
+
+    // Check if UMW is in plan
+    let isUmwInPlan = false;
+    for (const [id] of state.cart.lockedItems) {
+        const lockedRecord = getRecordById(id);
+        if (lockedRecord && lockedRecord.fields.Name && lockedRecord.fields.Name.includes("Union Machine Works")) {
+            isUmwInPlan = true;
+            break;
+        }
+    }
+
+    if (state.cart.lockedItems.size === 0) {
+        const emptyLi = document.createElement('li');
+        emptyLi.className = 'checkout-no-confirmed-items';
+        emptyLi.innerHTML = `
+            <div class="summary-item-details" style="color: #64748b; font-style: italic; padding: 6px 0;">
+                No items confirmed yet. Check an idea below to add it to your plan.
+            </div>
+            <span class="summary-item-price">$0.00</span>
+        `;
+        summaryList.appendChild(emptyLi);
+    } else {
+        for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
+            const record = getRecordById(recordId);
+            if (!record) continue;
+
+            const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
+                ? itemInfo.selections
+                : itemInfo.selectedOptionIndex;
+            const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
+
+            const itemTotal = price * (itemInfo.quantity || 1);
+            finalTotal += itemTotal;
+            const listItem = document.createElement('li');
+            makeCheckoutItemSelectable(listItem, recordId);
+
+            // Edge case notes
+            const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
+            const effectiveMin = getEffectiveMinQuantity(record);
+            let edgeCaseNote = '';
+
+            if (airtableMin > 1) {
+                if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
+                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #fd7e14; font-style: italic; display: block;">* At minimum headcount for off-site event</small>';
+                } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
+                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #28a745; font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
+                }
+            }
+
+            let noteHtml = '';
+            if (itemInfo.note && itemInfo.note.trim() !== '') {
+                noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
+            }
+
+            const scheduleStr = formatItemSchedule(itemInfo);
+            const eventScheduleStr = !scheduleStr && record.fields?.['Item Type'] === 'Event'
+                ? formatEventSchedule(record, { compact: true })
+                : '';
+            const scheduleHtml = (scheduleStr || eventScheduleStr)
+                ? `<small class="checkout-summary-schedule"><span class="schedule-icon">🕐</span> ${scheduleStr || eventScheduleStr}</small>`
+                : '';
+
+            const optionDetailsHtml = buildOptionLinesHtml(record, itemInfo);
+
+            listItem.innerHTML = `
+                <div class="summary-item-details">
+                    <span class="summary-item-name">${record.fields.Name} (x${itemInfo.quantity || 1})</span>
+                    ${optionDetailsHtml}
+                    ${edgeCaseNote}
+                    ${scheduleHtml}
+                    ${noteHtml}
+                </div>
+                <span class="summary-item-price">$${itemTotal.toFixed(2)}</span>
+            `;
+            summaryList.appendChild(listItem);
+        }
+    }
+
+    summaryDetailsEl.appendChild(summaryList);
+
+    summaryList.addEventListener('click', (e) => {
+        const item = e.target.closest('.checkout-summary-item-selectable');
+        if (item?.dataset.recordId) openCheckoutItemDetails(item.dataset.recordId);
+    });
+    summaryList.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const item = e.target.closest('.checkout-summary-item-selectable');
+        if (!item?.dataset.recordId) return;
+        e.preventDefault();
+        openCheckoutItemDetails(item.dataset.recordId);
+    });
+
+    // --- Render Plan Ideas Section (Collapsible) ---
+    const ideaEntries = Array.from(state.cart.items.entries());
+    if (ideaEntries.length > 0) {
+        const ideasSection = document.createElement('div');
+        ideasSection.className = 'checkout-ideas-section';
+        ideasSection.id = 'checkout-ideas-section';
+
+        const isExpanded = state.cart.lockedItems.size === 0;
+
+        ideasSection.innerHTML = `
+            <button type="button" class="checkout-ideas-toggle" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="checkout-ideas-body">
+                <span class="checkout-ideas-toggle-title">
+                    <span class="checkout-ideas-bulb">💡</span>
+                    <span>Plan Ideas (${ideaEntries.length})</span>
+                    <span class="checkout-ideas-not-in-total">Not in total</span>
+                </span>
+                <span class="checkout-ideas-chevron">${isExpanded ? '▴' : '▾'}</span>
+            </button>
+            <div class="checkout-ideas-body" id="checkout-ideas-body" style="display: ${isExpanded ? 'block' : 'none'};">
+                <p class="checkout-ideas-hint">Select checkbox to add an idea to your plan, or tap an item to view options.</p>
+                <ul class="checkout-summary-list checkout-ideas-list"></ul>
+            </div>
+        `;
+
+        const toggleBtn = ideasSection.querySelector('.checkout-ideas-toggle');
+        const ideasBody = ideasSection.querySelector('.checkout-ideas-body');
+        const chevron = ideasSection.querySelector('.checkout-ideas-chevron');
+
+        toggleBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const willOpen = ideasBody.style.display === 'none';
+            ideasBody.style.display = willOpen ? 'block' : 'none';
+            toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            chevron.textContent = willOpen ? '▴' : '▾';
+        });
+
+        const ideasList = ideasSection.querySelector('.checkout-ideas-list');
+
+        for (const [recordId, itemInfo] of ideaEntries) {
+            const record = getRecordById(recordId);
+            if (!record) continue;
+
+            const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
+                ? itemInfo.selections
+                : itemInfo.selectedOptionIndex;
+            const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
+            const itemTotal = price * (itemInfo.quantity || 1);
+
+            let noteHtml = '';
+            if (itemInfo.note && itemInfo.note.trim() !== '') {
+                noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
+            }
+
+            const scheduleStr = formatItemSchedule(itemInfo);
+            const eventScheduleStr = !scheduleStr && record.fields?.['Item Type'] === 'Event'
+                ? formatEventSchedule(record, { compact: true })
+                : '';
+            const scheduleHtml = (scheduleStr || eventScheduleStr)
+                ? `<small class="checkout-summary-schedule"><span class="schedule-icon">🕐</span> ${scheduleStr || eventScheduleStr}</small>`
+                : '';
+
+            const optionDetailsHtml = buildOptionLinesHtml(record, itemInfo);
+
+            const ideaItem = document.createElement('li');
+            ideaItem.className = 'checkout-idea-item checkout-summary-item-selectable';
+            ideaItem.dataset.recordId = recordId;
+            ideaItem.tabIndex = 0;
+            ideaItem.setAttribute('role', 'button');
+            ideaItem.setAttribute('aria-label', `View ${record.fields.Name} details`);
+
+            const priceDisplayHtml = itemTotal > 0
+                ? `<span class="idea-price-amount">+$${itemTotal.toFixed(2)}</span><small class="idea-price-badge">if added</small>`
+                : `<span class="idea-price-amount">Free</span><small class="idea-price-badge">if added</small>`;
+
+            ideaItem.innerHTML = `
+                <div class="checkout-idea-checkbox-wrapper">
+                    <input type="checkbox" class="checkout-idea-checkbox" data-record-id="${recordId}" aria-label="Add ${escapeHtml(record.fields.Name)} to plan" title="Check to add this idea to your plan">
+                </div>
+                <div class="summary-item-details">
+                    <span class="summary-item-name">
+                        ${record.fields.Name} (x${itemInfo.quantity || 1})
+                        <span class="checkout-idea-tag">Idea</span>
+                    </span>
+                    ${optionDetailsHtml}
+                    ${scheduleHtml}
+                    ${noteHtml}
+                </div>
+                <span class="summary-item-price checkout-idea-price">
+                    ${priceDisplayHtml}
+                </span>
+            `;
+
+            const checkbox = ideaItem.querySelector('.checkout-idea-checkbox');
+            checkbox.addEventListener('click', (e) => {
+                e.stopPropagation();
+            });
+            checkbox.addEventListener('change', async (e) => {
+                e.stopPropagation();
+                if (checkbox.checked) {
+                    await promoteIdeaToPlan(recordId);
+                    await refreshCheckoutPlanSummary();
+                }
+            });
+
+            ideasList.appendChild(ideaItem);
+        }
+
+        // Clicking on idea row (outside checkbox) opens detail modal per usual
+        ideasList.addEventListener('click', (e) => {
+            if (e.target.closest('.checkout-idea-checkbox')) return;
+            const item = e.target.closest('.checkout-summary-item-selectable');
+            if (item?.dataset.recordId) openCheckoutItemDetails(item.dataset.recordId);
+        });
+        ideasList.addEventListener('keydown', (e) => {
+            if (e.target.closest('.checkout-idea-checkbox')) return;
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const item = e.target.closest('.checkout-summary-item-selectable');
+            if (!item?.dataset.recordId) return;
+            e.preventDefault();
+            openCheckoutItemDetails(item.dataset.recordId);
+        });
+
+        summaryDetailsEl.appendChild(ideasSection);
+    }
+
+    return finalTotal;
+}
+
+export async function refreshCheckoutPlanSummary() {
+    const checkoutOverlay = document.getElementById('checkout-modal-overlay');
+    if (!checkoutOverlay || !checkoutOverlay.classList.contains('active')) return;
+    if (currentCheckoutScope && currentCheckoutScope.mode === 'item') return;
+
+    const summaryDetailsEl = document.getElementById('checkout-summary-details');
+    const fullTotalEl = document.getElementById('full-total-price');
+    if (!summaryDetailsEl || !fullTotalEl) return;
+
+    summaryDetailsEl.innerHTML = '';
+    const planContextEl = buildCheckoutPlanContextElement();
+    if (planContextEl) summaryDetailsEl.appendChild(planContextEl);
+
+    const finalTotal = renderCheckoutPlanItems(summaryDetailsEl);
+    fullTotalEl.textContent = `$${finalTotal.toFixed(2)}`;
+    fullTotalEl.dataset.total = finalTotal;
+
+    await updateCheckoutDisplay();
+}
+
 export async function showCheckoutModal(shopSettings, scope = null) {
     currentShopSettings = shopSettings;
     currentCheckoutScope = scope; // { mode: 'item', itemId, itemName, quantity, price, record, selectedOptionIndex, selections, highlightChipIn } or null (plan mode)
@@ -12432,127 +12757,13 @@ export async function showCheckoutModal(shopSettings, scope = null) {
         const qtyToggle = document.getElementById('checkout-item-quantity-toggle');
         if (qtyToggle) qtyToggle.style.display = 'none';
     } else {
-    // Plan mode (original behavior): show all locked items
-    // Hide quantity toggle in plan mode
-    const qtyToggle = document.getElementById('checkout-item-quantity-toggle');
-    if (qtyToggle) qtyToggle.style.display = 'none';
-    currentCheckoutItemQty = 0;
+        // Plan mode (original behavior): show all locked items and collapsible ideas section
+        const qtyToggle = document.getElementById('checkout-item-quantity-toggle');
+        if (qtyToggle) qtyToggle.style.display = 'none';
+        currentCheckoutItemQty = 0;
 
-    // Check if UMW is in plan
-    let isUmwInPlan = false;
-    for (const [id] of state.cart.lockedItems) {
-        const lockedRecord = getRecordById(id);
-        if (lockedRecord && lockedRecord.fields.Name && lockedRecord.fields.Name.includes("Union Machine Works")) {
-            isUmwInPlan = true;
-            break;
-        }
-    }
-
-    for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
-        const record = getRecordById(recordId);
-        if (!record) continue;
-
-        // Use selections if available, otherwise fall back to selectedOptionIndex
-        const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
-            ? itemInfo.selections
-            : itemInfo.selectedOptionIndex;
-        const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
-
-        const itemTotal = price * (itemInfo.quantity || 1);
-        finalTotal += itemTotal;
-        const listItem = document.createElement('li');
-        makeCheckoutItemSelectable(listItem, recordId);
-
-        // Check for edge case notes
-        const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
-        const effectiveMin = getEffectiveMinQuantity(record);
-        let edgeCaseNote = '';
-
-        if (airtableMin > 1) {
-            if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
-                // Off-site at minimum
-                edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #fd7e14; font-style: italic; display: block;">* At minimum headcount for off-site event</small>';
-            } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
-                // On-site below standard minimum
-                edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #28a745; font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
-            }
-        }
-
-        let noteHtml = '';
-        if (itemInfo.note && itemInfo.note.trim() !== '') {
-            noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
-        }
-
-        // Per-item scheduling line (date / time / duration)
-        const scheduleStr = formatItemSchedule(itemInfo);
-        const eventScheduleStr = !scheduleStr && record.fields?.['Item Type'] === 'Event'
-            ? formatEventSchedule(record, { compact: true })
-            : '';
-        const scheduleHtml = (scheduleStr || eventScheduleStr)
-            ? `<small class="checkout-summary-schedule"><span class="schedule-icon">🕐</span> ${scheduleStr || eventScheduleStr}</small>`
-            : '';
-
-        // Build option detail lines
-        let optionDetailsHtml = '';
-        const optionGroups = parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]);
-        if (optionGroups && optionGroups.length > 0) {
-            const optionLines = [];
-            if (itemInfo.selections && Object.keys(itemInfo.selections).length > 0) {
-                const sortedKeys = Object.keys(itemInfo.selections).sort((a, b) => {
-                    return (parseInt(a.replace('group', ''), 10) || 0) - (parseInt(b.replace('group', ''), 10) || 0);
-                });
-                for (const groupKey of sortedKeys) {
-                    const optionValue = itemInfo.selections[groupKey];
-                    const groupIndexMatch = groupKey.match(/^group(\d+)$/);
-                    if (!groupIndexMatch) continue;
-                    const groupIndex = parseInt(groupIndexMatch[1], 10);
-                    const group = optionGroups[groupIndex];
-                    if (!group || !group.options) continue;
-                    const optionIndices = Array.isArray(optionValue) ? optionValue : [optionValue];
-                    for (const optIdx of optionIndices) {
-                        const option = group.options[optIdx];
-                        if (!option || !option.name) continue;
-                        const groupLabel = group.name && group.name !== 'Options' ? `${group.name}: ` : '';
-                        optionLines.push(`${groupLabel}${option.name}`);
-                    }
-                }
-            } else if (itemInfo.selectedOptionIndex != null) {
-                const flatOptions = flattenOptionGroups(optionGroups);
-                const option = flatOptions[itemInfo.selectedOptionIndex];
-                if (option && option.name) {
-                    optionLines.push(option.name);
-                }
-            }
-            if (optionLines.length > 0) {
-                optionDetailsHtml = optionLines.map(line => `<small class="checkout-option-detail">› ${escapeHtml(line)}</small>`).join('');
-            }
-        }
-
-        listItem.innerHTML = `
-            <div class="summary-item-details">
-                <span class="summary-item-name">${record.fields.Name} (x${itemInfo.quantity || 1})</span>
-                ${optionDetailsHtml}
-                ${edgeCaseNote}
-                ${scheduleHtml}
-                ${noteHtml}
-            </div>
-            <span class="summary-item-price">$${itemTotal.toFixed(2)}</span>
-        `;
-        summaryList.appendChild(listItem);
-    }
+        finalTotal = renderCheckoutPlanItems(summaryDetailsEl);
     } // end plan mode
-    summaryDetailsEl.appendChild(summaryList);
-    summaryList.addEventListener('click', (e) => {
-        const item = e.target.closest('.checkout-summary-item-selectable');
-        if (item?.dataset.recordId) openCheckoutItemDetails(item.dataset.recordId);
-    });
-    summaryList.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        const item = e.target.closest('.checkout-summary-item-selectable');
-        if (!item?.dataset.recordId) return;
-        e.preventDefault();
-        openCheckoutItemDetails(item.dataset.recordId);
-    });
 
     // Show the per-unit price as reference in chip-in mode with qty=0
     if (scope && scope.highlightChipIn && currentCheckoutItemQty === 0 && scope.price > 0) {

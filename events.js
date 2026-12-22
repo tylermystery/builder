@@ -44,7 +44,7 @@ export function getMainDatePicker() {
  * Handler for when Union Machine Works is added to the plan
  * Adjusts all items back to their last attempted quantity (if below minimum)
  */
-function handleUmwAddition() {
+export function handleUmwAddition() {
     let adjustedItems = [];
 
     for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
