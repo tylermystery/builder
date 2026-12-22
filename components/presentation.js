@@ -790,6 +790,8 @@ export function setupPresentationEventListeners() {
             // The plan context bar (title, goal chips, Go Live, price) lives in the
             // details header but must not collapse/expand the details.
             if (e.target.closest('.plan-context-bar')) return;
+            // The plan status/completion summary must not collapse/expand the details.
+            if (e.target.closest('.plan-completion-summary')) return;
 
             const section = accordionHeader.dataset.section;
             if (section) {

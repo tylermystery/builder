@@ -526,3 +526,310 @@ body #calendar-modal-overlay.active,
 body #receipt-modal-overlay.active {
     z-index: 2400;
 }
+
+/* ==========================================================================
+   Header Polish: Go Live Menu, Merged Plan Status, & Collaborator Stack
+   ========================================================================== */
+
+/* 1. Go Live moved from header bar into the header options (...) menu */
+#presentation-header-right #live-go-live-btn {
+    display: none !important;
+}
+
+/* 2. Merged Plan Status & Open Chat banner in Presentation Header Summary */
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion {
+    display: grid;
+    gap: 6px;
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 12px;
+    color: #ffffff;
+    backdrop-filter: blur(8px);
+    transition: background 0.2s ease, border-color 0.2s ease;
+    cursor: default;
+    box-sizing: border-box;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion .plan-completion-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion .plan-completion-title-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion .plan-completion-title {
+    font-size: 0.95em;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion .plan-completion-status {
+    font-size: 0.9em;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion[data-status="complete"] .plan-completion-status {
+    color: #69f0ae;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion .plan-completion-detail {
+    margin: 0;
+    font-size: 0.82em;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion progress {
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-top: 2px;
+    accent-color: #00e676;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion progress::-webkit-progress-bar {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 3px;
+}
+
+.itinerary-accordion-header .plan-completion-summary.plan-header-completion progress::-webkit-progress-value {
+    background: #00e676;
+    border-radius: 3px;
+}
+
+.itinerary-accordion-header .plan-open-convo-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 11px;
+    background: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 16px;
+    font-size: 0.82em;
+    color: #ffffff;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+}
+
+.itinerary-accordion-header .plan-open-convo-badge:hover,
+.itinerary-accordion-header .plan-open-convo-badge:focus-visible {
+    background: rgba(255, 255, 255, 0.35);
+    border-color: rgba(255, 255, 255, 0.6);
+    transform: translateY(-1px);
+}
+
+.itinerary-accordion-header .plan-open-convo-badge.has-open {
+    background: rgba(0, 230, 118, 0.28);
+    border-color: rgba(0, 230, 118, 0.6);
+    color: #ffffff;
+}
+
+.itinerary-accordion-header .plan-open-convo-badge .plan-open-convo-count {
+    font-weight: 700;
+    color: #ffffff;
+}
+
+/* 3. Collaborator List: Collapsed (+ icon) vs Expanded (- icon) */
+.collaborator-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #007bff;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 1;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.presentation-account-btn .collaborator-avatar {
+    background: #6f42c1;
+}
+
+.plan-invite-chip .collaborator-avatar {
+    background: #d97706;
+}
+
+.itinerary-accordion.itinerary-header .itinerary-accordion-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+.itinerary-accordion.itinerary-header .itinerary-collaborators {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.itinerary-accordion.itinerary-header .collaborators-inline-list,
+.itinerary-accordion.itinerary-header #itinerary-collaborators-list {
+    flex-direction: row !important;
+}
+
+/* --- COLLAPSED STATE (+) --- */
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
+    vertical-align: middle;
+}
+
+.itinerary-accordion.itinerary-header:not(.expanded) #itinerary-collaborators-list {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .collaborator-btn,
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .collaborator-name-btn {
+    width: 32px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    min-width: 32px !important;
+    max-width: 32px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    position: relative;
+    border: 2px solid #ffffff !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    margin-left: -8px;
+    z-index: 1;
+    overflow: hidden;
+    transition: transform 0.15s ease, z-index 0.15s ease;
+}
+
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .collaborator-btn:hover,
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .collaborator-name-btn:hover {
+    transform: translateY(-2px) scale(1.08);
+    z-index: 5;
+}
+
+/* First avatar in the stack has no negative left margin */
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list #presentation-account-btn {
+    margin-left: 0 !important;
+    z-index: 4;
+}
+
+.itinerary-accordion.itinerary-header:not(.expanded) #itinerary-collaborators-list .collaborator-name-btn {
+    margin-left: -8px !important;
+}
+
+/* Hide text in collapsed avatar stack */
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .collaborator-name-text,
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .plan-invite-badge {
+    display: none !important;
+}
+
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list .collaborator-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    font-size: 13px;
+}
+
+/* Add/Share button in collapsed state sits cleanly next to the avatar stack */
+.itinerary-accordion.itinerary-header:not(.expanded) #collaborators-add-share-btn {
+    margin-left: 10px !important;
+    border-radius: 18px !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 30px !important;
+    padding: 4px 12px !important;
+    font-size: 0.85em;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    z-index: 1;
+    overflow: visible !important;
+}
+
+/* Summary count (e.g. 4 hosts) in collapsed state */
+.itinerary-accordion.itinerary-header:not(.expanded) .itinerary-accordion-summary {
+    display: block;
+    margin: 6px 0 0 0;
+    font-size: 0.85em;
+    color: rgba(255, 255, 255, 0.9);
+    font-weight: 500;
+}
+
+/* --- EXPANDED STATE (-) --- */
+.itinerary-accordion.itinerary-header.expanded .collaborators-inline-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.itinerary-accordion.itinerary-header.expanded #itinerary-collaborators-list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.itinerary-accordion.itinerary-header.expanded .collaborators-inline-list .collaborator-btn,
+.itinerary-accordion.itinerary-header.expanded .collaborators-inline-list .collaborator-name-btn {
+    margin-left: 0;
+    width: auto;
+    min-height: 36px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.itinerary-accordion.itinerary-header.expanded .collaborators-inline-list .collaborator-name-text {
+    display: inline !important;
+}
+
+.itinerary-accordion.itinerary-header.expanded .collaborators-inline-list .collaborator-avatar {
+    width: 20px;
+    height: 20px;
+    margin-right: 4px;
+}
+
+/* Keep expanded header text aligned properly */
+.itinerary-accordion.itinerary-header.expanded {
+    text-align: left;
+}
+
+/* Touch-friendly target for accordion toggle icon */
+.itinerary-accordion-icon {
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 50%;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.itinerary-accordion-icon:hover {
+    background: rgba(255, 255, 255, 0.2);
+}

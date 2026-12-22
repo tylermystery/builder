@@ -132,7 +132,8 @@ export function renderCollaborators() {
         button.dataset.collaboratorName = name;
         if (inviteIds.has(userId)) button.dataset.planInviteId = inviteIds.get(userId);
         button.title = `${name} · View team members`;
-        button.textContent = name;
+        const initial = (name || 'C').trim().charAt(0).toUpperCase();
+        button.innerHTML = `<span class="collaborator-avatar" aria-hidden="true">${initial}</span><span class="collaborator-name-text">${name}</span>`;
         button.addEventListener('click', (e) => {
             e.stopPropagation();
             showCollaboratorsModal();

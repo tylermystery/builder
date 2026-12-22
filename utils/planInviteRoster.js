@@ -97,12 +97,17 @@ export function createPendingInviteChip(invitee) {
     const chip = document.createElement('span');
     chip.className = 'plan-invite-chip';
     chip.dataset.planInviteId = invitee.id;
+    const avatar = document.createElement('span');
+    avatar.className = 'collaborator-avatar pending-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = (invitee.email || '✉').charAt(0).toUpperCase();
     const address = document.createElement('span');
+    address.className = 'collaborator-name-text';
     address.textContent = invitee.email;
     address.title = invitee.email;
     const badge = document.createElement('span');
     badge.className = 'plan-invite-badge';
     badge.textContent = invitee.status === 'expired' ? 'Invite expired' : 'Invited';
-    chip.append(address, badge);
+    chip.append(avatar, address, badge);
     return chip;
 }
