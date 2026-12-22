@@ -183,7 +183,17 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
 
         // 4. Save the plan session with updated editors, userProfiles, and reactions
         if (state.session?.id) {
-            api.triggerSave();
+            try {
+                if (typeof window.triggerSave === 'function') {
+                    window.triggerSave();
+                } else if (typeof api.triggerSave === 'function') {
+                    api.triggerSave();
+                } else if (typeof api.saveSessionToAirtable === 'function') {
+                    api.saveSessionToAirtable();
+                }
+            } catch (saveErr) {
+                console.warn('[Auth] Non-blocking error saving session during guest migration:', saveErr);
+            }
         }
 
         // 5. Clear guest identity keys from localStorage
