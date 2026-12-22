@@ -1,6 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS OF: chat.js
 
 import { EMOJI_REACTIONS } from './config.js';
+import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { state, setState } from './state.js';
 import { taskMessageText } from './utils/taskDiscussion.js';
 import { CONSTANTS } from './config.js';
@@ -615,7 +616,7 @@ async function createTaskFromMessage(messageId, content) {
             Order: maxOrder + 1
         };
 
-        if (componentId && componentId.startsWith('rec')) {
+        if (componentId && (componentId.startsWith('rec') || planOnlyTaskItemId.test(componentId))) {
             taskData.LinkedItem = componentId;
         }
 

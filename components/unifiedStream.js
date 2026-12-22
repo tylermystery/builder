@@ -9,6 +9,7 @@
 // 6. Context menu action for task conversion and mark unread
 
 import { taskMessageText } from '../utils/taskDiscussion.js';
+import { planOnlyTaskItemId } from '../utils/taskItemIds.mjs';
 import { state } from '../state.js';
 import { log } from '../utils/debug.js';
 import * as api from '../api.js';
@@ -456,7 +457,7 @@ async function createTaskFromMessage(message) {
         };
 
         // Link to plan item if the message is on a valid component
-        if (componentId && componentId.startsWith('rec')) {
+        if (componentId && (componentId.startsWith('rec') || planOnlyTaskItemId.test(componentId))) {
             taskData.LinkedItem = componentId;
         }
 

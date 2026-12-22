@@ -119,6 +119,18 @@ function projectTasks() {
     return (state.tasks.byProject.get(projectId) || []).map(task => state.tasks.all.get(task.id) || task);
 }
 
+/**
+ * Returns all item IDs associated with a task — both explicit LinkedItem
+ * and item associations inferred from linked chat message threads.
+ */
+export function getTaskItemIds(task, itemIdsByTask = null) {
+    const explicit = task?.fields?.LinkedItem || [];
+    const inferred = itemIdsByTask
+        ? (itemIdsByTask.get(task?.id) || [])
+        : (getTaskThreadRoots().itemIdsByTask.get(task?.id) || []);
+    return new Set([...explicit, ...inferred]);
+}
+
 export function getPlanConversationStatuses() {
     const sessionId = state.session?.id;
     if (!sessionId) return { entries: [], ready: true, error: false };
@@ -161,7 +173,7 @@ export function getOpenConversationCounts() {
     if (!sessionId) return { plan, byItem };
 
     const tasks = projectTasks();
-    const taskThreads = recordsSessionId === sessionId ? getTaskThreadRoots(tasks).roots : new Set();
+    const { roots: taskThreads, itemIdsByTask } = recordsSessionId === sessionId ? getTaskThreadRoots(tasks) : { roots: new Set(), itemIdsByTask: new Map() };
     const resolved = getResolvedThreads();
 
     if (recordsSessionId === sessionId) {
@@ -184,7 +196,7 @@ export function getOpenConversationCounts() {
     for (const task of tasks) {
         if (['completed', 'archived'].includes(task.fields?.Status)) continue;
         plan.tasks++;
-        for (const itemId of new Set(task.fields?.LinkedItem || [])) bucket(byItem, itemId).tasks++;
+        for (const itemId of getTaskItemIds(task, itemIdsByTask)) bucket(byItem, itemId).tasks++;
     }
 
     plan.total = plan.chats + plan.tasks;
@@ -285,17 +297,34 @@ function scheduleLinkRepair() {
         if (!sessionId || recordsSessionId !== sessionId || !deps.triggerSave) return;
         if (!state.session.user?.isAuthenticated || isPlanReadOnly()) return;
         if (!getProjectTaskLoadState(sessionId).loaded) return;
-        const { inferred } = getTaskThreadRoots();
-        if (inferred.size === 0) return;
+        const { inferred, itemIdsByTask } = getTaskThreadRoots();
+        let changed = false;
         const links = { ...(state.eventDetails.combined.get('_commentTaskLinks') || {}) };
-        for (const [messageId, taskId] of inferred) {
-            links[messageId] = taskId;
-            const task = state.tasks.all.get(taskId);
-            if (task?.fields && !task.fields.SourceCommentId) task.fields.SourceCommentId = messageId;
+        const getTask = (id) => state.tasks.all?.get(id) || (state.tasks.byProject?.get(sessionId) || []).find(t => t.id === id);
+        if (inferred.size > 0) {
+            for (const [messageId, taskId] of inferred) {
+                links[messageId] = taskId;
+                const task = getTask(taskId);
+                if (task?.fields && !task.fields.SourceCommentId) task.fields.SourceCommentId = messageId;
+                changed = true;
+            }
         }
-        state.eventDetails.combined.set('_commentTaskLinks', links);
-        deps.triggerSave();
-        window.dispatchEvent(new CustomEvent('open-conversations-updated'));
+        // Heal tasks created from comments whose LinkedItem was not set
+        for (const [taskId, itemIds] of itemIdsByTask) {
+            const task = getTask(taskId);
+            if (!task?.fields) continue;
+            const existing = task.fields.LinkedItem || [];
+            const missing = [...itemIds].filter(id => !existing.includes(id));
+            if (missing.length > 0) {
+                task.fields.LinkedItem = [...existing, ...missing];
+                changed = true;
+            }
+        }
+        if (changed) {
+            state.eventDetails.combined.set('_commentTaskLinks', links);
+            deps.triggerSave();
+            window.dispatchEvent(new CustomEvent('open-conversations-updated'));
+        }
     }, 1500);
 }
 
@@ -316,9 +345,11 @@ export function getOpenCountsForItems(itemIds = []) {
         const c = byItem.get(id);
         if (c) { counts.chats += c.chats; counts.comments += c.comments; }
     }
+    const { itemIdsByTask } = getTaskThreadRoots();
     for (const task of projectTasks()) {
         if (['completed', 'archived'].includes(task.fields?.Status)) continue;
-        if ((task.fields?.LinkedItem || []).some(id => ids.has(id))) counts.tasks++;
+        const taskItems = getTaskItemIds(task, itemIdsByTask);
+        if ([...taskItems].some(id => ids.has(id))) counts.tasks++;
     }
     counts.total = counts.chats + counts.tasks;
     return counts;

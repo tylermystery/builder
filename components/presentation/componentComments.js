@@ -13,6 +13,7 @@ import { getCurrentUser } from '../../chat.js';
 import { showToast } from '../../ui.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../../utils/imageResizer.js';
+import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
 // Quick reaction emojis for comment reaction picker
 // The scored collab set, everywhere.
@@ -1228,8 +1229,8 @@ function showCreateTaskFromCommentPopup(commentId, commentContent, componentId, 
                 Order: maxOrder + 1
             };
 
-            // Handle item linking - only link if it's a valid Airtable record ID
-            if (componentId && componentId.startsWith('rec')) {
+            // Handle item linking - link if valid record or plan-only item ID
+            if (componentId && (componentId.startsWith('rec') || planOnlyTaskItemId.test(componentId))) {
                 taskData.LinkedItem = componentId;
             } else if (componentId) {
                 // For AI-generated items, include the item name in the task name

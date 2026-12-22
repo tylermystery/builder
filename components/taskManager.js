@@ -15,6 +15,7 @@ import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCat
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
+import { getTaskThreadRoots } from '../utils/openConversations.js';
 import { mountTaskCollaboratorPicker } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators, saveTaskCollaborators } from '../utils/taskCollaborators.js';
 import {
@@ -1149,6 +1150,9 @@ function buildPlanItemsOptions(selectedItemId = '') {
     if (state.cart.items) {
         state.cart.items.forEach((info, id) => planItemIds.add(id));
     }
+    if (selectedItemId) {
+        planItemIds.add(selectedItemId);
+    }
 
     if (planItemIds.size === 0) {
         return '<option value="" disabled>No plan items available</option>';
@@ -1157,7 +1161,8 @@ function buildPlanItemsOptions(selectedItemId = '') {
     // Build option entries from plan item IDs
     const planItems = [];
     planItemIds.forEach(itemId => {
-        const record = state.records.all.find(r => r.id === itemId);
+        const record = state.records.all.find(r => r.id === itemId) ||
+            (itemId === selectedItemId ? { id: itemId, fields: { Name: 'Selected Item' } } : null);
         if (record) {
             planItems.push(record);
         }
@@ -1287,9 +1292,24 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
 
                     console.log('[UCP-TASK DEBUG] Comment-task link saved. All links:', linksObj);
 
+                    // Auto-affiliate task to comment's item if task has no LinkedItem
+                    let finalLinkedItemId = linkedItemId;
+                    if (!finalLinkedItemId && typeof getTaskThreadRoots === 'function') {
+                        const { itemIdsByTask } = getTaskThreadRoots();
+                        const inferredItem = [...(itemIdsByTask?.get(result.id) || [])][0];
+                        if (inferredItem) {
+                            finalLinkedItemId = inferredItem;
+                            result.fields.LinkedItem = [inferredItem];
+                            state.tasks.all.set(result.id, result);
+                            api.updateTask(result.id, { LinkedItem: inferredItem }).catch(err =>
+                                console.warn('[TaskManager] Failed to sync task LinkedItem from comment:', err)
+                            );
+                        }
+                    }
+
                     // Bidirectional: sync task's LinkedItem to the comment's Item Link
-                    if (linkedItemId?.startsWith('rec')) {
-                        api.updateChatMessageItemLink(sourceMessageId, linkedItemId).catch(err =>
+                    if (finalLinkedItemId?.startsWith('rec')) {
+                        api.updateChatMessageItemLink(sourceMessageId, finalLinkedItemId).catch(err =>
                             console.warn('[TaskManager] Failed to sync comment Item Link:', err)
                         );
                     }

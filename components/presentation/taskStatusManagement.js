@@ -5,6 +5,8 @@
  * Extracted from presentation.js — modularization.
  */
 
+import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
+
 let deps = {};
 
 // Task status options for plan elements
@@ -656,9 +658,7 @@ async function createTaskFromComment(commentId, commentContent, componentId = nu
     };
 
     // Auto-affiliate with plan item if comment is on a component
-    // Only set LinkedItem if it's a valid Airtable record ID (starts with 'rec')
-    // AI-generated items have temporary IDs like 'ai-child-*', 'ai-search-*', etc.
-    if (componentId && componentId.startsWith('rec')) {
+    if (componentId && (componentId.startsWith('rec') || planOnlyTaskItemId.test(componentId))) {
         taskData.LinkedItem = componentId;
     } else if (componentId) {
         // For AI-generated items, store the item name in the task name/description instead
