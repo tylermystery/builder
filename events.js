@@ -44,7 +44,7 @@ export function getMainDatePicker() {
  * Handler for when Union Machine Works is added to the plan
  * Adjusts all items back to their last attempted quantity (if below minimum)
  */
-function handleUmwAddition() {
+export function handleUmwAddition() {
     let adjustedItems = [];
 
     for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
@@ -77,7 +77,7 @@ function handleUmwAddition() {
  * Handler for when Union Machine Works is removed from the plan
  * Adjusts all items to meet minimum requirements
  */
-function handleUmwRemoval() {
+export function handleUmwRemoval() {
     let adjustedItems = [];
 
     for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
@@ -3237,6 +3237,17 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
 
             if (state.cart.lockedItems.has(recordId)) {
                 if (document.getElementById('detail-modal-overlay')?.classList.contains('active')) {
+                    const quantityInput = document.querySelector('#modal-quantity-selector .quantity-input');
+                    const qty = parseFloat(quantityInput?.value);
+                    if (!isNaN(qty) && qty <= 0) {
+                        const prompt = document.querySelector('.modal-zero-quantity-prompt');
+                        if (prompt) {
+                            prompt.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            prompt.classList.add('highlight-prompt');
+                            setTimeout(() => prompt.classList.remove('highlight-prompt'), 1200);
+                            return;
+                        }
+                    }
                     updateUrl({ openItem: null });
                     ui.hideDetailModal();
                 }

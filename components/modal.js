@@ -18,11 +18,13 @@ import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelected
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
-import { triggerSave } from '../events.js';
+import { triggerSave, updateAllCardAvailabilityIcons, handleUmwRemoval, handleUmwAddition } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { updateProgress } from './backgroundEngine.js';
+import { broadcastItemRemoved } from '../utils/realtimeUpdates.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
@@ -2628,29 +2630,259 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     // Reactions are in the title superscript and the Collab section (one interface).
     void reactLabel; void reactTitle;
 
-    if (canAddPlanItemInstance(record) && !isPlanReadOnly()) {
+    if (!isPlanReadOnly()) {
         const menu = document.createElement('details');
         menu.className = 'in-plan-instance-menu';
+        const hasAddInstance = canAddPlanItemInstance(record);
+        const isInstance = isPlanItemInstanceId(record.id) || !!record.planSourceId;
+
+        let itemsHtml = '';
+        if (hasAddInstance) {
+            itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-add-instance">Add another instance</button>';
+        }
+        if (!isInstance) {
+            itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-downgrade">Move to Ideas</button>';
+        }
+        itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
+
         menu.innerHTML = `
             <summary aria-label="More plan item actions" title="More plan item actions">&hellip;</summary>
-            <button type="button">Add another instance</button>
+            <div class="in-plan-menu-dropdown">
+                ${itemsHtml}
+            </div>
         `;
-        menu.querySelector('button').addEventListener('click', () => {
-            const savedItem = state.cart.lockedItems.get(record.id);
-            if (!savedItem || isModalRendering || blockIfReadOnly('add another item')) return;
-            menu.open = false;
-            const draft = createPlanItemInstanceDraft(record, savedItem);
-            showDetailModal(draft.record, 0, null, draft);
-        });
+
+        const addInstBtn = menu.querySelector('.in-plan-menu-add-instance');
+        if (addInstBtn) {
+            addInstBtn.addEventListener('click', () => {
+                const savedItem = state.cart.lockedItems.get(record.id);
+                if (!savedItem || isModalRendering || blockIfReadOnly('add another item')) return;
+                menu.open = false;
+                const draft = createPlanItemInstanceDraft(record, savedItem);
+                showDetailModal(draft.record, 0, null, draft);
+            });
+        }
+
+        const downgradeBtn = menu.querySelector('.in-plan-menu-downgrade');
+        if (downgradeBtn) {
+            downgradeBtn.addEventListener('click', () => {
+                menu.open = false;
+                downgradeModalItemToIdeas(record);
+            });
+        }
+
+        const removeBtn = menu.querySelector('.in-plan-menu-remove');
+        if (removeBtn) {
+            removeBtn.addEventListener('click', () => {
+                menu.open = false;
+                removeModalItemFromPlan(record);
+            });
+        }
+
         menu.addEventListener('keydown', (event) => {
             if (event.key !== 'Escape' || !menu.open) return;
             event.stopPropagation();
             menu.open = false;
             menu.querySelector('summary').focus();
         });
+
+        const handleOutsideClick = (event) => {
+            if (!menu.isConnected) {
+                document.removeEventListener('click', handleOutsideClick);
+                return;
+            }
+            if (!menu.contains(event.target)) {
+                menu.open = false;
+            }
+        };
+        document.addEventListener('click', handleOutsideClick);
+
         block.querySelector('.in-plan-head').appendChild(menu);
     }
     container.insertBefore(block, container.firstChild);
+}
+
+/**
+ * Refresh the in-modal view after an item has been downgraded to ideas or removed from the plan.
+ * Keeps the modal open and updates its controls (summary removed, button reset to 'Add to Plan',
+ * mode updated, quantity reset if 0).
+ */
+export function refreshModalInPlanState(record, targetState = 'none') {
+    const modalOverlay = document.getElementById('detail-modal-overlay');
+    if (!modalOverlay || !modalOverlay.classList.contains('active')) return;
+    if (modalOverlay.dataset.recordId !== record.id) return;
+
+    // Remove the "In your plan" summary block
+    const existingSummary = document.getElementById('modal-in-plan-summary');
+    if (existingSummary) existingSummary.remove();
+
+    // Remove any zero-quantity prompt
+    const zeroPrompt = modalOverlay.querySelector('.modal-zero-quantity-prompt');
+    if (zeroPrompt) zeroPrompt.remove();
+
+    // Update dataset mode
+    modalOverlay.dataset.mode = targetState === 'ideas' ? 'edit-favorite' : '';
+
+    // Update Add to Plan button
+    const addToPlanBtn = document.getElementById('modal-add-to-plan-btn');
+    if (addToPlanBtn) {
+        addToPlanBtn.style.display = '';
+        addToPlanBtn.textContent = 'Add to Plan';
+        addToPlanBtn.dataset.tooltip = 'Add to plan';
+        addToPlanBtn.disabled = false;
+    }
+
+    // Reset quantity to minimum if it was decremented to 0
+    const quantityInput = document.querySelector('#modal-quantity-selector .quantity-input');
+    const effectiveMin = getEffectiveMinQuantity(record) || 1;
+    if (quantityInput) {
+        const currentVal = parseFloat(quantityInput.value);
+        if (isNaN(currentVal) || currentVal <= 0) {
+            quantityInput.value = effectiveMin;
+        }
+        quantityInput.min = effectiveMin;
+    }
+
+    // Refresh running total display
+    const quantitySelector = document.getElementById('modal-quantity-selector');
+    if (quantitySelector && typeof quantitySelector._updateTotal === 'function') {
+        quantitySelector._updateTotal();
+    }
+
+    // Refresh Rapid Pay label if present
+    const rapidPayBtn = document.getElementById('modal-rapid-pay-btn');
+    if (rapidPayBtn && typeof rapidPayBtn._updateText === 'function') {
+        rapidPayBtn._updateText();
+    }
+}
+
+/**
+ * Downgrade an item from locked in plan to a plan idea (state.cart.items),
+ * refreshing the detail modal in place and updating all plan summaries.
+ */
+export async function downgradeModalItemToIdeas(record) {
+    if (!record || !record.id) return;
+    const recordId = record.id;
+    if (blockIfReadOnly('move an item to ideas')) return;
+    if (!state.cart.lockedItems.has(recordId)) return;
+
+    const recordName = record.fields?.Name || 'Item';
+    const isUmwBeingRemoved = record.fields?.Name && record.fields.Name.includes("Union Machine Works");
+
+    const itemInfo = state.cart.lockedItems.get(recordId) || { quantity: 1, selections: {} };
+    if (!itemInfo.quantity || itemInfo.quantity <= 0) {
+        itemInfo.quantity = itemInfo.lastAttemptedQuantity || 1;
+    }
+
+    state.cart.lockedItems.delete(recordId);
+    state.cart.items.set(recordId, itemInfo);
+    state.session.completedItems?.delete(recordId);
+
+    // Regress progress
+    try {
+        const progressDelta = -0.0002 * (itemInfo.quantity || 1);
+        updateProgress(progressDelta);
+    } catch (_) {}
+
+    // Update UI components
+    try {
+        ui.updateCardIcon(recordId);
+        ui.updateCardButtonText(recordId, false);
+        await ui.updateEventPlanSection();
+        await ui.updateIdeasCarousel();
+        ui.updateTotalCost();
+        try { await updateAllCardAvailabilityIcons(); } catch (_) {}
+        try { await ui.updateLockedItemStatusIcons(); } catch (_) {}
+        try { ui.updateMobileBarAvailability(); } catch (_) {}
+    } catch (err) {
+        console.warn('Error updating UI on downgrade:', err);
+    }
+
+    if (isUmwBeingRemoved && typeof handleUmwRemoval === 'function') {
+        try { handleUmwRemoval(); } catch (_) {}
+    }
+
+    try {
+        broadcastItemRemoved(recordId, recordName);
+    } catch (_) {}
+
+    try {
+        syncPlanStateAcrossViews('catalog', 'itemRemoved', { recordId, itemName: recordName });
+    } catch (_) {}
+
+    triggerSave();
+    ui.showToast(`"${recordName}" moved to Ideas`, 'info');
+
+    refreshModalInPlanState(record, 'ideas');
+}
+
+/**
+ * Remove an item entirely from the plan, refreshing the detail modal
+ * in place (or closing it if it was an ephemeral plan instance).
+ */
+export async function removeModalItemFromPlan(record) {
+    if (!record || !record.id) return;
+    const recordId = record.id;
+    if (blockIfReadOnly('remove an item')) return;
+    if (!state.cart.lockedItems.has(recordId) && !state.cart.items.has(recordId)) return;
+
+    const recordName = record.fields?.Name || 'Item';
+    const isUmwBeingRemoved = record.fields?.Name && record.fields.Name.includes("Union Machine Works");
+    const isInstance = isPlanItemInstanceId(recordId);
+
+    const itemInfo = state.cart.lockedItems.get(recordId) || state.cart.items.get(recordId) || { quantity: 1 };
+
+    state.cart.lockedItems.delete(recordId);
+    state.cart.items.delete(recordId);
+    state.session.completedItems?.delete(recordId);
+    state.session.archivedItems?.delete(recordId);
+    state.session.goalItems?.delete(recordId);
+
+    if (isInstance) {
+        state.records.all = state.records.all.filter(r => r.id !== recordId);
+        invalidateRecordsIndex();
+    }
+
+    // Regress progress
+    try {
+        const progressDelta = -0.0002 * (itemInfo.quantity || 1);
+        updateProgress(progressDelta);
+    } catch (_) {}
+
+    // Update UI components
+    try {
+        ui.updateCardIcon(recordId);
+        ui.updateCardButtonText(recordId, false);
+        await ui.updateEventPlanSection();
+        await ui.updateIdeasCarousel();
+        ui.updateTotalCost();
+        try { await updateAllCardAvailabilityIcons(); } catch (_) {}
+        try { await ui.updateLockedItemStatusIcons(); } catch (_) {}
+        try { ui.updateMobileBarAvailability(); } catch (_) {}
+    } catch (err) {
+        console.warn('Error updating UI on remove:', err);
+    }
+
+    if (isUmwBeingRemoved && typeof handleUmwRemoval === 'function') {
+        try { handleUmwRemoval(); } catch (_) {}
+    }
+
+    try {
+        broadcastItemRemoved(recordId, recordName);
+    } catch (_) {}
+
+    try {
+        syncPlanStateAcrossViews('catalog', 'itemRemoved', { recordId, itemName: recordName });
+    } catch (_) {}
+
+    triggerSave();
+    ui.showToast(`"${recordName}" removed from plan`, 'info');
+
+    if (isInstance) {
+        closeDetailModal();
+    } else {
+        refreshModalInPlanState(record, 'none');
+    }
 }
 
 /**
@@ -9906,8 +10138,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Calculate effective minimum and Airtable minimum
         const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
         const effectiveMin = getEffectiveMinQuantity(record);
+        const isLocked = state.cart.lockedItems.has(record.id);
 
-        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${itemState.quantity}" min="${effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div><span class="quantity-total-display" aria-live="polite"></span></div>`;
+        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${itemState.quantity}" min="${isLocked ? 0 : effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div><span class="quantity-total-display" aria-live="polite"></span></div>`;
 
         // Remove any existing nudge/badge elements to prevent duplication
         const existingNudge = modalActionsContainer.querySelector('.umw-sales-nudge');
@@ -10001,7 +10234,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 return;
             }
             const total = unitPrice * qty;
-            totalDisplay.textContent = total > 0 ? `Total: $${total.toFixed(2)}` : 'Total: Free';
+            if (qty <= 0) {
+                totalDisplay.textContent = 'Qty: 0 (Remove from plan)';
+            } else {
+                totalDisplay.textContent = total > 0 ? `Total: $${total.toFixed(2)}` : 'Total: Free';
+            }
         };
         // Expose so option-change handlers can refresh the total.
         modalQuantitySelector._updateTotal = updateQuantityTotal;
@@ -10010,6 +10247,59 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (plusBtn && minusBtn && input) {
             input.addEventListener('change', updateQuantityTotal);
             input.addEventListener('input', updateQuantityTotal);
+
+            const checkZeroQuantityState = () => {
+                const isCurrentlyLocked = state.cart.lockedItems.has(record.id);
+                const currentQty = parseFloat(input.value);
+                const isZeroOrLess = !isNaN(currentQty) && currentQty <= 0;
+                let existingPrompt = modalActionsContainer.querySelector('.modal-zero-quantity-prompt');
+
+                if (isCurrentlyLocked && isZeroOrLess) {
+                    if (!existingPrompt) {
+                        existingPrompt = document.createElement('div');
+                        existingPrompt.className = 'modal-zero-quantity-prompt';
+                        existingPrompt.innerHTML = `
+                            <p class="zero-quantity-message">Quantity is 0. What would you like to do with this item?</p>
+                            <div class="zero-quantity-actions">
+                                <button type="button" class="zero-qty-btn zero-qty-downgrade">Move to Ideas</button>
+                                <button type="button" class="zero-qty-btn zero-qty-remove">Remove from Plan</button>
+                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty 1)</button>
+                            </div>
+                        `;
+                        existingPrompt.querySelector('.zero-qty-downgrade').addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            downgradeModalItemToIdeas(record);
+                        });
+                        existingPrompt.querySelector('.zero-qty-remove').addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            removeModalItemFromPlan(record);
+                        });
+                        existingPrompt.querySelector('.zero-qty-cancel').addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            input.value = effectiveMin || 1;
+                            input.dispatchEvent(new Event('change', { bubbles: true }));
+                            updateQuantityTotal();
+                            checkZeroQuantityState();
+                        });
+                        modalActionsContainer.appendChild(existingPrompt);
+                    }
+                    if (addToPlanBtn) {
+                        addToPlanBtn.textContent = 'Remove from Plan...';
+                        addToPlanBtn.dataset.tooltip = 'Choose how to remove this item';
+                    }
+                } else {
+                    if (existingPrompt) existingPrompt.remove();
+                    if (addToPlanBtn && isCurrentlyLocked) {
+                        addToPlanBtn.textContent = 'Update plan';
+                        addToPlanBtn.dataset.tooltip = 'Update plan with changes';
+                    }
+                }
+            };
+
+            input.addEventListener('change', checkZeroQuantityState);
+            input.addEventListener('input', checkZeroQuantityState);
+            checkZeroQuantityState();
+
             // Function to update pro-tip visibility based on current quantity
             const updateProTipVisibility = () => {
                 const currentQty = parseInt(input.value, 10) || 1;
@@ -10072,11 +10362,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const handlePlus = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                const currentValue = parseInt(input.value, 10) || 1;
-                input.value = currentValue + 1;
+                const currentValue = parseFloat(input.value) || 0;
+                input.value = Math.round((currentValue + 1) * 10) / 10;
                 input.dispatchEvent(new Event('change', { bubbles: true }));
                 updateProTipVisibility();
                 updateQuantityTotal();
+                checkZeroQuantityState();
                 // Update Rapid Pay button text
                 const rapidPayBtnPlus = document.getElementById('modal-rapid-pay-btn');
                 if (rapidPayBtnPlus && rapidPayBtnPlus._updateText) {
@@ -10086,13 +10377,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const handleMinus = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                const currentValue = parseInt(input.value, 10) || 1;
-                const minValue = parseInt(input.min, 10) || 1;
-                if (currentValue > minValue) {
-                    input.value = currentValue - 1;
+                const currentValue = parseFloat(input.value) || 0;
+                const isCurrentlyLocked = state.cart.lockedItems.has(record.id);
+                const minAllowed = isCurrentlyLocked ? 0 : (parseFloat(input.min) || 1);
+                if (currentValue > minAllowed) {
+                    input.value = Math.max(0, Math.round((currentValue - 1) * 10) / 10);
                     input.dispatchEvent(new Event('change', { bubbles: true }));
                     updateProTipVisibility();
                     updateQuantityTotal();
+                    checkZeroQuantityState();
                     // Update Rapid Pay button text
                     const rapidPayBtnMinus = document.getElementById('modal-rapid-pay-btn');
                     if (rapidPayBtnMinus && rapidPayBtnMinus._updateText) {
@@ -11312,7 +11605,9 @@ export function hideDetailModal() {
             resetModalState();
         }, 300);
         const checkoutOverlay = document.getElementById('checkout-modal-overlay');
-        if (!checkoutOverlay?.classList.contains('active')) {
+        if (checkoutOverlay?.classList.contains('active')) {
+            refreshCheckoutPlanSummary();
+        } else {
             document.body.classList.remove('modal-open');
         }
         if (modalOverlay?.dataset) delete modalOverlay.dataset.returnToCheckout;
@@ -11986,6 +12281,329 @@ function buildCheckoutPlanContextElement() {
     return contextEl;
 }
 
+function buildOptionLinesHtml(record, itemInfo) {
+    let optionDetailsHtml = '';
+    const optionGroups = parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]);
+    if (optionGroups && optionGroups.length > 0) {
+        const optionLines = [];
+        if (itemInfo.selections && Object.keys(itemInfo.selections).length > 0) {
+            const sortedKeys = Object.keys(itemInfo.selections).sort((a, b) => {
+                return (parseInt(a.replace('group', ''), 10) || 0) - (parseInt(b.replace('group', ''), 10) || 0);
+            });
+            for (const groupKey of sortedKeys) {
+                const optionValue = itemInfo.selections[groupKey];
+                const groupIndexMatch = groupKey.match(/^group(\d+)$/);
+                if (!groupIndexMatch) continue;
+                const groupIndex = parseInt(groupIndexMatch[1], 10);
+                const group = optionGroups[groupIndex];
+                if (!group || !group.options) continue;
+                const optionIndices = Array.isArray(optionValue) ? optionValue : [optionValue];
+                for (const optIdx of optionIndices) {
+                    const option = group.options[optIdx];
+                    if (!option || !option.name) continue;
+                    const groupLabel = group.name && group.name !== 'Options' ? `${group.name}: ` : '';
+                    optionLines.push(`${groupLabel}${option.name}`);
+                }
+            }
+        } else if (itemInfo.selectedOptionIndex != null) {
+            const flatOptions = flattenOptionGroups(optionGroups);
+            const option = flatOptions[itemInfo.selectedOptionIndex];
+            if (option && option.name) {
+                optionLines.push(option.name);
+            }
+        }
+        if (optionLines.length > 0) {
+            optionDetailsHtml = optionLines.map(line => `<small class="checkout-option-detail">› ${escapeHtml(line)}</small>`).join('');
+        }
+    }
+    return optionDetailsHtml;
+}
+
+export async function promoteIdeaToPlan(recordId) {
+    if (!recordId) return;
+    if (blockIfReadOnly('add an item to your plan')) return;
+    const itemInfo = state.cart.items.get(recordId);
+    if (!itemInfo) return;
+
+    const record = getRecordById(recordId);
+    if (!record) return;
+
+    const isUmwBeingAdded = record.fields?.Name && record.fields.Name.includes("Union Machine Works");
+
+    state.cart.items.delete(recordId);
+    state.cart.lockedItems.set(recordId, itemInfo);
+
+    try {
+        const progressDelta = 0.0002 * (itemInfo.quantity || 1);
+        updateProgress(progressDelta);
+    } catch (_) {}
+
+    try {
+        ui.updateCardIcon(recordId);
+        ui.updateCardButtonText(recordId, true);
+        await ui.updateEventPlanSection();
+        await ui.updateIdeasCarousel();
+        ui.updateTotalCost();
+        try { await updateAllCardAvailabilityIcons(); } catch (_) {}
+        try { await ui.updateLockedItemStatusIcons(); } catch (_) {}
+        try { ui.updateMobileBarAvailability(); } catch (_) {}
+    } catch (err) {
+        console.warn('Error updating UI on idea promotion:', err);
+    }
+
+    if (isUmwBeingAdded && typeof handleUmwAddition === 'function') {
+        try { handleUmwAddition(); } catch (_) {}
+    }
+
+    triggerSave();
+    ui.showToast(`"${record.fields?.Name || 'Item'}" added to plan`, 'success');
+}
+
+export function renderCheckoutPlanItems(summaryDetailsEl) {
+    let finalTotal = 0;
+    const summaryList = document.createElement('ul');
+    summaryList.className = 'checkout-summary-list checkout-confirmed-list';
+
+    // Check if UMW is in plan
+    let isUmwInPlan = false;
+    for (const [id] of state.cart.lockedItems) {
+        const lockedRecord = getRecordById(id);
+        if (lockedRecord && lockedRecord.fields.Name && lockedRecord.fields.Name.includes("Union Machine Works")) {
+            isUmwInPlan = true;
+            break;
+        }
+    }
+
+    if (state.cart.lockedItems.size === 0) {
+        const emptyLi = document.createElement('li');
+        emptyLi.className = 'checkout-no-confirmed-items';
+        emptyLi.innerHTML = `
+            <div class="summary-item-details" style="color: #64748b; font-style: italic; padding: 6px 0;">
+                No items confirmed yet. Check an idea below to add it to your plan.
+            </div>
+            <span class="summary-item-price">$0.00</span>
+        `;
+        summaryList.appendChild(emptyLi);
+    } else {
+        for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
+            const record = getRecordById(recordId);
+            if (!record) continue;
+
+            const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
+                ? itemInfo.selections
+                : itemInfo.selectedOptionIndex;
+            const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
+
+            const itemTotal = price * (itemInfo.quantity || 1);
+            finalTotal += itemTotal;
+            const listItem = document.createElement('li');
+            makeCheckoutItemSelectable(listItem, recordId);
+
+            // Edge case notes
+            const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
+            const effectiveMin = getEffectiveMinQuantity(record);
+            let edgeCaseNote = '';
+
+            if (airtableMin > 1) {
+                if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
+                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #fd7e14; font-style: italic; display: block;">* At minimum headcount for off-site event</small>';
+                } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
+                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #28a745; font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
+                }
+            }
+
+            let noteHtml = '';
+            if (itemInfo.note && itemInfo.note.trim() !== '') {
+                noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
+            }
+
+            const scheduleStr = formatItemSchedule(itemInfo);
+            const eventScheduleStr = !scheduleStr && record.fields?.['Item Type'] === 'Event'
+                ? formatEventSchedule(record, { compact: true })
+                : '';
+            const scheduleHtml = (scheduleStr || eventScheduleStr)
+                ? `<small class="checkout-summary-schedule"><span class="schedule-icon">🕐</span> ${scheduleStr || eventScheduleStr}</small>`
+                : '';
+
+            const optionDetailsHtml = buildOptionLinesHtml(record, itemInfo);
+
+            listItem.innerHTML = `
+                <div class="summary-item-details">
+                    <span class="summary-item-name">${record.fields.Name} (x${itemInfo.quantity || 1})</span>
+                    ${optionDetailsHtml}
+                    ${edgeCaseNote}
+                    ${scheduleHtml}
+                    ${noteHtml}
+                </div>
+                <span class="summary-item-price">$${itemTotal.toFixed(2)}</span>
+            `;
+            summaryList.appendChild(listItem);
+        }
+    }
+
+    summaryDetailsEl.appendChild(summaryList);
+
+    summaryList.addEventListener('click', (e) => {
+        const item = e.target.closest('.checkout-summary-item-selectable');
+        if (item?.dataset.recordId) openCheckoutItemDetails(item.dataset.recordId);
+    });
+    summaryList.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const item = e.target.closest('.checkout-summary-item-selectable');
+        if (!item?.dataset.recordId) return;
+        e.preventDefault();
+        openCheckoutItemDetails(item.dataset.recordId);
+    });
+
+    // --- Render Plan Ideas Section (Collapsible) ---
+    const ideaEntries = Array.from(state.cart.items.entries());
+    if (ideaEntries.length > 0) {
+        const ideasSection = document.createElement('div');
+        ideasSection.className = 'checkout-ideas-section';
+        ideasSection.id = 'checkout-ideas-section';
+
+        const isExpanded = state.cart.lockedItems.size === 0;
+
+        ideasSection.innerHTML = `
+            <button type="button" class="checkout-ideas-toggle" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="checkout-ideas-body">
+                <span class="checkout-ideas-toggle-title">
+                    <span class="checkout-ideas-bulb">💡</span>
+                    <span>Plan Ideas (${ideaEntries.length})</span>
+                    <span class="checkout-ideas-not-in-total">Not in total</span>
+                </span>
+                <span class="checkout-ideas-chevron">${isExpanded ? '▴' : '▾'}</span>
+            </button>
+            <div class="checkout-ideas-body" id="checkout-ideas-body" style="display: ${isExpanded ? 'block' : 'none'};">
+                <p class="checkout-ideas-hint">Select checkbox to add an idea to your plan, or tap an item to view options.</p>
+                <ul class="checkout-summary-list checkout-ideas-list"></ul>
+            </div>
+        `;
+
+        const toggleBtn = ideasSection.querySelector('.checkout-ideas-toggle');
+        const ideasBody = ideasSection.querySelector('.checkout-ideas-body');
+        const chevron = ideasSection.querySelector('.checkout-ideas-chevron');
+
+        toggleBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const willOpen = ideasBody.style.display === 'none';
+            ideasBody.style.display = willOpen ? 'block' : 'none';
+            toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            chevron.textContent = willOpen ? '▴' : '▾';
+        });
+
+        const ideasList = ideasSection.querySelector('.checkout-ideas-list');
+
+        for (const [recordId, itemInfo] of ideaEntries) {
+            const record = getRecordById(recordId);
+            if (!record) continue;
+
+            const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
+                ? itemInfo.selections
+                : itemInfo.selectedOptionIndex;
+            const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
+            const itemTotal = price * (itemInfo.quantity || 1);
+
+            let noteHtml = '';
+            if (itemInfo.note && itemInfo.note.trim() !== '') {
+                noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
+            }
+
+            const scheduleStr = formatItemSchedule(itemInfo);
+            const eventScheduleStr = !scheduleStr && record.fields?.['Item Type'] === 'Event'
+                ? formatEventSchedule(record, { compact: true })
+                : '';
+            const scheduleHtml = (scheduleStr || eventScheduleStr)
+                ? `<small class="checkout-summary-schedule"><span class="schedule-icon">🕐</span> ${scheduleStr || eventScheduleStr}</small>`
+                : '';
+
+            const optionDetailsHtml = buildOptionLinesHtml(record, itemInfo);
+
+            const ideaItem = document.createElement('li');
+            ideaItem.className = 'checkout-idea-item checkout-summary-item-selectable';
+            ideaItem.dataset.recordId = recordId;
+            ideaItem.tabIndex = 0;
+            ideaItem.setAttribute('role', 'button');
+            ideaItem.setAttribute('aria-label', `View ${record.fields.Name} details`);
+
+            const priceDisplayHtml = itemTotal > 0
+                ? `<span class="idea-price-amount">+$${itemTotal.toFixed(2)}</span><small class="idea-price-badge">if added</small>`
+                : `<span class="idea-price-amount">Free</span><small class="idea-price-badge">if added</small>`;
+
+            ideaItem.innerHTML = `
+                <div class="checkout-idea-checkbox-wrapper">
+                    <input type="checkbox" class="checkout-idea-checkbox" data-record-id="${recordId}" aria-label="Add ${escapeHtml(record.fields.Name)} to plan" title="Check to add this idea to your plan">
+                </div>
+                <div class="summary-item-details">
+                    <span class="summary-item-name">
+                        ${record.fields.Name} (x${itemInfo.quantity || 1})
+                        <span class="checkout-idea-tag">Idea</span>
+                    </span>
+                    ${optionDetailsHtml}
+                    ${scheduleHtml}
+                    ${noteHtml}
+                </div>
+                <span class="summary-item-price checkout-idea-price">
+                    ${priceDisplayHtml}
+                </span>
+            `;
+
+            const checkbox = ideaItem.querySelector('.checkout-idea-checkbox');
+            checkbox.addEventListener('click', (e) => {
+                e.stopPropagation();
+            });
+            checkbox.addEventListener('change', async (e) => {
+                e.stopPropagation();
+                if (checkbox.checked) {
+                    await promoteIdeaToPlan(recordId);
+                    await refreshCheckoutPlanSummary();
+                }
+            });
+
+            ideasList.appendChild(ideaItem);
+        }
+
+        // Clicking on idea row (outside checkbox) opens detail modal per usual
+        ideasList.addEventListener('click', (e) => {
+            if (e.target.closest('.checkout-idea-checkbox')) return;
+            const item = e.target.closest('.checkout-summary-item-selectable');
+            if (item?.dataset.recordId) openCheckoutItemDetails(item.dataset.recordId);
+        });
+        ideasList.addEventListener('keydown', (e) => {
+            if (e.target.closest('.checkout-idea-checkbox')) return;
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const item = e.target.closest('.checkout-summary-item-selectable');
+            if (!item?.dataset.recordId) return;
+            e.preventDefault();
+            openCheckoutItemDetails(item.dataset.recordId);
+        });
+
+        summaryDetailsEl.appendChild(ideasSection);
+    }
+
+    return finalTotal;
+}
+
+export async function refreshCheckoutPlanSummary() {
+    const checkoutOverlay = document.getElementById('checkout-modal-overlay');
+    if (!checkoutOverlay || !checkoutOverlay.classList.contains('active')) return;
+    if (currentCheckoutScope && currentCheckoutScope.mode === 'item') return;
+
+    const summaryDetailsEl = document.getElementById('checkout-summary-details');
+    const fullTotalEl = document.getElementById('full-total-price');
+    if (!summaryDetailsEl || !fullTotalEl) return;
+
+    summaryDetailsEl.innerHTML = '';
+    const planContextEl = buildCheckoutPlanContextElement();
+    if (planContextEl) summaryDetailsEl.appendChild(planContextEl);
+
+    const finalTotal = renderCheckoutPlanItems(summaryDetailsEl);
+    fullTotalEl.textContent = `$${finalTotal.toFixed(2)}`;
+    fullTotalEl.dataset.total = finalTotal;
+
+    await updateCheckoutDisplay();
+}
+
 export async function showCheckoutModal(shopSettings, scope = null) {
     currentShopSettings = shopSettings;
     currentCheckoutScope = scope; // { mode: 'item', itemId, itemName, quantity, price, record, selectedOptionIndex, selections, highlightChipIn } or null (plan mode)
@@ -12139,127 +12757,13 @@ export async function showCheckoutModal(shopSettings, scope = null) {
         const qtyToggle = document.getElementById('checkout-item-quantity-toggle');
         if (qtyToggle) qtyToggle.style.display = 'none';
     } else {
-    // Plan mode (original behavior): show all locked items
-    // Hide quantity toggle in plan mode
-    const qtyToggle = document.getElementById('checkout-item-quantity-toggle');
-    if (qtyToggle) qtyToggle.style.display = 'none';
-    currentCheckoutItemQty = 0;
+        // Plan mode (original behavior): show all locked items and collapsible ideas section
+        const qtyToggle = document.getElementById('checkout-item-quantity-toggle');
+        if (qtyToggle) qtyToggle.style.display = 'none';
+        currentCheckoutItemQty = 0;
 
-    // Check if UMW is in plan
-    let isUmwInPlan = false;
-    for (const [id] of state.cart.lockedItems) {
-        const lockedRecord = getRecordById(id);
-        if (lockedRecord && lockedRecord.fields.Name && lockedRecord.fields.Name.includes("Union Machine Works")) {
-            isUmwInPlan = true;
-            break;
-        }
-    }
-
-    for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
-        const record = getRecordById(recordId);
-        if (!record) continue;
-
-        // Use selections if available, otherwise fall back to selectedOptionIndex
-        const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
-            ? itemInfo.selections
-            : itemInfo.selectedOptionIndex;
-        const price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
-
-        const itemTotal = price * (itemInfo.quantity || 1);
-        finalTotal += itemTotal;
-        const listItem = document.createElement('li');
-        makeCheckoutItemSelectable(listItem, recordId);
-
-        // Check for edge case notes
-        const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
-        const effectiveMin = getEffectiveMinQuantity(record);
-        let edgeCaseNote = '';
-
-        if (airtableMin > 1) {
-            if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
-                // Off-site at minimum
-                edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #fd7e14; font-style: italic; display: block;">* At minimum headcount for off-site event</small>';
-            } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
-                // On-site below standard minimum
-                edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #28a745; font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
-            }
-        }
-
-        let noteHtml = '';
-        if (itemInfo.note && itemInfo.note.trim() !== '') {
-            noteHtml = `<small class="checkout-summary-note">Note: ${itemInfo.note}</small>`;
-        }
-
-        // Per-item scheduling line (date / time / duration)
-        const scheduleStr = formatItemSchedule(itemInfo);
-        const eventScheduleStr = !scheduleStr && record.fields?.['Item Type'] === 'Event'
-            ? formatEventSchedule(record, { compact: true })
-            : '';
-        const scheduleHtml = (scheduleStr || eventScheduleStr)
-            ? `<small class="checkout-summary-schedule"><span class="schedule-icon">🕐</span> ${scheduleStr || eventScheduleStr}</small>`
-            : '';
-
-        // Build option detail lines
-        let optionDetailsHtml = '';
-        const optionGroups = parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]);
-        if (optionGroups && optionGroups.length > 0) {
-            const optionLines = [];
-            if (itemInfo.selections && Object.keys(itemInfo.selections).length > 0) {
-                const sortedKeys = Object.keys(itemInfo.selections).sort((a, b) => {
-                    return (parseInt(a.replace('group', ''), 10) || 0) - (parseInt(b.replace('group', ''), 10) || 0);
-                });
-                for (const groupKey of sortedKeys) {
-                    const optionValue = itemInfo.selections[groupKey];
-                    const groupIndexMatch = groupKey.match(/^group(\d+)$/);
-                    if (!groupIndexMatch) continue;
-                    const groupIndex = parseInt(groupIndexMatch[1], 10);
-                    const group = optionGroups[groupIndex];
-                    if (!group || !group.options) continue;
-                    const optionIndices = Array.isArray(optionValue) ? optionValue : [optionValue];
-                    for (const optIdx of optionIndices) {
-                        const option = group.options[optIdx];
-                        if (!option || !option.name) continue;
-                        const groupLabel = group.name && group.name !== 'Options' ? `${group.name}: ` : '';
-                        optionLines.push(`${groupLabel}${option.name}`);
-                    }
-                }
-            } else if (itemInfo.selectedOptionIndex != null) {
-                const flatOptions = flattenOptionGroups(optionGroups);
-                const option = flatOptions[itemInfo.selectedOptionIndex];
-                if (option && option.name) {
-                    optionLines.push(option.name);
-                }
-            }
-            if (optionLines.length > 0) {
-                optionDetailsHtml = optionLines.map(line => `<small class="checkout-option-detail">› ${escapeHtml(line)}</small>`).join('');
-            }
-        }
-
-        listItem.innerHTML = `
-            <div class="summary-item-details">
-                <span class="summary-item-name">${record.fields.Name} (x${itemInfo.quantity || 1})</span>
-                ${optionDetailsHtml}
-                ${edgeCaseNote}
-                ${scheduleHtml}
-                ${noteHtml}
-            </div>
-            <span class="summary-item-price">$${itemTotal.toFixed(2)}</span>
-        `;
-        summaryList.appendChild(listItem);
-    }
+        finalTotal = renderCheckoutPlanItems(summaryDetailsEl);
     } // end plan mode
-    summaryDetailsEl.appendChild(summaryList);
-    summaryList.addEventListener('click', (e) => {
-        const item = e.target.closest('.checkout-summary-item-selectable');
-        if (item?.dataset.recordId) openCheckoutItemDetails(item.dataset.recordId);
-    });
-    summaryList.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        const item = e.target.closest('.checkout-summary-item-selectable');
-        if (!item?.dataset.recordId) return;
-        e.preventDefault();
-        openCheckoutItemDetails(item.dataset.recordId);
-    });
 
     // Show the per-unit price as reference in chip-in mode with qty=0
     if (scope && scope.highlightChipIn && currentCheckoutItemQty === 0 && scope.price > 0) {
