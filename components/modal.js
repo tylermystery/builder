@@ -22,6 +22,7 @@ import { triggerSave, updateAllCardAvailabilityIcons, handleUmwRemoval, handleUm
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
+import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { updateProgress } from './backgroundEngine.js';
 import { broadcastItemRemoved } from '../utils/realtimeUpdates.js';
@@ -2764,6 +2765,7 @@ export async function downgradeModalItemToIdeas(record) {
     if (!record || !record.id) return;
     const recordId = record.id;
     if (blockIfReadOnly('move an item to ideas')) return;
+    await ensureGuestNameConfirmed({ action: 'move an item to ideas' });
     if (!state.cart.lockedItems.has(recordId)) return;
 
     const recordName = record.fields?.Name || 'Item';
@@ -2824,6 +2826,7 @@ export async function removeModalItemFromPlan(record) {
     if (!record || !record.id) return;
     const recordId = record.id;
     if (blockIfReadOnly('remove an item')) return;
+    await ensureGuestNameConfirmed({ action: 'remove an item' });
     if (!state.cart.lockedItems.has(recordId) && !state.cart.items.has(recordId)) return;
 
     const recordName = record.fields?.Name || 'Item';
@@ -12322,6 +12325,7 @@ function buildOptionLinesHtml(record, itemInfo) {
 export async function promoteIdeaToPlan(recordId) {
     if (!recordId) return;
     if (blockIfReadOnly('add an item to your plan')) return;
+    await ensureGuestNameConfirmed({ action: 'add an item to plan' });
     const itemInfo = state.cart.items.get(recordId);
     if (!itemInfo) return;
 

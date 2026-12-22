@@ -26,6 +26,7 @@ import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdate
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
 import { blockIfReadOnly } from './utils/planAccess.js';
+import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
 import { initializeUnifiedChatPanel, showUnifiedChatPanel, toggleUnifiedChatPanel, setUCPGetCurrentUser, setUCPSendMessage } from './components/unifiedChatPanel.js';
 
@@ -3190,6 +3191,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 console.log('[DEBUG Events] No recordId found - exiting');
                 return;
             }
+
+            await ensureGuestNameConfirmed({ action: 'add an item' });
 
             addEnergy();
 
