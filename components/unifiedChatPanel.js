@@ -45,6 +45,7 @@ let openEmojiPicker = null;
 let initialized = false;
 let shouldScrollToBottom = true;
 let waitingDraw = null; // a redraw held back while something in the list is being written
+let drawnTasks = null; // the messages drawn as tasks, and the chats that were not open
 let drawnView = null; // the view currently drawn, so the task list keeps its place when a task changes
 let hideCompleted = false; // Toggle to hide/show completed tasks and their linked comments
 let isFullscreen = false; // v3.8: Full-screen mode state
@@ -299,7 +300,7 @@ export function initializeUnifiedChatPanel() {
         }
     });
     document.getElementById('ucp-attach-clear')?.addEventListener('click', () => setUCPItemScope(null));
-    window.addEventListener('open-conversations-updated', updateTabCounts);
+    window.addEventListener('open-conversations-updated', () => { updateTabCounts(); followConversationTasks(); });
     // Messages arrived or changed for everyone (components/collab/liveUpdates.js).
     window.addEventListener('plan-messages-changed', () => {
         if (isLoading || !messagesSessionId || messagesSessionId !== state.session?.id || !planMessagesLoaded()) return;
@@ -801,13 +802,30 @@ function updateScopeChip() {
     if (clear) clear.hidden = !selectedItemId;
 }
 
-// A top-level chat is "done" when someone resolved it or the task made from it is complete.
-function isThreadDone(message) {
-    const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
-    const taskId = links[message.id];
-    const task = getTaskInProject(taskId, state.session.id);
-    if (task) return ['completed', 'archived'].includes(task.fields?.Status);
-    return isThreadResolved(message.id);
+/** The task a chat or reply became, or null (also when that task is gone: then it is a chat again). */
+function taskOfMessage(message) {
+    return getTaskInProject((state.eventDetails.combined.get('_commentTaskLinks') || {})[message.id], state.session.id);
+}
+
+/** Open chats are the ones nobody has resolved or turned into a task. Tasks have their own view. */
+function isThreadOpen(message) {
+    if (taskOfMessage(message)) return false;
+    const linked = (state.eventDetails.combined.get('_commentTaskLinks') || {})[message.id];
+    if (linked) {
+        const load = getProjectTaskLoadState(state.session.id);
+        if (!load.loaded && !load.error) return false; // its task is still on its way
+    }
+    return !isThreadResolved(message.id);
+}
+
+/** Which messages are shown as tasks, to know when the conversation has to be drawn again. */
+function tasksInConversation() {
+    return ucpMessages.flatMap(m => [m, ...(m.replies || [])]).filter(taskOfMessage).map(m => m.id)
+        .concat(ucpMessages.filter(m => !isThreadOpen(m)).map(m => `-${m.id}`)).join();
+}
+
+function followConversationTasks() {
+    if (panelOpen && currentFilter === 'all' && drawnTasks !== null && tasksInConversation() !== drawnTasks) renderAround();
 }
 
 // One chat, one row of view chips: Open · All · Tasks · History.
@@ -817,14 +835,14 @@ function currentViewChip() {
     return chatView === 'all' ? 'all' : 'open';
 }
 
-function buildViewChips(hiddenCount = 0) {
+function buildViewChips(hiddenCount = 0, hiddenNew = false) {
     syncViewSelect();
     const row = document.createElement('div');
     row.className = 'ucp-view-chips';
     if (currentViewChip() === 'open' && hiddenCount > 0) {
         const note = document.createElement('span');
         note.className = 'ucp-view-note';
-        note.textContent = `${hiddenCount} resolved or done hidden · choose “All” to see them`;
+        note.textContent = `${hiddenCount} resolved or now ${hiddenCount === 1 ? 'a task' : 'tasks'}${hiddenNew ? ', with new messages' : ''} · choose “All” to see ${hiddenCount === 1 ? 'it' : 'them'}`;
         row.appendChild(note);
     }
     return row;
@@ -836,12 +854,12 @@ function buildScopedItemHeader() {
 }
 
 // Item header (when scoped to an item) and the view chips, above every view.
-function prependPanelTop(container, hiddenCount = 0) {
+function prependPanelTop(container, hiddenCount = 0, hiddenNew = false) {
     const top = document.createDocumentFragment();
     if (selectedItemId) {
         top.appendChild(buildScopedItemHeader());
     }
-    top.appendChild(buildViewChips(hiddenCount));
+    top.appendChild(buildViewChips(hiddenCount, hiddenNew));
     container.insertBefore(top, container.firstChild);
 }
 
@@ -944,18 +962,20 @@ function renderContent() {
 
     items = items.filter(messageMatchesScope);
     const scopedCount = items.length;
-    if (chatView === 'open') items = items.filter(msg => !isThreadDone(msg));
+    const hidden = chatView === 'open' ? items.filter(msg => !isThreadOpen(msg)) : [];
+    items = items.filter(msg => !hidden.includes(msg));
+    drawnTasks = tasksInConversation();
     const communityComments = selectedItemId ? communityCommentsForRecord(getRecordById(selectedItemId)) : [];
     const community = communityComments.length && sourceFilter !== 'plan'
-        ? communityEntries(selectedItemId, communityComments, items) : [];
-    prependPanelTop(container, scopedCount - items.length);
+        ? communityEntries(selectedItemId, communityComments, [...items, ...hidden.filter(taskOfMessage)]) : []; // nor the shared copy of a chat that is now a task
+    prependPanelTop(container, hidden.length, hidden.some(msg => isNewMessage(msg) || (msg.replies || []).some(isNewMessage)));
     if (communityComments.length > 0 || (selectedItemId && sourceFilter !== 'all')) container.appendChild(buildSourceFilter());
     items = [...items, ...community].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
         const text = scopedCount > 0
-            ? 'No open chats. Everything here is resolved or done — choose “All” to see it.'
+            ? 'No open chats. Everything here is resolved or a task — choose “All” or “Tasks” to see it.'
             : selectedItemId && sourceFilter === 'community'
                 ? 'No community comments for this item yet.'
                 : selectedItemId && sourceFilter === 'plan'
@@ -1257,7 +1277,7 @@ function createTimelineMessage(message) {
     const header = document.createElement('div');
     header.className = 'ucp-msg-header';
     header.innerHTML = `
-        <span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
+        <span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
         <span class="ucp-msg-time">${formatTime(message.timestamp)}</span>
     `;
     el.appendChild(header);
@@ -1266,7 +1286,7 @@ function createTimelineMessage(message) {
     const body = document.createElement('div');
     body.className = 'ucp-msg-body';
     body.dataset.messageId = message.id;
-    if (message.isTaskOnly && linkedTask) body.hidden = true; // it would only repeat the task's name
+    body.hidden = !!linkedTask; // the task names it now; what was written is in the task's discussion
     if (message.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">This message was deleted</em>';
     } else {
@@ -1283,6 +1303,14 @@ function createTimelineMessage(message) {
         const badge = document.createElement('div');
         badge.className = 'ucp-shared-badge';
         badge.textContent = '🌐 Shared with community';
+        if (linkedTask && isOwn) { // a task has no ⋯ menu to do this from
+            const stop = document.createElement('button');
+            stop.type = 'button';
+            stop.className = 'ucp-action-btn';
+            stop.textContent = 'Stop sharing';
+            stop.addEventListener('click', () => toggleSharing(message, true));
+            badge.append(' ', stop);
+        }
         el.appendChild(badge);
         const communityReplies = communityCommentsForRecord(getRecordById(message.componentId)).filter(c => c.parentId === sharedComment.id);
         for (const reply of communityReplies) {
@@ -1317,8 +1345,8 @@ function createTimelineMessage(message) {
         el.appendChild(createReactionsRow(message));
     }
 
-    // Actions row (Reply, React, Edit, Task) - shown on hover
-    if (!message.isDeleted && message.id) {
+    // Actions row (Reply, React, ⋯). A task's own controls do these.
+    if (!message.isDeleted && message.id && !linkedTask) {
         el.appendChild(createActionsRow(message, isOwn));
     }
 
@@ -1360,12 +1388,22 @@ function createReactionsRow(message) {
         addBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             const host = row.closest('.ucp-msg, .ucp-reply');
-            const actions = host?.querySelector('.ucp-actions') || row;
-            openReactionPicker(actions, message.id);
+            const actions = host?.querySelector(':scope > .ucp-actions:not(.ucp-community-actions)');
+            if (actions) openReactionPicker(actions, message.id);
+            else openCollabReactions('message', message.id);
         });
         row.appendChild(addBtn);
     }
     return row;
+}
+
+async function toggleSharing(message, shared) {
+    const ok = shared
+        ? await unsharePlanMessage(message.componentId, message.id)
+        : !!(await sharePlanMessage(message.componentId, message));
+    showToast(ok ? (shared ? 'No longer shared with the community.' : 'Shared with the community. Edits stay in sync.') : 'Could not update sharing.', 2500, ok ? 'success' : 'error');
+    window.dispatchEvent(new CustomEvent('collab-updated', { detail: { kind: 'item', id: message.componentId } }));
+    renderContent();
 }
 
 function createActionsRow(message, isOwn) {
@@ -1415,14 +1453,7 @@ function createActionsRow(message, isOwn) {
         const shared = !!findSharedComment(message.componentId, message.id);
         menuItems.push({
             label: shared ? '🌐 Stop sharing with community' : '🌐 Share with community',
-            run: async () => {
-                const ok = shared
-                    ? await unsharePlanMessage(message.componentId, message.id)
-                    : !!(await sharePlanMessage(message.componentId, message));
-                showToast(ok ? (shared ? 'No longer shared with the community.' : 'Shared with the community. Edits stay in sync.') : 'Could not update sharing.', 2500, ok ? 'success' : 'error');
-                window.dispatchEvent(new CustomEvent('collab-updated', { detail: { kind: 'item', id: message.componentId } }));
-                renderContent();
-            }
+            run: () => toggleSharing(message, shared)
         });
     }
     if (state.stream?.isActive) {
@@ -1564,6 +1595,7 @@ function refreshTaskCards() {
         el.classList.toggle('ucp-msg-task-completed', task?.fields?.Status === 'completed');
     });
     if (panelOpen && currentFilter === 'tasks') renderContent();
+    else followConversationTasks();
 }
 
 /**
@@ -1897,8 +1929,8 @@ function renderTasksTab(container) {
 }
 
 /**
- * A task in the Tasks view: the card of the chat it was made from, with its task line.
- * A task that didn't come from a chat has the same card without the message.
+ * A task in the Tasks view: its task line, under who wrote the chat it was made from.
+ * What they wrote is in the task's discussion.
  * @param {Object} task - The task record
  * @param {Object} statusDef - Status definition {key, label, color}
  * @returns {HTMLElement}
@@ -1920,8 +1952,7 @@ function createTaskTabCard(task, statusDef) {
             <div class="ucp-msg-header">
                 <span class="ucp-msg-sender">${escapeHtml(chat.senderName)}</span>${summary}
                 <span class="ucp-msg-time">${formatTime(chat.timestamp)}</span>
-            </div>
-            <div class="ucp-msg-body ucp-task-card-chat">${formatMessageContent(chat.content)}</div>`);
+            </div>`);
         body.appendChild(createTaskLine(task.id));
     } else {
         const head = document.createElement('div');
@@ -1937,28 +1968,8 @@ function createTaskTabCard(task, statusDef) {
         body.insertAdjacentHTML('beforeend', `<div class="ucp-task-card-meta"><span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span></div>`);
     }
 
-    const actions = document.createElement('div');
-    actions.className = 'ucp-actions has-linked-task';
-    actions.style.position = 'relative';
-    const action = (label, run) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'ucp-action-btn';
-        button.textContent = label;
-        button.addEventListener('click', run);
-        actions.appendChild(button);
-        return button;
-    };
-    action('↩ Reply', () => openTask(task.id, { replies: true, write: true }));
-    action('😀 React', () => openCollabReactions('task', task.id)).setAttribute('aria-haspopup', 'dialog');
-    actions.appendChild(createMoreButton(actions, [
-        { label: '☑ View task', run: () => openTask(task.id) },
-        ...(chat ? [{ label: '💬 Show in chat', run: () => revealMessage(chat.id) }] : [])
-    ]));
-    body.appendChild(actions);
-
     card.addEventListener('click', (e) => {
-        if (!e.target.closest('button, a, .ucp-actions .ucp-more-menu')) openTask(task.id);
+        if (!e.target.closest('button, a')) openTask(task.id);
     });
     return card;
 }
@@ -2083,17 +2094,19 @@ function createReplyMessage(reply) {
     const el = document.createElement('div');
     el.className = isNewMessage(reply) ? 'ucp-reply ucp-reply-new' : 'ucp-reply';
     el.dataset.messageId = reply.id;
+    const linkedTask = taskOfMessage(reply);
 
     const header = document.createElement('div');
     header.className = 'ucp-reply-header';
     header.innerHTML = `
-        <span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
+        <span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
         <span class="ucp-reply-time">${formatTime(reply.timestamp)}</span>
     `;
     el.appendChild(header);
 
     const body = document.createElement('div');
     body.className = 'ucp-reply-body';
+    body.hidden = !!linkedTask;
     body.dataset.messageId = reply.id;
     if (reply.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">Deleted</em>';
@@ -2114,7 +2127,7 @@ function createReplyMessage(reply) {
     }
 
     // Reply actions (react, edit for own)
-    if (!reply.isDeleted && reply.id) {
+    if (!reply.isDeleted && reply.id && !linkedTask) {
         const actions = document.createElement('div');
         actions.className = 'ucp-actions ucp-reply-actions';
         actions.style.position = 'relative';
@@ -2287,7 +2300,7 @@ async function revealMessage(id) {
     if (!panelOpen || currentFilter !== 'all' || !messageElement(id)) {
         currentFilter = 'all';
         sourceFilter = 'all';
-        if (isThreadDone(root)) chatView = 'all';
+        if (!isThreadOpen(root)) chatView = 'all';
         await openUCPConversations(root.componentId || null, { focusInput: false });
         // Another read may already be under way; its result is drawn when it arrives.
         for (let tries = 0; !messageElement(id) && tries < 30; tries++) await new Promise(resolve => setTimeout(resolve, 100));
@@ -3178,7 +3191,7 @@ function isChatImageUrl(url) {
     return clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.png') || clean.endsWith('.webp') || clean.endsWith('.gif') || (url.includes('res.cloudinary.com') && url.includes('/upload/'));
 }
 
-function formatMessageContent(content) {
+export function formatMessageContent(content) {
     if (!content) return '';
 
     let html = escapeHtml(content);
@@ -3231,8 +3244,11 @@ function syncViewSelect() {
         const { plan, byItem } = getOpenConversationCounts();
         counts = selectedItemId ? (byItem.get(selectedItemId) || counts) : plan;
     }
+    // What the view lists, once it is known.
+    const open = messagesSessionId && messagesSessionId === state.session?.id
+        ? ucpMessages.filter(m => messageMatchesScope(m) && isThreadOpen(m)).length : counts.chats;
     const labels = {
-        open: `Open${counts.chats + counts.tasks ? ` (${counts.chats + counts.tasks})` : ''}`,
+        open: `Open${open ? ` (${open})` : ''}`,
         tasks: `Tasks${counts.tasks ? ` (${counts.tasks})` : ''}`,
         all: 'All',
         history: 'History',

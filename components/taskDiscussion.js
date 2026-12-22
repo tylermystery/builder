@@ -10,6 +10,7 @@ const QUICK_REACTIONS = EMOJI_REACTIONS;
  * Mount independently of the task form so posting a reply never submits task edits.
  * `view` connects the replies to the rest of the app (the panel shows the same ones):
  *   summaryHTML(messageId, title) -> the message's reactions and replies summary
+ *   contentHTML(text)             -> a message's text as safe HTML, with its links and photos
  *   openReactions(messageId)      -> every reaction to a message
  *   subscribe(fn)                 -> calls fn(records) when they change elsewhere; returns a stop function
  *   readOnly()                    -> whether replies and reactions are view-only
@@ -95,7 +96,10 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
             }
             const parent = records.find(item => item.id === fields.ParentMessageID);
             if (parent) article.appendChild(element('small', `Reply to ${parent.fields?.SenderName || 'Anonymous'}`));
-            article.appendChild(element('p', fields.IsDeleted ? 'This message was deleted.' : taskMessageText(fields.Content || '')));
+            const text = element('p', fields.IsDeleted ? 'This message was deleted.' : taskMessageText(fields.Content || ''));
+            // Photos and links as in the chat, since a chat that became a task is only shown here.
+            if (view.contentHTML && !fields.IsDeleted) text.innerHTML = view.contentHTML(text.textContent);
+            article.appendChild(text);
             if (!fields.IsDeleted) {
                 const actions = element('div', null, 'task-discussion-reactions');
                 addReactions(actions, record);

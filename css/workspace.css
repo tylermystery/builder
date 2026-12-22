@@ -973,7 +973,6 @@ button.task-status:hover { filter: brightness(0.95); }
 .ucp-task-card-head { display: flex; align-items: flex-start; gap: 8px; }
 .ucp-task-card-head .task-line { flex: 1; margin: 0; }
 .ucp-task-card-head .collab-sup { flex: none; margin-top: 7px; }
-.ucp-task-card-chat { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .ucp-task-card { margin-bottom: 6px; }
 .is-revealed { background: #efe8ff !important; transition: background 0.4s; }
 

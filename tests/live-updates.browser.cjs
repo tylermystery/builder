@@ -98,6 +98,9 @@ async function run(browser, { name, options }) {
             panel.setUCPGetCurrentUser(chat.getCurrentUser);
             (await import('/components/collab/liveUpdates.js')).initLiveUpdates({ fetchMessages: api.fetchChatMessages, fetchTasks: api.fetchTasks, getUserId: () => chat.getCurrentUser()?.id });
             await panel.openUCPWorkspaceTab('all');
+            const view = document.getElementById('ucp-view-select');
+            view.value = 'all';
+            view.dispatchEvent(new Event('change', { bubbles: true }));
             await chat.initializeSessionChat();
         }, [id, names[id]]);
         await page.locator('#ucp-content .ucp-msg[data-message-id="recChatBoat"]').waitFor();
@@ -116,6 +119,15 @@ async function run(browser, { name, options }) {
         await who.page.keyboard.press('Escape');
     };
     const write = async (who, text) => { await who.page.locator('#ucp-message-input').fill(text); await who.page.locator('#ucp-message-input').press('Enter'); };
+    const replyToTask = async (who, text) => {
+        await chat(who, 'recChatBoat').locator(':scope > .task-line .task-line-name').click();
+        const box = who.page.locator('#task-modal-overlay .task-discussion textarea:enabled');
+        await box.fill(text);
+        await who.page.locator('#task-modal-overlay .task-discussion [type="submit"]').click();
+        await who.page.locator('.task-discussion-message', { hasText: text }).waitFor();
+        await who.page.locator('#task-modal-close').click();
+        await who.page.locator('#task-modal-overlay').waitFor({ state: 'detached' });
+    };
     await sam.page.waitForTimeout(1500); // first reads settle
     let before = reads;
 
@@ -135,8 +147,7 @@ async function run(browser, { name, options }) {
 
     // ----- A reply above what Alex is reading: it appears, and the page doesn't jump.
     was = await place();
-    await chat(sam, 'recChatBoat').locator(':scope > .ucp-actions .ucp-action-btn', { hasText: 'Reply' }).click();
-    await write(sam, 'Thanks Alex!');
+    await replyToTask(sam, 'Thanks Alex!');
     await until(alex, () => /Thanks Alex!/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"]').innerText));
     assert.ok(Math.abs(await place() - was) <= 2, 'what Alex is reading stays put');
     assert.equal(await alex.page.locator('.ucp-reply', { hasText: 'Thanks Alex!' }).count(), 1);
@@ -196,8 +207,7 @@ async function run(browser, { name, options }) {
 
     // ----- With the panel closed: one unread for one reply.
     await alex.page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).hideUnifiedChatPanel());
-    await chat(sam, 'recChatBoat').locator(':scope > .ucp-actions .ucp-action-btn', { hasText: 'Reply' }).click();
-    await write(sam, 'See you there');
+    await replyToTask(sam, 'See you there');
     await until(alex, async () => (await import('/components/chatUnread.js')).getChatUnreadCount() === 1);
     await alex.page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).openUCPWorkspaceTab('all'));
     await until(alex, () => /See you there/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"]')?.innerText));
@@ -210,6 +220,21 @@ async function run(browser, { name, options }) {
     alex.online = true;
     await alex.page.evaluate(() => { const real = Date.now; Date.now = () => real() + 60000; window.reconnect(); });
     await alex.page.locator('#ucp-content .ucp-msg', { hasText: 'You missed this' }).waitFor();
+
+    // ----- Sam turns a chat into a task: it leaves Alex's open chats.
+    await alex.page.locator('#ucp-view-select').selectOption('open');
+    await chat(alex, 'recFill5').waitFor();
+    const made5 = { id: 'recTaskFive', createdTime: at(40), fields: { Name: 'Five', Status: 'pending', ProjectId: ['recPlanA'] } };
+    for (const who of [sam, alex]) await who.page.evaluate(async (task) => {
+        const { state } = await import('/state.js');
+        const links = state.eventDetails.combined.get('_commentTaskLinks');
+        state.eventDetails.combined.set('_commentTaskLinks', { ...links, recFill5: task.id }); // travels with the plan's own save
+    }, made5);
+    tasks.push(made5);
+    await sam.page.evaluate((task) => window.dispatchEvent(new CustomEvent('plan-live-change', { detail: { type: 'task', task } })), made5);
+    await chat(alex, 'recFill5').waitFor({ state: 'detached' });
+    await alex.page.locator('#ucp-view-select').selectOption('all');
+    assert.equal(await chat(alex, 'recFill5').getByText('Earlier message 5').isVisible(), false);
 
     // ----- View-only: still follows along.
     await alex.page.evaluate(async () => { const { state } = await import('/state.js'); state.session.isArchived = true; document.body.classList.add('plan-view-readonly'); });

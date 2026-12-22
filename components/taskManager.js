@@ -15,6 +15,7 @@ import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCat
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
+import { formatMessageContent } from './unifiedChatPanel.js';
 import { addPlanMessage, getPlanMessages, getTaskThreadRoots, setPlanMessageReactions } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
 import { collabSupHTML, openCollabReactions } from './collab/collabControl.js';
@@ -861,6 +862,7 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
         },
         {
             summaryHTML: (id, title) => collabSupHTML('message', id, title),
+            contentHTML: text => formatMessageContent(text),
             openReactions: id => openCollabReactions('message', id, { showAll: true }),
             readOnly: isPlanReadOnly,
             subscribe: fn => {

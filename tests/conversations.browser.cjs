@@ -153,12 +153,31 @@ async function run(browser, { name, options }) {
     assert.equal(await typing(), false);
     await page.evaluate(async () => { document.getElementById('modal-close-btn').click(); (await import('/components/unifiedChatPanel.js')).setUCPItemScope(null); });
 
-    // ----- One card in the chat.
+    // ----- "Open" leaves out the chats that are tasks; "All" has them.
+    const view = page.locator('#ucp-view-select');
+    await view.selectOption('open');
+    await page.locator('#ucp-content .ucp-msg[data-message-id="recChatMenu"]').waitFor();
+    const listed = () => page.locator('#ucp-content .ucp-msg').evaluateAll(list => list.map(e => e.dataset.messageId));
+    assert.deepEqual(await listed(), ['recChatEarly', 'recChatMenu'], 'a chat with only a reply that became a task is still open');
+    assert.match(await view.locator('option[value="open"]').textContent(), /Open \(2\)/);
+    assert.match(await page.locator('.ucp-view-note').innerText(), /2 resolved or now tasks/);
+    await shot('open');
+    await page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).setUCPItemScope('recItemA'));
+    assert.deepEqual(await listed(), ['recChatEarly', 'recChatMenu']);
+    await page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).setUCPItemScope(null));
+    await view.selectOption('all');
+
+    // ----- One card in the chat, named by its task.
     const card = page.locator('#ucp-content .ucp-msg[data-message-id="recChatBoat"]');
     const line = card.locator(':scope > .task-line');
     await line.waitFor();
     assert.match(await line.innerText(), /Book the boats[\s\S]*Pending[\s\S]*Due Jan 8/);
-    assert.equal(await counts(sup('#ucp-content', 'message', 'recChatBoat')), '4/1');
+    assert.equal(await counts(sup('#ucp-content', 'task', 'recTaskBoat')), '4/1');
+    assert.equal(await card.getByText('Can someone book the boats?').isVisible(), false, 'the task’s name replaces the chat’s words');
+    assert.equal(await card.locator(':scope > .ucp-actions').count(), 0);
+    assert.equal(await page.getByText('Someone should ask the captain').isVisible(), false);
+    assert.equal(await page.locator('.ucp-reply[data-message-id="recReplyBoat"] .ucp-reply-body').isVisible(), true, 'its replies stay');
+    assert.equal(await page.locator('.ucp-msg[data-message-id="recChatMenu"] > .ucp-actions').count(), 1, 'other chats keep theirs');
     assert.match(await page.locator('.ucp-reply[data-message-id="recReplyTask"] > .task-line').innerText(), /Ask the captain[\s\S]*In Progress/, 'a reply that became a task stays in its thread');
     await card.scrollIntoViewIfNeeded();
     await shot('chat-cards');
@@ -192,11 +211,12 @@ async function run(browser, { name, options }) {
     const inWindow = (id) => win.locator(`.task-discussion-message[data-message-id="${id}"]`);
     await inWindow('recReplyBoat').waitFor();
     assert.equal(await counts(sup('#task-modal-overlay .task-modal-header', 'task', 'recTaskBoat')), '4/1');
+    assert.match(await inWindow('recChatBoat').innerText(), /Can someone book the boats\?/, 'the chat’s words are here');
     assert.equal(await counts(sup('#task-modal-overlay .task-discussion', 'message', 'recReplyBoat')), '1/');
     await shot('task-window');
     await inWindow('recChatBoat').locator('[aria-label="Add 👍 reaction (1)"]').first().click();
     await until(() => document.querySelector('#task-modal-overlay .task-modal-header .collab-sup-react .collab-sup-count').textContent === '5');
-    assert.equal(await counts(sup('#ucp-content', 'message', 'recChatBoat')), '5/1', 'the chat behind it follows');
+    assert.equal(await counts(sup('#ucp-content', 'task', 'recTaskBoat')), '5/1', 'the chat behind it follows');
     // Reply from the window; and to a reply.
     await sup('#task-modal-overlay .task-modal-header', 'task', 'recTaskBoat').locator('.collab-sup-chat').click();
     assert.equal(await typing(), false, '💬 goes to the replies without the keyboard');
@@ -215,19 +235,20 @@ async function run(browser, { name, options }) {
     await until(() => [...document.querySelectorAll('.task-discussion-message[data-message-id="recReplyBoat"] .task-discussion-reaction-pill')].length === 2);
     await closeWindow();
     await until(() => /Thank you!/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"]')?.innerText));
-    assert.equal(await counts(sup('#ucp-content', 'message', 'recChatBoat')), '5/2');
+    assert.equal(await counts(sup('#ucp-content', 'task', 'recTaskBoat')), '5/2');
 
     // ----- The Tasks view: the same card.
     await page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).openUCPWorkspaceTab('tasks'));
     const taskCard = (id) => page.locator(`.ucp-task-card[data-task-id="${id}"]`);
     await taskCard('recTaskBoat').waitFor();
-    assert.match(await taskCard('recTaskBoat').innerText(), /Sam[\s\S]*Can someone book the boats\?[\s\S]*Book the boats[\s\S]*In Progress[\s\S]*Reply[\s\S]*React/);
+    assert.match(await taskCard('recTaskBoat').innerText(), /Sam[\s\S]*Book the boats[\s\S]*In Progress/);
+    assert.equal(await page.locator('.ucp-task-card .ucp-actions, .ucp-task-card .ucp-msg-body').count(), 0);
     assert.equal(await counts(sup('.ucp-task-card', 'task', 'recTaskBoat')), '5/2', 'the same numbers as the chat');
     assert.doesNotMatch(await taskCard('recTaskGone').innerText(), /Deleted words/);
     assert.match(await taskCard('recTaskOwn').innerText(), /Buy sunscreen[\s\S]*Blocked[\s\S]*Overdue Feb 1/);
     await shot('tasks');
     // Its first reaction starts its thread; the count is there at once.
-    await taskCard('recTaskOwn').locator('.ucp-action-btn', { hasText: 'React' }).click();
+    await taskCard('recTaskOwn').locator('.collab-sup-react').click();
     await sheet.locator('.reactions-sheet-quick [data-emoji="👍"]').click();
     await until(() => /1 reaction from 1 person/.test(document.querySelector('.reactions-sheet').innerText));
     await page.keyboard.press('Escape');
@@ -239,13 +260,11 @@ async function run(browser, { name, options }) {
     await until(() => /Pending/.test(document.querySelector('.ucp-task-card[data-task-id="recTaskOwn"]')?.closest('.ucp-tasks-group').querySelector('.ucp-tasks-group-label').textContent));
     assert.equal(await page.locator('#ucp-content .ucp-view-chips').count(), 1);
     assert.equal(await page.locator('.ucp-task-card').count(), 4);
-    // Reply goes to the box in its window; ⋯ shows the chat.
-    await taskCard('recTaskOwn').locator('.ucp-action-btn', { hasText: 'Reply' }).click();
-    await win.waitFor();
-    await until(() => document.activeElement?.tagName === 'TEXTAREA');
+    // 💬 goes to its replies, where there is a box for one.
+    await taskCard('recTaskOwn').locator('.collab-sup-chat').click();
+    await win.locator('.task-discussion textarea').waitFor();
     await closeWindow();
-    await taskCard('recTaskBoat').locator('.ucp-more-btn').click();
-    await taskCard('recTaskBoat').locator('.ucp-more-item', { hasText: 'Show in chat' }).click();
+    await view.selectOption('all');
     await card.waitFor();
     assert.equal(await win.count(), 0);
     // The task's own thread shows its task once, not "Task: …" as well.

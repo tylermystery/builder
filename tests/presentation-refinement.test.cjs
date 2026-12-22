@@ -223,7 +223,8 @@ test('detail layout measures either or both rails and releases insets on narrow 
     assert.equal(widths.get('--detail-right-inset'), '0px');
 });
 
-test('chat Open view hides resolved threads and threads whose task is done', () => {
+test('chat Open view hides resolved threads and threads that became a task', () => {
+    const load = { loaded: true };
     const state = {
         session: { id: 'plan-a' }, cart: { lockedItems: new Map(), items: new Map() },
         eventDetails: { combined: new Map([['_commentTaskLinks', { m2: 't-done', m3: 't-open', m5: 't-moved' }]]) },
@@ -235,14 +236,17 @@ test('chat Open view hides resolved threads and threads whose task is done', () 
     };
     const run = loadModule('components/unifiedChatPanel.js', {
         state, getRecordById: () => null, isThreadResolved: id => id === 'm1',
-        getTaskInProject: loadModule('utils/projectTasks.js', { state })('getTaskInProject'),
+        getTaskInProject: loadModule('utils/projectTasks.js', { state })('getTaskInProject'), getProjectTaskLoadState: () => load,
         document: { getElementById: () => null, createElement: element, body: { classList: { contains: () => true } } }
     });
-    assert.equal(run("isThreadDone({ id: 'm1' })"), true);   // resolved
-    assert.equal(run("isThreadDone({ id: 'm2' })"), true);   // its task is complete
-    assert.equal(run("isThreadDone({ id: 'm3' })"), false);  // its task is still open
-    assert.equal(run("isThreadDone({ id: 'm4' })"), false);  // plain open chat
-    assert.equal(run("isThreadDone({ id: 'm5' })"), false);
+    const isOpen = id => run(`isThreadOpen({ id: '${id}' })`);
+    assert.equal(isOpen('m1'), false); // resolved
+    assert.equal(isOpen('m2'), false); // its task is complete
+    assert.equal(isOpen('m3'), false); // its task is still open
+    assert.equal(isOpen('m4'), true);  // plain open chat
+    assert.equal(isOpen('m5'), true);  // its task is gone from this plan
+    load.loaded = false;
+    assert.equal(isOpen('m5'), false); // not known yet: don't show it only to take it away
 });
 
 test('item chat shows linked community comments once and All restores hidden community content', () => {

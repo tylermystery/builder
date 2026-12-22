@@ -73,12 +73,14 @@ const assert = require('node:assert/strict');
                 { id: 'recItemB', fields: { Name: 'Item B' } },
                 { id: manualId, fields: { Name: 'Manual item' } }
             ];
+            await import('/chat.js');
+            (await import('/components/collab/collabControl.js')).initCollabControl();
             const panel = await import('/components/unifiedChatPanel.js');
             await panel.openUCPWorkspaceTab('tasks');
         }, manualId);
     }
     async function organizeTask(itemId, name) {
-        await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"]`).click();
+        await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"] .task-line-name`).click();
         if (name) await page.locator('#task-name').fill(name);
         await page.getByLabel('Organize').selectOption(itemId);
         await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
