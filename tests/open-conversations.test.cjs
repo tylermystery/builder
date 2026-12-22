@@ -171,7 +171,40 @@ test('chats converted to tasks whose saved link is missing are recognised, and t
     const links = state.eventDetails.combined.get('_commentTaskLinks');
     assert.equal(links.m1, 't1');
     assert.equal(links.m2, 't2');
+    assert.deepEqual(Array.from(state.tasks.byProject.get('plan-a').find(t => t.id === 't2')?.fields?.LinkedItem || []), ['custom-1']);
     assert.equal(run('globalThis.__saves'), 1);
+});
+
+test('tasks created from item chats inherit item association in open and task counts even without explicit LinkedItem', () => {
+    const { state, run, load } = harness();
+    state.tasks.byProject.set('plan-a', [
+        { id: 'task-sec-1', fields: { Status: 'in_progress', Name: 'add security cameras' } },
+        { id: 'task-sec-2', fields: { Status: 'in_progress', Name: 'refine egress paths' } },
+        { id: 'task-sec-3', fields: { Status: 'pending', Name: 'signage', SourceCommentId: 'msg-reply-1' } },
+        { id: 'task-sec-4', fields: { Status: 'pending', Name: 'regulation', SourceCommentId: 'msg-reply-2' } }
+    ]);
+    state.eventDetails.combined.set('_commentTaskLinks', {
+        'msg-root-1': 'task-sec-1',
+        'msg-root-2': 'task-sec-2'
+    });
+    load([
+        // Thread 1: item root + reply
+        msg('msg-root-1', { 'Item Link': ['recSecurityMeasures'], Content: 'add cameras' }),
+        msg('msg-reply-eufy', { ParentMessageID: 'msg-root-1', Content: 'we do have more eufy available' }),
+        // Thread 2: item root + 3 replies (2 became tasks, 1 open chat)
+        msg('msg-root-2', { 'Item Link': ['recSecurityMeasures'], Content: 'refine egress' }),
+        msg('msg-reply-outline', { ParentMessageID: 'msg-root-2', Content: 'Then next outline paths' }),
+        msg('msg-reply-1', { ParentMessageID: 'msg-root-2', Content: 'And then also add signage' }),
+        msg('msg-reply-2', { ParentMessageID: 'msg-root-2', Content: 'Automate regulation' }),
+        // Unconverted open chats on the item
+        msg('msg-open-1', { 'Item Link': ['recSecurityMeasures'], Content: 'Check night vision' }),
+        msg('msg-open-2', { 'Item Link': ['recSecurityMeasures'], Content: 'Keycard access' })
+    ]);
+    const { byItem } = run('getOpenConversationCounts()');
+    const secCounts = byItem.get('recSecurityMeasures');
+    assert.equal(secCounts.chats, 2, '2 open chats on Security Measures');
+    assert.equal(secCounts.tasks, 4, '4 open tasks on Security Measures');
+    assert.equal(secCounts.total, 6, 'Total 6 open conversations on Security Measures');
 });
 
 test('plan messages for one item, newest first, skipping deleted and system messages', () => {

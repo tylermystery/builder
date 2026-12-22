@@ -14,7 +14,7 @@ import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
 import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope } from './collab/collabControl.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
-import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved } from '../utils/openConversations.js';
+import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
@@ -1847,8 +1847,10 @@ function renderTasksTab(container) {
     const taskLoad = getProjectTaskLoadState(projectId);
     const savedTasks = projectId ? (state.tasks.byProject.get(projectId) || []) : [];
     const tasksById = new Map(savedTasks.map(task => [task.id, state.tasks.all?.get(task.id) || task]));
+    const itemIdsByTask = typeof getTaskThreadRoots === 'function' ? (getTaskThreadRoots().itemIdsByTask || new Map()) : new Map();
+    const resolveTaskItems = (task) => typeof getTaskItemIds === 'function' ? getTaskItemIds(task, itemIdsByTask) : new Set(task.fields?.LinkedItem || []);
     const projectTasks = [...tasksById.values()]
-        .filter(task => !selectedItemId || (task.fields?.LinkedItem || []).includes(selectedItemId));
+        .filter(task => !selectedItemId || resolveTaskItems(task).has(selectedItemId));
 
 
     if (projectTasks.length === 0) {
@@ -1981,6 +1983,13 @@ function createTaskTabCard(task, statusDef) {
     card.dataset.taskId = task.id;
 
     let metaHtml = '';
+    const itemIds = typeof getTaskItemIds === 'function' ? getTaskItemIds(task) : new Set(fields.LinkedItem || []);
+    const linkedItemId = fields.LinkedItem?.[0] || [...itemIds][0];
+    if (linkedItemId) {
+        const itemRecord = getRecordById(linkedItemId);
+        const itemName = itemRecord?.fields?.Name || 'Plan Item';
+        metaHtml += `<span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span>`;
+    }
     if (dueDate) {
         const dateObj = new Date(dueDate);
         const formatted = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -2491,10 +2500,20 @@ function openTaskModalFromMessage(message) {
         return;
     }
 
+    // Resolve componentId: message's own componentId, thread root's componentId, or current selected item scope
+    let componentId = message.componentId || null;
+    if (!componentId && message.parentMessageId) {
+        const parentMsg = findMessageById(message.parentMessageId);
+        componentId = parentMsg?.componentId || null;
+    }
+    if (!componentId && selectedItemId) {
+        componentId = selectedItemId;
+    }
+
     console.log('[UCP-TASK DEBUG] openTaskModalFromMessage called:', {
         messageId: message.id,
         content: message.content?.substring(0, 50),
-        componentId: message.componentId,
+        componentId,
         sessionId: state.session.id
     });
 
@@ -2504,7 +2523,7 @@ function openTaskModalFromMessage(message) {
             Name: message.content.substring(0, 100) + (message.content.length > 100 ? '...' : ''),
             Description: `From comment by ${message.senderName}: ${message.content}`,
             Status: api.TASK_STATUS.PENDING,
-            LinkedItem: (message.componentId && message.componentId.startsWith('rec')) ? [message.componentId] : null
+            LinkedItem: componentId ? [componentId] : null
         }
     };
 

@@ -5773,8 +5773,9 @@ export async function createTask(projectId, taskData) {
     if (taskData.Order !== undefined) {
         fields.Order = taskData.Order;
     }
-    if (typeof taskData.LinkedItem === 'string' && (taskData.LinkedItem.startsWith('rec') || planOnlyTaskItemId.test(taskData.LinkedItem))) {
-        fields.LinkedItem = [taskData.LinkedItem];
+    const rawLinkedItem = Array.isArray(taskData.LinkedItem) ? taskData.LinkedItem[0] : taskData.LinkedItem;
+    if (typeof rawLinkedItem === 'string' && (rawLinkedItem.startsWith('rec') || planOnlyTaskItemId.test(rawLinkedItem))) {
+        fields.LinkedItem = [rawLinkedItem];
     }
     // Note: SourceCommentId tracking is handled client-side only
     // The Tasks table in Airtable does not have this field
@@ -5856,10 +5857,11 @@ export async function updateTask(taskId, taskData) {
     if (taskData.Order !== undefined) {
         fields.Order = taskData.Order;
     }
-    if (taskData.LinkedItem === null) {
+    const rawUpdateLinkedItem = Array.isArray(taskData.LinkedItem) ? taskData.LinkedItem[0] : taskData.LinkedItem;
+    if (taskData.LinkedItem === null || rawUpdateLinkedItem === null) {
         fields.LinkedItem = [];
-    } else if (typeof taskData.LinkedItem === 'string' && (taskData.LinkedItem.startsWith('rec') || planOnlyTaskItemId.test(taskData.LinkedItem))) {
-        fields.LinkedItem = [taskData.LinkedItem];
+    } else if (typeof rawUpdateLinkedItem === 'string' && (rawUpdateLinkedItem.startsWith('rec') || planOnlyTaskItemId.test(rawUpdateLinkedItem))) {
+        fields.LinkedItem = [rawUpdateLinkedItem];
     }
 
     try {
