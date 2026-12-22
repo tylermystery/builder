@@ -55,6 +55,19 @@ function renderMenu() {
         const next = kids.slice(i + 1).find(k => k.isConnected);
         if (!next || next.matches('hr')) el.remove();
     });
+
+    // Update Go Live item state if present
+    const goliveItem = menuEl.querySelector('[data-source-id="share-golive-btn"]');
+    if (goliveItem) {
+        const isLive = !!state.stream?.isActive;
+        if (isLive) {
+            goliveItem.innerHTML = '<span class="menu-item-icon">&#9209;</span> End Stream';
+            goliveItem.classList.add('plan-menu-danger');
+        } else {
+            goliveItem.innerHTML = '<span class="menu-item-icon">&#128249;</span> Go Live';
+            goliveItem.classList.remove('plan-menu-danger');
+        }
+    }
 }
 
 function positionMenu() {
@@ -106,6 +119,15 @@ function runOption(sourceId) {
         // The presentation view's own Share button opens its invite modal.
         const shareBtn = document.getElementById('collaborators-add-share-btn');
         if (shareBtn) { shareBtn.click(); return; }
+    }
+    if (sourceId === 'share-golive-btn') {
+        if (state.stream?.isActive) {
+            const endBtn = document.getElementById('live-end-stream');
+            if (endBtn) { endBtn.click(); return; }
+        }
+        const liveBtn = document.getElementById('live-go-live-btn');
+        if (liveBtn) { liveBtn.click(); return; }
+        return;
     }
     document.getElementById(sourceId)?.click();
 }

@@ -732,6 +732,19 @@ export function initializeShareMenu() {
         });
     }
 
+    // Go Live handler
+    const shareGoliveBtn = document.getElementById('share-golive-btn');
+    if (shareGoliveBtn) {
+        shareGoliveBtn.addEventListener('click', () => {
+            shareMenuDropdown.style.display = 'none';
+            if (state.stream?.isActive) {
+                document.getElementById('live-end-stream')?.click();
+            } else {
+                document.getElementById('live-go-live-btn')?.click();
+            }
+        });
+    }
+
     // Invite Guest handler - opens the guest invite popup
     const shareInviteGuestBtn = document.getElementById('share-invite-guest-btn');
     if (shareInviteGuestBtn) {
@@ -1613,6 +1626,22 @@ function updatePlanManageMenu() {
     const anyManage = isMember || canManagePayments || !!(linkPackageBtn && signedIn);
     if (archiveDivider) archiveDivider.style.display = anyManage ? '' : 'none';
     if (manageLabel) manageLabel.style.display = anyManage ? '' : 'none';
+
+    const goliveBtn = document.getElementById('share-golive-btn');
+    if (goliveBtn) {
+        const isLive = !!state.stream?.isActive;
+        const joinedFromViewer = !!state.stream?.joinedFromViewer;
+        const isHost = !!state.stream?.isHost;
+        const canGoLive = !joinedFromViewer || isHost;
+        goliveBtn.style.display = canGoLive ? '' : 'none';
+        if (isLive) {
+            goliveBtn.innerHTML = '<span class="menu-item-icon">&#9209;</span> End Stream';
+            goliveBtn.classList.add('plan-menu-danger');
+        } else {
+            goliveBtn.innerHTML = '<span class="menu-item-icon">&#128249;</span> Go Live';
+            goliveBtn.classList.remove('plan-menu-danger');
+        }
+    }
 }
 
 /**

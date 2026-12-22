@@ -6022,6 +6022,9 @@ body.plan-view-readonly #radial-menu-container {
                             <button id="share-invite-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128236;</span> Invite Collaborator
                             </button>
+                            <button type="button" id="share-golive-btn" class="hamburger-dropdown-item">
+                                <span class="menu-item-icon">&#128249;</span> Go Live
+                            </button>
                             <hr class="hamburger-dropdown-divider publish-divider" style="display: none;">
                             <!-- Publish Section (conditionally visible) -->
                             <div class="plan-menu-section-label publish-section-label" style="display: none;">Publish</div>
@@ -6928,8 +6931,8 @@ body.plan-view-readonly #radial-menu-container {
                         <div id="presentation-header-right">
                             <!-- Live Stream Toolbar -->
                             <div id="live-stream-toolbar" class="live-stream-toolbar" style="display: none;">
-                                <!-- Go Live button (shown when no stream active) -->
-                                <button id="live-go-live-btn" class="live-toolbar-btn live-go-live-btn" title="Start live video" aria-label="Go Live">
+                                <!-- Go Live button (hidden from toolbar because it is accessible via the header options menu) -->
+                                <button id="live-go-live-btn" class="live-toolbar-btn live-go-live-btn" title="Start live video" aria-label="Go Live" style="display: none;">
                                     <span class="live-btn-icon">&#x1F4F9;</span>
                                     <span class="live-btn-label">Go Live</span>
                                 </button>
@@ -6969,14 +6972,9 @@ body.plan-view-readonly #radial-menu-container {
                         <h1 id="presentation-shop-title" class="presentation-shop-title" style="display:none;"></h1>
                         </div>
                         <div class="itinerary-accordion-title-row">
-                            <!-- People List: Team count badge, current user, team members, share button -->
+                            <!-- People List: Current user, team members, share button -->
                             <div id="itinerary-collaborators" class="itinerary-collaborators">
                                 <div class="collaborators-inline-list">
-                                    <button type="button" id="plan-open-convo-badge" class="plan-open-convo-badge" title="Open chats and tasks on this plan" aria-label="Open chats and tasks on this plan">
-                                        <span class="plan-open-convo-icon" aria-hidden="true">&#128172;</span>
-                                        <span class="plan-open-convo-count">0</span>
-                                        <span class="plan-open-convo-label">open</span>
-                                    </button>
                                     <button id="presentation-account-btn" class="presentation-account-btn collaborator-btn" aria-label="Account settings"></button>
                                     <div id="itinerary-collaborators-list" class="collaborators-list collaborators-inline"></div>
                                     <button id="collaborators-add-share-btn" class="collaborator-btn add-share-btn" title="Add people or share this plan">
@@ -6985,9 +6983,28 @@ body.plan-view-readonly #radial-menu-container {
                                     </button>
                                 </div>
                             </div>
-                            <span class="itinerary-accordion-icon"></span>
+                            <span class="itinerary-accordion-icon" title="Toggle team and plan details" aria-label="Toggle team and plan details" role="button" tabindex="0"></span>
                         </div>
                         <p class="itinerary-accordion-summary" id="header-summary"></p>
+
+                        <!-- Merged Plan Status & Open Chat Banner inside Plan Header Summary -->
+                        <div id="plan-completion-summary" class="plan-completion-summary plan-header-completion" aria-label="Plan status">
+                            <div role="status">
+                                <div class="plan-completion-heading">
+                                    <div class="plan-completion-title-group">
+                                        <strong class="plan-completion-title">Plan status</strong>
+                                        <span class="plan-completion-status">Checking status…</span>
+                                    </div>
+                                    <button type="button" id="plan-open-convo-badge" class="plan-open-convo-badge" title="Open chats and tasks on this plan" aria-label="Open chats and tasks on this plan">
+                                        <span class="plan-open-convo-icon" aria-hidden="true">&#128172;</span>
+                                        <span class="plan-open-convo-count">0</span>
+                                        <span class="plan-open-convo-label">open</span>
+                                    </button>
+                                </div>
+                                <p class="plan-completion-detail">Loading chats and tasks…</p>
+                            </div>
+                            <progress aria-label="Plan completion" hidden></progress>
+                        </div>
                     </div>
                     <div class="itinerary-accordion-content">
                         <!-- Event title is now in the header, removed from here -->
@@ -7021,17 +7038,6 @@ body.plan-view-readonly #radial-menu-container {
                             </div>
                         </div>
                     </div>
-                </section>
-
-                <section id="plan-completion-summary" class="plan-completion-summary" aria-label="Plan status">
-                    <div role="status">
-                        <div class="plan-completion-heading">
-                            <strong>Plan status</strong>
-                            <span class="plan-completion-status">Checking status…</span>
-                        </div>
-                        <p class="plan-completion-detail">Loading chats and tasks…</p>
-                    </div>
-                    <progress aria-label="Plan completion" hidden></progress>
                 </section>
 
                 <!-- Shown to signed-out visitors on plans that signed-in people work on -->
