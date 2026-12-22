@@ -22,6 +22,7 @@ import { setOnlineMembers } from '../../utils/onlinePresence.js';
 import { updateUCPVideoArea, updateUCPLiveBadge, populateFocusSelect, updateFocusBarUI, applyRemoteFocusItem, applyRemotePin } from '../unifiedChatPanel.js';
 import * as reactionRankings from './reactionRankings.js';
 import * as liveStream from '../liveStream.js';
+import { bindLiveUpdates } from '../collab/liveUpdates.js';
 
 // Quick emoji reactions available for messages and comments
 // The scored collab set, everywhere.
@@ -937,6 +938,7 @@ export async function initializePresentationChat() {
 
     const channelName = `presence-session-${sessionId}`;
     presentationChatChannel = presentationPusher.subscribe(channelName);
+    bindLiveUpdates(presentationChatChannel);
     // A collaborator saved the plan: bring this device up to date (see components/planSync.js).
     presentationChatChannel.bind('client-plan-updated', (data) => {
         window.dispatchEvent(new CustomEvent('remote-plan-updated', { detail: data || {} }));

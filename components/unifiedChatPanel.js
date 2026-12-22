@@ -17,7 +17,7 @@ import { registerTaskCollab } from './collab/taskCollab.js';
 import { messageReplies } from './collab/conversationList.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
-import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, initOpenConversations } from '../utils/openConversations.js';
+import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, getPlanMessages, initOpenConversations } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
@@ -44,6 +44,7 @@ let collapsedThreads = new Set();
 let openEmojiPicker = null;
 let initialized = false;
 let shouldScrollToBottom = true;
+let waitingDraw = null; // a redraw held back while something in the list is being written
 let drawnView = null; // the view currently drawn, so the task list keeps its place when a task changes
 let hideCompleted = false; // Toggle to hide/show completed tasks and their linked comments
 let isFullscreen = false; // v3.8: Full-screen mode state
@@ -299,6 +300,12 @@ export function initializeUnifiedChatPanel() {
     });
     document.getElementById('ucp-attach-clear')?.addEventListener('click', () => setUCPItemScope(null));
     window.addEventListener('open-conversations-updated', updateTabCounts);
+    // Messages arrived or changed for everyone (components/collab/liveUpdates.js).
+    window.addEventListener('plan-messages-changed', () => {
+        if (isLoading || !messagesSessionId || messagesSessionId !== state.session?.id || !planMessagesLoaded()) return;
+        takeMessages(getPlanMessages());
+        renderAround();
+    });
     // Reactions changed elsewhere (e.g. the reactions sheet): redraw only the item
     // header, so a half-written reply or edit in the list below is left alone.
     window.addEventListener('collab-updated', (event) => {
@@ -316,8 +323,10 @@ export function initializeUnifiedChatPanel() {
         if (!row) return;
         const before = row.querySelector(':scope > .ucp-reactions');
         const after = createReactionsRow(message);
+        const focused = before ? [...before.children].indexOf(document.activeElement) : -1;
         if (before) before.replaceWith(after);
         else row.insertBefore(after, row.querySelector(':scope > .ucp-actions'));
+        if (focused >= 0) (after.children[focused] || after.lastElementChild)?.focus({ preventScroll: true });
     });
     document.addEventListener('click', (event) => {
         if (!event.target.closest?.('.ucp-more-menu, .ucp-more-btn')) closeMessageMenus();
@@ -334,7 +343,7 @@ export function initializeUnifiedChatPanel() {
         if (panelOpen) loadTaskData();
         if (panelOpen) {
             if (messagesSessionId !== state.session?.id) loadPanelData();
-            else renderContent();
+            else renderAround();
         }
     });
 
@@ -418,7 +427,7 @@ export async function toggleUnifiedChatPanel() {
 export async function refreshUnifiedChatPanel() {
     if (!panelOpen) return;
     shouldScrollToBottom = false;
-    await loadPanelData();
+    await loadPanelData({ draw: renderAround });
 }
 
 export function onUCPNewItem(itemType, data) {
@@ -585,7 +594,38 @@ async function loadTaskData(force = false) {
     if (panelOpen && currentFilter === 'tasks' && state.session.id === projectId) renderContent();
 }
 
-async function loadPanelData() {
+/** The panel's threads and plan events, from message records as they are stored. */
+function takeMessages(records) {
+    ucpMessages = [];
+    ucpPlanEvents = [];
+    if (Array.isArray(records)) {
+        records.forEach(record => {
+            const fields = record.fields || record;
+            const senderId = fields.SenderID;
+            const content = fields.Content || '';
+
+            if (senderId === 'system') {
+                try {
+                    const eventData = JSON.parse(content);
+                    ucpPlanEvents.push({
+                        id: record.id,
+                        type: eventData.type,
+                        data: eventData.data,
+                        timestamp: record.createdTime || fields.Timestamp || new Date().toISOString(),
+                        ...eventData
+                    });
+                } catch (e) {
+                    ucpMessages.push(createMessageObj(record));
+                }
+            } else {
+                ucpMessages.push(createMessageObj(record));
+            }
+        });
+    }
+    buildThreads();
+}
+
+async function loadPanelData({ draw = renderContent } = {}) {
     const sessionId = state.session?.id;
     if (!sessionId) {
         ucpMessages = [];
@@ -608,49 +648,22 @@ async function loadPanelData() {
         const messages = await api.fetchChatMessages(sessionId);
         if (revision !== conversationMoveRevision) {
             isLoading = false;
-            return loadPanelData();
+            return loadPanelData({ draw });
         }
 
-        ucpMessages = [];
-        ucpPlanEvents = [];
-
-        if (messages && Array.isArray(messages)) {
-            messages.forEach(record => {
-                const fields = record.fields || record;
-                const senderId = fields.SenderID;
-                const content = fields.Content || '';
-
-                if (senderId === 'system') {
-                    try {
-                        const eventData = JSON.parse(content);
-                        ucpPlanEvents.push({
-                            id: record.id,
-                            type: eventData.type,
-                            data: eventData.data,
-                            timestamp: record.createdTime || fields.Timestamp || new Date().toISOString(),
-                            ...eventData
-                        });
-                    } catch (e) {
-                        ucpMessages.push(createMessageObj(record));
-                    }
-                } else {
-                    ucpMessages.push(createMessageObj(record));
-                }
-            });
-        }
+        takeMessages(messages);
 
         // Ignore responses from a plan that is no longer active.
         if (state.session?.id !== sessionId) {
             ucpMessages = [];
             isLoading = false;
-            return loadPanelData();
+            return loadPanelData({ draw });
         }
         messagesSessionId = sessionId;
-        buildThreads();
         populateAttachSelect();
 
         isLoading = false;
-        renderContent();
+        draw();
 
     } catch (error) {
         log('UCP', 'Error loading panel data:', error);
@@ -830,6 +843,50 @@ function prependPanelTop(container, hiddenCount = 0) {
     }
     top.appendChild(buildViewChips(hiddenCount));
     container.insertBefore(top, container.firstChild);
+}
+
+/** Something half-written or half-chosen in the list that drawing it again would lose. */
+function isListInUse(container) {
+    return !!container.querySelector('.ucp-edit-input, .ucp-emoji-picker.open, .ucp-more-menu, .ucp-pin-picker.open');
+}
+
+/**
+ * Draw the list again because of something that happened elsewhere: what the person is
+ * reading, and the button they are on, stay where they are. While they are in the middle
+ * of something in the list, this waits.
+ */
+function renderAround() {
+    clearTimeout(waitingDraw);
+    const container = document.getElementById('ucp-content');
+    if (!panelOpen || !container) return;
+    if (isListInUse(container)) { waitingDraw = setTimeout(renderAround, 500); return; }
+    if (shouldScrollToBottom || currentFilter !== 'all') { renderContent(); return; }
+
+    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 40;
+    const scrollTop = container.scrollTop;
+    const top = container.getBoundingClientRect().top;
+    const reading = [...container.querySelectorAll('.ucp-msg[data-message-id], .ucp-reply[data-message-id]')].find(el => {
+        const box = el.getBoundingClientRect();
+        return box.height && box.top >= top;
+    });
+    const readingAt = reading ? { id: reading.dataset.messageId, y: reading.getBoundingClientRect().top } : null;
+    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+    const focusedIn = focused?.closest('.ucp-reply[data-message-id], .ucp-msg[data-message-id]');
+    const focusables = (el) => [...el.querySelectorAll('button, a, [tabindex]')];
+    const focusAt = focusedIn ? { id: focusedIn.dataset.messageId, index: focusables(focusedIn).indexOf(focused), label: focused.textContent } : null;
+
+    renderContent();
+
+    const goTo = (y) => container.scrollTo({ top: y, behavior: 'instant' }); // not the panel's smooth scrolling
+    goTo(atBottom ? container.scrollHeight : scrollTop);
+    const again = !atBottom && readingAt && messageElement(readingAt.id);
+    if (again) goTo(container.scrollTop + again.getBoundingClientRect().top - readingAt.y);
+    const host = focusAt && messageElement(focusAt.id);
+    if (host) {
+        const all = focusables(host);
+        const same = all[focusAt.index]?.textContent === focusAt.label ? all[focusAt.index] : all.find(el => el.textContent === focusAt.label);
+        same?.focus({ preventScroll: true });
+    }
 }
 
 function renderContent() {
@@ -1285,7 +1342,7 @@ function createReactionsRow(message) {
             badge.className = 'ucp-reaction';
             const hasReacted = users.includes(currentUser?.id);
             if (hasReacted) badge.classList.add('reacted');
-            badge.innerHTML = `${emoji} <span class="ucp-reaction-count">${users.length}</span>`;
+            badge.innerHTML = `${escapeHtml(emoji)} <span class="ucp-reaction-count">${users.length}</span>`;
             badge.title = `${users.length} reaction${users.length !== 1 ? 's' : ''}`;
             badge.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -1458,9 +1515,9 @@ function setupTaskCreationListener() {
     window.addEventListener('task-conversation-moved', ({ detail }) => {
         conversationMoveRevision++;
         const removed = new Set(detail.movedMessageIds);
-        ucpMessages = ucpMessages.filter(message => !removed.has(message.id));
+        ucpMessages = ucpMessages.flatMap(message => [message, ...message.replies]).filter(message => !removed.has(message.id));
         buildThreads();
-        if (panelOpen) renderContent();
+        if (panelOpen) renderAround();
     });
     // Handle new task created from a message
     window.addEventListener('task-created-from-message', (e) => {

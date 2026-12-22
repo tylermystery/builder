@@ -247,16 +247,21 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
         }
     }
     // The same replies changed somewhere else (the reactions sheet, the panel, a collaborator).
-    unsubscribe = view.subscribe?.(latest => {
+    let waiting = null;
+    const follow = latest => {
+        clearTimeout(waiting);
         if (busy || loading || !discussion || !active()) return;
         const next = getTaskDiscussion(latest, task, state.eventDetails.combined.get('_commentTaskLinks') || {});
         if (signature(next.messages) === drawn) return;
+        // Not while a reaction is being picked.
+        if (list.querySelector('.task-discussion-picker:not([hidden])')) { waiting = setTimeout(follow, 500, latest); return; }
         records = latest;
         const focused = document.activeElement;
         const at = list.contains(focused) && [...list.querySelectorAll('button, [tabindex]')].indexOf(focused);
         render();
         if (typeof at === 'number' && at >= 0) list.querySelectorAll('button, [tabindex]')[at]?.focus({ preventScroll: true });
-    });
+    };
+    unsubscribe = view.subscribe?.(follow);
     load();
     return cleanup;
 }

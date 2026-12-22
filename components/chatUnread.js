@@ -15,6 +15,7 @@ const STORAGE_PREFIX = 'wtf-chat-last-read:';
 let sessionId = null;
 let myId = null;
 let unreadIds = new Set();
+let notedIds = new Set(); // the same message can be announced more than once
 let panelOpen = false;
 
 function storageKey(id) {
@@ -115,6 +116,10 @@ export function seedChatUnread(id, records, currentUserId) {
  */
 export function noteIncomingChat(message) {
     if (!message || message.senderId === myId || message.senderId === 'system') return;
+    if (message.id) {
+        if (notedIds.has(message.id)) return;
+        notedIds.add(message.id);
+    }
     if (canSeePanel()) {
         markChatRead();
         return;

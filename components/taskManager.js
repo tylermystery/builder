@@ -948,6 +948,8 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
         statusSelect.addEventListener('change', updateIndicator);
     }
 
+    if (isEditing) followTaskInForm(form, task);
+
     // Show modal with animation
     requestAnimationFrame(() => {
         overlay.classList.add('active');
@@ -1220,6 +1222,29 @@ function buildPlanItemsOptions(selectedItemId = '') {
 
         return `<option value="${itemId}" ${isSelected}>${escapeHtml(displayName)}</option>`;
     }).join('');
+}
+
+/**
+ * Saving sends the whole form, so when someone else changes the task while it is open,
+ * the parts this person hasn't touched follow. What they have written stays.
+ */
+function followTaskInForm(form, task) {
+    const inputs = { Name: '#task-name', Description: '#task-description', Status: '#task-status', DueDate: '#task-due-date' };
+    const valueOf = (from, field) => from?.fields?.[field] || (field === 'Status' ? api.TASK_STATUS.PENDING : '');
+    let known = task;
+    const follow = () => {
+        if (!form.isConnected) { window.removeEventListener('tasks-state-updated', follow); return; }
+        const latest = state.tasks.all.get(task.id);
+        if (!latest || latest === known) return;
+        for (const [field, selector] of Object.entries(inputs)) {
+            const input = form.querySelector(selector);
+            if (!input || input.value !== valueOf(known, field) || valueOf(latest, field) === valueOf(known, field)) continue;
+            input.value = valueOf(latest, field);
+            input.dispatchEvent(new Event('change'));
+        }
+        known = latest;
+    };
+    window.addEventListener('tasks-state-updated', follow);
 }
 
 function getTaskFormData(form, picker) {

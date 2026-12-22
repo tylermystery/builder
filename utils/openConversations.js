@@ -453,6 +453,14 @@ export function setPlanMessageReactions(id, reactions) {
     notify();
 }
 
+/** Record a change to a message's saved fields. */
+export function updatePlanMessage(id, fields) {
+    const record = getPlanMessage(id);
+    if (!record?.fields) return;
+    Object.assign(record.fields, fields);
+    notify();
+}
+
 /** Record a message that was just sent. */
 export function addPlanMessage(record) {
     if (!record?.id || !planMessagesLoaded()) return;

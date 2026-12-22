@@ -2864,6 +2864,11 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
     }
 }
 
+// Tell everyone who has the plan open about a saved change (components/collab/liveUpdates.js).
+function announceLive(change) {
+    globalThis.dispatchEvent?.(new CustomEvent('plan-live-change', { detail: change }));
+}
+
 /**
  * Fallback function to fetch all messages and filter client-side by SessionID
  * Used when the server-side filter doesn't work (e.g., SessionID_Rollup field doesn't exist)
@@ -2871,6 +2876,7 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
  * @returns {Promise<Array>} - Array of message records for this session
  */
 async function fetchChatMessagesWithClientSideFilter(sessionId, { throwOnError = false } = {}) {
+    const startedAt = Date.now();
     console.log('[CHAT DEBUG] ========== CLIENT-SIDE FILTER ==========');
     console.log('[CHAT DEBUG] Fetching all messages and filtering client-side for session:', sessionId);
 
@@ -2901,7 +2907,7 @@ async function fetchChatMessagesWithClientSideFilter(sessionId, { throwOnError =
         log('API', `Fetched ${filteredMessages.length} chat messages for session ${sessionId} (client-side filter).`);
 
         syncChatThreadsFromMessages(sessionId, filteredMessages);
-        globalThis.dispatchEvent?.(new CustomEvent('plan-messages-loaded', { detail: { sessionId, records: filteredMessages } })); // open chat/task counts
+        globalThis.dispatchEvent?.(new CustomEvent('plan-messages-loaded', { detail: { sessionId, records: filteredMessages, startedAt } })); // open chat/task counts
         return filteredMessages;
     } catch (error) {
         console.error('[CHAT DEBUG] Client-side filter error:', error.message);
@@ -3038,6 +3044,7 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
         const result = await response.json();
         const newMessageRecordId = result.records[0].id;
          log('API', `Chat message saved with record ID: ${newMessageRecordId}`);
+        announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
 
         if (newMessageRecordId && notify) {
             const notificationPromises = [
@@ -3164,6 +3171,7 @@ export async function updateChatMessage(messageId, newContent, senderId) {
         const result = await response.json();
         console.log('[updateChatMessage DEBUG] ✅ Update successful:', result.id);
         log('API', `Message ${messageId} updated successfully`);
+        announceLive({ type: 'message-fields', id: messageId, fields: { Content: result.fields?.Content ?? payload.fields.Content } });
         return result;
     } catch (error) {
         console.log('[updateChatMessage DEBUG] ❌ Exception:', error.message);
@@ -3212,6 +3220,7 @@ export async function updateChatMessageItemLink(messageId, itemId) {
 
         const result = await response.json();
         log('API', `Message ${messageId} Item Link updated successfully`);
+        announceLive({ type: 'message-fields', id: messageId, fields: { 'Item Link': fields['Item Link'] } });
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
         return result;
     } catch (error) {
@@ -3281,6 +3290,7 @@ export async function deleteChatMessage(messageId, senderId) {
                 if (deleteResponse.ok) {
                     console.log('[deleteChatMessage DEBUG] ✅ Hard delete successful');
                     log('API', `Message ${messageId} hard-deleted successfully`);
+                    announceLive({ type: 'message-fields', id: messageId, fields: { IsDeleted: true } });
                     globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
                     return true;
                 } else {
@@ -3296,6 +3306,7 @@ export async function deleteChatMessage(messageId, senderId) {
 
         console.log('[deleteChatMessage DEBUG] ✅ Soft delete successful');
         log('API', `Message ${messageId} deleted successfully`);
+        announceLive({ type: 'message-fields', id: messageId, fields: { IsDeleted: true } });
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
         return true;
     } catch (error) {
@@ -3387,6 +3398,7 @@ export async function clearChatMessages(sessionId) {
     }
 
     log('API', `Chat clear complete: ${success} succeeded, ${failed} failed`);
+    announceLive({ type: 'refresh', sessionId });
     globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
     return { success, failed };
 }
@@ -3443,6 +3455,7 @@ export async function archiveCompletedTasks(projectId) {
     }
 
     log('API', `Archive completed tasks: ${success} succeeded, ${failed} failed`);
+    if (success) announceLive({ type: 'refresh', sessionId: projectId });
     return { success, failed };
 }
 
@@ -3527,6 +3540,7 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
         }
 
         log('API', `Reaction ${emoji} ${add ? 'added to' : 'removed from'} message ${messageId}`);
+        announceLive({ type: 'reactions', id: messageId, reactions });
         return reactions;
     } catch (error) {
         log('API', `Error toggling reaction: ${error.message}`);
@@ -3593,6 +3607,7 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
 
         const result = await response.json();
         log('API', `Reply posted successfully with ID: ${result.records[0].id}`);
+        announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
         notePlanParticipation(sessionId, senderId);
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
         return result.records[0];
@@ -3758,6 +3773,7 @@ export async function postComponentComment(sessionId, componentType, componentId
         console.log('[ComponentComment DEBUG] ✅ Comment saved with ID:', newRecord.id);
         log('API', `Component comment saved with ID: ${newRecord.id}`);
 
+        announceLive({ type: 'message', sessionId, record: { ...newRecord, fields: { ...fields, ...newRecord.fields } } });
         // A comment on an item or on the plan header opens a conversation just like a chat
         // message does, so it becomes an open component of the plan.
         registerChatThread(sessionId, fields);
@@ -5802,6 +5818,7 @@ export async function createTask(projectId, taskData) {
         log('API', `Created task: ${data.id}`);
         // Publish saved tasks before returning so every creation path refreshes task views.
         upsertProjectTask(data, projectId);
+        announceLive({ type: 'task', task: data });
         scheduleAtmosphereRefresh('task-created');
         recordTaskHistory(projectId, `Added the task “${taskHistoryName(data)}”`, data);
         return data;
@@ -5883,6 +5900,7 @@ export async function updateTask(taskId, taskData) {
         const data = await response.json();
         log('API', `Updated task: ${data.id}`);
         upsertProjectTask(data);
+        announceLive({ type: 'task', task: data });
         scheduleAtmosphereRefresh('task-updated');
         const previousStatus = previousTask?.fields?.Status || 'pending';
         const nextStatus = data.fields?.Status || 'pending';
@@ -5936,6 +5954,7 @@ export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, as
         window.dispatchEvent(new CustomEvent('task-conversation-moved', { detail: { movedMessageIds } }));
         window.dispatchEvent(new CustomEvent('plan-chat-activity'));
     }
+    announceLive({ type: 'refresh', sessionId: sourcePlanId });
     scheduleAtmosphereRefresh('task-moved');
     recordTaskHistory(sourcePlanId, `Moved the task “${taskHistoryName(task)}” to another plan`, task);
     recordTaskHistory(destinationPlanId, `Moved the task “${taskHistoryName(task)}” into this plan`, task);
@@ -5971,6 +5990,7 @@ export async function moveItemToPlan(itemId, sourcePlanId, destinationPlanId, as
         }
         await refreshSessionFromRemote({ force: true, reason: 'item-moved' });
     }
+    announceLive({ type: 'refresh', sessionId: sourcePlanId });
     scheduleAtmosphereRefresh('item-moved');
     return result;
 }
@@ -6008,6 +6028,7 @@ export async function deleteTask(taskId) {
         log('API', `Deleted task: ${taskId}`);
         const deletedTask = state.tasks.all.get(taskId);
         removeProjectTask(taskId);
+        announceLive({ type: 'task-deleted', id: taskId });
         recordTaskHistory(deletedTask?.fields?.ProjectId?.[0] || state.session?.id,
             deletedTask ? `Deleted the task “${taskHistoryName(deletedTask)}”` : 'Deleted a task', deletedTask);
         scheduleAtmosphereRefresh('task-deleted');
@@ -6066,6 +6087,7 @@ export async function updateTaskOrder(taskOrders) {
             }
         }
 
+        announceLive({ type: 'refresh' });
         log('API', `Successfully updated order for ${taskOrders.length} tasks`);
         return true;
     } catch (error) {

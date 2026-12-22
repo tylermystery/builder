@@ -14,7 +14,7 @@ import { log } from './utils/debug.js';
 import { getDayStatus, getAvailableSlotsForDay, AVAILABILITY_STATUS, getCombinedPlanStatus } from './availability.js';
 import { debounce, updateUrl, extractRecordIdFromPath, loadStripe, findStoreBySlugOrId, storeSlug, getShopUrlParam, decodeSelections } from './utils.js';
 import { initializeEventListeners, updateSaveShareButton, initializeChatEventListeners, openChatWidget, prepareChatPanel, triggerSave } from './events.js';
-import { initializeSessionChat } from './chat.js';
+import { initializeSessionChat, getCurrentUser } from './chat.js';
 import { setupCalendarEventListeners } from './components/calendarView.js';
 import { setupAuthEventListeners, updateUserProfileIcon, initializeBiometricAuth, showBiometricSetupPromptIfNeeded, updateBiometricManagementUI, showUserModal } from './auth.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
@@ -25,6 +25,7 @@ import { initializeProjectsDashboard, updateProjectsData, showProjectsLoading } 
 import { initializePlanSync } from './components/planSync.js';
 import { initializeCollab } from './components/collab.js';
 import { initCollabControl } from './components/collab/collabControl.js';
+import { initLiveUpdates } from './components/collab/liveUpdates.js';
 import './components/collab/communityComments.js';
 import { initializeWtfPlansPanel, showWtfPlansPanel, hideWtfPlansPanel, syncWtfPlansPanelWithUrl, refreshWtfPlansData, isWtfPlansPanelOpen, trackRecentPlan, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { initializeWorkspace } from './utils/workspace.js';
@@ -1537,6 +1538,7 @@ async function initialize() {
         initializeBiometricAuth(); // Initialize biometric/passkey authentication
         initializeWtfPlansPanel(); // Initialize WTF Plans panel
         initializePlanSync(); // Keep this device on the latest plan; Plan History; view-only for signed-out visitors
+        initLiveUpdates({ fetchMessages: api.fetchChatMessages, fetchTasks: api.fetchTasks, getUserId: () => getCurrentUser()?.id }); // Chats, reactions and tasks reach everyone in the plan
         initializeCollab(); // Store contributor on sign-in; send collab held while signed out
         initCollabControl(); // One collab interface: superscript summary + hover/tap collab menu
         initializeForumPanel(); // Initialize Forum Panel

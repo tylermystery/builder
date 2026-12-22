@@ -44,6 +44,8 @@ export function cleanup() {
  * @param {string} userId
  */
 export function broadcastReactionUpdate(recordId, itemReactions, userId) {
+    const mine = itemReactions.get(userId);
+    window.dispatchEvent(new CustomEvent('plan-live-change', { detail: { type: 'item-reactions', id: recordId, userId, emojis: mine instanceof Set ? [...mine] : [].concat(mine || []) } }));
     const channel = _deps ? _deps.getChannel() : null;
     if (!channel) {
         console.log('[REACTIONS-DEBUG] broadcastReactionUpdate: no Pusher channel available');

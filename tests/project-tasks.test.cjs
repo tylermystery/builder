@@ -111,7 +111,7 @@ test('empty results finish loading, failed reads remain retryable, and refreshin
 function apiHarness(fetchWithTimeout) {
     const h = harness();
     Object.assign(h.context, { fetchWithTimeout, fetch: fetchWithTimeout, BASE_ID: 'test-base', TASKS_TABLE_NAME: 'Tasks',
-        PERSONAL_ACCESS_TOKEN: '', URLSearchParams, log() {}, scheduleAtmosphereRefresh() {},
+        PERSONAL_ACCESS_TOKEN: '', URLSearchParams, log() {}, scheduleAtmosphereRefresh() {}, announceLive() {},
         console: { log() {}, warn() {}, error() {} }, performance });
     const source = fs.readFileSync('api.js', 'utf8');
     const start = source.indexOf('export const TASK_STATUS =');
