@@ -16128,3 +16128,105 @@ hr.total-divider {
     padding: 6px 0;
 }
 .checkout-discount-row span:last-child { color: #c62828; font-weight: 700; }
+
+/* Detail modal "In your plan" actions dropdown and zero quantity removal prompt */
+.in-plan-instance-menu .in-plan-menu-dropdown {
+    position: absolute;
+    z-index: 10;
+    inset-inline-end: 0;
+    top: calc(100% + 4px);
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #a7f3d0;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(6, 78, 59, 0.18);
+    min-width: 180px;
+    overflow: hidden;
+}
+.in-plan-instance-menu .in-plan-menu-dropdown button,
+.in-plan-instance-menu button.in-plan-menu-btn {
+    position: static;
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 10px 14px;
+    border: none;
+    border-bottom: 1px solid #f0fdf4;
+    border-radius: 0;
+    background: #fff;
+    color: #065f46;
+    box-shadow: none;
+    white-space: nowrap;
+    cursor: pointer;
+    font-size: 0.88rem;
+    font-weight: 500;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.in-plan-instance-menu .in-plan-menu-dropdown button:last-child {
+    border-bottom: none;
+}
+.in-plan-instance-menu .in-plan-menu-dropdown button:hover,
+.in-plan-instance-menu button.in-plan-menu-btn:hover {
+    background: #ecfdf5;
+}
+.in-plan-instance-menu .in-plan-menu-dropdown button.danger,
+.in-plan-instance-menu button.in-plan-menu-btn.danger {
+    color: #dc2626;
+}
+.in-plan-instance-menu .in-plan-menu-dropdown button.danger:hover,
+.in-plan-instance-menu button.in-plan-menu-btn.danger:hover {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+.modal-zero-quantity-prompt {
+    margin-top: 12px;
+    padding: 12px 14px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(217, 119, 6, 0.08);
+}
+.zero-quantity-message {
+    margin: 0 0 8px 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #92400e;
+}
+.zero-quantity-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.zero-qty-btn {
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.zero-qty-btn.zero-qty-downgrade {
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #78350f;
+}
+.zero-qty-btn.zero-qty-downgrade:hover {
+    background: #fde68a;
+}
+.zero-qty-btn.zero-qty-remove {
+    background: #fee2e2;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
+}
+.zero-qty-btn.zero-qty-remove:hover {
+    background: #fecaca;
+}
+.zero-qty-btn.zero-qty-cancel {
+    background: #fff;
+    border: 1px solid #d1d5db;
+    color: #4b5563;
+}
+.zero-qty-btn.zero-qty-cancel:hover {
+    background: #f3f4f6;
+}

@@ -18,11 +18,13 @@ import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelected
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
-import { triggerSave } from '../events.js';
+import { triggerSave, updateAllCardAvailabilityIcons, handleUmwRemoval } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
-import { canAddPlanItemInstance, createPlanItemInstanceDraft, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
+import { updateProgress } from './backgroundEngine.js';
+import { broadcastItemRemoved } from '../utils/realtimeUpdates.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
@@ -2628,29 +2630,259 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     // Reactions are in the title superscript and the Collab section (one interface).
     void reactLabel; void reactTitle;
 
-    if (canAddPlanItemInstance(record) && !isPlanReadOnly()) {
+    if (!isPlanReadOnly()) {
         const menu = document.createElement('details');
         menu.className = 'in-plan-instance-menu';
+        const hasAddInstance = canAddPlanItemInstance(record);
+        const isInstance = isPlanItemInstanceId(record.id) || !!record.planSourceId;
+
+        let itemsHtml = '';
+        if (hasAddInstance) {
+            itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-add-instance">Add another instance</button>';
+        }
+        if (!isInstance) {
+            itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-downgrade">Move to Ideas</button>';
+        }
+        itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
+
         menu.innerHTML = `
             <summary aria-label="More plan item actions" title="More plan item actions">&hellip;</summary>
-            <button type="button">Add another instance</button>
+            <div class="in-plan-menu-dropdown">
+                ${itemsHtml}
+            </div>
         `;
-        menu.querySelector('button').addEventListener('click', () => {
-            const savedItem = state.cart.lockedItems.get(record.id);
-            if (!savedItem || isModalRendering || blockIfReadOnly('add another item')) return;
-            menu.open = false;
-            const draft = createPlanItemInstanceDraft(record, savedItem);
-            showDetailModal(draft.record, 0, null, draft);
-        });
+
+        const addInstBtn = menu.querySelector('.in-plan-menu-add-instance');
+        if (addInstBtn) {
+            addInstBtn.addEventListener('click', () => {
+                const savedItem = state.cart.lockedItems.get(record.id);
+                if (!savedItem || isModalRendering || blockIfReadOnly('add another item')) return;
+                menu.open = false;
+                const draft = createPlanItemInstanceDraft(record, savedItem);
+                showDetailModal(draft.record, 0, null, draft);
+            });
+        }
+
+        const downgradeBtn = menu.querySelector('.in-plan-menu-downgrade');
+        if (downgradeBtn) {
+            downgradeBtn.addEventListener('click', () => {
+                menu.open = false;
+                downgradeModalItemToIdeas(record);
+            });
+        }
+
+        const removeBtn = menu.querySelector('.in-plan-menu-remove');
+        if (removeBtn) {
+            removeBtn.addEventListener('click', () => {
+                menu.open = false;
+                removeModalItemFromPlan(record);
+            });
+        }
+
         menu.addEventListener('keydown', (event) => {
             if (event.key !== 'Escape' || !menu.open) return;
             event.stopPropagation();
             menu.open = false;
             menu.querySelector('summary').focus();
         });
+
+        const handleOutsideClick = (event) => {
+            if (!menu.isConnected) {
+                document.removeEventListener('click', handleOutsideClick);
+                return;
+            }
+            if (!menu.contains(event.target)) {
+                menu.open = false;
+            }
+        };
+        document.addEventListener('click', handleOutsideClick);
+
         block.querySelector('.in-plan-head').appendChild(menu);
     }
     container.insertBefore(block, container.firstChild);
+}
+
+/**
+ * Refresh the in-modal view after an item has been downgraded to ideas or removed from the plan.
+ * Keeps the modal open and updates its controls (summary removed, button reset to 'Add to Plan',
+ * mode updated, quantity reset if 0).
+ */
+export function refreshModalInPlanState(record, targetState = 'none') {
+    const modalOverlay = document.getElementById('detail-modal-overlay');
+    if (!modalOverlay || !modalOverlay.classList.contains('active')) return;
+    if (modalOverlay.dataset.recordId !== record.id) return;
+
+    // Remove the "In your plan" summary block
+    const existingSummary = document.getElementById('modal-in-plan-summary');
+    if (existingSummary) existingSummary.remove();
+
+    // Remove any zero-quantity prompt
+    const zeroPrompt = modalOverlay.querySelector('.modal-zero-quantity-prompt');
+    if (zeroPrompt) zeroPrompt.remove();
+
+    // Update dataset mode
+    modalOverlay.dataset.mode = targetState === 'ideas' ? 'edit-favorite' : '';
+
+    // Update Add to Plan button
+    const addToPlanBtn = document.getElementById('modal-add-to-plan-btn');
+    if (addToPlanBtn) {
+        addToPlanBtn.style.display = '';
+        addToPlanBtn.textContent = 'Add to Plan';
+        addToPlanBtn.dataset.tooltip = 'Add to plan';
+        addToPlanBtn.disabled = false;
+    }
+
+    // Reset quantity to minimum if it was decremented to 0
+    const quantityInput = document.querySelector('#modal-quantity-selector .quantity-input');
+    const effectiveMin = getEffectiveMinQuantity(record) || 1;
+    if (quantityInput) {
+        const currentVal = parseFloat(quantityInput.value);
+        if (isNaN(currentVal) || currentVal <= 0) {
+            quantityInput.value = effectiveMin;
+        }
+        quantityInput.min = effectiveMin;
+    }
+
+    // Refresh running total display
+    const quantitySelector = document.getElementById('modal-quantity-selector');
+    if (quantitySelector && typeof quantitySelector._updateTotal === 'function') {
+        quantitySelector._updateTotal();
+    }
+
+    // Refresh Rapid Pay label if present
+    const rapidPayBtn = document.getElementById('modal-rapid-pay-btn');
+    if (rapidPayBtn && typeof rapidPayBtn._updateText === 'function') {
+        rapidPayBtn._updateText();
+    }
+}
+
+/**
+ * Downgrade an item from locked in plan to a plan idea (state.cart.items),
+ * refreshing the detail modal in place and updating all plan summaries.
+ */
+export async function downgradeModalItemToIdeas(record) {
+    if (!record || !record.id) return;
+    const recordId = record.id;
+    if (blockIfReadOnly('move an item to ideas')) return;
+    if (!state.cart.lockedItems.has(recordId)) return;
+
+    const recordName = record.fields?.Name || 'Item';
+    const isUmwBeingRemoved = record.fields?.Name && record.fields.Name.includes("Union Machine Works");
+
+    const itemInfo = state.cart.lockedItems.get(recordId) || { quantity: 1, selections: {} };
+    if (!itemInfo.quantity || itemInfo.quantity <= 0) {
+        itemInfo.quantity = itemInfo.lastAttemptedQuantity || 1;
+    }
+
+    state.cart.lockedItems.delete(recordId);
+    state.cart.items.set(recordId, itemInfo);
+    state.session.completedItems?.delete(recordId);
+
+    // Regress progress
+    try {
+        const progressDelta = -0.0002 * (itemInfo.quantity || 1);
+        updateProgress(progressDelta);
+    } catch (_) {}
+
+    // Update UI components
+    try {
+        ui.updateCardIcon(recordId);
+        ui.updateCardButtonText(recordId, false);
+        await ui.updateEventPlanSection();
+        await ui.updateIdeasCarousel();
+        ui.updateTotalCost();
+        try { await updateAllCardAvailabilityIcons(); } catch (_) {}
+        try { await ui.updateLockedItemStatusIcons(); } catch (_) {}
+        try { ui.updateMobileBarAvailability(); } catch (_) {}
+    } catch (err) {
+        console.warn('Error updating UI on downgrade:', err);
+    }
+
+    if (isUmwBeingRemoved && typeof handleUmwRemoval === 'function') {
+        try { handleUmwRemoval(); } catch (_) {}
+    }
+
+    try {
+        broadcastItemRemoved(recordId, recordName);
+    } catch (_) {}
+
+    try {
+        syncPlanStateAcrossViews('catalog', 'itemRemoved', { recordId, itemName: recordName });
+    } catch (_) {}
+
+    triggerSave();
+    ui.showToast(`"${recordName}" moved to Ideas`, 'info');
+
+    refreshModalInPlanState(record, 'ideas');
+}
+
+/**
+ * Remove an item entirely from the plan, refreshing the detail modal
+ * in place (or closing it if it was an ephemeral plan instance).
+ */
+export async function removeModalItemFromPlan(record) {
+    if (!record || !record.id) return;
+    const recordId = record.id;
+    if (blockIfReadOnly('remove an item')) return;
+    if (!state.cart.lockedItems.has(recordId) && !state.cart.items.has(recordId)) return;
+
+    const recordName = record.fields?.Name || 'Item';
+    const isUmwBeingRemoved = record.fields?.Name && record.fields.Name.includes("Union Machine Works");
+    const isInstance = isPlanItemInstanceId(recordId);
+
+    const itemInfo = state.cart.lockedItems.get(recordId) || state.cart.items.get(recordId) || { quantity: 1 };
+
+    state.cart.lockedItems.delete(recordId);
+    state.cart.items.delete(recordId);
+    state.session.completedItems?.delete(recordId);
+    state.session.archivedItems?.delete(recordId);
+    state.session.goalItems?.delete(recordId);
+
+    if (isInstance) {
+        state.records.all = state.records.all.filter(r => r.id !== recordId);
+        invalidateRecordsIndex();
+    }
+
+    // Regress progress
+    try {
+        const progressDelta = -0.0002 * (itemInfo.quantity || 1);
+        updateProgress(progressDelta);
+    } catch (_) {}
+
+    // Update UI components
+    try {
+        ui.updateCardIcon(recordId);
+        ui.updateCardButtonText(recordId, false);
+        await ui.updateEventPlanSection();
+        await ui.updateIdeasCarousel();
+        ui.updateTotalCost();
+        try { await updateAllCardAvailabilityIcons(); } catch (_) {}
+        try { await ui.updateLockedItemStatusIcons(); } catch (_) {}
+        try { ui.updateMobileBarAvailability(); } catch (_) {}
+    } catch (err) {
+        console.warn('Error updating UI on remove:', err);
+    }
+
+    if (isUmwBeingRemoved && typeof handleUmwRemoval === 'function') {
+        try { handleUmwRemoval(); } catch (_) {}
+    }
+
+    try {
+        broadcastItemRemoved(recordId, recordName);
+    } catch (_) {}
+
+    try {
+        syncPlanStateAcrossViews('catalog', 'itemRemoved', { recordId, itemName: recordName });
+    } catch (_) {}
+
+    triggerSave();
+    ui.showToast(`"${recordName}" removed from plan`, 'info');
+
+    if (isInstance) {
+        closeDetailModal();
+    } else {
+        refreshModalInPlanState(record, 'none');
+    }
 }
 
 /**
@@ -9906,8 +10138,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Calculate effective minimum and Airtable minimum
         const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
         const effectiveMin = getEffectiveMinQuantity(record);
+        const isLocked = state.cart.lockedItems.has(record.id);
 
-        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${itemState.quantity}" min="${effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div><span class="quantity-total-display" aria-live="polite"></span></div>`;
+        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${itemState.quantity}" min="${isLocked ? 0 : effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div><span class="quantity-total-display" aria-live="polite"></span></div>`;
 
         // Remove any existing nudge/badge elements to prevent duplication
         const existingNudge = modalActionsContainer.querySelector('.umw-sales-nudge');
@@ -10001,7 +10234,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 return;
             }
             const total = unitPrice * qty;
-            totalDisplay.textContent = total > 0 ? `Total: $${total.toFixed(2)}` : 'Total: Free';
+            if (qty <= 0) {
+                totalDisplay.textContent = 'Qty: 0 (Remove from plan)';
+            } else {
+                totalDisplay.textContent = total > 0 ? `Total: $${total.toFixed(2)}` : 'Total: Free';
+            }
         };
         // Expose so option-change handlers can refresh the total.
         modalQuantitySelector._updateTotal = updateQuantityTotal;
@@ -10010,6 +10247,59 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (plusBtn && minusBtn && input) {
             input.addEventListener('change', updateQuantityTotal);
             input.addEventListener('input', updateQuantityTotal);
+
+            const checkZeroQuantityState = () => {
+                const isCurrentlyLocked = state.cart.lockedItems.has(record.id);
+                const currentQty = parseFloat(input.value);
+                const isZeroOrLess = !isNaN(currentQty) && currentQty <= 0;
+                let existingPrompt = modalActionsContainer.querySelector('.modal-zero-quantity-prompt');
+
+                if (isCurrentlyLocked && isZeroOrLess) {
+                    if (!existingPrompt) {
+                        existingPrompt = document.createElement('div');
+                        existingPrompt.className = 'modal-zero-quantity-prompt';
+                        existingPrompt.innerHTML = `
+                            <p class="zero-quantity-message">Quantity is 0. What would you like to do with this item?</p>
+                            <div class="zero-quantity-actions">
+                                <button type="button" class="zero-qty-btn zero-qty-downgrade">Move to Ideas</button>
+                                <button type="button" class="zero-qty-btn zero-qty-remove">Remove from Plan</button>
+                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty 1)</button>
+                            </div>
+                        `;
+                        existingPrompt.querySelector('.zero-qty-downgrade').addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            downgradeModalItemToIdeas(record);
+                        });
+                        existingPrompt.querySelector('.zero-qty-remove').addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            removeModalItemFromPlan(record);
+                        });
+                        existingPrompt.querySelector('.zero-qty-cancel').addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            input.value = effectiveMin || 1;
+                            input.dispatchEvent(new Event('change', { bubbles: true }));
+                            updateQuantityTotal();
+                            checkZeroQuantityState();
+                        });
+                        modalActionsContainer.appendChild(existingPrompt);
+                    }
+                    if (addToPlanBtn) {
+                        addToPlanBtn.textContent = 'Remove from Plan...';
+                        addToPlanBtn.dataset.tooltip = 'Choose how to remove this item';
+                    }
+                } else {
+                    if (existingPrompt) existingPrompt.remove();
+                    if (addToPlanBtn && isCurrentlyLocked) {
+                        addToPlanBtn.textContent = 'Update plan';
+                        addToPlanBtn.dataset.tooltip = 'Update plan with changes';
+                    }
+                }
+            };
+
+            input.addEventListener('change', checkZeroQuantityState);
+            input.addEventListener('input', checkZeroQuantityState);
+            checkZeroQuantityState();
+
             // Function to update pro-tip visibility based on current quantity
             const updateProTipVisibility = () => {
                 const currentQty = parseInt(input.value, 10) || 1;
@@ -10072,11 +10362,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const handlePlus = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                const currentValue = parseInt(input.value, 10) || 1;
-                input.value = currentValue + 1;
+                const currentValue = parseFloat(input.value) || 0;
+                input.value = Math.round((currentValue + 1) * 10) / 10;
                 input.dispatchEvent(new Event('change', { bubbles: true }));
                 updateProTipVisibility();
                 updateQuantityTotal();
+                checkZeroQuantityState();
                 // Update Rapid Pay button text
                 const rapidPayBtnPlus = document.getElementById('modal-rapid-pay-btn');
                 if (rapidPayBtnPlus && rapidPayBtnPlus._updateText) {
@@ -10086,13 +10377,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const handleMinus = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                const currentValue = parseInt(input.value, 10) || 1;
-                const minValue = parseInt(input.min, 10) || 1;
-                if (currentValue > minValue) {
-                    input.value = currentValue - 1;
+                const currentValue = parseFloat(input.value) || 0;
+                const isCurrentlyLocked = state.cart.lockedItems.has(record.id);
+                const minAllowed = isCurrentlyLocked ? 0 : (parseFloat(input.min) || 1);
+                if (currentValue > minAllowed) {
+                    input.value = Math.max(0, Math.round((currentValue - 1) * 10) / 10);
                     input.dispatchEvent(new Event('change', { bubbles: true }));
                     updateProTipVisibility();
                     updateQuantityTotal();
+                    checkZeroQuantityState();
                     // Update Rapid Pay button text
                     const rapidPayBtnMinus = document.getElementById('modal-rapid-pay-btn');
                     if (rapidPayBtnMinus && rapidPayBtnMinus._updateText) {
