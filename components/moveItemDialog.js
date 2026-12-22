@@ -2,6 +2,8 @@ import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { state, getRecordById } from '../state.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
+import { packageOfItem } from './packages/packageActions.js';
+import { packageBlock } from './planItemActions.js';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const listNames = names => names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
@@ -10,6 +12,10 @@ const listNames = names => names.length <= 3 ? names.join(', ') : `${names.slice
 export async function showMoveItemDialog(itemId, trigger = document.activeElement) {
     const sourcePlanId = state.session?.id;
     if (!itemId || !sourcePlanId || document.getElementById('move-item-dialog')) return;
+    if (packageOfItem(itemId)) {
+        showToast(packageBlock(itemId), 4500, 'info');
+        return;
+    }
     const itemName = getRecordById(itemId)?.fields?.Name || 'this item';
 
     const dialog = document.createElement('dialog');

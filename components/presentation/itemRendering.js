@@ -13,6 +13,9 @@ import { planStatusHTML } from '../collab/planStatusControl.js';
 import { getOpenConversationCounts, getOpenCountsForItems, describeOpenCounts } from '../../utils/openConversations.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { createPlanPackageCard, getPlanPackages } from './planPackages.js';
+import { getPackageInstances } from '../packages/packageActions.js';
+import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
+import { applyDiscount } from '../../utils/packageInstances.mjs';
 import { applyItemDraftPaper, getKnownItemMaturity } from '../itemDraftPaper.js';
 import { confidenceTier } from '../../utils/itemMaturity.mjs';
 
@@ -673,7 +676,7 @@ export async function renderCompactCard(item) {
     let priceBadgeHTML = '';
     if (itemInfo) {
         const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0) ? itemInfo.selections : itemInfo.selectedOptionIndex;
-        let unitPrice = itemInfo.overridePrice ?? _deps.getRecordPrice(record, priceParam);
+        let unitPrice = applyDiscount(itemInfo.overridePrice ?? _deps.getRecordPrice(record, priceParam), openPlanDiscounts()(itemInfo));
         if (!isNaN(unitPrice) && unitPrice > 0) {
             const effectiveQuantity = Math.max(parseFloat(itemInfo.quantity) || 1, 1);
             const totalPrice = unitPrice * effectiveQuantity;
@@ -926,8 +929,9 @@ export async function renderAllItems() {
     if (!itineraryItemsListEl) return;
 
     const favorites = Array.from(state.cart.items.keys()).map(id => ({ recordId: id, type: 'favorites' }));
-    const locked = Array.from(state.cart.lockedItems.keys()).map(id => ({ recordId: id, type: 'locked' }));
-    const packages = getPlanPackages(planId);
+    // Items in a package stay inside its tile.
+    const locked = Array.from(state.cart.lockedItems).filter(([, info]) => !info?.packageInstance?.id).map(([id]) => ({ recordId: id, type: 'locked' }));
+    const packages = [...getPackageInstances(), ...getPlanPackages(planId)];
     const bundles = packages.map((pack, bundleIndex) => ({ recordId: `bundle:${pack.id}`, bundleIndex, type: 'locked' }));
     let combinedList = [...locked, ...bundles, ...favorites];
 

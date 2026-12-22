@@ -15,6 +15,7 @@ import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
 import { getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { setCurrentPlanBalance } from './planPackages.js';
+import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 
 // Dependencies injected via init()
 let _deps = null;
@@ -135,6 +136,7 @@ export function updatePresentationHeaderTotal() {
 
     let subtotal = 0;
     let complete = true;
+    const discountFor = openPlanDiscounts();
     state.cart.lockedItems.forEach((itemInfo, recordId) => {
         const record = getRecordById(recordId);
         if (!record) {
@@ -142,8 +144,7 @@ export function updatePresentationHeaderTotal() {
             return;
         }
 
-        const discount = state.session.activePackages?.get(itemInfo.packageId)?.discount;
-        const lineTotal = getPlanLineTotal(record, itemInfo, discount);
+        const lineTotal = getPlanLineTotal(record, itemInfo, discountFor(itemInfo));
         if (Number.isFinite(lineTotal)) subtotal += lineTotal;
         else complete = false;
     });

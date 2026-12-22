@@ -1,6 +1,6 @@
 import { getDatabase } from '@netlify/database';
 import jwt from 'jsonwebtoken';
-import { canManagePackages, isRecordId, listPackageChoices, listPackageDestinations, readPackageSummaries, readRecords, requestAirtable } from './utils/plan-packages.mjs';
+import { canEditPackages, canLinkPlans, isRecordId, listPackageDestinations, listPackageOptions, MAX_TREE, plansWithin, readCatalogPackage, readPackageDetail, readPackageSummaries, readPackageTree, readPlansContaining, readRecords, requestAirtable } from './utils/plan-packages.mjs';
 import { withPlanHistory } from './plan-write.mjs';
 import { appendPlanRecords } from './utils/plan-replay.mjs';
 
@@ -9,7 +9,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 
-function getActor(request) {
+export function getActor(request) {
     const header = request.headers.get('authorization') || '';
     if (!header.startsWith('Bearer ') || !process.env.JWT_SECRET) return null;
     try {
@@ -40,14 +40,16 @@ async function addLinks(pool, parent, childIds, actor, history) {
 async function writeLinks(client, parentId, childIds, actor) {
     await client.query("SET LOCAL lock_timeout = '5s'");
     await client.query('LOCK TABLE plan_package_links IN SHARE ROW EXCLUSIVE MODE');
-    const { rows } = await client.query(`SELECT parent_plan_id, child_plan_id FROM plan_package_links
-        WHERE parent_plan_id = $1 OR child_plan_id = $1 OR parent_plan_id = ANY($2::text[])`, [parentId, childIds]);
-    const children = new Set(rows.filter(row => row.parent_plan_id === parentId).map(row => row.child_plan_id));
-    if (rows.some(row => row.child_plan_id === parentId || childIds.includes(row.parent_plan_id))) {
-        return json(409, { error: 'Plans can only be linked one level deep. Refresh the list and choose a plan without linked packages.' });
+    // Checked under the lock, so two people linking at once can't make a loop between them.
+    const above = await readPlansContaining(parentId, client);
+    if (childIds.some(id => above.has(id))) {
+        return json(409, { error: 'That package already contains this plan, so adding it here would make a loop.' });
     }
-    if (new Set([...children, ...childIds]).size > MAX_PACKAGES) {
-        return json(409, { error: `A plan can have up to ${MAX_PACKAGES} linked packages.` });
+    const tree = await readPackageTree([parentId, ...childIds], client);
+    const direct = new Set([...(tree.get(parentId) || []).map(row => row.child_plan_id), ...childIds]);
+    if (direct.size > MAX_PACKAGES) return json(409, { error: `A plan can have up to ${MAX_PACKAGES} linked packages.` });
+    if (new Set([parentId, ...childIds].flatMap(id => [...plansWithin(id, tree)])).size > MAX_TREE) {
+        return json(409, { error: `A plan can have up to ${MAX_TREE} plans inside it, counting packages within packages.` });
     }
     const added = await client.query(`INSERT INTO plan_package_links (parent_plan_id, child_plan_id)
         SELECT $1::text, unnest($2::text[]) ON CONFLICT (parent_plan_id, child_plan_id) DO NOTHING RETURNING id, child_plan_id`, [parentId, childIds]);
@@ -64,38 +66,48 @@ async function planPackages(request, getPool, load, authenticate, history) {
     const method = request.method;
     if (!['GET', 'POST', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed.' });
     const params = new URL(request.url).searchParams;
-    const parentId = params.get('planId');
-    const destinationsOnly = method === 'GET' && params.get('destinations') === '1';
-    if (!destinationsOnly && !isRecordId(parentId)) return json(400, { error: 'Select a saved plan.' });
-    const choicesOnly = method === 'GET' && params.get('choices') === '1';
+    const wants = name => method === 'GET' && params.get(name);
     const actor = authenticate(request);
-    if ((method !== 'GET' || choicesOnly || destinationsOnly) && !actor) return json(401, { error: 'Sign in to manage linked packages.' });
 
     try {
         const pool = getPool();
+        if (wants('item')) {
+            if (!isRecordId(params.get('item'))) return json(400, { error: 'Select a package.' });
+            const found = await readCatalogPackage(params.get('item'), actor, pool, load);
+            return found ? json(200, found) : json(404, { error: 'This package is no longer available.' });
+        }
+        if (wants('link')) {
+            if (!uuid.test(params.get('link'))) return json(400, { error: 'Select a linked package.' });
+            const found = await readPackageDetail(params.get('link'), actor, pool, load);
+            return found ? json(200, found) : json(404, { error: 'This package is no longer linked.' });
+        }
+
+        const parentId = params.get('planId');
+        const destinationsOnly = wants('destinations') === '1';
+        const optionsOnly = wants('options') === '1';
+        if (!destinationsOnly && !isRecordId(parentId)) return json(400, { error: 'Select a saved plan.' });
+        if ((method !== 'GET' || optionsOnly || destinationsOnly) && !actor) return json(401, { error: 'Sign in to manage linked packages.' });
         if (destinationsOnly) {
             const sourceIds = [...new Set(params.getAll('sourcePlanId'))];
             if (!sourceIds.length || sourceIds.length > MAX_PACKAGES || !sourceIds.every(isRecordId)) {
                 return json(400, { error: `Select up to ${MAX_PACKAGES} saved plans.` });
             }
             const result = await listPackageDestinations(sourceIds, actor, pool, MAX_PACKAGES, load);
-            if (result.forbidden) return json(403, { error: 'You can only link plans you created. Remove any shared plans from the selection and try again.' });
-            if (result.nested) return json(409, { error: 'A plan that already contains linked packages can’t be added as a package.' });
+            if (result.forbidden) return json(403, { error: 'You can only link plans you are a collaborator on. Remove any others from the selection and try again.' });
             return json(200, result);
         }
-        if (method === 'GET' && !choicesOnly) {
+        if (method === 'GET' && !optionsOnly) {
             const { rows } = await pool.query(`SELECT id, child_plan_id FROM plan_package_links
                 WHERE parent_plan_id = $1 ORDER BY created_at, id`, [parentId]);
             const parent = rows.length || actor ? await load(`Sessions/${parentId}`) : null;
-            if (parent) {
-                return json(200, { canManage: canManagePackages(parent, actor), packages: await readPackageSummaries(rows, actor, pool, load) });
-            }
-            return json(200, { canManage: false, packages: [] });
+            if (!parent) return json(200, { canManage: false, packages: [], linkedDueCents: 0 });
+            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load), readPackageSummaries(rows, actor, pool, load)]);
+            return json(200, { canManage, ...summaries });
         }
 
         const parent = await load(`Sessions/${parentId}`);
-        if (!canManagePackages(parent, actor)) return json(403, { error: 'Only the plan creator can manage its linked packages.' });
-        if (choicesOnly) return json(200, await listPackageChoices(parentId, actor, pool, load));
+        if (!await canEditPackages(parent, actor, load)) return json(403, { error: 'Only people who can edit this plan can manage its packages.' });
+        if (optionsOnly) return json(200, { options: await listPackageOptions(parent, actor, pool, load) });
 
         const data = await request.json().catch(() => null);
         if (method === 'DELETE') {
@@ -114,8 +126,8 @@ async function planPackages(request, getPool, load, authenticate, history) {
             return json(400, { error: 'Choose up to 25 other saved plans.' });
         }
         const plans = await readRecords('Sessions', childIds, load);
-        if (!childIds.every(id => canManagePackages(plans.get(id), actor))) {
-            return json(403, { error: 'You can only share packages from plans you created.' });
+        if (!childIds.every(id => plans.has(id)) || !await canLinkPlans([...plans.values()], actor, pool, load)) {
+            return json(403, { error: 'You can only link plans you are a collaborator on, or packages shared with your shop’s team.' });
         }
         return await addLinks(pool, parent, childIds, actor, history);
     } catch {

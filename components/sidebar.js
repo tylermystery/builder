@@ -1,6 +1,6 @@
 // REPLACE THE ENTIRE CONTENTS of components/sidebar.js
 
-import { state, getRecordById } from '../state.js';
+import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from '../config.js';
@@ -23,6 +23,12 @@ import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { blockIfCannotManagePlan } from '../utils/planAccess.js';
+import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
+import { applyDiscount } from '../utils/packageInstances.mjs';
+import { forgetCatalogPackage, getPackageInstances } from './packages/packageActions.js';
+import { activityText, element, formatCents } from './packages/packageView.js';
+import { showPublishPackageDialog } from './packages/publishPackageDialog.js';
+import { getPlanPackages, openInstance } from './presentation/planPackages.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -212,17 +218,9 @@ async function createLockedInItemElement(record, itemInfo) {
     let price = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
     const originalPrice = price; // Store original price for discount display
 
-    // Apply package discount if this item came from a package
-    let packageDiscount = 0;
-    let packageName = null;
-    if (itemInfo.packageId && state.session.activePackages) {
-        const packageInfo = state.session.activePackages.get(itemInfo.packageId);
-        if (packageInfo && packageInfo.discount > 0) {
-            packageDiscount = packageInfo.discount;
-            packageName = packageInfo.name;
-            price = price * (1 - packageDiscount / 100);
-        }
-    }
+    const packageDiscount = openPlanDiscounts()(itemInfo);
+    const packageName = escapeHtml(itemInfo.packageInstance?.name || 'this package');
+    price = applyDiscount(price, packageDiscount);
 
     const total = (price || 0) * (itemInfo.quantity || 1);
     let priceDisplay = `$${(price || 0).toFixed(2)}`;
@@ -231,7 +229,7 @@ async function createLockedInItemElement(record, itemInfo) {
         priceDisplay = `$${price.toFixed(2)} (Est.)`;
     }
 
-    if (itemInfo.overridePrice != null) {
+    if (itemInfo.overridePrice != null && !itemInfo.packageInstance) {
         let prevOriginalPrice = getRecordPrice(record, priceParam);
         priceDisplay = `$${price.toFixed(2)} <em class="price-original">(was $${prevOriginalPrice.toFixed(2)})</em>`;
     } else if (packageDiscount > 0) {
@@ -340,7 +338,7 @@ async function createLockedInItemElement(record, itemInfo) {
             ${itemInfo.itemDate && record.fields[CONSTANTS.FIELD_NAMES.ICAL_URL] ? `<p class="locked-item-availability is-pending" data-avail-line>Checking availability…</p>` : ''}
         </div>
         <div class="locked-item-actions">
-            <button class="demote-locked-item-btn" title="Remove from Plan">Unsave</button>
+            ${itemInfo.packageInstance ? "" : `<button class="demote-locked-item-btn" title="Remove from Plan">Unsave</button>`}
         </div>
     `;
 
@@ -1184,7 +1182,7 @@ async function updateShareMenuState() {
         // Check if this session is linked to a published event
         const linkedItemId = session.fields.LinkedItem ? session.fields.LinkedItem[0] : null;
         // Check if this session is linked to a published package
-        const linkedPackageId = session.fields.LinkedPackage ? session.fields.LinkedPackage[0] : null;
+        const linkedPackageId = state.records.all.find(record => record.fields?.['Item Type'] === 'Package' && record.fields.Status !== 'Unavailable' && record.fields.LinkedSession?.[0] === session.id)?.id;
 
         // Handle event publish/update buttons
         if (linkedItemId) {
@@ -1218,7 +1216,7 @@ async function updateShareMenuState() {
             // Session is not published as package - show publish button if has items, hide update button
             if (sharePublishPackageBtn) {
                 // Only show if session has locked items
-                sharePublishPackageBtn.style.display = state.cart.lockedItems.size > 0 ? 'flex' : 'none';
+                sharePublishPackageBtn.style.display = state.cart.lockedItems.size > 0 || getPlanPackages(state.session.id).length > 0 ? 'flex' : 'none';
             }
             if (shareUpdatePackageBtn) shareUpdatePackageBtn.style.display = 'none';
         }
@@ -1359,163 +1357,29 @@ async function handlePublishEvent() {
  * Handles publishing or updating a session as a reusable Package (Decision 5 - Option B)
  */
 async function handlePublishPackage() {
-    console.log('[SIDEBAR PACKAGE DEBUG] ========== handlePublishPackage CALLED ==========');
-    console.log('[SIDEBAR PACKAGE DEBUG] state.session.id:', state.session.id);
-    console.log('[SIDEBAR PACKAGE DEBUG] state.cart.lockedItems.size:', state.cart.lockedItems.size);
-
-    if (!state.session.id) {
-        console.error('[SIDEBAR PACKAGE DEBUG] No active session to publish');
-        alert('No active session to publish as package');
+    if (!await api.saveSessionToAirtable() || !state.session.id) {
+        ui.showToast('Save the plan before publishing it as a package.', 3500, 'error');
         return;
     }
+    const planId = state.session.id;
+    const result = await showPublishPackageDialog({
+        planId,
+        name: state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || '',
+        description: state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS) || ''
+    });
+    if (!result) return;
 
-    // Check if session has items to package
-    if (state.cart.lockedItems.size === 0) {
-        console.error('[SIDEBAR PACKAGE DEBUG] No locked items in cart');
-        alert('Add some items to your Event Plan before publishing as a package.');
-        return;
+    const { publication, record, itemId } = result;
+    if (itemId) {
+        forgetCatalogPackage(itemId);
+        // Keep this screen's catalog in step without a reload.
+        const others = state.records.all.filter(existing => existing.id !== itemId);
+        state.records.all = record ? [...others, record] : others;
+        invalidateRecordsIndex();
     }
-
-    try {
-        // Prompt for package details
-        const packageName = prompt(
-            'Enter a name for this package:',
-            state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || 'My Package'
-        );
-
-        if (!packageName) {
-            console.log('[SIDEBAR PACKAGE DEBUG] User cancelled - no package name');
-            return; // User cancelled
-        }
-        console.log('[SIDEBAR PACKAGE DEBUG] Package name:', packageName);
-
-        const packageDescription = prompt(
-            'Enter a description for this package:',
-            state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS) || ''
-        );
-
-        // Calculate suggested package price from locked items
-        let totalPrice = 0;
-        console.log('[SIDEBAR PACKAGE DEBUG] Calculating price from locked items...');
-        console.log('[SIDEBAR PACKAGE DEBUG] state.records.all count:', state.records.all?.length || 0);
-        for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
-            const record = getRecordById(recordId);
-            if (record) {
-                const rawPrice = record.fields[CONSTANTS.FIELD_NAMES.PRICE];
-                const price = parseFloat(rawPrice || 0);
-                const qty = itemInfo.quantity || 1;
-                console.log('[SIDEBAR PACKAGE DEBUG] Item:', recordId, 'rawPrice:', rawPrice, 'parsedPrice:', price, 'qty:', qty);
-                if (!isNaN(price)) {
-                    totalPrice += price * qty;
-                }
-            } else {
-                console.log('[SIDEBAR PACKAGE DEBUG] Record NOT FOUND in state.records.all:', recordId);
-            }
-        }
-        console.log('[SIDEBAR PACKAGE DEBUG] Calculated totalPrice:', totalPrice);
-
-        const priceInput = prompt(
-            'Enter the package price (or leave empty for free/no price):',
-            totalPrice > 0 ? totalPrice.toFixed(2) : ''
-        );
-
-        // Handle price input - when user cancels (null) or explicitly leaves empty, don't set a price
-        // This allows packages to be created as "free" if the user wants
-        let packagePrice = undefined;
-        console.log('[SIDEBAR PACKAGE DEBUG] priceInput:', priceInput, 'type:', typeof priceInput);
-
-        if (priceInput === null) {
-            // User cancelled the prompt - use calculated price as fallback
-            packagePrice = totalPrice > 0 ? totalPrice : undefined;
-            console.log('[SIDEBAR PACKAGE DEBUG] User cancelled, using fallback:', packagePrice);
-        } else if (priceInput.trim() === '') {
-            // User explicitly left the field empty - no price (free)
-            packagePrice = undefined;
-            console.log('[SIDEBAR PACKAGE DEBUG] User left blank - no price set (free)');
-        } else {
-            // User entered a value - parse it
-            const parsedPrice = parseFloat(priceInput);
-            if (!isNaN(parsedPrice) && isFinite(parsedPrice) && parsedPrice >= 0) {
-                packagePrice = parsedPrice;
-                console.log('[SIDEBAR PACKAGE DEBUG] User entered valid price:', packagePrice);
-            } else {
-                // Invalid input - fall back to calculated price
-                packagePrice = totalPrice > 0 ? totalPrice : undefined;
-                console.log('[SIDEBAR PACKAGE DEBUG] Invalid input, using fallback:', packagePrice);
-            }
-        }
-        console.log('[SIDEBAR PACKAGE DEBUG] Final packagePrice:', packagePrice);
-
-        const discountInput = prompt('Enter a discount percentage (0-100, or leave empty for no discount):', '0');
-        const discount = discountInput ? Math.min(100, Math.max(0, parseFloat(discountInput))) : 0;
-
-        log('Sidebar', `Publishing session ${state.session.id} as package with name: ${packageName}`);
-        console.log('[SIDEBAR PACKAGE DEBUG] About to call api.publishSessionAsPackage');
-        console.log('[SIDEBAR PACKAGE DEBUG] Session ID:', state.session.id);
-
-        // Disable the button to prevent double-clicks
-        const publishPackageBtn = document.getElementById('share-publish-package-btn');
-        const updatePackageBtn = document.getElementById('share-update-package-btn');
-        if (publishPackageBtn) {
-            publishPackageBtn.disabled = true;
-            publishPackageBtn.textContent = 'Publishing...';
-        }
-        if (updatePackageBtn) {
-            updatePackageBtn.disabled = true;
-            updatePackageBtn.textContent = 'Updating...';
-        }
-
-        // Call the API to publish/update package
-        const packageData = {
-            Name: packageName,
-            Description: packageDescription || '',
-            Price: packagePrice,
-            Discount: discount > 0 ? discount : undefined
-        };
-        console.log('[SIDEBAR PACKAGE DEBUG] packageData being sent:', JSON.stringify(packageData, null, 2));
-
-        const result = await api.publishSessionAsPackage(state.session.id, packageData);
-
-        console.log('[SIDEBAR PACKAGE DEBUG] ========== API CALL COMPLETE ==========');
-        console.log('[SIDEBAR PACKAGE DEBUG] Result received:', result);
-        console.log('[SIDEBAR PACKAGE DEBUG] Result ID:', result?.id);
-        console.log('[SIDEBAR PACKAGE DEBUG] Result fields:', JSON.stringify(result?.fields, null, 2));
-        log('Sidebar', 'Package published/updated successfully:', result);
-        alert(`Package "${packageName}" published successfully! It will now appear in the catalog.`);
-
-        // Reload to show updated state
-        await updateSessionPublishingControls();
-
-        // Re-enable buttons with updated text
-        if (publishPackageBtn) {
-            publishPackageBtn.style.display = 'none';
-        }
-        if (updatePackageBtn) {
-            updatePackageBtn.disabled = false;
-            updatePackageBtn.textContent = '📦 Update Package';
-            updatePackageBtn.style.display = 'flex';
-        }
-
-    } catch (error) {
-        console.error('[SIDEBAR PACKAGE DEBUG] ========== ERROR PUBLISHING PACKAGE ==========');
-        console.error('[SIDEBAR PACKAGE DEBUG] Error:', error);
-        console.error('[SIDEBAR PACKAGE DEBUG] Error message:', error.message);
-        console.error('[SIDEBAR PACKAGE DEBUG] Error stack:', error.stack);
-        console.error('Error publishing package:', error);
-        alert(`Failed to publish package: ${error.message}`);
-
-        // Re-enable buttons
-        const publishPackageBtn = document.getElementById('share-publish-package-btn');
-        const updatePackageBtn = document.getElementById('share-update-package-btn');
-        if (publishPackageBtn) {
-            publishPackageBtn.disabled = false;
-            publishPackageBtn.textContent = '📦 Publish as Package';
-        }
-        if (updatePackageBtn) {
-            updatePackageBtn.disabled = false;
-            updatePackageBtn.textContent = '📦 Update Package';
-        }
-    }
+    ui.showToast(!publication ? 'Package unpublished.' : publication.audience === 'public'
+        ? `“${publication.name}” is in the public catalog.` : `“${publication.name}” is shared with your team.`, 3500, 'success');
+    await updateShareMenuState();
 }
 
 // ==============================================
@@ -1846,6 +1710,29 @@ function showConfirmDialog(title, message, confirmText, isDanger = false) {
     });
 }
 
+/** One collapsible group per package, so its items stay inside it. Returns each group's list by package id. */
+function createPackageGroups(parent) {
+    const open = new Set([...document.querySelectorAll('.plan-package-group[open]')].map(group => group.dataset.packageInstance));
+    return new Map(getPackageInstances().map(pack => {
+        const group = document.createElement('details');
+        group.className = 'plan-package-group';
+        group.dataset.packageInstance = pack.id;
+        group.open = open.has(pack.id);
+        const summary = document.createElement('summary');
+        const price = formatCents(pack.totalCents) || 'Total unavailable';
+        summary.append(element('strong', pack.name), element('span', price, 'plan-package-group-price'),
+            element('small', `${pack.items.length} item${pack.items.length === 1 ? '' : 's'}${pack.intact && pack.discount > 0 ? ` · ${pack.discount}% off` : ''} · ${activityText(pack)}`));
+        const list = element('div', '', 'plan-package-group-items');
+        const details = element('button', 'Package details', 'plan-package-group-open');
+        details.type = 'button';
+        details.addEventListener('click', () => openInstance(pack.id));
+        list.append(details);
+        group.append(summary, list);
+        parent.append(group);
+        return [pack.id, list];
+    }));
+}
+
 export async function updateEventPlanSection() {
     console.log('[PUBLISH DEBUG] ========== updateEventPlanSection CALLED ==========');
     console.log('[PUBLISH DEBUG] state.session.id at entry:', state.session.id);
@@ -1884,6 +1771,7 @@ export async function updateEventPlanSection() {
         } else {
             // Create a document fragment to batch DOM updates
             const fragment = document.createDocumentFragment();
+            const packageLists = createPackageGroups(fragment);
 
             // === DIG INFO DEBUG START ===
             console.log('[DIG-INFO DEBUG] ========== RENDERING LOCKED ITEMS ==========');
@@ -1940,7 +1828,7 @@ export async function updateEventPlanSection() {
                     // accordion.
                     stampPlanVariation(record, itemInfo);
                     const itemElement = await createLockedInItemElement(applyPlanVariation(record, itemInfo), itemInfo); // Pass the full record
-                    fragment.appendChild(itemElement);
+                    (packageLists.get(itemInfo.packageInstance?.id) || fragment).append(itemElement);
                 } else {
                     log('Sidebar', `Could not render item ${recordId}, not found in state.records.all or archive.`);
                     // === DIG INFO DEBUG START ===
@@ -2288,6 +2176,7 @@ export function updateTotalCost() {
     if (!totalCostEl || !subtotalCostEl) return;
 
     let subtotal = 0;
+    const discountFor = openPlanDiscounts();
     state.cart.lockedItems.forEach((itemInfo, recordId) => {
         const record = getRecordById(recordId);
         if (!record) return;
@@ -2300,13 +2189,7 @@ export function updateTotalCost() {
         let unitPrice = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
         if (isNaN(unitPrice)) return;
 
-        // Apply package discount if this item came from a package
-        if (itemInfo.packageId && state.session.activePackages) {
-            const packageInfo = state.session.activePackages.get(itemInfo.packageId);
-            if (packageInfo && packageInfo.discount > 0) {
-                unitPrice = unitPrice * (1 - packageInfo.discount / 100);
-            }
-        }
+        unitPrice = applyDiscount(unitPrice, discountFor(itemInfo));
 
         const quantity = parseFloat(itemInfo.quantity) || 1;
         subtotal += unitPrice * quantity;

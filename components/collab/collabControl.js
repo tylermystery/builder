@@ -25,6 +25,7 @@ import { getOpenConversationCounts, planMessagesForItem } from '../../utils/open
 import { taskMessageText } from '../../utils/taskDiscussion.js';
 import { initPlanStatusControl, planStatusHTML } from './planStatusControl.js';
 import { initTaskCards } from './taskCard.js';
+import { packageNameForKey } from '../packages/packageActions.js';
 import { itemConversations } from './conversationList.js';
 
 const adapters = new Map();
@@ -276,7 +277,7 @@ function me() {
 }
 
 function inPlan(id) {
-    return !!(state.cart?.lockedItems?.has(id) || state.cart?.items?.has(id));
+    return !!(state.cart?.lockedItems?.has(id) || state.cart?.items?.has(id) || packageNameForKey(id));
 }
 
 function planWritable(id) {
@@ -284,7 +285,7 @@ function planWritable(id) {
 }
 
 registerCollabKind('item', {
-    title: (id) => getRecordById(id)?.fields?.Name || 'this item',
+    title: (id) => getRecordById(id)?.fields?.Name || packageNameForKey(id) || 'this item',
     stage: (id) => {
         const record = getRecordById(id);
         if (!record || !isPublicIdeaRecord(record)) return '';

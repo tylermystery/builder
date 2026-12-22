@@ -4,6 +4,10 @@
  * Extracted from presentation.js — Phase 2 modularization.
  */
 
+import { canLinkPackages, linkPackages } from './planPackages.js';
+import { addPackageInstance, loadCatalogPackage, packageRecords } from '../packages/packageActions.js';
+import { element, packageItemImage } from '../packages/packageView.js';
+import { requestPlanPackages } from '../../utils/planPackagesApi.js';
 import { state, setState, getRecordById, invalidateRecordsIndex } from '../../state.js';
 import * as api from '../../api.js';
 import { CONSTANTS, getModalZIndex } from '../../config.js';
@@ -138,6 +142,13 @@ export function setupSearchModalEventListeners() {
         });
     }
 
+    // The search can be opened before the plan has finished loading
+    window.addEventListener('plan-packages-ready', () => {
+        if (!presentationSearchModal?.classList.contains('active')) return;
+        loadPackageOptions();
+        void showPackages(presentationSearchInput.value.trim());
+    });
+
     // Clear search button
     if (presentationSearchClear) {
         presentationSearchClear.addEventListener('click', () => {
@@ -171,6 +182,7 @@ export function openSearchModal() {
     }, 100);
 
     // Initialize with browse categories
+    loadPackageOptions();
     showInitialSearchState();
 
     log('Presentation', 'Search modal opened');
@@ -262,6 +274,7 @@ function showInitialSearchState() {
             </div>
         </div>
     `;
+    void showPackages();
 }
 
 /**
@@ -311,7 +324,7 @@ async function performPresentationSearch(searchTerm) {
     // Filter catalog items
     const searchLower = searchTerm.toLowerCase();
     const catalogMatches = state.records.all.filter(record => {
-        if (record.planSourceId) return false;
+        if (record.planSourceId || isPackageRecord(record)) return false; // packages have their own section
         const name = (record.fields.Name || '').toLowerCase();
         const description = (record.fields.Description || '').toLowerCase();
         const category = (record.fields.Category || '').toLowerCase();
@@ -335,6 +348,8 @@ async function performPresentationSearch(searchTerm) {
         );
         presentationSearchResults.appendChild(catalogSection);
     }
+
+    const packagesFound = showPackages(searchTerm);
 
     // Show AI loading section
     const aiLoadingSection = document.createElement('div');
@@ -541,7 +556,7 @@ async function performPresentationSearch(searchTerm) {
         }
 
         // Show no results message if nothing found (insert before manual add section)
-        if (catalogMatches.length === 0 && aiRecords.length === 0) {
+        if (catalogMatches.length === 0 && aiRecords.length === 0 && !await packagesFound) {
             const noResultsDiv = document.createElement('div');
             noResultsDiv.className = 'presentation-no-results';
             noResultsDiv.innerHTML = `
@@ -573,6 +588,105 @@ async function performPresentationSearch(searchTerm) {
             presentationSearchResults.insertBefore(errorDiv, manualAddSection);
         }
     }
+}
+
+const isPackageRecord = record => record.fields?.['Item Type'] === 'Package';
+const MAX_PLANS_SHOWN = 20;
+let packageOptions = null;
+
+/** Plans and team packages this person can link here. Empty when the plan can't have links yet. */
+function loadPackageOptions() {
+    const planId = state.session.id;
+    packageOptions = planId && canLinkPackages()
+        ? requestPlanPackages(new URLSearchParams({ planId, options: '1' })).catch(error => ({ options: [], error: error.message }))
+        : Promise.resolve({ options: [] });
+}
+
+/**
+ * Show packages in the search results: ones in the catalog, which are added as a new
+ * instance, and plans that can be linked. Resolves to how many were found.
+ */
+async function showPackages(searchTerm = '') {
+    const results = presentationSearchResults;
+    const term = searchTerm.toLowerCase();
+    const matches = (name, description = '') => !term || 'packages'.startsWith(term) || `${name} ${description}`.toLowerCase().includes(term);
+    const section = element('div', '', 'presentation-result-section presentation-package-results');
+    const previous = results.querySelector('.presentation-package-results');
+    if (previous) previous.replaceWith(section); else results.append(section);
+    const catalog = state.records.all.filter(record => isPackageRecord(record) && ['Available', 'Featured'].includes(record.fields.Status)
+        && (term || record.fields.Stores?.includes(state.ui.activeShopId)) && matches(record.fields.Name, record.fields.Description));
+
+    const draw = (options, note = '') => {
+        const byPlan = new Map(options.map(option => [option.planId, option]));
+        const entries = catalog.map(record => ({ record, option: byPlan.get(record.fields.LinkedSession?.[0]), name: record.fields.Name || 'Package' }));
+        const listed = new Set(catalog.map(record => record.fields.LinkedSession?.[0]));
+        const plans = options.filter(option => !listed.has(option.planId) && matches(option.name));
+        entries.push(...plans.slice(0, MAX_PLANS_SHOWN).map(option => ({ option, name: option.name })));
+        const total = catalog.length + plans.length;
+        if (plans.length > MAX_PLANS_SHOWN) note ||= `Showing ${MAX_PLANS_SHOWN} of your ${plans.length} plans. Search by name to find another.`;
+        section.hidden = !entries.length && !note;
+        const header = element('div', '', 'presentation-result-header');
+        header.append(element('h4', 'Packages', 'presentation-result-title'), element('span', `${total} package${total === 1 ? '' : 's'}`, 'presentation-result-count'),
+            element('p', 'Link a plan to keep it in sync, or add a new instance to make it your own.', 'presentation-result-subtitle'));
+        const row = element('div', '', 'presentation-results-carousel');
+        row.append(...entries.map(createPackageResultCard));
+        section.replaceChildren(header, row);
+        if (note) section.append(element('p', note, 'presentation-result-subtitle'));
+        return entries.length;
+    };
+    draw([]);
+    const { options, error } = await packageOptions || { options: [] };
+    return section.isConnected ? draw(options, error) : 0;
+}
+
+function createPackageResultCard({ record, option, name }) {
+    const card = element('div', '', 'presentation-result-card presentation-package-card');
+    const image = element('div', '📦', 'presentation-result-card-image presentation-package-image');
+    image.setAttribute('aria-hidden', 'true');
+    const content = element('div', '', 'presentation-result-card-content');
+    const meta = [record ? 'In the catalog' : option.kind === 'team' ? 'Shared with your team' : 'Your plan'];
+    if (option?.count != null) meta.push(`${option.count} item${option.count === 1 ? '' : 's'}`);
+    content.append(element('h5', name, 'presentation-result-card-name'), element('div', meta.join(' · '), 'presentation-result-card-meta'));
+    const status = element('p', '', 'presentation-package-status');
+    status.setAttribute('role', 'status');
+    const act = (label, doing, done, run) => {
+        const button = element('button', label, 'presentation-quick-add-btn');
+        button.type = 'button';
+        button.setAttribute('aria-label', `${label}: ${name}`);
+        button.addEventListener('click', async event => {
+            event.stopPropagation();
+            button.disabled = true;
+            button.textContent = doing;
+            status.textContent = '';
+            try {
+                const changed = await run();
+                button.textContent = changed ? done : label;
+                button.classList.toggle('added', changed);
+                if (changed && done === '✓ Linked') return;
+            } catch (error) {
+                button.textContent = label;
+                status.textContent = error.message;
+            }
+            button.disabled = false;
+        });
+        content.append(button);
+    };
+    if (record) {
+        act('+ New instance', 'Adding…', '✓ Added, add another', () => addPackageInstance(record.id));
+        card.addEventListener('click', event => { if (!event.target.closest('button')) handleCardClick(record, false); });
+        void loadCatalogPackage(record.id).then(contents => packageRecords(contents)[0] && packageItemImage({ record: packageRecords(contents)[0] }))
+            .then(url => { if (url) { image.style.backgroundImage = `url("${CSS.escape(url)}")`; image.textContent = ''; } }).catch(() => {});
+    }
+    if (option) {
+        act('Link', 'Linking…', '✓ Linked', async () => {
+            await linkPackages([option.planId]);
+            loadPackageOptions();
+            return true;
+        });
+    }
+    content.append(status);
+    card.append(image, content);
+    return card;
 }
 
 /**

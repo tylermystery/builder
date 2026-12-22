@@ -3,6 +3,8 @@ import { CONSTANTS } from '../config.js';
 import { getRecordPrice, getEffectiveMinQuantity, parseOptions, flattenOptionGroups, renderRichText, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
+import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
+import { applyDiscount } from '../utils/packageInstances.mjs';
 
 export function showReceiptModal(paymentIndex) {
     log('Receipt', `Opening receipt in new window for payment index ${paymentIndex}`);
@@ -53,6 +55,7 @@ export function showReceiptModal(paymentIndex) {
 
     let itemsHtml = '';
     let itemsSubtotal = 0;
+    const discountFor = openPlanDiscounts();
     
     for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
         const record = state.records.all.find(r => r.id === recordId);
@@ -62,7 +65,7 @@ export function showReceiptModal(paymentIndex) {
         const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
             ? itemInfo.selections
             : itemInfo.selectedOptionIndex;
-        const unitPrice = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
+        const unitPrice = applyDiscount(itemInfo.overridePrice ?? getRecordPrice(record, priceParam), discountFor(itemInfo));
         const quantity = itemInfo.quantity || 1;
         const itemTotal = unitPrice * quantity;
         itemsSubtotal += itemTotal;
