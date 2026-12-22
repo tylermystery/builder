@@ -2210,8 +2210,9 @@ export async function fetchCalendarForRecord(record) {
 // In: api.js
 // REPLACE the fetchImagesByTags function (around line 520)
 
-// Client-side request deduplication to prevent parallel calls for same tags
+// Client-side request deduplication and persistent tag cache to prevent repeat calls
 const pendingImageRequests = new Map();
+const resolvedTagCache = new Map();
 
 // Generate a cache key for image requests
 function getImageRequestKey(tags) {
@@ -2238,6 +2239,11 @@ export async function fetchImagesByTags(tags, retries = 2) {
 
     // Generate a unique key for this request
     const requestKey = getImageRequestKey(tags);
+
+    // Check persistent session cache first
+    if (resolvedTagCache.has(requestKey)) {
+        return resolvedTagCache.get(requestKey);
+    }
 
     // Check for pending request with same key (deduplication)
     if (pendingImageRequests.has(requestKey)) {
@@ -2274,13 +2280,13 @@ export async function fetchImagesByTags(tags, retries = 2) {
                 });
             }
 
-            const response = await fetch('/.netlify/functions/cloudinary', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
+            const queryParam = payload.expression ? `?expression=${encodeURIComponent(payload.expression)}` : '';
+            const response = await fetch(`/.netlify/functions/cloudinary${queryParam}`, {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' }
             });
 
-            if (response.status === 429 && retries > 0) {
+            if ((response.status === 429 || response.status === 420) && retries > 0) {
                 log('API', `Cloudinary rate limit hit, retrying in 1000ms... (${retries} retries left)`);
                 // Clean up deduplication before retry
                 pendingImageRequests.delete(requestKey);
@@ -2326,7 +2332,10 @@ export async function fetchImagesByTags(tags, retries = 2) {
                  return image.secure_url;
             });
 
-             log('API', `Found ${imageUrls.length} images from Cloudinary.`);
+            log('API', `Found ${imageUrls.length} images from Cloudinary.`);
+            if (imageUrls.length > 0) {
+                resolvedTagCache.set(requestKey, imageUrls);
+            }
             return imageUrls;
 
         } catch (error) {
@@ -2357,9 +2366,43 @@ export async function fetchCuratedImagesByRecord(record) {
         log('API', `Safety Exit: No curated image links found for item ${record.id}.`);
         return [];
     }
-    log('API', `Fetching ${curatedLinks.length} curated images for item ${record.id}`);
 
-    const formula = `OR(${curatedLinks.map(id => `RECORD_ID()='${id}'`).join(',')})`;
+    // First check if curatedLinks already contains Airtable attachment objects or direct URL strings
+    const directUrls = curatedLinks
+        .map(item => {
+            if (typeof item === 'string' && (item.startsWith('http://') || item.startsWith('https://'))) {
+                return item;
+            }
+            if (item && typeof item === 'object') {
+                return item.url || item.thumbnails?.large?.url || item.thumbnails?.full?.url || null;
+            }
+            return null;
+        })
+        .filter(Boolean);
+
+    if (directUrls.length > 0) {
+        log('API', `Directly extracted ${directUrls.length} curated image URLs for item ${record.id}`);
+        return directUrls.map(url => {
+            if (url.includes('res.cloudinary.com') && url.includes('/upload/')) {
+                const parts = url.split('/upload/');
+                if (parts.length === 2 && !parts[1].startsWith('f_auto/')) {
+                    const transformations = 'c_fill,g_auto,w_600,h_520,f_jpg';
+                    return `${parts[0]}/upload/${transformations}/${parts[1]}`;
+                }
+            }
+            return url;
+        });
+    }
+
+    // Fallback: If curatedLinks is an array of Airtable record IDs, query Image_Gallery
+    const recordIds = curatedLinks.filter(id => typeof id === 'string' && id.startsWith('rec'));
+    if (recordIds.length === 0) {
+        return [];
+    }
+
+    log('API', `Fetching ${recordIds.length} curated images for item ${record.id}`);
+
+    const formula = `OR(${recordIds.map(id => `RECORD_ID()='${id}'`).join(',')})`;
     const sortParams = `&sort%5B0%5D%5Bfield%5D=isBestOf&sort%5B0%5D%5Bdirection%5D=desc`;
     const encodedFormula = encodeURIComponent(formula);
     const url = `https://api.airtable.com/v0/${BASE_ID}/${IMAGE_GALLERY_TABLE_NAME}?filterByFormula=${encodedFormula}${sortParams}&fields[]=ImageURL`;
@@ -7098,13 +7141,13 @@ export async function fetchImageResourcesByTags(tags, retries = 2) {
             log('API', `Fetching image resources by exact tag: ${tagName}`);
         }
 
-        const response = await fetch('/.netlify/functions/cloudinary', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+        const queryParam = payload.expression ? `?expression=${encodeURIComponent(payload.expression)}` : '';
+        const response = await fetch(`/.netlify/functions/cloudinary${queryParam}`, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' }
         });
 
-        if (response.status === 429 && retries > 0) {
+        if ((response.status === 429 || response.status === 420) && retries > 0) {
             log('API', `Cloudinary rate limit hit, retrying in 1000ms... (${retries} retries left)`);
             await new Promise(res => setTimeout(res, 1000));
             return fetchImageResourcesByTags(tags, retries - 1);

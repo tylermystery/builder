@@ -332,6 +332,9 @@ export function shouldUseNetlifyImageCDN(imageUrl) {
   // Use for Cloudinary images
   if (imageUrl.includes('res.cloudinary.com')) return true;
 
+  // Use for Airtable attachment images
+  if (imageUrl.includes('airtableusercontent.com')) return true;
+
   // Use for local images
   if (imageUrl.startsWith('/') && !imageUrl.startsWith('//')) return true;
 
