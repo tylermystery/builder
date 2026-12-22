@@ -1697,6 +1697,17 @@ export async function saveSessionToAirtable() {
 }
 
 /**
+ * Triggers a debounced plan save via window.triggerSave if available,
+ * or saves immediately via saveSessionToAirtable.
+ */
+export function triggerSave() {
+    if (typeof window.triggerSave === 'function') {
+        return window.triggerSave();
+    }
+    return saveSessionToAirtable();
+}
+
+/**
  * Phase 5: Add an item to a specific session/project
  * Used for cross-project "Add to Project" functionality
  * @param {string} sessionId - The target session/project ID
