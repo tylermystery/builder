@@ -10,7 +10,7 @@ export function updateCompletionStatus() {
 
     const { entries, ready, error } = getPlanConversationStatuses();
     const { completedItems, archivedItems } = state.session;
-    const completion = ready && calculatePlanCompletion(
+    const completion = !ready ? null : calculatePlanCompletion(
         [...state.cart.items.keys(), ...state.cart.lockedItems.keys()], completedItems, archivedItems, entries
     );
     const pendingLabel = error ? 'Status unavailable' : 'Checking status…';

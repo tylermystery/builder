@@ -9,6 +9,7 @@ import { escapeHtml as escapeOptionText, renderRichText } from '../../utils.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../../utils/imageOptimizer.js';
 import { renderCollabBoard, isCollabBoardToggled, initCollabBoardToggle } from './collabBoard.js';
 import { collabSupHTML } from '../collab/collabControl.js';
+import { planStatusHTML } from '../collab/planStatusControl.js';
 import { getOpenConversationCounts, getOpenCountsForItems, describeOpenCounts } from '../../utils/openConversations.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { createPlanPackageCard, getPlanPackages } from './planPackages.js';
@@ -541,17 +542,8 @@ export async function renderCompactCard(item) {
     // Goal indicator
     const goalBadgeHTML = isGoal ? '<span class="compact-card-goal-badge" title="Goal">⭐</span>' : '';
 
-    // Lifecycle badge
-    let lifecycleBadgeIcon = '';
-    let lifecycleBadgeLabel = '';
-    let lifecycleBadgeClass = '';
-    if (isArchived) { lifecycleBadgeIcon = '📦'; lifecycleBadgeLabel = 'Archived'; lifecycleBadgeClass = 'lifecycle-archived'; }
-    else if (isCompleted) { lifecycleBadgeIcon = '✓'; lifecycleBadgeLabel = 'Done'; lifecycleBadgeClass = 'lifecycle-completed'; }
-    else if (isLocked) { lifecycleBadgeIcon = '🔒'; lifecycleBadgeLabel = 'Confirmed'; lifecycleBadgeClass = 'lifecycle-locked'; }
-    else if (isGoal) { lifecycleBadgeIcon = '⭐'; lifecycleBadgeLabel = 'Goal'; lifecycleBadgeClass = 'lifecycle-goal'; }
-    const lifecycleBadgeHTML = lifecycleBadgeClass
-        ? `<span class="compact-card-lifecycle-badge ${lifecycleBadgeClass}">${lifecycleBadgeIcon} ${lifecycleBadgeLabel}</span>`
-        : '';
+    // The status, which is also the control to change it. A goal keeps its ⭐ beside the name.
+    const lifecycleBadgeHTML = planStatusHTML(recordId, 'tile');
 
     // Source type badge
     const sourceType = getCompactCardSourceType(recordId, record);

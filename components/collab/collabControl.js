@@ -19,10 +19,11 @@ import { COLLAB_REACTIONS, mergeReactionMaps, summarizeReactions } from '../../u
 import {
     toggleCommunityReactionForRecord, addCommunityCommentForRecord, communityUserMapForRecord,
     communityCommentCountForRecord, COLLAB_GUEST_ID, isPublicIdeaRecord, collabStageOf, COLLAB_STAGE_LABELS,
-    latestCommunityComments, collabIdeaStageActions
+    latestCommunityComments
 } from '../publicCatalog.js';
 import { getOpenConversationCounts, planMessagesForItem } from '../../utils/openConversations.js';
 import { taskMessageText } from '../../utils/taskDiscussion.js';
+import { initPlanStatusControl, planStatusHTML } from './planStatusControl.js';
 
 const adapters = new Map();
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -192,7 +193,7 @@ export function openCollabConversationFor(el) {
  * The item header shown at the top of the conversations panel when it is scoped
  * to one item: combined summary, 👥/🌐 breakdown, one-click reactions with the
  * This plan / Community choice (which also decides where comments go), and the
- * status actions this person may take.
+ * item's plan status, which opens the actions this person may take.
  * @param {string} recordId
  * @param {{ scope: string|null, onScopeChange: Function, onChange: Function }} opts
  */
@@ -223,7 +224,7 @@ export function buildItemCollabHeader(recordId, { scope = null, onScopeChange = 
             ${COLLAB_REACTIONS.map(emoji => `<button type="button" class="collab-react-btn${mine.has(emoji) ? ' mine' : ''}" data-emoji="${esc(emoji)}" aria-pressed="${mine.has(emoji)}" title="${esc(emoji)}">${esc(emoji)}${s.counts[emoji] ? `<span class="collab-react-count">${s.counts[emoji]}</span>` : ''}</button>`).join('')}
             <button type="button" class="collab-more-btn" aria-haspopup="dialog" aria-label="More reactions" title="More reactions">+</button>
         </div>` : '<div class="collab-menu-note">Sign in to collab on this.</div>'}
-        <div class="collab-menu-actions"></div>`;
+        <div class="collab-menu-actions">${planStatusHTML(recordId, 'panel')}</div>`;
     el.querySelectorAll('.collab-react-btn').forEach(b => b.addEventListener('click', async () => {
         b.disabled = true;
         await adapter.toggle(recordId, active, b.dataset.emoji);
@@ -232,15 +233,6 @@ export function buildItemCollabHeader(recordId, { scope = null, onScopeChange = 
         onChange();
     }));
     el.querySelector('.collab-more-btn')?.addEventListener('click', () => openCollabReactions('item', recordId, { showAll: true }));
-    const actions = el.querySelector('.collab-menu-actions');
-    for (const action of getCollabStatusActions('item', recordId)) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'collab-menu-action is-status';
-        b.textContent = action.label;
-        b.addEventListener('click', async () => { await action.run(); refreshCollabSups('item', recordId); onChange(); });
-        actions.appendChild(b);
-    }
     return el;
 }
 
@@ -248,6 +240,7 @@ let wired = false;
 export function initCollabControl() {
     if (wired) return;
     wired = true;
+    initPlanStatusControl();
     // Capture phase, so selecting a summary never also opens/drags the card under it.
     const activate = (e) => {
         const sup = e.target.closest?.('.collab-sup');
@@ -367,31 +360,6 @@ registerCollabKind('item', {
         const { showDetailModal } = await import('../modal.js');
         await showDetailModal(record);
         setTimeout(() => document.getElementById('modal-item-variations')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
-    },
-    statusActions: (id) => {
-        const record = getRecordById(id);
-        const list = [];
-        // Plan status, for plan collaborators (in the plan view).
-        if (document.body.classList.contains('presentation-active') && planWritable(id)) {
-            const locked = state.cart.lockedItems.has(id);
-            const completed = state.session.completedItems?.has?.(id);
-            const run = (fn) => async () => { const m = await import('../presentation/itemActions.js'); await m[fn](id); };
-            if (!locked) list.push({ label: '🔒 Lock in', run: run('lockItem') });
-            if (locked) list.push({ label: '💡 Move to Ideas', run: run('moveToIdeas') });
-            if (!completed) list.push({ label: '✓ Mark complete', run: run('completeItem') });
-            list.push({ label: '📦 Archive', run: run('archiveItem') });
-            list.push({ label: '✕ Remove from plan', run: run('deleteItem') }); // asks to confirm
-        }
-        // Move the item, with all of its chats and tasks, to another plan (any view).
-        if (planWritable(id)) {
-            list.push({ label: '↪ Move to another plan', run: async () => {
-                const { showMoveItemDialog } = await import('../moveItemDialog.js');
-                await showMoveItemDialog(id);
-            } });
-        }
-        // Collab stage, for store admins.
-        if (record && isPublicIdeaRecord(record)) list.push(...collabIdeaStageActions(record));
-        return list;
     }
 });
 
