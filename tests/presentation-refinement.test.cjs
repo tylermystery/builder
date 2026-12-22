@@ -10,7 +10,7 @@ function loadModule(path, globals) {
         .replace(/^import .*;\n/gm, '')
         .replace(/^export /gm, '');
     const context = vm.createContext({ console: { log() {}, warn() {} },
-        COLLAB_REACTIONS: ['🚀', '🔥'], EMOJI_REACTIONS: ['🚀', '🔥'], registerCollabKind() {}, collabSupHTML: () => '', emojiUsersToMap: () => new Map(), ...globals });
+        COLLAB_REACTIONS: ['🚀', '🔥'], EMOJI_REACTIONS: ['🚀', '🔥'], registerCollabKind() {}, registerTaskCollab() {}, collabSupHTML: () => '', emojiUsersToMap: () => new Map(), ...globals });
     vm.runInContext(source, context);
     return code => vm.runInContext(code, context);
 }

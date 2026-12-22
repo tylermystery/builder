@@ -100,7 +100,7 @@ const assert = require('node:assert/strict');
     assert.equal(await cards.count(), 1, 'Moving a task updates its item scope');
     await page.selectOption('#ucp-attach-select', 'recItemB');
     assert.equal(await cards.count(), 2);
-    assert.match(await page.locator(`[data-task-id="${newTaskId}"]`).innerText(), /Renamed task/);
+    assert.match(await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"]`).innerText(), /Renamed task/);
     await organizeTask(manualId);
     assert.equal(await cards.count(), 1, 'Moving to a custom item removes the task from the catalog item');
     await page.selectOption('#ucp-attach-select', '');

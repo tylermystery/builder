@@ -15,7 +15,9 @@ import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCat
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
-import { getTaskThreadRoots } from '../utils/openConversations.js';
+import { addPlanMessage, getPlanMessages, getTaskThreadRoots, setPlanMessageReactions } from '../utils/openConversations.js';
+import { isPlanReadOnly } from '../utils/planAccess.js';
+import { collabSupHTML, openCollabReactions } from './collab/collabControl.js';
 import { mountTaskCollaboratorPicker } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators, saveTaskCollaborators } from '../utils/taskCollaborators.js';
 import {
@@ -736,10 +738,11 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     // Create modal HTML
     const modalHtml = `
-        <div id="task-modal-overlay" class="task-modal-overlay">
+        <div id="task-modal-overlay" class="task-modal-overlay" data-task-id="${escapeHtml(editingTaskId || '')}">
             <div class="task-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title" tabindex="-1">
                 <div class="task-modal-header">
                     <h3 id="task-modal-title">${isEditing ? (readOnly ? 'View Task' : 'Edit Task') : 'New Task'}</h3>
+                    ${isEditing ? `<span class="task-modal-collab">${collabSupHTML('task', task.id, fields.Name || 'this task')}</span>` : ''}
                     <button class="task-modal-close" id="task-modal-close" aria-label="Close task">&times;</button>
                 </div>
                 <form id="task-form" class="task-form">
@@ -851,8 +854,39 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     }
     const cleanupDiscussion = isEditing ? mountTaskDiscussion(
         overlay.querySelector('.task-discussion'), task, currentProjectId, getCurrentUser,
-        () => window.dispatchEvent(new CustomEvent('task-discussion-updated'))
+        change => {
+            if (change?.message) addPlanMessage(change.message);
+            if (change?.reactions) setPlanMessageReactions(change.id, change.reactions);
+            if (!change?.started) window.dispatchEvent(new CustomEvent('task-discussion-updated'));
+        },
+        {
+            summaryHTML: (id, title) => collabSupHTML('message', id, title),
+            openReactions: id => openCollabReactions('message', id, { showAll: true }),
+            readOnly: isPlanReadOnly,
+            subscribe: fn => {
+                const update = () => fn(getPlanMessages());
+                window.addEventListener('open-conversations-updated', update);
+                return () => window.removeEventListener('open-conversations-updated', update);
+            }
+        }
     ) : null;
+    const replies = overlay.querySelector('.task-discussion');
+    // From 💬 on a task: go to its replies. The keyboard only comes up for a new reply.
+    replies?.addEventListener('show-replies', ({ detail }) => {
+        const show = () => {
+            if (!replies.isConnected) return;
+            replies.scrollIntoView({ block: 'start' });
+            const box = replies.querySelector('textarea');
+            if (detail?.write && box && !box.disabled) box.focus();
+        };
+        show();
+        if (replies.querySelector('.task-discussion-message, .task-discussion-empty')) return;
+        const loaded = new MutationObserver(() => {
+            loaded.disconnect();
+            setTimeout(show, 50); // once the box can be used
+        });
+        loaded.observe(replies.querySelector('.task-discussion-messages'), { childList: true });
+    });
     disposeTaskDiscussion = cleanupDiscussion;
 
     // Close modal handlers

@@ -24,6 +24,8 @@ import {
 import { getOpenConversationCounts, planMessagesForItem } from '../../utils/openConversations.js';
 import { taskMessageText } from '../../utils/taskDiscussion.js';
 import { initPlanStatusControl, planStatusHTML } from './planStatusControl.js';
+import { initTaskCards } from './taskCard.js';
+import { itemConversations } from './conversationList.js';
 
 const adapters = new Map();
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -42,6 +44,8 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
  *   latestComments?(id)            -> [{ author, text, scope }] newest first (menu preview)
  *   moreDetails?(id)               -> open the full detail view
  *   comment?(id, scope, text)      -> Promise<boolean>
+ *   conversations?(id)              -> its chats, tasks or replies (see conversationList.js)
+ *   reveal?(id)                    -> bring it into view where it was written
  *   openConversation?(id, supEl)   -> go to the thing's chats or replies
  *   statusActions?(id)             -> [{ label, run }]
  *   stage?(id)                     -> short status label shown in the menu
@@ -241,6 +245,7 @@ export function initCollabControl() {
     if (wired) return;
     wired = true;
     initPlanStatusControl();
+    initTaskCards();
     // Capture phase, so selecting a summary never also opens/drags the card under it.
     const activate = (e) => {
         const sup = e.target.closest?.('.collab-sup');
@@ -318,6 +323,7 @@ registerCollabKind('item', {
         const record = getRecordById(id);
         return record ? toggleCommunityReactionForRecord(record, emoji) : null;
     },
+    conversations: (id) => itemConversations(id),
     commentCount: (id) => communityCommentCountForRecord(getRecordById(id)) + planMessagesForItem(id).length,
     // Open comments: this plan's open chats/tasks on the item, plus community comments.
     openCount: (id) => {

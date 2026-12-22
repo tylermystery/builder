@@ -6,13 +6,16 @@
 // person was looking at:
 //   • the overall sentiment, how many reactions and how many people;
 //   • every emoji with its count (select one to see who used it), and who reacted;
-//   • the quick eight, and + More for every emoji the app scores.
+//   • the quick eight, and + More for every emoji the app scores;
+//   • its chats, tasks or replies, each with its own summary. Selecting one shows the
+//     same view for it, with Back.
 //
 // It is a native modal <dialog>, so it sits above the item view, plan view and
 // panels, and keeps keyboard focus inside. Reading and toggling reactions goes
 // through the thing's collab adapter (see collabControl.js).
 import { state } from '../../state.js';
 import { isPlanReadOnly } from '../../utils/planAccess.js';
+import { taskStatusLabel } from './taskCard.js';
 import { COLLAB_REACTIONS, allReactionGroups, listReactors, summarizeReactions } from '../../utils/collabSummary.js';
 import { collabUserName, COLLAB_GUEST_ID } from '../publicCatalog.js';
 import {
@@ -20,6 +23,7 @@ import {
 } from './collabControl.js';
 
 const MAX_PEOPLE = 60;
+const FIRST_THREADS = 5;
 const SCOPE_LABELS = { plan: '👥 This plan', community: '🌐 Community' };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -30,14 +34,25 @@ export function closeReactionsSheet() {
     current?.dialog.close();
 }
 
-export function openReactionsSheet(kind, id, { showAll = false } = {}) {
-    const adapter = getCollabAdapter(kind);
-    if (!adapter) return;
+const isItem = (kind) => kind === 'item' || kind === 'variant';
+
+export function openReactionsSheet(firstKind, firstId, { showAll = false } = {}) {
+    if (!getCollabAdapter(firstKind)) return;
     closeReactionsSheet();
 
-    let scope = kind === 'item' ? resolveItemScope(id) : (adapter.scopes(id) || [])[0] || null;
-    let filter = null;
-    let allShown = false;
+    // What the sheet is showing now, and what Back returns to.
+    let kind, id, adapter, scope, filter, allShown, allThreads;
+    const back = [];
+    function point(nextKind, nextId) {
+        kind = nextKind;
+        id = nextId;
+        adapter = getCollabAdapter(kind);
+        scope = kind === 'item' ? resolveItemScope(id) : (adapter.scopes(id) || [])[0] || null;
+        filter = null;
+        allShown = false;
+        allThreads = false;
+    }
+    point(firstKind, firstId);
     let goToConversation = false;
 
     const dialog = document.createElement('dialog');
@@ -46,6 +61,7 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
     dialog.innerHTML = `
         <div class="reactions-sheet-body">
             <header class="reactions-sheet-head">
+                <button type="button" class="reactions-sheet-back" aria-label="Back" title="Back" hidden>‹</button>
                 <div class="reactions-sheet-heading">
                     <h2 id="reactions-sheet-title"></h2>
                     <p class="reactions-sheet-excerpt" hidden></p>
@@ -61,6 +77,10 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
                     <div class="reactions-sheet-quick"></div>
                     <p class="reactions-sheet-status" role="status"></p>
                     <div class="reactions-sheet-all" id="reactions-sheet-all" hidden></div>
+                </section>
+                <section class="reactions-sheet-threads" aria-labelledby="reactions-sheet-threads-title" hidden>
+                    <h3 id="reactions-sheet-threads-title"></h3>
+                    <div class="reactions-sheet-thread-list"></div>
                 </section>
             </div>
             <footer class="reactions-sheet-foot"><button type="button" class="reactions-sheet-conversation"></button></footer>
@@ -143,9 +163,50 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
             count.hidden = !n;
         });
 
-        const replies = kind === 'item' || kind === 'variant' ? 0 : Number(adapter.openCount?.(id)) || 0;
-        $('.reactions-sheet-conversation').textContent = kind === 'item' || kind === 'variant'
+        renderThreads();
+        $('.reactions-sheet-back').hidden = !back.length;
+        const replies = isItem(kind) ? 0 : Number(adapter.openCount?.(id)) || 0;
+        $('.reactions-sheet-conversation').textContent = isItem(kind)
             ? '💬 Open full conversation' : replies ? `💬 See ${plural(replies, 'reply', 'replies')}` : '💬 Reply';
+    }
+
+    function threadHTML(entry) {
+        const target = getCollabAdapter(entry.kind);
+        const sum = summarizeReactions(getCollabReactions(entry.kind, entry.id).map);
+        const open = Number(target?.openCount?.(entry.id)) || 0;
+        const isTask = entry.kind === 'task';
+        const about = isTask ? '' : `<span class="reactions-sheet-thread-who">${esc(entry.author)}${entry.community ? ' · Community' : ''}</span>`;
+        const text = isTask ? `☑ ${entry.task.fields?.Name || 'Untitled task'}` : entry.text;
+        const state = entry.task ? `${isTask ? '' : '☑ '}${taskStatusLabel(entry.task)}` : entry.done ? '✓ Resolved' : '';
+        return `<button type="button" class="reactions-sheet-thread${entry.done ? ' is-done' : ''}" data-thread="${esc(`${entry.kind}:${entry.id}`)}">
+            <span class="reactions-sheet-thread-main">${about}<span class="reactions-sheet-thread-text">${esc(text)}</span>${state ? `<span class="reactions-sheet-thread-state">${esc(state)}</span>` : ''}</span>
+            <span class="reactions-sheet-thread-sum"><span${sum.has ? '' : ' class="is-empty"'}><span aria-hidden="true">${sum.has ? esc(sum.emoji) : '☺'}</span>${sum.has ? ` ${sum.total}<span class="visually-hidden"> ${sum.total === 1 ? 'reaction' : 'reactions'}</span>` : ''}</span><span${open ? '' : ' class="is-empty"'}><span aria-hidden="true">💬</span>${open ? ` ${open}<span class="visually-hidden"> ${open === 1 ? 'reply' : 'replies'}</span>` : ''}</span></span>
+        </button>`;
+    }
+
+    function renderThreads() {
+        const threads = adapter.conversations?.(id) || [];
+        $('.reactions-sheet-threads').hidden = !threads.length;
+        $('#reactions-sheet-threads-title').textContent = kind === 'item' ? 'Chats and tasks' : 'Replies';
+        const shown = allThreads ? threads : threads.slice(0, FIRST_THREADS);
+        const html = shown.map(threadHTML).join('')
+            + (shown.length < threads.length ? `<button type="button" class="reactions-sheet-more" data-thread="more">Show all ${threads.length}</button>` : '');
+        const host = $('.reactions-sheet-thread-list');
+        if (host.dataset.html === html) return;
+        host.dataset.html = html;
+        setButtons(host, html, 'thread');
+    }
+
+    /** Show another thing in the sheet, starting from its top. */
+    function show(nextKind, nextId) {
+        point(nextKind, nextId);
+        status.textContent = '';
+        $('.reactions-sheet-all').hidden = true;
+        const more = $('.reactions-sheet-more[aria-controls]');
+        more.setAttribute('aria-expanded', 'false');
+        more.textContent = '+ More';
+        render();
+        $('.reactions-sheet-scroll').scrollTop = 0;
     }
 
     function setAllShown(show) {
@@ -156,7 +217,7 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
                 `<h3>${esc(g.label)}</h3><div class="reactions-sheet-grid" role="group" aria-label="${esc(g.label)}">${g.emojis.map(emojiButton).join('')}</div>`).join('');
         }
         all.hidden = !show;
-        const more = $('.reactions-sheet-more');
+        const more = $('.reactions-sheet-more[aria-controls]');
         more.setAttribute('aria-expanded', String(show));
         more.textContent = show ? '− Less' : '+ More';
         render();
@@ -202,7 +263,20 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
         if (e.target === dialog) { dialog.close(); return; } // the backdrop
         const button = e.target.closest('button');
         if (!button) return;
+        if (saving && button.matches('.reactions-sheet-back, .reactions-sheet-thread')) return;
         if (button.matches('.reactions-sheet-close')) dialog.close();
+        else if (button.matches('.reactions-sheet-back')) {
+            const last = back.pop();
+            show(last.kind, last.id);
+            ([...dialog.querySelectorAll('.reactions-sheet-thread')].find(b => b.dataset.thread === last.from) || $('.reactions-sheet-close')).focus();
+        } else if (button.dataset.thread === 'more') { allThreads = true; render(); }
+        else if (button.dataset.thread) {
+            const from = button.dataset.thread;
+            const at = from.indexOf(':');
+            back.push({ kind, id, from });
+            show(from.slice(0, at), from.slice(at + 1));
+            $('.reactions-sheet-back').focus();
+        }
         else if (button.matches('.reactions-sheet-more')) setAllShown(!allShown);
         else if (button.matches('.reactions-sheet-conversation')) { goToConversation = true; dialog.close(); }
         else if (button.dataset.filter != null) { filter = button.dataset.filter || null; render(); }
@@ -214,7 +288,7 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
 
     // Stay current while open. (The sheet's own changes are drawn by react().)
     const update = () => { if (!saving) render(); };
-    const events = [[document, 'planStateChanged'], [window, 'collab-updated'], [window, 'open-conversations-updated']];
+    const events = [[document, 'planStateChanged'], [window, 'collab-updated'], [window, 'open-conversations-updated'], [window, 'tasks-state-updated']];
     events.forEach(([target, name]) => target.addEventListener(name, update));
 
     dialog.addEventListener('close', () => {
@@ -223,7 +297,7 @@ export function openReactionsSheet(kind, id, { showAll = false } = {}) {
         if (current?.dialog === dialog) current = null;
         if (goToConversation) openCollabConversation(kind, id);
         // The browser returns focus to what opened the sheet, unless it was re-drawn.
-        else if (!document.activeElement || document.activeElement === document.body) focusCollabSup(kind, id);
+        else if (!document.activeElement || document.activeElement === document.body) focusCollabSup(firstKind, firstId);
     }, { once: true });
 
     current = { dialog };

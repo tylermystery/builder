@@ -8,13 +8,16 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
-import { getTaskCollaboratorLabels, loadTaskCollaborators } from '../utils/taskCollaborators.js';
+import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
-import { taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
+import { isTaskRoot, taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
 import { collabSupHTML, registerCollabKind, buildItemCollabHeader, resolveItemScope, openCollabReactions } from './collab/collabControl.js';
+import { createTaskLine, openTask, refreshTaskLines } from './collab/taskCard.js';
+import { registerTaskCollab } from './collab/taskCollab.js';
+import { messageReplies } from './collab/conversationList.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
-import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots } from '../utils/openConversations.js';
+import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, initOpenConversations } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
@@ -41,6 +44,7 @@ let collapsedThreads = new Set();
 let openEmojiPicker = null;
 let initialized = false;
 let shouldScrollToBottom = true;
+let drawnView = null; // the view currently drawn, so the task list keeps its place when a task changes
 let hideCompleted = false; // Toggle to hide/show completed tasks and their linked comments
 let isFullscreen = false; // v3.8: Full-screen mode state
 let newSinceTime = null; // Messages from others after this moment are highlighted as new (set on open)
@@ -246,6 +250,8 @@ export function initializeUnifiedChatPanel() {
         commentTaskLinks: state.eventDetails.combined.get('_commentTaskLinks')
     });
 
+    // The panel, task window and detail view all read the same copy of the plan's messages.
+    initOpenConversations({ fetchChatMessages: api.fetchChatMessages });
     setupPanelClose();
     setupFilters();
     setupMessageForm();
@@ -299,6 +305,19 @@ export function initializeUnifiedChatPanel() {
         const { kind, id } = event.detail || {};
         if (!panelOpen || kind !== 'item' || !selectedItemId || id !== selectedItemId) return;
         document.querySelector('#ucp-content .ucp-item-collab')?.replaceWith(buildScopedItemHeader());
+    });
+    // The same for a chat: only its row of reactions is drawn again.
+    window.addEventListener('plan-message-reactions', (event) => {
+        const { id, reactions } = event.detail || {};
+        const message = findMessageById(id);
+        if (!message || message.reactions === reactions) return;
+        message.reactions = reactions;
+        const row = messageElement(id);
+        if (!row) return;
+        const before = row.querySelector(':scope > .ucp-reactions');
+        const after = createReactionsRow(message);
+        if (before) before.replaceWith(after);
+        else row.insertBefore(after, row.querySelector(':scope > .ucp-actions'));
     });
     document.addEventListener('click', (event) => {
         if (!event.target.closest?.('.ucp-more-menu, .ucp-more-btn')) closeMessageMenus();
@@ -664,6 +683,7 @@ function createMessageObj(record) {
             content = content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '');
         }
     }
+    const isTaskOnly = isTaskRoot(content);
     content = taskMessageText(content);
     const isIdea = fields.MessageType === 'idea' || content.startsWith('[IDEA]');
 
@@ -678,6 +698,7 @@ function createMessageObj(record) {
         isEdited: fields.IsEdited || false,
         isDeleted: fields.IsDeleted || false,
         isIdea,
+        isTaskOnly, // holds a task's own thread; nobody wrote it as a chat
         componentId,
         isSent: fields.SenderID === currentUser?.id,
         replies: [],
@@ -706,9 +727,15 @@ function buildThreads() {
 
     ucpMessages.forEach(msg => {
         if (msg.parentMessageId && messageMap.has(msg.parentMessageId)) {
-            const parent = messageMap.get(msg.parentMessageId);
-            parent.replies.push(msg);
-            parent.replyCount++;
+            // A reply to a reply is part of the same thread (the task window can make these).
+            const above = new Set([msg]);
+            let parent = messageMap.get(msg.parentMessageId);
+            while (parent && !above.has(parent)) {
+                parent.replies.push(msg);
+                parent.replyCount++;
+                above.add(parent);
+                parent = messageMap.get(parent.parentMessageId);
+            }
         } else if (!msg.parentMessageId) {
             topLevel.push(msg);
         }
@@ -825,10 +852,16 @@ function renderContent() {
 
     // Tasks view has its own rendering path
     if (currentFilter === 'tasks') {
+        const scrollTop = drawnView === 'tasks' ? container.scrollTop : 0;
+        const archivedOpen = !!container.querySelector('details.ucp-tasks-group')?.open;
+        drawnView = 'tasks';
         renderTasksTab(container);
         prependPanelTop(container);
+        if (archivedOpen) container.querySelector('details.ucp-tasks-group')?.setAttribute('open', '');
+        container.scrollTop = scrollTop;
         return;
     }
+    drawnView = currentFilter;
 
     // Plan History view (read-only timeline of saved plan changes)
     if (currentFilter === 'history') {
@@ -1176,6 +1209,7 @@ function createTimelineMessage(message) {
     const body = document.createElement('div');
     body.className = 'ucp-msg-body';
     body.dataset.messageId = message.id;
+    if (message.isTaskOnly && linkedTask) body.hidden = true; // it would only repeat the task's name
     if (message.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">This message was deleted</em>';
     } else {
@@ -1341,6 +1375,18 @@ function createActionsRow(message, isOwn) {
         });
     }
 
+    actions.appendChild(createMoreButton(actions, menuItems));
+
+    // Keep actions row visible when a task is linked
+    if (hasLinkedTask) {
+        actions.classList.add('has-linked-task');
+    }
+
+    return actions;
+}
+
+/** The ⋯ button and its menu. Items are { label, run }. */
+function createMoreButton(actions, menuItems) {
     const moreBtn = document.createElement('button');
     moreBtn.type = 'button';
     moreBtn.className = 'ucp-action-btn ucp-more-btn';
@@ -1375,14 +1421,7 @@ function createActionsRow(message, isOwn) {
         moreBtn.setAttribute('aria-expanded', 'true');
         menu.querySelector('button')?.focus();
     });
-    actions.appendChild(moreBtn);
-
-    // Keep actions row visible when a task is linked
-    if (hasLinkedTask) {
-        actions.classList.add('has-linked-task');
-    }
-
-    return actions;
+    return moreBtn;
 }
 
 function closeMessageMenus() {
@@ -1394,76 +1433,17 @@ function closeMessageMenus() {
     });
 }
 
-// ===== TASK LINK BADGE =====
+// ===== TASK LINE =====
 
-/**
- * Get a human-readable label for task status.
- * @param {string} status
- * @returns {string}
- */
-function getTaskStatusLabel(status) {
-    switch (status) {
-        case 'pending': return 'Pending';
-        case 'in_progress': return 'In Progress';
-        case 'blocked': return 'Blocked';
-        case 'completed': return 'Completed';
-        default: return status || 'Pending';
-    }
-}
-
-/**
- * Apply the correct status CSS class to a task link badge element.
- * Removes any existing task-badge-* class and adds the new one.
- * @param {HTMLElement} badge
- * @param {string} status
- */
-function applyBadgeStatusClass(badge, status) {
-    // Remove any existing status class
-    badge.classList.remove('task-badge-pending', 'task-badge-in_progress', 'task-badge-blocked', 'task-badge-completed');
-    const statusClass = `task-badge-${status || 'pending'}`;
-    badge.classList.add(statusClass);
-}
-
-/**
- * Create a clickable badge showing that this message has been turned into a task.
- * Returns null if no linked task exists.
- * @param {Object} message - The message object
- * @returns {HTMLElement|null}
- */
+/** The task a chat or reply was turned into, shown on its card. Null when there is none. */
 function createTaskLinkBadge(message) {
-    const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
-    const linkedTaskId = linksObj[message.id];
-    if (!linkedTaskId) return null;
+    const linkedTaskId = (state.eventDetails.combined.get('_commentTaskLinks') || {})[message.id];
+    return linkedTaskId ? createTaskLine(linkedTaskId) : null;
+}
 
-    // Look up task at render time for initial display, but always re-lookup at click time
-    const task = getTaskInProject(linkedTaskId, state.session.id);
-    const taskName = task?.fields?.Name || 'Task';
-    const taskStatus = task?.fields?.Status || 'pending';
-
-    console.log('[UCP-TASK DEBUG] createTaskLinkBadge:', { messageId: message.id, linkedTaskId, taskName, taskStatus, taskFound: !!task });
-
-    const badge = document.createElement('div');
-    badge.className = 'ucp-task-link-badge';
-    badge.dataset.taskId = linkedTaskId;
-    badge.dataset.messageId = message.id;
-    applyBadgeStatusClass(badge, taskStatus);
-    badge.innerHTML = `<span class="ucp-task-link-icon">☑</span> <span class="ucp-task-link-name">${escapeHtml(taskName)}</span> <span class="ucp-task-link-status">${escapeHtml(getTaskStatusLabel(taskStatus))}</span>`;
-    badge.title = `Click to open task: ${taskName}`;
-    badge.style.cursor = 'pointer';
-
-    badge.addEventListener('click', (e) => {
-        e.stopPropagation();
-        // Always look up the latest task at click time, not the stale closure reference
-        const latestTask = getTaskInProject(linkedTaskId, state.session.id);
-        console.log('[UCP-TASK DEBUG] Task link badge clicked:', { linkedTaskId, found: !!latestTask });
-        if (latestTask) {
-            showTaskModal(latestTask, state.session.id);
-        } else {
-            showToast('This task is no longer in this plan or has not loaded yet.', 3000);
-        }
-    });
-
-    return badge;
+/** A message's element in the panel, whether it is a chat or a reply. */
+function messageElement(id) {
+    return document.querySelector(`#ucp-content :is(.ucp-msg, .ucp-reply)[data-message-id="${CSS.escape(id)}"]`);
 }
 
 /**
@@ -1485,184 +1465,48 @@ function setupTaskCreationListener() {
     // Handle new task created from a message
     window.addEventListener('task-created-from-message', (e) => {
         const { messageId, taskId, task } = e.detail;
-        console.log('[UCP-TASK DEBUG] Received task-created-from-message event:', { messageId, taskId });
-        upsertTaskBadgeForMessage(messageId, taskId, task);
+        addTaskLineToMessage(messageId, taskId);
         // Bidirectional: sync task's LinkedItem to the message's context badge
         syncMessageContextFromTask(messageId, task);
-        // Refresh tasks tab if it's currently active
-        if (currentFilter === 'tasks') {
-            const container = document.getElementById('ucp-content');
-            if (container) renderTasksTab(container);
-        }
+        refreshTaskCards();
     });
 
-    // Handle task updated (name/status changed) — update all badges referencing this task
+    // Handle task updated (name/status changed)
     window.addEventListener('task-updated-in-chat', (e) => {
         const { taskId, task } = e.detail;
-        console.log('[UCP-TASK DEBUG] Received task-updated-in-chat event:', { taskId, name: task?.fields?.Name });
-        updateAllBadgesForTask(taskId, task);
         // Bidirectional: sync task's LinkedItem to any linked message's context badge
         const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
         const linkedMessageId = Object.keys(linksObj).find(msgId => linksObj[msgId] === taskId);
         if (linkedMessageId) {
             syncMessageContextFromTask(linkedMessageId, task);
         }
-        // Refresh tasks tab if it's currently active
-        if (currentFilter === 'tasks') {
-            const container = document.getElementById('ucp-content');
-            if (container) renderTasksTab(container);
-        }
+        refreshTaskCards();
     });
 
-    // When tasks finish loading (e.g. after page refresh), refresh all badges
-    // that may have rendered with stale/missing data
-    window.addEventListener('tasks-state-updated', () => {
-        refreshAllTaskBadges();
-        // Refresh tasks tab if it's currently active
-        if (currentFilter === 'tasks') {
-            const container = document.getElementById('ucp-content');
-            if (container) renderTasksTab(container);
-        }
-    });
+    // When tasks finish loading, cards that were drawn before then fill in.
+    window.addEventListener('tasks-state-updated', refreshTaskCards);
 }
 
-/**
- * Insert or update a task link badge for a specific message, and update the action button.
- */
-function upsertTaskBadgeForMessage(messageId, taskId, task) {
-    const msgEl = document.querySelector(`.ucp-msg[data-message-id="${messageId}"]`);
+/** Show the task on the card of the message it was just made from. */
+function addTaskLineToMessage(messageId, taskId) {
+    const msgEl = messageElement(messageId);
     if (!msgEl) return;
-
-    const taskName = task?.fields?.Name || 'Task';
-    const taskStatus = task?.fields?.Status || 'pending';
-
-    // Check if badge already exists
-    let badge = msgEl.querySelector('.ucp-task-link-badge');
-    if (badge) {
-        // Update existing badge content
-        badge.dataset.taskId = taskId;
-        applyBadgeStatusClass(badge, taskStatus);
-        const nameEl = badge.querySelector('.ucp-task-link-name');
-        const statusEl = badge.querySelector('.ucp-task-link-status');
-        if (nameEl) nameEl.textContent = taskName;
-        if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
-        badge.title = `Click to open task: ${taskName}`;
-    } else {
-        // Create new badge
-        badge = document.createElement('div');
-        badge.className = 'ucp-task-link-badge';
-        badge.dataset.taskId = taskId;
-        badge.dataset.messageId = messageId;
-        applyBadgeStatusClass(badge, taskStatus);
-        badge.innerHTML = `<span class="ucp-task-link-icon">☑</span> <span class="ucp-task-link-name">${escapeHtml(taskName)}</span> <span class="ucp-task-link-status">${escapeHtml(getTaskStatusLabel(taskStatus))}</span>`;
-        badge.title = `Click to open task: ${taskName}`;
-        badge.style.cursor = 'pointer';
-
-        badge.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            const latestTask = getTaskInProject(taskId, state.session.id);
-            if (latestTask) {
-                showTaskModal(latestTask, state.session.id);
-            } else {
-                showToast('Task not found.', 3000);
-            }
-        });
-
-        // Insert badge after the message body
-        const body = msgEl.querySelector('.ucp-msg-body');
-        if (body) {
-            body.after(badge);
-        } else {
-            msgEl.appendChild(badge);
-        }
-    }
-
-    // Update the task button text in the actions row
-    const taskBtn = msgEl.querySelector('.ucp-task-btn');
-    if (taskBtn) {
-        taskBtn.innerHTML = '☑ View Task';
-        taskBtn.classList.add('has-task');
-    }
-    // Keep actions row visible when task is linked
-    const actionsRow = msgEl.querySelector('.ucp-actions');
-    if (actionsRow) {
-        actionsRow.classList.add('has-linked-task');
-    }
+    const line = createTaskLine(taskId);
+    const existing = msgEl.querySelector(':scope > .task-line');
+    if (existing) existing.replaceWith(line);
+    else msgEl.querySelector(':scope > .ucp-msg-body, :scope > .ucp-reply-body')?.after(line);
+    msgEl.querySelector(':scope > .ucp-actions')?.classList.add('has-linked-task');
 }
 
-/**
- * Update all task link badges in the DOM that reference a specific task (after edit).
- */
-function updateAllBadgesForTask(taskId, task) {
-    const taskName = task?.fields?.Name || 'Task';
-    const taskStatus = task?.fields?.Status || 'pending';
-
-    // Find all badges for this task
-    const badges = document.querySelectorAll(`.ucp-task-link-badge[data-task-id="${taskId}"]`);
-    badges.forEach(badge => {
-        applyBadgeStatusClass(badge, taskStatus);
-        const nameEl = badge.querySelector('.ucp-task-link-name');
-        const statusEl = badge.querySelector('.ucp-task-link-status');
-        if (nameEl) nameEl.textContent = taskName;
-        if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
-        badge.title = `Click to open task: ${taskName}`;
+/** Task lines and the look of finished chats, without drawing the conversation again. */
+function refreshTaskCards() {
+    refreshTaskLines();
+    const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
+    document.querySelectorAll('#ucp-content .ucp-msg[data-message-id]').forEach(el => {
+        const task = getTaskInProject(links[el.dataset.messageId], state.session.id);
+        el.classList.toggle('ucp-msg-task-completed', task?.fields?.Status === 'completed');
     });
-}
-
-/**
- * Refresh all task link badges currently in the DOM with the latest task data from state.
- * Called when tasks finish loading to fix badges that rendered before task data was available.
- */
-function refreshAllTaskBadges() {
-    const badges = document.querySelectorAll('.ucp-task-link-badge[data-task-id]');
-    if (badges.length === 0) return;
-
-    console.log('[UCP-TASK DEBUG] Refreshing all task badges after tasks-state-updated:', badges.length);
-    badges.forEach(badge => {
-        const taskId = badge.dataset.taskId;
-        const task = getTaskInProject(taskId, state.session.id);
-        if (task) {
-            const taskStatus = task.fields?.Status || 'pending';
-            applyBadgeStatusClass(badge, taskStatus);
-            const nameEl = badge.querySelector('.ucp-task-link-name');
-            const statusEl = badge.querySelector('.ucp-task-link-status');
-            if (nameEl) nameEl.textContent = task.fields?.Name || 'Task';
-            if (statusEl) statusEl.textContent = getTaskStatusLabel(taskStatus);
-            badge.title = `Click to open task: ${task.fields?.Name || 'Task'}`;
-            console.log('[UCP-TASK DEBUG] Badge refreshed:', { taskId, status: taskStatus, name: task.fields?.Name });
-        } else {
-            applyBadgeStatusClass(badge, 'pending');
-            const nameEl = badge.querySelector('.ucp-task-link-name');
-            const statusEl = badge.querySelector('.ucp-task-link-status');
-            if (nameEl) nameEl.textContent = 'Task';
-            if (statusEl) statusEl.textContent = '';
-            badge.title = 'Linked task unavailable in this plan';
-        }
-    });
-
-    // Also refresh the action buttons to reflect linked task state and status color
-    const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
-    for (const [messageId, taskId] of Object.entries(linksObj)) {
-        const msgEl = document.querySelector(`.ucp-msg[data-message-id="${messageId}"]`);
-        if (msgEl) {
-            const taskBtn = msgEl.querySelector('.ucp-task-btn');
-            if (taskBtn) {
-                if (!taskBtn.classList.contains('has-task')) {
-                    taskBtn.innerHTML = '☑ View Task';
-                    taskBtn.classList.add('has-task');
-                }
-                // Update status color class on the button
-                const task = getTaskInProject(taskId, state.session.id);
-                const taskStatus = task?.fields?.Status || 'pending';
-                taskBtn.classList.remove('task-btn-pending', 'task-btn-in_progress', 'task-btn-blocked', 'task-btn-completed');
-                taskBtn.classList.add(`task-btn-${taskStatus}`);
-            }
-            const actionsRow = msgEl.querySelector('.ucp-actions');
-            if (actionsRow && !actionsRow.classList.contains('has-linked-task')) {
-                actionsRow.classList.add('has-linked-task');
-            }
-        }
-    }
+    if (panelOpen && currentFilter === 'tasks') renderContent();
 }
 
 /**
@@ -1996,7 +1840,8 @@ function renderTasksTab(container) {
 }
 
 /**
- * Create a task card element for the tasks tab in the UCP.
+ * A task in the Tasks view: the card of the chat it was made from, with its task line.
+ * A task that didn't come from a chat has the same card without the message.
  * @param {Object} task - The task record
  * @param {Object} statusDef - Status definition {key, label, color}
  * @returns {HTMLElement}
@@ -2004,49 +1849,60 @@ function renderTasksTab(container) {
 function createTaskTabCard(task, statusDef) {
     const fields = task.fields || {};
     const name = fields.Name || 'Untitled Task';
-    const status = fields.Status || 'pending';
-    const dueDate = fields.DueDate;
-    const assignees = getTaskCollaboratorLabels(state.session.id, task.id);
-    const isCompleted = status === 'completed';
+    const { root } = getTaskThread(task);
+    const chat = root && !isTaskRoot(root.fields?.Content || '') ? lookupMessage(root.id) : null;
 
     const card = document.createElement('div');
-    card.className = `ucp-task-card${isCompleted ? ' ucp-task-card-completed' : ''}`;
+    card.className = `ucp-task-card${statusDef.key === 'completed' ? ' ucp-task-card-completed' : ''}`;
     card.dataset.taskId = task.id;
+    card.innerHTML = `<div class="ucp-task-card-status-bar" style="background:${statusDef.color}"></div><div class="ucp-task-card-body"></div>`;
+    const body = card.lastElementChild;
+    const summary = collabSupHTML('task', task.id, name);
+    if (chat) {
+        body.insertAdjacentHTML('beforeend', `
+            <div class="ucp-msg-header">
+                <span class="ucp-msg-sender">${escapeHtml(chat.senderName)}</span>${summary}
+                <span class="ucp-msg-time">${formatTime(chat.timestamp)}</span>
+            </div>
+            <div class="ucp-msg-body ucp-task-card-chat">${formatMessageContent(chat.content)}</div>`);
+        body.appendChild(createTaskLine(task.id));
+    } else {
+        const head = document.createElement('div');
+        head.className = 'ucp-task-card-head';
+        head.appendChild(createTaskLine(task.id));
+        head.insertAdjacentHTML('beforeend', summary);
+        body.appendChild(head);
+    }
 
-    let metaHtml = '';
-    const itemIds = typeof getTaskItemIds === 'function' ? getTaskItemIds(task) : new Set(fields.LinkedItem || []);
-    const linkedItemId = fields.LinkedItem?.[0] || [...itemIds][0];
+    const linkedItemId = fields.LinkedItem?.[0] || [...getTaskItemIds(task)][0];
     if (linkedItemId) {
-        const itemRecord = getRecordById(linkedItemId);
-        const itemName = itemRecord?.fields?.Name || 'Plan Item';
-        metaHtml += `<span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span>`;
+        const itemName = getRecordById(linkedItemId)?.fields?.Name || 'Plan Item';
+        body.insertAdjacentHTML('beforeend', `<div class="ucp-task-card-meta"><span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span></div>`);
     }
-    if (dueDate) {
-        const dateObj = new Date(dueDate);
-        const formatted = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        const isPast = dateObj < new Date() && !isCompleted && status !== 'archived';
-        metaHtml += `<span class="ucp-task-card-due${isPast ? ' overdue' : ''}">${formatted}</span>`;
-    }
-    metaHtml += assignees.map(name => `<span class="ucp-task-card-assignee">${escapeHtml(name)}</span>`).join('');
 
-    card.innerHTML = `
-        <div class="ucp-task-card-status-bar" style="background:${statusDef.color}"></div>
-        <div class="ucp-task-card-body">
-            <span class="ucp-task-card-name${isCompleted ? ' completed' : ''}">${escapeHtml(name)}</span>
-            ${metaHtml ? `<div class="ucp-task-card-meta">${metaHtml}</div>` : ''}
-        </div>
-    `;
+    const actions = document.createElement('div');
+    actions.className = 'ucp-actions has-linked-task';
+    actions.style.position = 'relative';
+    const action = (label, run) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ucp-action-btn';
+        button.textContent = label;
+        button.addEventListener('click', run);
+        actions.appendChild(button);
+        return button;
+    };
+    action('↩ Reply', () => openTask(task.id, { replies: true, write: true }));
+    action('😀 React', () => openCollabReactions('task', task.id)).setAttribute('aria-haspopup', 'dialog');
+    actions.appendChild(createMoreButton(actions, [
+        { label: '☑ View task', run: () => openTask(task.id) },
+        ...(chat ? [{ label: '💬 Show in chat', run: () => revealMessage(chat.id) }] : [])
+    ]));
+    body.appendChild(actions);
 
-    card.style.cursor = 'pointer';
-    card.addEventListener('click', () => {
-        const latestTask = getTaskInProject(task.id, state.session.id);
-        if (latestTask) {
-            showTaskModal(latestTask, state.session.id);
-        } else {
-            showToast('Task not found.', 3000);
-        }
+    card.addEventListener('click', (e) => {
+        if (!e.target.closest('button, a, .ucp-actions .ucp-more-menu')) openTask(task.id);
     });
-
     return card;
 }
 
@@ -2192,6 +2048,9 @@ function createReplyMessage(reply) {
     }
     el.appendChild(body);
 
+    const taskLine = createTaskLinkBadge(reply);
+    if (taskLine) el.appendChild(taskLine);
+
     // Reactions on replies
     if (reply.reactions && Object.keys(reply.reactions).length > 0) {
         el.appendChild(createReactionsRow(reply));
@@ -2333,9 +2192,55 @@ async function toggleReaction(messageId, emoji, add) {
         const msg = findMessageById(messageId);
         if (msg) {
             msg.reactions = result;
+            renderContent();
         }
-        renderContent();
+        setPlanMessageReactions(messageId, result);
     }
+}
+
+/** A message by id, including when the panel hasn't been opened and has none loaded. */
+function lookupMessage(id) {
+    const loaded = messagesSessionId === state.session?.id ? findMessageById(id) : null;
+    if (loaded) return loaded;
+    const record = planMessagesLoaded() ? getPlanMessage(id) : null;
+    if (!record) return null;
+    const message = createMessageObj(record);
+    message.replies = getPlanReplies(id).map(createMessageObj);
+    message.replyCount = message.replies.length;
+    return message;
+}
+
+/** The top message of the thread a message is in. */
+function threadRoot(message) {
+    let root = message;
+    for (let hops = 0; root.parentMessageId && hops < 50; hops++) {
+        const parent = lookupMessage(root.parentMessageId);
+        if (!parent) break;
+        root = parent;
+    }
+    return root;
+}
+
+/** Bring a message into view in the panel, opening the panel on its thread if needed. */
+async function revealMessage(id) {
+    const message = lookupMessage(id);
+    if (!message) return null;
+    const root = threadRoot(message);
+    collapsedThreads.delete(root.id);
+    if (!panelOpen || currentFilter !== 'all' || !messageElement(id)) {
+        currentFilter = 'all';
+        sourceFilter = 'all';
+        if (isThreadDone(root)) chatView = 'all';
+        await openUCPConversations(root.componentId || null, { focusInput: false });
+        // Another read may already be under way; its result is drawn when it arrives.
+        for (let tries = 0; !messageElement(id) && tries < 30; tries++) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const el = messageElement(id);
+    if (!el) return null;
+    el.scrollIntoView({ block: 'nearest' });
+    el.classList.add('is-revealed');
+    setTimeout(() => el.classList.remove('is-revealed'), 1600);
+    return el;
 }
 
 function findMessageById(id) {
@@ -2350,7 +2255,7 @@ function findMessageById(id) {
 
 // ===== REPLY SYSTEM =====
 
-function startReply(message) {
+function startReply(message, { focus = true } = {}) {
     replyingTo = { id: message.id, sender: message.senderName, preview: message.content };
 
     const indicator = document.getElementById('ucp-reply-indicator');
@@ -2361,7 +2266,7 @@ function startReply(message) {
     }
 
     const input = document.getElementById('ucp-message-input');
-    if (input) input.focus();
+    if (input && focus) input.focus();
 }
 
 function cancelReply() {
@@ -3291,11 +3196,11 @@ function syncViewSelect() {
 // ===== Collab on chat messages (same interface as items) =====
 registerCollabKind('message', {
     title: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         return m ? `${m.senderName}'s message` : 'this message';
     },
     sources: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         const out = [{ scope: 'plan', label: 'in this plan', icon: '👥', map: emojiUsersToMap(m?.reactions) }];
         const shared = m?.componentId ? findSharedComment(m.componentId, m.id) : null;
         if (shared) {
@@ -3307,47 +3212,58 @@ registerCollabKind('message', {
         }
         return out;
     },
-    scopes: (id) => (findMessageById(id) && getCurrentUser() && !isPlanReadOnly() ? ['plan'] : []),
+    scopes: (id) => (lookupMessage(id) && getCurrentUser() && !isPlanReadOnly() ? ['plan'] : []),
     mine: (id) => {
         const me = getCurrentUser();
-        return emojiUsersToMap(findMessageById(id)?.reactions).get(me?.id) || new Set();
+        return emojiUsersToMap(lookupMessage(id)?.reactions).get(me?.id) || new Set();
     },
     toggle: async (id, scope, emoji) => {
         const me = getCurrentUser();
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         if (!m || !me) return null;
         const add = !(m.reactions?.[emoji] || []).includes(me.id);
         await toggleReaction(id, emoji, add);
         return add;
     },
     selfId: () => getCurrentUser()?.id || null,
-    excerpt: (id) => findMessageById(id)?.content || '',
+    excerpt: (id) => lookupMessage(id)?.content || '',
     // Show the replies when there are some, otherwise start one.
-    openConversation: (id) => {
-        const m = findMessageById(id);
+    openConversation: async (id) => {
+        // In the task window, the reply box there is the one on screen.
+        const inTask = document.querySelector(`#task-modal-overlay .task-discussion-message[data-message-id="${CSS.escape(id)}"] .task-discussion-reply`);
+        if (inTask) { inTask.click(); return; }
+        const m = lookupMessage(id);
         if (!m) return;
-        const root = m.parentMessageId ? findMessageById(m.parentMessageId) || m : m;
+        const root = threadRoot(m);
+        const shown = panelOpen && currentFilter === 'all' && messageElement(id);
+        if (!shown) {
+            await revealMessage(id);
+            // Opening the panel shouldn't bring up the keyboard on touch screens.
+            if (root !== m || !(m.replyCount > 0)) startReply(root, { focus: !window.matchMedia?.('(pointer: coarse)').matches });
+            return;
+        }
         if (root !== m || !(m.replyCount > 0)) { startReply(root); return; }
-        const wrapper = document.querySelector(`#ucp-content .ucp-msg[data-message-id="${CSS.escape(id)}"] .ucp-subthread`);
+        const wrapper = messageElement(id).querySelector('.ucp-subthread');
         if (!wrapper) return;
         if (collapsedThreads.has(id)) toggleSubThread(id, wrapper);
         wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         wrapper.querySelector('.ucp-subthread-toggle')?.focus({ preventScroll: true });
     },
-    commentCount: (id) => findMessageById(id)?.replyCount || 0,
+    conversations: (id) => messageReplies(id),
+    reveal: (id) => revealMessage(id),
+    commentCount: (id) => lookupMessage(id)?.replyCount || 0,
     openCount: (id) => {
-        const m = findMessageById(id);
-        if (!m || m.parentMessageId) return 0;
-        return m.replyCount || 0;
+        const m = lookupMessage(id);
+        return (m?.replies || []).filter(r => !r.isDeleted).length;
     },
     latestComments: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         return (m?.replies || []).filter(r => !r.isDeleted).slice(-2).reverse()
             .map(r => ({ author: r.senderName, text: r.content, at: r.timestamp, scope: 'plan' }));
     },
     comment: async (id, scope, text) => {
         const me = getCurrentUser();
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         if (!m || !me || !state.session?.id) return false;
         const root = m.parentMessageId || m.id;
         const result = await api.postReplyMessage(root, state.session.id, null, me.id, me.name, text);
@@ -3355,7 +3271,7 @@ registerCollabKind('message', {
         return !!result;
     },
     statusActions: (id) => {
-        const m = findMessageById(id);
+        const m = lookupMessage(id);
         if (!m || m.parentMessageId || isPlanReadOnly() || !getCurrentUser()) return [];
         const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
         if (links[id]) return [{ label: '☑ View task', run: () => openTaskModalFromMessage(m) }];
@@ -3366,3 +3282,5 @@ registerCollabKind('message', {
         ];
     }
 });
+
+registerTaskCollab(getCurrentUser);

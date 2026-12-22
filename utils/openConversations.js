@@ -9,7 +9,7 @@
 // Resolved threads are stored with the plan's saved details (like comment↔task
 // links), so every collaborator sees the same state without a schema change.
 import { state } from '../state.js';
-import { taskMessageId } from './taskDiscussion.js';
+import { getTaskDiscussion, taskMessageId } from './taskDiscussion.js';
 import { getProjectTaskLoadState } from './projectTasks.js';
 import { isPlanReadOnly } from './planAccess.js';
 
@@ -421,4 +421,58 @@ export function planMessagesLoaded() {
 /** One plan message record by id (from the last full read), or null. */
 export function getPlanMessage(id) {
     return records.find(r => r?.id === id) || null;
+}
+
+// ===== One copy of the plan's messages for every view =====
+// The panel, the task window, the reactions sheet and the detail view each show the
+// same chats. A change made in one is recorded here, and the others follow it.
+
+/** All of this plan's message records from the last full read. */
+export function getPlanMessages() {
+    return planMessagesLoaded() ? records : [];
+}
+
+/** Every reply under a message, including replies to replies, oldest first. */
+export function getPlanReplies(id) {
+    const all = getPlanMessages();
+    const under = new Set([id]);
+    let size;
+    do {
+        size = under.size;
+        for (const r of all) if (under.has(r.fields?.ParentMessageID)) under.add(r.id);
+    } while (under.size > size);
+    under.delete(id);
+    return all.filter(r => under.has(r.id)).sort((a, b) => recordTime(a) - recordTime(b));
+}
+
+/** Record a message's saved reactions, and tell the views showing it. */
+export function setPlanMessageReactions(id, reactions) {
+    const record = getPlanMessage(id);
+    if (record?.fields) record.fields.Reactions = reactions;
+    window.dispatchEvent(new CustomEvent('plan-message-reactions', { detail: { id, reactions } }));
+    notify();
+}
+
+/** Record a message that was just sent. */
+export function addPlanMessage(record) {
+    if (!record?.id || !planMessagesLoaded()) return;
+    if (!getPlanMessage(record.id)) records.push(record);
+    notify();
+}
+
+/** The task a message was turned into, or null. */
+export function getMessageTask(id) {
+    const taskId = (state.eventDetails?.combined?.get('_commentTaskLinks') || {})[id]
+        || taskMessageId(getPlanMessage(id)?.fields?.Content || '');
+    return projectTasks().find(task => (taskId ? task.id === taskId : task.fields?.SourceCommentId === id)) || null;
+}
+
+/**
+ * A task's conversation. `root` is the message that carries the task's reactions: the
+ * chat it was made from, or the task's own thread. It is null until there is one.
+ */
+export function getTaskThread(task) {
+    const links = state.eventDetails?.combined?.get('_commentTaskLinks') || {};
+    const thread = getTaskDiscussion(getPlanMessages(), task, links);
+    return { ...thread, root: thread.roots.find(r => !r.fields?.IsDeleted) || null };
 }

@@ -28,6 +28,7 @@ import { updateProgress } from './backgroundEngine.js';
 import { movePlanItemToIdeas, removePlanItem } from './planItemActions.js';
 import { planStatusHTML } from './collab/planStatusControl.js';
 import { activateWorkspaceSurface } from '../utils/workspace.js';
+import { renderItemCollabSection } from './collab/itemCollabSection.js';
 import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unifiedChatPanel.js';
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
@@ -2370,6 +2371,7 @@ export function renderSentimentChip(chip, recordId, scope) {
  * through refreshCollabSups(), and tapping it opens the conversations panel for the item.
  */
 function renderModalCollabSup(recordId, name = '') {
+    renderItemCollabSection(recordId);
     const nameEl = document.getElementById('modal-item-name');
     const row = nameEl?.parentElement;
     if (!row) return;

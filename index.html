@@ -3776,30 +3776,17 @@ body.ucp-panel-open .unified-chat-panel {
     line-height: 1;
 }
 
-/* Completed message styling (greyed out with subtle hide) */
-.ucp-msg.ucp-msg-task-completed {
-    opacity: 0.45;
-    position: relative;
-    max-height: 80px;
+/* A chat whose task is done: quieter, with its task line (and status) still in reach */
+.ucp-msg.ucp-msg-task-completed > :is(.ucp-msg-context, .ucp-msg-header, .ucp-msg-body, .ucp-reactions, .ucp-subthread) {
+    opacity: 0.6;
+    transition: opacity 0.2s;
+}
+.ucp-msg.ucp-msg-task-completed:is(:hover, :focus-within) > * { opacity: 1; }
+.ucp-msg.ucp-msg-task-completed > .ucp-msg-body {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
-    transition: opacity 0.2s, max-height 0.3s;
-}
-.ucp-msg.ucp-msg-task-completed::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 24px;
-    background: linear-gradient(transparent, rgba(249, 249, 249, 0.95));
-    pointer-events: none;
-}
-.ucp-msg.ucp-msg-task-completed:hover {
-    opacity: 0.7;
-    max-height: none;
-}
-.ucp-msg.ucp-msg-task-completed:hover::after {
-    display: none;
 }
 
 /* Fully hidden when toggle is active */
@@ -4362,130 +4349,9 @@ body.plan-view-readonly #radial-menu-container {
     color: #333;
 }
 
-.ucp-action-btn.ucp-task-btn:hover {
-    background: rgba(40, 167, 69, 0.08);
-    color: #28a745;
-}
-
-.ucp-action-btn.ucp-task-btn.task-created {
-    color: #28a745;
-    font-weight: 500;
-}
-
-.ucp-action-btn.ucp-task-btn.has-task {
-    color: #28a745;
-    font-weight: 500;
-}
-/* Task button status color coding */
-.ucp-action-btn.ucp-task-btn.task-btn-pending { color: #856404; }
-.ucp-action-btn.ucp-task-btn.task-btn-in_progress { color: #004085; }
-.ucp-action-btn.ucp-task-btn.task-btn-blocked { color: #721c24; }
-.ucp-action-btn.ucp-task-btn.task-btn-completed { color: #155724; }
-
 /* When a message has a linked task, keep the actions row visible so the View Task button is always accessible */
 .ucp-actions.has-linked-task {
     opacity: 1;
-}
-
-/* Task link badge on messages that have been turned into tasks */
-.ucp-task-link-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    margin: 4px 0 2px 0;
-    background: rgba(40, 167, 69, 0.08);
-    border: 1px solid rgba(40, 167, 69, 0.25);
-    border-radius: 6px;
-    font-size: 0.78em;
-    color: #28a745;
-    cursor: pointer;
-    transition: background 0.15s, border-color 0.15s;
-}
-
-.ucp-task-link-badge:hover {
-    background: rgba(40, 167, 69, 0.15);
-    border-color: rgba(40, 167, 69, 0.4);
-}
-
-.ucp-task-link-icon {
-    font-size: 1em;
-}
-
-.ucp-task-link-name {
-    font-weight: 500;
-    max-width: 180px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.ucp-task-link-status {
-    font-size: 0.85em;
-    opacity: 0.7;
-    text-transform: capitalize;
-}
-
-/* Task link badge color coding by status */
-.ucp-task-link-badge.task-badge-pending {
-    background: rgba(255, 193, 7, 0.1);
-    border-color: rgba(255, 193, 7, 0.3);
-    color: #856404;
-}
-.ucp-task-link-badge.task-badge-pending:hover {
-    background: rgba(255, 193, 7, 0.18);
-    border-color: rgba(255, 193, 7, 0.45);
-}
-.ucp-task-link-badge.task-badge-in_progress {
-    background: rgba(0, 123, 255, 0.08);
-    border-color: rgba(0, 123, 255, 0.25);
-    color: #004085;
-}
-.ucp-task-link-badge.task-badge-in_progress:hover {
-    background: rgba(0, 123, 255, 0.15);
-    border-color: rgba(0, 123, 255, 0.4);
-}
-.ucp-task-link-badge.task-badge-blocked {
-    background: rgba(220, 53, 69, 0.08);
-    border-color: rgba(220, 53, 69, 0.25);
-    color: #721c24;
-}
-.ucp-task-link-badge.task-badge-blocked:hover {
-    background: rgba(220, 53, 69, 0.15);
-    border-color: rgba(220, 53, 69, 0.4);
-}
-.ucp-task-link-badge.task-badge-completed {
-    background: rgba(40, 167, 69, 0.08);
-    border-color: rgba(40, 167, 69, 0.25);
-    color: #155724;
-}
-.ucp-task-link-badge.task-badge-completed:hover {
-    background: rgba(40, 167, 69, 0.15);
-    border-color: rgba(40, 167, 69, 0.4);
-}
-
-.ucp-task-link-status {
-    font-weight: 600;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-size: 0.8em;
-    opacity: 1;
-}
-.ucp-task-link-badge.task-badge-pending .ucp-task-link-status {
-    background: rgba(255, 193, 7, 0.15);
-    color: #856404;
-}
-.ucp-task-link-badge.task-badge-in_progress .ucp-task-link-status {
-    background: rgba(0, 123, 255, 0.12);
-    color: #004085;
-}
-.ucp-task-link-badge.task-badge-blocked .ucp-task-link-status {
-    background: rgba(220, 53, 69, 0.12);
-    color: #721c24;
-}
-.ucp-task-link-badge.task-badge-completed .ucp-task-link-status {
-    background: rgba(40, 167, 69, 0.12);
-    color: #155724;
 }
 
 /* ===== v3.8 Phase 3: Focus Item Bar ===== */
@@ -4850,7 +4716,6 @@ body.plan-view-readonly #radial-menu-container {
     border-radius: 8px;
     background: white;
     border: 1px solid rgba(0,0,0,0.06);
-    overflow: hidden;
     transition: background 0.15s, box-shadow 0.15s;
     cursor: pointer;
 }
@@ -4859,51 +4724,22 @@ body.plan-view-readonly #radial-menu-container {
     box-shadow: 0 1px 4px rgba(0,0,0,0.06);
     border-color: rgba(102, 126, 234, 0.2);
 }
-.ucp-task-card-completed {
-    opacity: 0.65;
-}
+
 .ucp-task-card-status-bar {
     width: 4px;
     flex-shrink: 0;
+    border-radius: 8px 0 0 8px;
 }
 .ucp-task-card-body {
     flex: 1;
     padding: 8px 10px;
     min-width: 0;
 }
-.ucp-task-card-name {
-    display: block;
-    font-size: 0.85em;
-    font-weight: 500;
-    color: #222;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.ucp-task-card-name.completed {
-    text-decoration: line-through;
-    color: #888;
-}
 .ucp-task-card-meta {
     display: flex;
     gap: 6px;
     margin-top: 3px;
     flex-wrap: wrap;
-}
-.ucp-task-card-due {
-    font-size: 0.75em;
-    color: #6c757d;
-}
-.ucp-task-card-due.overdue {
-    color: #dc3545;
-    font-weight: 600;
-}
-.ucp-task-card-assignee {
-    font-size: 0.72em;
-    color: white;
-    background: #007bff;
-    padding: 1px 6px;
-    border-radius: 8px;
 }
 .ucp-task-card-item {
     font-size: 0.72em;
@@ -6402,6 +6238,16 @@ body.plan-view-readonly #radial-menu-container {
                             <span class="price-action-label">Chip In</span>
                         </button>
                     </div>
+                </div>
+
+                <div id="modal-collab-container" class="modal-accordion modal-collab" style="display: none;">
+                    <button type="button" class="modal-accordion-header" id="modal-collab-toggle" aria-expanded="false" aria-controls="modal-collab-body">
+                        <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-6A8.4 8.4 0 1 1 21 11.5z"></path></svg>
+                        <span>Reactions &amp; chats</span>
+                        <span class="modal-collab-counts"></span>
+                        <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                    <div class="modal-accordion-body" id="modal-collab-body"></div>
                 </div>
 
                 <div id="modal-notes-container" class="modal-accordion">

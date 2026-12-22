@@ -7,7 +7,8 @@ import { state, getRecordById } from '../../state.js';
 import * as api from '../../api.js';
 import { togglePendingReaction } from '../../utils/pendingCollab.js';
 import { getCommunityRowForRecord, COLLAB_GUEST_ID } from '../publicCatalog.js';
-import { registerCollabKind } from './collabControl.js';
+import { openCollabConversation, registerCollabKind } from './collabControl.js';
+import { commentReplies } from './conversationList.js';
 
 function me() {
     const u = state.session?.user || {};
@@ -59,10 +60,12 @@ registerCollabKind('ccomment', {
     // Replies are listed right under the comment, so 💬 starts one.
     openConversation: (id, supEl) => {
         const host = supEl?.closest('.ucp-msg');
-        const open = host?.querySelector('.ucp-community-composer input');
+        if (!host) { openCollabConversation('item', splitComment(id).recordId); return; }
+        const open = host.querySelector('.ucp-community-composer input');
         if (open) open.focus();
-        else host?.querySelector('.ucp-community-reply-btn')?.click();
+        else host.querySelector('.ucp-community-reply-btn')?.click();
     },
+    conversations: (id) => commentReplies(id),
     openCount: (id) => {
         const { row, comment } = findCommunityComment(id);
         return (row?.comments || []).filter(c => comment && c.parentCommentId === comment.id).length;
