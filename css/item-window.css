@@ -1,0 +1,200 @@
+/* The item window: photos, details that read top to bottom, and a footer that stays in
+   view. Colours come from the store's palette variables, with the original look as the
+   fallback. Loaded last, so it settles older rules for the same elements. */
+
+/* ---------- Layout ---------- */
+#detail-modal-overlay .modal-sidebar-column { padding: 24px 28px 0; scroll-padding-bottom: 190px; overscroll-behavior: contain; }
+#detail-modal-overlay .modal-sidebar-column > * { flex-shrink: 0; }
+/* Stacked: photos and details scroll together, so the photo makes way for the details. */
+@container detail-space (max-width: 768px) {
+    #detail-modal-overlay .modal-content { flex-direction: column !important; overflow: hidden auto !important; scroll-padding: 56px 0 190px; overscroll-behavior: contain; }
+    #detail-modal-overlay .modal-main-column { flex: none !important; }
+    #detail-modal-overlay #modal-main-image { flex: 1 1 0; height: auto; min-height: 0; }
+    #detail-modal-overlay #modal-thumbnail-strip { flex: none; }
+    #detail-modal-overlay .modal-main-column:not(.search-photos-active) { height: min(260px, 28dvh) !important; min-height: 0; }
+    #detail-modal-overlay .modal-sidebar-column { flex: 1 0 auto !important; padding: 16px 20px 0 !important; overflow: visible !important; }
+    #detail-modal-overlay #modal-close-btn {
+        position: sticky; top: 10px; align-self: flex-end; flex: none; margin: 10px 10px -50px 0; right: auto;
+        background: color-mix(in srgb, var(--store-panel, #fff) 88%, transparent); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+    }
+}
+#detail-modal-overlay #modal-close-btn {
+    display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%;
+    font-size: 1.6em; line-height: 1; color: var(--store-ink, #495057);
+}
+@container detail-space (min-width: 769px) {
+    #detail-modal-overlay #modal-close-btn { background: var(--store-panel, #fff); }
+    /* Holds after a resize too, whichever layout the window was opened in. */
+    #detail-modal-overlay .modal-main-column { flex: 1 1 0 !important; height: auto !important; }
+    #detail-modal-overlay .modal-sidebar-column { flex: 1 1 0 !important; padding: 24px 28px 0 !important; overflow: hidden auto !important; }
+}
+#detail-modal-overlay #modal-close-btn:hover { background-color: var(--store-panel-2, #f1f3f5); }
+
+/* ---------- Top: path, actions, name, price, key facts ---------- */
+.modal-top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 10px; }
+#detail-modal-overlay #modal-breadcrumbs { flex: 1; min-width: 0; margin: 0; }
+#detail-modal-overlay #modal-header-actions { flex: none; margin: 0; }
+#detail-modal-overlay #modal-header-actions :is(#modal-share-btn, .modal-header-menu-toggle) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 0 12px;
+    border: 1px solid var(--store-line, #d5dae0); border-radius: 20px; background: var(--store-panel, #fff); color: var(--store-ink, #343a40);
+    font-weight: 600; box-shadow: none;
+}
+#detail-modal-overlay #modal-header-actions .modal-header-menu-toggle { padding: 0; }
+#detail-modal-overlay #modal-header-actions :is(#modal-share-btn, .modal-header-menu-toggle):hover { background: var(--store-panel-2, #f1f3f5); }
+#detail-modal-overlay #modal-header-actions #modal-share-btn.share-copied { color: var(--store-good, #1e7e34); border-color: currentColor; }
+#detail-modal-overlay .modal-item-name-row { margin-bottom: 6px; }
+#detail-modal-overlay #modal-item-name { margin: 0; }
+#detail-modal-overlay #modal-price-action-row { gap: 6px 12px; margin: 0 0 8px; }
+#detail-modal-overlay #modal-item-price { font-size: 1.3em; }
+#detail-modal-overlay #modal-item-price .pricing-type { font-size: 0.72em; font-weight: 500; color: var(--store-muted, #5c636a); }
+#detail-modal-overlay .modal-item-status { margin: 0; }
+.modal-key-facts { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 0 0 12px; padding: 0; list-style: none; color: var(--store-muted, #5c636a); font-size: 0.92em; }
+.modal-key-facts[hidden] { display: none; }
+.modal-key-facts li + li::before { content: '·'; margin: 0 8px; }
+#detail-modal-overlay #modal-item-description { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+#modal-item-description > :first-child { margin-top: 0; }
+#modal-item-description > :last-child { margin-bottom: 0; }
+#modal-item-description.is-long:not(.is-open) {
+    max-height: 9em; overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent);
+}
+.modal-description-more { align-self: flex-start; min-height: 40px; padding: 0; border: 0; background: none; color: var(--store-primary-strong, #0056b3); font: inherit; font-size: 0.92em; font-weight: 600; cursor: pointer; }
+.modal-description-more[hidden] { display: none; }
+.modal-description-more:hover { text-decoration: underline; }
+
+#detail-modal-overlay .modal-calendar-export { margin: 0 0 14px; }
+#detail-modal-overlay .calendar-export-label { margin-bottom: 6px; font-size: 0.88em; color: var(--store-muted, #5c636a); }
+#detail-modal-overlay .calendar-export-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+#detail-modal-overlay .calendar-export-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--store-line, #d5dae0); border-radius: 20px; background: var(--store-panel, #fff); color: var(--store-ink, #343a40); font: inherit; font-size: 0.85em; cursor: pointer; }
+#detail-modal-overlay .calendar-export-btn:hover { background: var(--store-panel-2, #f1f3f5); }
+
+/* ---------- Options ---------- */
+#detail-modal-overlay #modal-options-container { margin: 16px 0 12px; gap: 16px; }
+#detail-modal-overlay #modal-options-container:empty { margin: 0 0 12px; }
+#modal-options-container .option-group { width: 100%; }
+#modal-options-container .option-group-header { margin: 0 0 8px; font-size: 0.95em; }
+#modal-options-container .option-group-modifier { font-weight: 400; color: var(--store-muted, #5c636a); }
+#modal-options-container .option-group-options { display: flex; flex-wrap: wrap; gap: 8px; }
+#modal-options-container .option-btn { min-height: 40px; padding: 8px 14px; border-radius: 14px; background: var(--store-panel, #fff); color: var(--store-ink, #212529); text-align: left; }
+#modal-options-container .option-btn:hover { border-color: var(--store-primary, #007bff); }
+#modal-options-container .option-btn.selected { border-color: var(--store-primary, #007bff); background: var(--store-panel-2, #e7f3ff); box-shadow: inset 0 0 0 1px var(--store-primary, #007bff); font-weight: 600; }
+#modal-options-container .option-btn.navigation-option { border-style: dashed; }
+#modal-options-container .price-mod { margin-left: 4px; color: var(--store-muted, #5c636a); font-weight: 500; white-space: nowrap; }
+#modal-minimum-note { font-size: 0.88em; line-height: 1.45; color: var(--store-muted, #5c636a); }
+#modal-minimum-note:not(:empty) { margin-bottom: 12px; }
+#modal-minimum-note a { color: var(--store-primary-strong, #0056b3); }
+
+/* ---------- Rows: schedule, notes, details, chats, similar ---------- */
+#detail-modal-overlay .modal-accordion { margin: 0; padding: 0; border: 0; border-top: 1px solid var(--store-line, #e6e9ed); border-radius: 0; background: none; }
+#detail-modal-overlay .modal-accordion-header {
+    min-height: 52px; gap: 10px; font-size: 0.95em; text-transform: none; letter-spacing: 0; color: var(--store-ink, #212529); border-radius: 6px;
+}
+#detail-modal-overlay .modal-accordion-header > span:not(.modal-row-value, .modal-collab-counts, .similar-offerings-source) { flex: none; }
+#detail-modal-overlay .modal-accordion-header:focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: -2px; }
+.modal-row-value { flex: 1; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-weight: 500; color: var(--store-ink, #212529); }
+.modal-row-value.is-empty, #modal-details-section .modal-row-value { font-weight: 400; color: var(--store-muted, #5c636a); }
+#detail-modal-overlay .modal-row-value + .modal-accordion-chevron { margin-left: 0; }
+/* An open section is as tall as what is in it, and a closed one can't be tabbed into. */
+#detail-modal-overlay .modal-accordion-body { transition: opacity 0.2s ease; }
+#detail-modal-overlay .modal-accordion:not(.expanded) .modal-accordion-body { visibility: hidden; }
+#detail-modal-overlay .modal-accordion.expanded .modal-accordion-body { margin: 0; padding: 2px 0 18px; }
+#detail-modal-overlay .modal-accordion.expanded:not(.modal-collab) .modal-accordion-body { max-height: none; }
+#detail-modal-overlay .similar-offerings { margin-bottom: 16px; }
+#modal-item-note { background: var(--store-panel, #fff); color: var(--store-ink, #212529); }
+#detail-modal-overlay #modal-additional-details { margin: 0; padding: 0; border: 0; font-size: 0.92em; }
+#modal-additional-details .is-wide { grid-column: 1 / -1; overflow-wrap: anywhere; }
+#detail-modal-overlay .detail-label { font-size: 0.92em; text-transform: none; }
+#modal-additional-details .ranking-list { margin: 0; gap: 6px; }
+#modal-additional-details .ranking-list .detail-label { flex-basis: 100%; margin: 0; }
+
+/* ---------- Footer ---------- */
+.modal-footer {
+    position: sticky; bottom: 0; z-index: 20; margin: auto -28px 0; padding: 12px 28px calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+    border-top: 1px solid var(--store-line, #dfe3e8); background: var(--store-panel, #fff); color: var(--store-ink, #212529);
+    box-shadow: 0 -6px 18px rgba(15, 23, 42, 0.07);
+}
+.modal-footer[hidden] { display: none; }
+@container detail-space (max-width: 768px) { .modal-footer { margin-inline: -20px; padding-inline: 20px; } }
+.modal-footer #modal-actions-container { display: contents; }
+.modal-footer :is(.modal-in-plan-summary, .modal-plan-status, .modal-zero-quantity-prompt) { order: 1; flex: 1 0 100%; box-sizing: border-box; margin: 0; }
+.modal-price-breakdown { order: 1; flex: 1 0 100%; max-height: min(40vh, 280px); overflow-y: auto; }
+.modal-price-breakdown[hidden] { display: none; }
+.modal-footer-price { order: 2; flex: 1 1 84px; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 44px; justify-content: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.modal-footer-price.has-breakdown { cursor: pointer; }
+.modal-footer-price:focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: 3px; border-radius: 4px; }
+.footer-price-total { font-size: 1.3em; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.has-breakdown .footer-price-total::after { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 0 4px 10px; border: solid currentColor; border-width: 2px 0 0 2px; transform: translateY(3px) rotate(45deg); }
+.has-breakdown[aria-expanded="true"] .footer-price-total::after { transform: translateY(-2px) rotate(225deg); }
+.footer-price-note { font-size: 0.85em; color: var(--store-muted, #5c636a); }
+.footer-price-note:empty { display: none; }
+.price-breakdown-list { margin: 0; font-size: 0.92em; }
+.price-breakdown-row { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; }
+.price-breakdown-row dt { min-width: 0; overflow-wrap: anywhere; }
+.price-breakdown-row dd { flex: none; margin: 0; font-variant-numeric: tabular-nums; }
+.price-breakdown-row.is-total { margin-top: 4px; padding-top: 9px; border-top: 1px solid var(--store-line, #dfe3e8); font-weight: 700; }
+
+.modal-footer #modal-quantity-selector { order: 2; flex: none; margin: 0; }
+.modal-footer #modal-quantity-selector:empty { display: none; }
+.modal-footer .package-headcount-selector { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; border: 0; background: none; }
+#detail-modal-overlay .modal-footer .quantity-selector { display: flex; align-items: center; width: fit-content; border: 1px solid var(--store-line, #ced4da); border-radius: 22px; overflow: hidden; background: var(--store-panel, #fff); }
+#detail-modal-overlay .modal-footer .quantity-selector .quantity-btn { display: grid; place-items: center; width: 44px; height: 42px; border: 0; background: none; color: var(--store-ink, #343a40); font-size: 20px; font-weight: 600; cursor: pointer; }
+#detail-modal-overlay .modal-footer .quantity-selector .quantity-btn:hover { background: var(--store-panel-2, #eef1f4); }
+#detail-modal-overlay .modal-footer .quantity-selector .quantity-input { width: 48px; height: 42px; padding: 0; border: 0; background: none; color: var(--store-ink, #212529); text-align: center; font-size: 16px; font-weight: 600; -moz-appearance: textfield; appearance: textfield; }
+#detail-modal-overlay .modal-footer .quantity-selector .quantity-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#detail-modal-overlay .modal-footer .quantity-selector .quantity-input:focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: -3px; border-radius: 6px; }
+
+.modal-footer #modal-add-to-plan-btn { order: 4; flex: 1 1 60%; width: auto; min-height: 48px; margin: 0; padding: 10px 20px; border-radius: 8px; font-size: 1.05em; }
+.modal-footer:has(#modal-in-plan-summary:not(.in-plan-draft)) > #modal-actions-container > #modal-add-to-plan-btn { background: var(--store-panel, #fff); color: var(--store-primary-strong, #0056b3); border: 1.5px solid var(--store-primary, #007bff); }
+.modal-more { order: 5; position: relative; flex: none; }
+.modal-more[hidden], .modal-more-panel[hidden] { display: none; }
+.modal-more-toggle { width: 48px; height: 48px; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #343a40); font-size: 1.3em; font-weight: 700; line-height: 1; cursor: pointer; }
+.modal-more-toggle:hover { background: var(--store-panel-2, #f1f3f5); }
+.modal-more-toggle:focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: 2px; }
+.modal-more-panel { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 30; display: flex; flex-direction: column; gap: 4px; min-width: 200px; padding: 6px; border: 1px solid var(--store-line, #dfe3e8); border-radius: 10px; background: var(--store-panel, #fff); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18); }
+.modal-footer .modal-more-panel #modal-price-actions { flex-direction: column; align-items: stretch; gap: 4px; }
+.modal-footer .modal-more-panel #modal-price-actions.hidden { display: none; }
+.modal-footer .modal-more-panel :is(#modal-actions-container #modal-price-actions .price-action-btn, #modal-add-to-plan-btn) {
+    flex: none; display: flex; justify-content: flex-start; gap: 10px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 6px;
+    background: none; color: var(--store-ink, #212529); font-size: 0.95em; font-weight: 600; text-align: left; box-shadow: none; transform: none;
+}
+.modal-footer .modal-more-panel :is(#modal-actions-container #modal-price-actions .price-action-btn, #modal-add-to-plan-btn):is(:hover, :focus-visible) { background: var(--store-panel-2, #f1f3f5); }
+
+.modal-footer .modal-more-panel .price-action-label { display: inline; }
+.modal-footer .modal-more-panel .price-action-btn svg { width: 16px; height: 16px; }
+
+/* In the plan: one slim line. Its menu opens upwards, away from the edge of the window. */
+.modal-footer .modal-in-plan-summary { padding: 0; border: 0; background: none; }
+.modal-footer .modal-in-plan-summary.in-plan-draft { padding: 8px 12px; border: 1px dashed var(--store-line, #a7f3d0); background: var(--store-panel-2, #f0fdfa); }
+.modal-footer .in-plan-title { flex: 0 1 auto; }
+.modal-footer .in-plan-head .plan-status { order: 0; }
+.modal-footer .modal-in-plan-summary :is(.in-plan-title, .in-plan-check) { color: var(--store-good, #065f46); }
+.modal-footer .in-plan-instance-menu .in-plan-menu-dropdown { top: auto; bottom: calc(100% + 6px); }
+
+/* Events: party size beside the price, then the answers. Donations: Chip In leads. */
+.modal-footer .modal-rsvp-primary { display: contents; }
+.modal-footer .rsvp-party-row { order: 2; display: flex; align-items: center; gap: 10px; }
+.modal-footer .rsvp-party-label { font-size: 0.9em; font-weight: 600; }
+.modal-footer .rsvp-primary-group { order: 4; flex: 1 1 60%; display: flex; flex-direction: row; gap: 8px; margin: 0; }
+.modal-footer .rsvp-primary-group .rsvp-btn { flex: 1; width: auto; min-height: 48px; margin: 0; padding: 8px 4px; }
+.modal-footer .modal-donation-primary { order: 4; flex: 1 1 60%; margin: 0; }
+#detail-modal-overlay .modal-footer .donation-chip-in-btn.primary-action-btn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 10px 20px; border-radius: 8px; border: 0; background: #c43d3d; color: #fff; }
+#detail-modal-overlay .modal-footer .donation-chip-in-btn.primary-action-btn:hover { background: #a93232; }
+.modal-footer[data-kind="event"] .modal-footer-price { flex-basis: 90px; }
+.modal-footer[data-kind="donation"] .modal-footer-price { display: none; }
+
+/* Editing: the footer holds Save and Delete, and nothing else competes with them. */
+.modal-footer .item-edit-save-container { order: 1; flex: 1 0 100%; display: flex; flex-direction: row; gap: 10px; margin: 0; padding: 0; border: 0; }
+.modal-footer .item-edit-save-container button { flex: 1 1 0; width: auto; min-height: 48px; margin: 0; padding: 8px 10px; }
+.modal-footer .item-edit-save-container .item-edit-save-btn { flex-grow: 1.6; }
+.modal-footer:has(.item-edit-save-container) > :not(#modal-actions-container),
+.modal-footer:has(.item-edit-save-container) > #modal-actions-container > :not(.item-edit-save-container),
+.modal-sidebar-column:has(.item-edit-save-container) > :is(.modal-key-facts, .modal-description-more) { display: none; }
+
+/* The chat bubble sits above the footer wherever the two would meet. */
+@media (max-width: 1280px) {
+    body.workspace-ready.item-footer-showing:not(.chat-input-showing) #chat-widget-container { bottom: calc(var(--item-footer-clearance, 0px) + 10px); }
+}
+@media (prefers-reduced-motion: reduce) { #detail-modal-overlay .modal-accordion-body { transition: none; } }
+/* The owner's style preview bar would cover the price; it moves above it too. */
+body.item-footer-showing #style-preview-bar { bottom: calc(var(--item-footer-clearance, 0px) + 10px); }

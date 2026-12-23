@@ -256,8 +256,8 @@ export function updateCardButtonText(recordId, isLocked) {
     
     const modalOverlay = document.getElementById('detail-modal-overlay');
     if (modalButton && modalOverlay?.dataset.recordId === recordId) {
-        modalButton.textContent = isLocked ? 'Update Plan' : 'Add to Plan';
-        modalButton.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
+        modalButton.textContent = isLocked ? 'Done' : 'Add to Plan';
+        modalButton.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
     }
 }
 

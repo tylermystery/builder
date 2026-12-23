@@ -11,6 +11,8 @@ import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTIO
 import { AVAILABILITY_STATUS_FIELD, isAvailabilityStatus, availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { getStoreStatuses, isStatusAvailableInStore, addStoreStatus, refreshStatusFilterOptions } from '../utils/storeStatusState.js';
 import { calendarLinkProblem } from '../utils/calendarUrl.mjs';
+import { describeDuration, formatPriceChange, priceBreakdown } from '../utils/priceBreakdown.mjs';
+import { fitDescription, moveAddToPlanIntoMenu, renderFooterPrice, renderKeyFacts, resetItemFooter, setDetailsSummary, showItemFooter, syncMoreMenu, updateRowSummaries } from './itemWindow.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
@@ -2583,7 +2585,7 @@ export function getDetailModalPlanInstanceDraft(recordId) {
  * item is already part of the plan. It replaces the bare "Update Plan" call to
  * action with a confirmation of what was specifically added (quantity, adjusted
  * total, and any note) and carries a reactions affordance that opens the same
- * standard sentiment surface. The "Update plan" button is preserved beneath it
+ * standard sentiment surface. The "Done" button is preserved beneath it
  * so editing options stays possible. With isLocked=false there is no block: an idea
  * in the plan gets its status control alone, and anything else is just cleared.
  */
@@ -2616,44 +2618,18 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         return;
     }
 
-    const qty = (itemState && itemState.quantity) ? itemState.quantity : 1;
-    const optIndex = canAddPlanItemInstance(record) && Object.keys(itemState?.selections || {}).length
-        ? itemState.selections : (itemState?.selectedOptionIndex || 0);
-    let unitPrice = 0;
-    try { unitPrice = applyDiscount(itemState?.packageInstance ? itemState.overridePrice ?? getRecordPrice(record, optIndex) : getRecordPrice(record, optIndex), openPlanDiscounts()(itemState)) || 0; } catch (_) {}
-    const total = unitPrice * qty;
-    const note = (itemState && itemState.note) ? String(itemState.note) : '';
-
-    const details = [`<span class="in-plan-qty">Qty ${qty}</span>`];
-    if (total > 0) details.push(`<span class="in-plan-price">$${total.toFixed(2)}</span>`);
-
     const block = document.createElement('div');
     block.id = 'modal-in-plan-summary';
     block.className = 'modal-in-plan-summary';
-    // The plan sentiment control now lives here, as the block's button: it shows
-    // the plan-item summary emoji and count (or a "React" prompt) and opens the
-    // anchored plan sentiment popup. The name row keeps only the global chip.
-    const planS = getScopeSentiment(record.id, 'plan');
-    let reactLabel, reactTitle;
-    if (planS.has) {
-        reactLabel = `👥 ${planS.summaryEmoji}${planS.total > 1 ? ` ${planS.total}` : ''}`;
-        const sign = planS.democraticAverage >= 0 ? '+' : '';
-        reactTitle = `Plan sentiment ${planS.summaryEmoji} ${scoreToAdjective(planS.democraticAverage)} (${sign}${planS.democraticAverage.toFixed(1)}) · ${planS.total} reaction${planS.total !== 1 ? 's' : ''} — tap to weigh in`;
-    } else {
-        reactLabel = '👥 React';
-        reactTitle = 'Plan sentiment — no reactions yet, tap to react';
-    }
+    // Quantity, total and note aren't repeated here: the footer's price and the Notes
+    // row always show them. Reactions are in the title superscript and "Reactions & chats".
     block.innerHTML = `
         <div class="in-plan-head">
             <span class="in-plan-check">✓</span>
             <span class="in-plan-title">${itemState?.packageInstance ? `In “${escapeHtml(itemState.packageInstance.name)}”` : `In your plan${record.planSourceId ? ' · Additional instance' : ''}`}</span>
             ${planStatusHTML(record.id, 'detail')}
         </div>
-        <div class="in-plan-details">${details.join('<span class="in-plan-sep">·</span>')}</div>
-        ${note ? `<div class="in-plan-note">${escapeHtml(note)}</div>` : ''}
     `;
-    // Reactions are in the title superscript and the Collab section (one interface).
-    void reactLabel; void reactTitle;
 
     if (!isPlanReadOnly()) {
         const menu = document.createElement('details');
@@ -2670,6 +2646,11 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         if (!isInstance) {
             itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-downgrade">Move to Ideas</button>';
         }
+        // One "…" menu for an item in the plan, so paying is here too.
+        if (hasQuickPayOptions() && !isDonation(record)) {
+            itemsHtml += '<button type="button" class="in-plan-menu-btn" data-pay="modal-rapid-pay-btn">Rapid Pay</button>'
+                + '<button type="button" class="in-plan-menu-btn" data-pay="modal-chip-in-btn">Chip In</button>';
+        }
         if (!packaged) itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
 
         menu.innerHTML = `
@@ -2678,6 +2659,11 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
                 ${itemsHtml}
             </div>
         `;
+
+        menu.querySelectorAll('[data-pay]').forEach(button => button.addEventListener('click', () => {
+            menu.open = false;
+            document.getElementById(button.dataset.pay)?.click();
+        }));
 
         const addInstBtn = menu.querySelector('.in-plan-menu-add-instance');
         if (addInstBtn) {
@@ -2734,6 +2720,77 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     container.insertBefore(block, container.firstChild);
 }
 
+/** Side by side the details column scrolls; stacked, the whole window does. */
+function scrollDetailToTop() {
+    modalOverlay.querySelectorAll('.modal-content, .modal-sidebar-column').forEach(el => { el.scrollTop = 0; });
+}
+
+const isDonation = (record) => record?.fields?.['Item Type'] === 'Donation';
+
+/**
+ * The options an item opens with: the saved ones, or the older single index. With
+ * nothing saved, that index is 0 and the first choice of every group is preselected.
+ */
+function startingSelections(itemState, optionGroups) {
+    const selections = { ...itemState.selections };
+    const saved = itemState.selectedOptionIndex;
+    if (Object.keys(selections).length > 0 || saved === undefined) return selections;
+    let flatIndex = 0;
+    optionGroups.forEach((group, groupIndex) => {
+        for (let optionIndex = 0; optionIndex < group.options.length; optionIndex++) {
+            if (flatIndex === saved) {
+                selections[`group${groupIndex}`] = optionIndex;
+                break;
+            }
+            flatIndex++;
+        }
+    });
+    return selections;
+}
+
+/** The price of one of this item with the given options, as the plan and checkout charge it. */
+function itemUnitPrice(record, priceParam) {
+    const saved = state.cart.lockedItems.get(record.id);
+    if (!saved) return { unit: getRecordPrice(record, priceParam), discount: 0, fixed: false };
+    const discount = openPlanDiscounts()(saved) || 0;
+    const fixed = saved.overridePrice !== null && saved.overridePrice !== undefined;
+    return { unit: applyDiscount(fixed ? saved.overridePrice : getRecordPrice(record, priceParam), discount), discount, fixed };
+}
+
+/** Draw the footer's total and how it adds up. */
+function showFooterPrice(record, { quantity, selections, fallbackIndex = 0 }) {
+    const hasSelections = Object.keys(selections || {}).length > 0;
+    const { unit, discount, fixed } = itemUnitPrice(record, hasSelections ? selections : fallbackIndex);
+    if (typeof unit !== 'number' || Number.isNaN(unit)) return renderFooterPrice({ total: null });
+    let lines = fixed
+        ? [{ label: 'Price in this plan', amount: unit, base: true }]
+        : priceBreakdown(getRecordPrice(record), parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]), hasSelections ? selections : {}).lines;
+    if (!fixed && discount > 0) {
+        const before = lines.reduce((sum, line) => sum + line.amount, 0);
+        lines = [...lines, { label: 'Package discount', amount: -before * discount / 100, percent: -discount }];
+    }
+    renderFooterPrice({
+        total: unit * quantity,
+        text: quantity <= 0 ? 'Quantity 0' : undefined,
+        lines, unit, quantity,
+        pricingType: record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE],
+        minimum: getEffectiveMinQuantity(record)
+    });
+}
+
+/**
+ * Settle which controls the footer shows once an item's place in the plan is known.
+ * An item in the plan has its own "…" menu beside "In your plan", so the footer's is
+ * for everything else.
+ */
+function syncItemFooter(record) {
+    const inPlan = state.cart.lockedItems.has(record.id) && !isPackageRecord(record);
+    const addButton = document.getElementById('modal-add-to-plan-btn');
+    // In the menu there is nothing left to add, and the window's × already closes it.
+    if (addButton?.closest('#modal-more-panel')) addButton.style.display = inPlan ? 'none' : '';
+    syncMoreMenu(!inPlan);
+}
+
 /** Packages have their own buttons in the detail view, so no plan block or status there. */
 const isPackageRecord = (record) => record?.fields?.['Item Type'] === 'Package';
 
@@ -2767,8 +2824,8 @@ export function refreshModalInPlanState(record) {
     const addToPlanBtn = document.getElementById('modal-add-to-plan-btn');
     if (addToPlanBtn) {
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = isLocked ? 'Update plan' : 'Add to Plan';
-        addToPlanBtn.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
+        addToPlanBtn.textContent = isLocked ? 'Done' : 'Add to Plan';
+        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
         addToPlanBtn.disabled = false;
     }
 
@@ -2794,6 +2851,7 @@ export function refreshModalInPlanState(record) {
     if (rapidPayBtn && typeof rapidPayBtn._updateText === 'function') {
         rapidPayBtn._updateText();
     }
+    syncItemFooter(record);
 }
 
 /**
@@ -3690,7 +3748,7 @@ function resetModalState() {
     }
 
     // Remove dynamically created event-specific sections that persist between modal opens
-    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity, .modal-store-link-row');
+    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .modal-calendar-export, .session-components-section, .edit-plan-section, .modal-shared-maturity, .modal-store-link-row');
     dynamicSections.forEach(section => section.remove());
 
     // Undo the published-event RSVP restructure and the Donation chip-in
@@ -3698,12 +3756,11 @@ function resetModalState() {
     // subsequently opened ordinary item is never left with type-specific controls.
     // The relocated Add to Plan button is rescued back into the action zone first,
     // and the item-quantity stepper those layouts hide is made visible again.
-    const actionsContainerReset = document.getElementById('modal-actions-container');
-    if (actionsContainerReset) {
-        const stowedAddBtn = actionsContainerReset.querySelector('.modal-secondary-menu #modal-add-to-plan-btn');
-        if (stowedAddBtn) actionsContainerReset.appendChild(stowedAddBtn);
-        actionsContainerReset.querySelectorAll('.modal-rsvp-primary, .modal-donation-primary, .modal-secondary-menu').forEach(el => el.remove());
-    }
+    document.querySelectorAll('.modal-rsvp-primary, .modal-donation-primary, .modal-zero-quantity-prompt').forEach(el => el.remove());
+    document.getElementById('modal-minimum-note')?.replaceChildren();
+    resetItemFooter();
+    setDetailsSummary([]);
+    renderKeyFacts(null);
     const quantitySelectorReset = document.getElementById('modal-quantity-selector');
     if (quantitySelectorReset) quantitySelectorReset.style.display = '';
 
@@ -6437,7 +6494,8 @@ export async function showDetailModalScheduling(record) {
     container.classList.add('expanded');
     document.getElementById('modal-time-toggle')?.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => {
-        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // Straight there: the calendar takes its place from where the field is now.
+        container.scrollIntoView({ behavior: 'instant', block: 'start' });
         if (!dateInput) return;
         // Same path as focusing the date field: builds this item's picker
         // (fetching its iCal busy times) and opens it.
@@ -6499,6 +6557,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     document.addEventListener('keydown', handleEscapeKey);
 
     resetModalState();
+    // A different item starts at the top; redrawing the same one keeps your place.
+    if (modalOverlay.dataset.recordId !== record.id || !modalOverlay.classList.contains('active')) scrollDetailToTop();
     modalOverlay.dataset.recordId = record.id;
 
     // === PERFORMANCE: Show modal immediately with loading placeholder for image ===
@@ -6570,10 +6630,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const isPackageItem = record.fields['Item Type'] === 'Package';
 
     if (addToPlanBtn) {
-        // Show Add to Plan / Update Plan button for all items including free ones
+        // Show Add to Plan / Done button for all items including free ones
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = draft ? 'Add another to plan' : (isLocked ? 'Update plan' : 'Add to Plan');
-        addToPlanBtn.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
+        addToPlanBtn.textContent = draft ? 'Add another to plan' : (isLocked ? 'Done' : 'Add to Plan');
+        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
     }
 
     // When the item is already in the plan, surface what specifically was added
@@ -6581,6 +6641,21 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Always called so any stale block from a prior modal open is cleared; only
     // renders for non-package locked items (packages have their own button flow).
     renderInPlanSummary(record, itemState, isLocked && !isPackageItem, !!draft);
+
+    // The footer is there straight away with the price; photos, quantity and options follow.
+    const itemType = record.fields['Item Type'];
+    const usesMinimum = !['Grouping', 'Package', 'Event', 'Donation'].includes(itemType);
+    renderKeyFacts(record.fields, usesMinimum ? getEffectiveMinQuantity(record) : 1);
+    if (itemType !== 'Grouping' && itemType !== 'Package') {
+        document.getElementById('modal-actions-container').style.display = '';
+        showItemFooter(true);
+        const savedQuantity = itemState.quantity || 1;
+        showFooterPrice(record, {
+            quantity: isLocked || !usesMinimum ? savedQuantity : Math.max(savedQuantity, getEffectiveMinQuantity(record)),
+            selections: startingSelections(itemState, parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS])),
+            fallbackIndex: itemState.selectedOptionIndex || 0
+        });
+    }
 
     // Setup Price Action Row buttons (Rapid Pay + Chip In) next to price
     const rapidPayBtn = document.getElementById('modal-rapid-pay-btn');
@@ -7617,12 +7692,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const fragment = document.createDocumentFragment();
         let hasRankings = false;
         const rankingsHtmlParts = [];
+        const shownDetails = [];
 
-        detailSpecs.forEach(spec => {
-            const value = record.fields[spec.fieldName];
+        // What people need to know first, then the facts, then how the item scores.
+        ['good-to-know', 'location', 'capacity', 'duration'].map(id => detailSpecs.find(spec => spec.id === id)).forEach(spec => {
+            const value = spec.id === 'duration' ? describeDuration(record.fields[spec.fieldName]) : record.fields[spec.fieldName];
             if (value) {
+                shownDetails.push(spec.label);
                 const detailItem = document.createElement('div');
-                detailItem.className = 'detail-item';
+                detailItem.className = spec.multiline ? 'detail-item is-wide' : 'detail-item';
                 detailItem.innerHTML = `
                     <span class="detail-label">${spec.label}</span>
                     <span class="detail-value">${String(value).replace(/\n/g, '<br>')}</span>
@@ -7684,6 +7762,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
 
         modalAdditionalDetails.appendChild(fragment);
+        if (hasRankings) shownDetails.push('Rankings');
+        setupModalAccordion('modal-details-section', 'modal-details-toggle');
+        setDetailsSummary(shownDetails);
     }
 
     const isGrouping = !record.id.startsWith('custom-') && !record.id.startsWith('ai-search-') && !record.id.startsWith('ai-child-') && !record.id.startsWith('ai-presentation-') && record.fields['Item Type'] === 'Grouping';
@@ -9022,29 +9103,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Track current selections for this modal instance
     // Initialize from itemState.selections or build from legacy selectedOptionIndex
-    let currentSelections = { ...itemState.selections } || {};
-
-    // Backward compatibility: if using legacy selectedOptionIndex, map to selections
-    if (Object.keys(currentSelections).length === 0 && itemState.selectedOptionIndex !== undefined) {
-        const flatOptions = flattenOptionGroups(optionGroups);
-        if (flatOptions.length > 0 && itemState.selectedOptionIndex < flatOptions.length) {
-            // Find which group contains this option
-            let flatIndex = 0;
-            for (let gIdx = 0; gIdx < optionGroups.length; gIdx++) {
-                const group = optionGroups[gIdx];
-                for (let oIdx = 0; oIdx < group.options.length; oIdx++) {
-                    if (flatIndex === itemState.selectedOptionIndex) {
-                        currentSelections[`group${gIdx}`] = oIdx;
-                        break;
-                    }
-                    flatIndex++;
-                }
-            }
-        }
-    }
+    const currentSelections = startingSelections(itemState, optionGroups);
 
     // Helper function to update UI when selections change
-    const updateOptionsUI = () => {
+    const updateOptionsUI = (fromClick = false) => {
         // Update price display. For Donation items the headline is the crowdfund
         // GOAL (the item total), which must stay fixed when a contribution tier is
         // selected — so re-render the stable goal instead of the tier's price.
@@ -9057,7 +9119,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
         // Update description with appended text from selected options
         const fullDescription = getRecordDescription(record, currentSelections);
+        const descriptionBefore = modalItemDescription.innerHTML;
         modalItemDescription.innerHTML = renderRichText(fullDescription);
+        // Text an option just added must not be hidden behind "Read more".
+        fitDescription({ open: fromClick && (modalItemDescription.innerHTML !== descriptionBefore || modalItemDescription.classList.contains('is-open')) });
 
         // Handle image tag changes
         const imageTag = getActiveImageTag(record, currentSelections);
@@ -9135,7 +9200,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 if (opt.priceOverride !== null) {
                     priceModText = `$${opt.priceOverride.toFixed(2)}`;
                 } else if (opt.priceModifier !== null) {
-                    priceModText = `${opt.priceModifier >= 0 ? '+' : ''}$${opt.priceModifier.toFixed(2)}`;
+                    priceModText = formatPriceChange(opt.priceModifier);
                 } else if (opt.pricePercent !== null && opt.pricePercent !== undefined) {
                     priceModText = `${opt.pricePercent >= 0 ? '+' : ''}${opt.pricePercent}%`;
                 }
@@ -9219,7 +9284,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         }
 
                         // Update UI reactively
-                        updateOptionsUI();
+                        updateOptionsUI(true);
 
                         // Update Rapid Pay button text when option changes
                         const rapidPayBtnRef = document.getElementById('modal-rapid-pay-btn');
@@ -9973,23 +10038,28 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Also hide notes for published events - they use the description field for goals/notes instead
     const isEvent = record.fields['Item Type'] === 'Event';
     if (!isGrouping && !isPackage) {
-        modalActionsContainer.style.display = 'block';
+        modalActionsContainer.style.display = '';
+        showItemFooter(true);
         // Hide notes container for events - not needed for published event viewing
         modalNotesContainer.style.display = isEvent ? 'none' : 'block';
         modalItemNote.value = itemState.note;
-        // Add Notes is a collapsible accordion, collapsed by default each open.
+        // Notes is a collapsible accordion, collapsed by default each open.
         setupModalAccordion('modal-notes-container', 'modal-notes-toggle');
 
         // Calculate effective minimum and Airtable minimum
         const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
         const effectiveMin = getEffectiveMinQuantity(record);
         const isLocked = state.cart.lockedItems.has(record.id);
+        // Adding to the plan raises a smaller quantity to the minimum, so start there:
+        // the total people see is the total they get.
+        const startQuantity = isLocked ? itemState.quantity : Math.max(itemState.quantity || 1, effectiveMin);
+        const minimumNote = document.getElementById('modal-minimum-note');
 
-        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${itemState.quantity}" min="${isLocked ? 0 : effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div><span class="quantity-total-display" aria-live="polite"></span></div>`;
+        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${startQuantity}" min="${isLocked ? 0 : effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div></div>`;
 
         // Remove any existing nudge/badge elements to prevent duplication
-        const existingNudge = modalActionsContainer.querySelector('.umw-sales-nudge');
-        const existingBadge = modalActionsContainer.querySelector('.umw-benefit-badge');
+        const existingNudge = minimumNote.querySelector('.umw-sales-nudge');
+        const existingBadge = minimumNote.querySelector('.umw-benefit-badge');
         if (existingNudge) existingNudge.remove();
         if (existingBadge) existingBadge.remove();
 
@@ -10005,10 +10075,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
 
         if (nudgeHTML) {
-            modalActionsContainer.insertAdjacentHTML('beforeend', nudgeHTML);
+            minimumNote.insertAdjacentHTML('beforeend', nudgeHTML);
 
             // Add click handler for the search link if present
-            const searchLink = modalActionsContainer.querySelector('.search-link');
+            const searchLink = minimumNote.querySelector('.search-link');
             if (searchLink) {
                 searchLink.addEventListener('click', async (e) => {
                     e.preventDefault();
@@ -10039,13 +10109,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const plusBtn = modalQuantitySelector.querySelector('.plus');
         const minusBtn = modalQuantitySelector.querySelector('.minus');
         const input = modalQuantitySelector.querySelector('input');
-        const totalDisplay = modalQuantitySelector.querySelector('.quantity-total-display');
 
-        // Keep a running total (unit price × quantity) shown beside the quantity selector
+        // Keep a running total (unit price × quantity) in the footer
         // so the user always sees the current cost with quantity and options accounted for.
         const updateQuantityTotal = () => {
-            if (!totalDisplay) return;
-            const qty = input ? (parseFloat(input.value) || 1) : (itemState.quantity || 1);
+            const typed = input ? parseFloat(input.value) : NaN;
+            const qty = input ? (Number.isNaN(typed) ? 1 : typed) : (itemState.quantity || 1);
             // Read the current option selections straight from the DOM so this stays
             // self-contained (the earlier readLiveSelections helper is in a nested scope).
             const selections = {};
@@ -10070,26 +10139,23 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     selections['group0'] = parseInt(selectedBtn.dataset.optionIndex, 10) || 0;
                 }
             }
-            const priceParam = Object.keys(selections).length > 0
-                ? selections
-                : (itemState.selectedOptionIndex || 0);
-            const unitPrice = getRecordPrice(record, priceParam);
-            if (typeof unitPrice !== 'number') {
-                totalDisplay.textContent = '';
-                return;
-            }
-            const total = unitPrice * qty;
-            if (qty <= 0) {
-                totalDisplay.textContent = 'Qty: 0 (Remove from plan)';
-            } else {
-                totalDisplay.textContent = total > 0 ? `Total: $${total.toFixed(2)}` : 'Total: Free';
-            }
+            showFooterPrice(record, {
+                quantity: isEvent ? (parseFloat(document.getElementById('rsvp-quantity-input')?.value) || 1) : qty,
+                selections,
+                fallbackIndex: itemState.selectedOptionIndex || 0
+            });
         };
         // Expose so option-change handlers can refresh the total.
         modalQuantitySelector._updateTotal = updateQuantityTotal;
         updateQuantityTotal();
 
         if (plusBtn && minusBtn && input) {
+            // Before the listeners below, so they and the plan all read the corrected value.
+            input.addEventListener('change', () => {
+                if (state.cart.lockedItems.has(record.id)) return;
+                const typed = parseFloat(input.value);
+                if (Number.isNaN(typed) || typed < effectiveMin) input.value = effectiveMin;
+            });
             input.addEventListener('change', updateQuantityTotal);
             input.addEventListener('input', updateQuantityTotal);
 
@@ -10108,7 +10174,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                             <div class="zero-quantity-actions">
                                 <button type="button" class="zero-qty-btn zero-qty-downgrade">Move to Ideas</button>
                                 <button type="button" class="zero-qty-btn zero-qty-remove">Remove from Plan</button>
-                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty 1)</button>
+                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty ${effectiveMin || 1})</button>
                             </div>
                         `;
                         existingPrompt.querySelector('.zero-qty-downgrade').addEventListener('click', (ev) => {
@@ -10135,8 +10201,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 } else {
                     if (existingPrompt) existingPrompt.remove();
                     if (addToPlanBtn && isCurrentlyLocked) {
-                        addToPlanBtn.textContent = 'Update plan';
-                        addToPlanBtn.dataset.tooltip = 'Update plan with changes';
+                        addToPlanBtn.textContent = 'Done';
+                        addToPlanBtn.dataset.tooltip = 'Changes are already saved';
                     }
                 }
             };
@@ -10148,8 +10214,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Function to update pro-tip visibility based on current quantity
             const updateProTipVisibility = () => {
                 const currentQty = parseInt(input.value, 10) || 1;
-                const existingNudge = modalActionsContainer.querySelector('.umw-sales-nudge');
-                const existingBadge = modalActionsContainer.querySelector('.umw-benefit-badge');
+                const existingNudge = minimumNote.querySelector('.umw-sales-nudge');
+                const existingBadge = minimumNote.querySelector('.umw-benefit-badge');
 
                 // Determine if pro-tip should be shown
                 const shouldShowProTip = effectiveMin >= airtableMin && airtableMin > 1 && currentQty <= airtableMin;
@@ -10162,7 +10228,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = nudgeHTML;
                     const nudgeElement = tempDiv.firstElementChild;
-                    modalActionsContainer.appendChild(nudgeElement);
+                    minimumNote.appendChild(nudgeElement);
 
                     // Re-attach click handler for the search link
                     const searchLink = nudgeElement.querySelector('.search-link');
@@ -10197,7 +10263,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = badgeHTML;
                     const badgeElement = tempDiv.firstElementChild;
-                    modalActionsContainer.appendChild(badgeElement);
+                    minimumNote.appendChild(badgeElement);
                 } else if (!shouldShowBadge && existingBadge) {
                     // Remove badge if it shouldn't be shown but exists
                     existingBadge.remove();
@@ -10257,8 +10323,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const lockedInfo = isItemLocked ? state.cart.lockedItems.get(record.id) : null;
 
             // Show time section
+            modalTimeContainer.dataset.hasCalendar = String(!!record.fields[CONSTANTS.FIELD_NAMES.ICAL_URL]);
             modalTimeContainer.style.display = 'block';
-            // Item Scheduling is a collapsible accordion, collapsed by default each open.
+            // Schedule is a collapsible accordion, collapsed by default each open.
             setupModalAccordion('modal-item-time-container', 'modal-time-toggle');
 
             // Populate from saved item info
@@ -10733,8 +10800,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
     } else if (isPackage && packageContents) {
         // Package-specific UI: show headcount selector and package contents
-        modalActionsContainer.style.display = 'block';
+        modalActionsContainer.style.display = '';
+        showItemFooter(true);
         modalNotesContainer.style.display = 'none'; // No notes for packages
+        const showPackageTotal = (pricing, headcount) => renderFooterPrice({
+            total: pricing.totalPrice,
+            text: packageView.available ? undefined : 'Price unavailable',
+            note: packageView.available && pricing.hasPerGuestItems ? `for ${headcount} ${headcount === 1 ? 'guest' : 'guests'}` : ''
+        });
+        if (packagePricing) showPackageTotal(packagePricing, packageHeadcount);
 
         const discount = parseFloat(packageMetadata?.discount || 0);
         const packageEntry = (ref) => {
@@ -10766,7 +10840,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (packagePricing && packagePricing.hasPerGuestItems) {
             modalQuantitySelector.innerHTML = `
                 <div class="package-headcount-selector modal-package-headcount">
-                    <label>Number of Guests:</label>
+                    <label>Guests</label>
                     <div class="quantity-selector package-quantity" data-record-id="${record.id}">
                         <button type="button" class="quantity-btn minus" aria-label="Decrease guests">-</button>
                         <input type="number" class="quantity-input package-headcount-input" value="${packageHeadcount}" min="${packageHeadcount}" step="1">
@@ -10792,6 +10866,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
 
                 modalItemPrice.innerHTML = priceText + perGuestLabel;
+
+                showPackageTotal(updatedPricing, currentHeadcount);
 
                 // Store current headcount on modal for use when adding to plan
                 modalOverlay.dataset.packageHeadcount = currentHeadcount;
@@ -10862,6 +10938,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // (which is computed with the same selected option/variation).
         setupDonationGoalProgress(record, itemState);
     }
+    if (!isGrouping) syncItemFooter(record);
+    updateRowSummaries();
+    fitDescription();
     // --- END THE FIX ---\
 
     ui.updateCardIcon(record.id);
@@ -10904,8 +10983,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (modalSidebarColumn) {
             if (isMobile) {
                 modalSidebarColumn.style.cssText = `
-                    flex: 1;
-                    padding: 20px;
+                    flex: none;
+                    padding: 20px 20px 0;
                     overflow-y: auto;
                     display: flex;
                     flex-direction: column;
@@ -10914,7 +10993,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             } else {
                 modalSidebarColumn.style.cssText = `
                     flex: 1;
-                    padding: 30px;
+                    padding: 24px 28px 0;
                     overflow-y: auto;
                     display: flex;
                     flex-direction: column;
@@ -11036,6 +11115,8 @@ export async function showGroupDetailModal(group, allRecords) {
     // Reset modal state first
     resetModalState();
 
+    scrollDetailToTop();
+
     // Set the group name and description
     modalItemName.textContent = group.name || 'Options';
     renderModalCollabSup(null); // a group of options isn't a single item to collab on
@@ -11050,6 +11131,11 @@ export async function showGroupDetailModal(group, allRecords) {
     if (modalQuantitySelector) modalQuantitySelector.innerHTML = '';
     if (modalNotesContainer) modalNotesContainer.style.display = 'none';
     if (modalActionsContainer) modalActionsContainer.style.display = 'none';
+    ['modal-item-time-container', 'modal-similar-offerings'].forEach(id => {
+        const section = document.getElementById(id);
+        if (section) section.style.display = 'none';
+    });
+    renderModalAvailabilityStatus(null);
     if (modalAdditionalDetails) modalAdditionalDetails.innerHTML = '';
     if (modalHeaderActions) modalHeaderActions.innerHTML = '';
 
@@ -11236,6 +11322,8 @@ export async function showGroupDetailModal(group, allRecords) {
             });
         }
     }
+
+    fitDescription();
 
     // Show the modal
     const modalZIndex = getModalZIndex('detail');
@@ -11460,10 +11548,6 @@ function applyChipInSectionOrder(chipInLead) {
  * Mirrors the capture logic used when adding an item to the plan. Returns an
  * object with only the fields that are actually set.
  */
-// Holds the single outside-click handler that closes the event "…" menu, so we
-// can swap it on each modal open without leaking listeners across opens.
-let _eventMenuOutsideHandler = null;
-
 // Streamline a published event's action zone:
 //   • RSVP (a party-size "number of RSVPs" stepper + Yes / Maybe / No) becomes
 //     the prominent primary action.
@@ -11517,62 +11601,17 @@ function setupEventRsvpActionZone(record, linkedSession) {
         else if (dt) dt.value = '';
     }
 
-    actions.style.display = 'block';
-
-    // Tear down anything from a previous open. The Add to Plan button is rescued
-    // back to the actions container first so it is never lost across reopens.
-    const priorMenu = actions.querySelector('.modal-secondary-menu');
-    if (priorMenu) {
-        const moved = priorMenu.querySelector('#modal-add-to-plan-btn');
-        if (moved) actions.appendChild(moved);
-        priorMenu.remove();
-    }
-    const priorRsvp = actions.querySelector('.modal-rsvp-primary');
-    if (priorRsvp) priorRsvp.remove();
-
-    // --- Secondary "…" menu holding Add to Plan ----------------------------
-    const addBtn = document.getElementById('modal-add-to-plan-btn');
-    const menu = document.createElement('div');
-    menu.className = 'modal-secondary-menu';
-    const menuToggle = document.createElement('button');
-    menuToggle.type = 'button';
-    menuToggle.className = 'modal-secondary-menu-toggle';
-    menuToggle.setAttribute('aria-label', 'More actions');
-    menuToggle.setAttribute('aria-haspopup', 'true');
-    menuToggle.setAttribute('aria-expanded', 'false');
-    menuToggle.textContent = '⋯';
-    const menuDropdown = document.createElement('div');
-    menuDropdown.className = 'modal-secondary-menu-dropdown';
-    menuDropdown.hidden = true;
-    if (addBtn) {
-        addBtn.style.display = '';
-        menuDropdown.appendChild(addBtn); // relocate the existing button as-is
-    }
-    menu.appendChild(menuToggle);
-    menu.appendChild(menuDropdown);
-    menuToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const willOpen = menuDropdown.hidden;
-        menuDropdown.hidden = !willOpen;
-        menuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-    // Single, de-duplicated outside-click close (no per-open listener leak).
-    if (_eventMenuOutsideHandler) document.removeEventListener('click', _eventMenuOutsideHandler);
-    _eventMenuOutsideHandler = (e) => {
-        if (!menu.isConnected) return;
-        if (!menu.contains(e.target)) {
-            menuDropdown.hidden = true;
-            menuToggle.setAttribute('aria-expanded', 'false');
-        }
-    };
-    document.addEventListener('click', _eventMenuOutsideHandler);
+    actions.style.display = '';
+    actions.querySelector('.modal-rsvp-primary')?.remove(); // from a previous open
+    moveAddToPlanIntoMenu();
+    document.getElementById('modal-footer').dataset.kind = 'event';
 
     // --- RSVP primary block ------------------------------------------------
     const block = document.createElement('div');
     block.className = 'modal-rsvp-primary';
     block.innerHTML = `
         <div class="rsvp-party-row">
-            <label class="rsvp-party-label" for="rsvp-quantity-input">Number of RSVPs</label>
+            <label class="rsvp-party-label" for="rsvp-quantity-input">RSVPs</label>
             <div class="quantity-selector rsvp-quantity-selector">
                 <button type="button" class="quantity-btn minus" aria-label="Fewer RSVPs">-</button>
                 <input type="number" id="rsvp-quantity-input" class="quantity-input" value="1" min="1" step="1" inputmode="numeric">
@@ -11585,9 +11624,7 @@ function setupEventRsvpActionZone(record, linkedSession) {
             <button class="rsvp-btn rsvp-no ${hasNo ? 'active' : ''}" data-record-id="${record.id}" data-rsvp-type="no">${hasNo ? "Can't Go ❌" : 'No'}</button>
         </div>`;
 
-    // Primary block first, then the "…" menu — both at the top of the zone.
-    actions.insertBefore(menu, actions.firstChild);
-    actions.insertBefore(block, actions.firstChild);
+    actions.prepend(block);
 
     // Party-size stepper wiring (always clamped to >= 1).
     const qtyInput = block.querySelector('#rsvp-quantity-input');
@@ -11618,7 +11655,7 @@ function setupEventRsvpActionZone(record, linkedSession) {
         if (v > 999) v = 999;
         qtyInput.value = String(v);
         syncPlanQuantity();
-        document.getElementById('modal-rapid-pay-btn')?._updateText?.();
+        document.getElementById('modal-quantity-selector')?._updateTotal?.();
     };
     if (plusBtn) plusBtn.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
@@ -11640,7 +11677,7 @@ function setupEventRsvpActionZone(record, linkedSession) {
         if (data.mine && data.mine.quantity && qtyInput) {
             qtyInput.value = String(data.mine.quantity);
             syncPlanQuantity();
-            document.getElementById('modal-rapid-pay-btn')?._updateText?.();
+            document.getElementById('modal-quantity-selector')?._updateTotal?.();
         }
         const quantities = data.quantities || {};
         const section = document.querySelector('.rsvp-list-section');
@@ -11701,56 +11738,10 @@ function setupDonationActionZone(record) {
         else if (dt) dt.value = '';
     }
 
-    actions.style.display = 'block';
-
-    // Tear down anything from a previous open. The Add to Plan button is rescued
-    // back to the actions container first so it is never lost across reopens.
-    const priorMenu = actions.querySelector('.modal-secondary-menu');
-    if (priorMenu) {
-        const moved = priorMenu.querySelector('#modal-add-to-plan-btn');
-        if (moved) actions.appendChild(moved);
-        priorMenu.remove();
-    }
-    const priorPrimary = actions.querySelector('.modal-donation-primary');
-    if (priorPrimary) priorPrimary.remove();
-
-    // --- Secondary "…" menu holding Add to Plan ----------------------------
-    const addBtn = document.getElementById('modal-add-to-plan-btn');
-    const menu = document.createElement('div');
-    menu.className = 'modal-secondary-menu';
-    const menuToggle = document.createElement('button');
-    menuToggle.type = 'button';
-    menuToggle.className = 'modal-secondary-menu-toggle';
-    menuToggle.setAttribute('aria-label', 'More actions');
-    menuToggle.setAttribute('aria-haspopup', 'true');
-    menuToggle.setAttribute('aria-expanded', 'false');
-    menuToggle.textContent = '⋯';
-    const menuDropdown = document.createElement('div');
-    menuDropdown.className = 'modal-secondary-menu-dropdown';
-    menuDropdown.hidden = true;
-    if (addBtn) {
-        addBtn.style.display = '';
-        menuDropdown.appendChild(addBtn); // relocate the existing button as-is
-    }
-    menu.appendChild(menuToggle);
-    menu.appendChild(menuDropdown);
-    menuToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const willOpen = menuDropdown.hidden;
-        menuDropdown.hidden = !willOpen;
-        menuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-    // Single, de-duplicated outside-click close (shares the event-menu handler slot
-    // so no per-open listener leaks; only one type-specific menu is ever open).
-    if (_eventMenuOutsideHandler) document.removeEventListener('click', _eventMenuOutsideHandler);
-    _eventMenuOutsideHandler = (e) => {
-        if (!menu.isConnected) return;
-        if (!menu.contains(e.target)) {
-            menuDropdown.hidden = true;
-            menuToggle.setAttribute('aria-expanded', 'false');
-        }
-    };
-    document.addEventListener('click', _eventMenuOutsideHandler);
+    actions.style.display = '';
+    actions.querySelector('.modal-donation-primary')?.remove(); // from a previous open
+    moveAddToPlanIntoMenu();
+    document.getElementById('modal-footer').dataset.kind = 'donation';
 
     // --- Primary "Chip In" block -------------------------------------------
     const block = document.createElement('div');
@@ -11768,9 +11759,7 @@ function setupDonationActionZone(record) {
     chipInPrimary.addEventListener('click', () => chipInBtn.click());
     block.appendChild(chipInPrimary);
 
-    // Primary block first, then the "…" menu — both at the top of the zone.
-    actions.insertBefore(menu, actions.firstChild);
-    actions.insertBefore(block, actions.firstChild);
+    actions.prepend(block);
 }
 
 /**

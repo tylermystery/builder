@@ -96,7 +96,7 @@ async function run(browser, { name, options }) {
     const section = page.locator('#modal-collab-container');
     await until(() => /4/.test(document.querySelector('.modal-collab-counts')?.textContent.replace(/.*reactions?/, '')));
     assert.equal(await section.evaluate(e => e.classList.contains('expanded')), false, 'closed by default');
-    assert.equal(await section.evaluate(e => e.nextElementSibling.id), 'modal-notes-container', 'directly above Add Notes');
+    assert.equal(await section.evaluate(e => e.previousElementSibling.id), 'modal-details-section', 'directly below Additional details');
     await section.scrollIntoViewIfNeeded();
     await shot('detail-closed');
     await page.locator('#modal-collab-toggle').click();

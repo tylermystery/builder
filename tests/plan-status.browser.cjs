@@ -157,7 +157,7 @@ async function run(browser, { name, options }) {
     await shot('detail-idea');
     await inDetail.click(); await option('Confirmed').click();
     await detail.locator('#modal-in-plan-summary').waitFor();
-    assert.equal((await detail.locator('#modal-add-to-plan-btn').textContent()).trim(), 'Update plan');
+    assert.equal((await detail.locator('#modal-add-to-plan-btn').textContent()).trim(), 'Done');
     await inDetail.click(); await option('Done').click(); await until('recB', 'done');
     await page.waitForFunction(() => /done/i.test(document.querySelector('#modal-in-plan-summary .plan-status')?.innerText));
     // "…" Remove now confirms, like the tile.
