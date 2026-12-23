@@ -487,7 +487,7 @@ export function showSentimentPopup() {
     if (modalElement) {
         console.log('[SentimentPopup DEBUG] Modal element found, applying inline styles');
         modalElement.style.cssText = `
-            background: white;
+            background: var(--store-panel, white);
             border-radius: 16px;
             max-width: 600px;
             width: 100%;
@@ -506,10 +506,10 @@ export function showSentimentPopup() {
                 justify-content: space-between;
                 align-items: center;
                 padding: 20px 24px;
-                border-bottom: 1px solid #eee;
+                border-bottom: 1px solid var(--store-line, #eee);
                 position: sticky;
                 top: 0;
-                background: white;
+                background: var(--store-panel, white);
                 border-radius: 16px 16px 0 0;
                 z-index: 1;
             `;
@@ -537,7 +537,7 @@ export function showSentimentPopup() {
                 width: 32px;
                 height: 32px;
                 border: none;
-                background: #f5f5f5;
+                background: var(--store-panel-2, #f5f5f5);
                 border-radius: 50%;
                 font-size: 1.5em;
                 cursor: pointer;
@@ -545,7 +545,7 @@ export function showSentimentPopup() {
                 align-items: center;
                 justify-content: center;
                 transition: all 0.2s ease;
-                color: #666;
+                color: var(--store-muted, #666);
             `;
         }
 
@@ -586,9 +586,9 @@ export function showSentimentPopup() {
             const bannerText = bannerElement.querySelector('.banner-text');
             if (bannerText) bannerText.style.cssText = 'display: flex; flex-direction: column; gap: 4px;';
             const bannerTitle = bannerElement.querySelector('.banner-title');
-            if (bannerTitle) bannerTitle.style.cssText = 'font-size: 1.2em; font-weight: 700; color: #333;';
+            if (bannerTitle) bannerTitle.style.cssText = 'font-size: 1.2em; font-weight: 700; color: var(--store-ink, #333);';
             const bannerDesc = bannerElement.querySelector('.banner-description');
-            if (bannerDesc) bannerDesc.style.cssText = 'font-size: 0.9em; color: #666;';
+            if (bannerDesc) bannerDesc.style.cssText = 'font-size: 0.9em; color: var(--store-muted, #666);';
             console.log('[SentimentPopup DEBUG] Banner styles applied');
         }
 
@@ -597,27 +597,27 @@ export function showSentimentPopup() {
         if (statsRow) {
             statsRow.style.cssText = 'display: flex; gap: 12px; margin-bottom: 24px;';
             statsRow.querySelectorAll('.sentiment-stat-card').forEach(card => {
-                card.style.cssText = 'flex: 1; background: #f8f9fa; border-radius: 10px; padding: 16px; text-align: center; border: 1px solid #eee;';
+                card.style.cssText = 'flex: 1; background: var(--store-panel-2, #f8f9fa); border-radius: 10px; padding: 16px; text-align: center; border: 1px solid var(--store-line, #eee);';
                 const statValue = card.querySelector('.stat-value');
-                if (statValue) statValue.style.cssText = 'display: block; font-size: 1.8em; font-weight: 700; color: #333;';
+                if (statValue) statValue.style.cssText = 'display: block; font-size: 1.8em; font-weight: 700; color: var(--store-ink, #333);';
                 const statLabel = card.querySelector('.stat-label');
-                if (statLabel) statLabel.style.cssText = 'font-size: 0.75em; color: #666; text-transform: uppercase; letter-spacing: 0.5px;';
+                if (statLabel) statLabel.style.cssText = 'font-size: 0.75em; color: var(--store-muted, #666); text-transform: uppercase; letter-spacing: 0.5px;';
             });
             console.log('[SentimentPopup DEBUG] Stats row styles applied');
         }
 
         // Section titles
         modalElement.querySelectorAll('.section-title').forEach(title => {
-            title.style.cssText = 'margin: 0 0 12px; font-size: 1em; font-weight: 600; color: #333;';
+            title.style.cssText = 'margin: 0 0 12px; font-size: 1em; font-weight: 600; color: var(--store-ink, #333);';
         });
         modalElement.querySelectorAll('.section-hint').forEach(hint => {
-            hint.style.cssText = 'margin: -8px 0 12px; font-size: 0.8em; color: #999;';
+            hint.style.cssText = 'margin: -8px 0 12px; font-size: 0.8em; color: var(--store-muted, #999);';
         });
 
         // Distribution section
         const distSection = modalElement.querySelector('.sentiment-distribution');
         if (distSection) {
-            distSection.style.cssText = 'margin-bottom: 24px; padding: 16px; background: #f8f9fa; border-radius: 12px;';
+            distSection.style.cssText = 'margin-bottom: 24px; padding: 16px; background: var(--store-panel-2, #f8f9fa); border-radius: 12px;';
             const distBars = distSection.querySelector('.distribution-bars');
             if (distBars) distBars.style.cssText = 'display: flex; flex-direction: column; gap: 10px;';
             distSection.querySelectorAll('.distribution-item').forEach(item => {
@@ -625,7 +625,7 @@ export function showSentimentPopup() {
                 const icon = item.querySelector('.dist-icon');
                 if (icon) icon.style.cssText = 'font-size: 1.3em; width: 28px; text-align: center;';
                 const barContainer = item.querySelector('.dist-bar-container');
-                if (barContainer) barContainer.style.cssText = 'flex: 1; height: 24px; background: #e9ecef; border-radius: 12px; overflow: hidden;';
+                if (barContainer) barContainer.style.cssText = 'flex: 1; height: 24px; background: var(--store-panel-2, #e9ecef); border-radius: 12px; overflow: hidden;';
                 const bar = item.querySelector('.dist-bar');
                 if (bar) {
                     let bgColor = '#6c757d';
@@ -634,7 +634,7 @@ export function showSentimentPopup() {
                     bar.style.cssText = `height: 100%; border-radius: 12px; background: ${bgColor}; transition: width 0.5s ease;`;
                 }
                 const count = item.querySelector('.dist-count');
-                if (count) count.style.cssText = 'min-width: 24px; font-weight: 600; color: #333;';
+                if (count) count.style.cssText = 'min-width: 24px; font-weight: 600; color: var(--store-ink, #333);';
             });
             console.log('[SentimentPopup DEBUG] Distribution styles applied');
         }
@@ -645,7 +645,7 @@ export function showSentimentPopup() {
             graphSection.style.cssText = 'margin-bottom: 24px;';
             const graph = graphSection.querySelector('.sentiment-graph');
             if (graph) {
-                graph.style.cssText = 'background: #f8f9fa; border-radius: 12px; padding: 16px; overflow: hidden;';
+                graph.style.cssText = 'background: var(--store-panel-2, #f8f9fa); border-radius: 12px; padding: 16px; overflow: hidden;';
                 const graphScale = graph.querySelector('.graph-scale');
                 if (graphScale) {
                     graphScale.style.cssText = 'display: flex; margin-bottom: 8px;';
@@ -663,7 +663,7 @@ export function showSentimentPopup() {
                     const markers = graphTrack.querySelector('.track-markers');
                     if (markers) {
                         markers.style.cssText = 'position: absolute; top: 0; left: 0; right: 0; height: 20px; display: flex; justify-content: space-between; padding: 0 4px;';
-                        markers.querySelectorAll('.marker').forEach(m => m.style.cssText = 'font-size: 0.65em; color: #999;');
+                        markers.querySelectorAll('.marker').forEach(m => m.style.cssText = 'font-size: 0.65em; color: var(--store-muted, #999);');
                     }
                     const graphItems = graphTrack.querySelector('.graph-items');
                     if (graphItems) {
@@ -672,7 +672,7 @@ export function showSentimentPopup() {
                             let borderColor = '#6c757d';
                             if (item.classList.contains('positive')) borderColor = '#28a745';
                             else if (item.classList.contains('negative')) borderColor = '#dc3545';
-                            item.style.cssText += `; position: absolute; transform: translateX(-50%); background: white; border: 2px solid ${borderColor}; border-radius: 8px; padding: 4px 8px; font-size: 0.75em; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.1);`;
+                            item.style.cssText += `; position: absolute; transform: translateX(-50%); background: var(--store-panel, white); border: 2px solid ${borderColor}; border-radius: 8px; padding: 4px 8px; font-size: 0.75em; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.1);`;
                         });
                     }
                 }
@@ -691,7 +691,7 @@ export function showSentimentPopup() {
                     let borderColor = '#eee';
                     if (item.classList.contains('positive')) borderColor = '#28a745';
                     else if (item.classList.contains('negative')) borderColor = '#dc3545';
-                    item.style.cssText = `display: flex; align-items: center; gap: 12px; padding: 12px; background: white; border-radius: 10px; border: 1px solid #eee; border-left: 3px solid ${borderColor}; cursor: pointer; transition: all 0.2s ease;`;
+                    item.style.cssText = `display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--store-panel, white); border-radius: 10px; border: 1px solid var(--store-line, #eee); border-left: 3px solid ${borderColor}; cursor: pointer; transition: all 0.2s ease;`;
                 });
             }
             console.log('[SentimentPopup DEBUG] Ranking section styles applied');
@@ -708,9 +708,9 @@ export function showSentimentPopup() {
                     let borderColor = '#667eea';
                     if (item.classList.contains('positive')) borderColor = '#28a745';
                     else if (item.classList.contains('negative')) borderColor = '#dc3545';
-                    item.style.cssText = `display: flex; align-items: center; gap: 12px; padding: 12px; background: white; border-radius: 10px; border: 1px solid #eee; border-left: 3px solid ${borderColor}; cursor: pointer; transition: all 0.2s ease;`;
+                    item.style.cssText = `display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--store-panel, white); border-radius: 10px; border: 1px solid var(--store-line, #eee); border-left: 3px solid ${borderColor}; cursor: pointer; transition: all 0.2s ease;`;
                     const vvPrice = item.querySelector('.vv-price');
-                    if (vvPrice) vvPrice.style.cssText = 'font-size: 0.85em; color: #666; font-weight: 500;';
+                    if (vvPrice) vvPrice.style.cssText = 'font-size: 0.85em; color: var(--store-muted, #666); font-weight: 500;';
                     const vvEmoji = item.querySelector('.vv-emoji');
                     if (vvEmoji) vvEmoji.style.cssText = 'font-size: 1.1em;';
                 });
@@ -721,11 +721,11 @@ export function showSentimentPopup() {
         // Info section
         const infoSection = modalElement.querySelector('.sentiment-info');
         if (infoSection) {
-            infoSection.style.cssText = 'display: flex; gap: 12px; padding: 16px; background: #f0f4ff; border-radius: 10px; border: 1px solid #d0d8ff;';
+            infoSection.style.cssText = 'display: flex; gap: 12px; padding: 16px; background: var(--store-panel-2, #f0f4ff); border-radius: 10px; border: 1px solid var(--store-line, #d0d8ff);';
             const infoIcon = infoSection.querySelector('.info-icon');
             if (infoIcon) infoIcon.style.fontSize = '1.2em';
             const infoText = infoSection.querySelector('.info-text');
-            if (infoText) infoText.style.cssText = 'font-size: 0.85em; color: #555; line-height: 1.5;';
+            if (infoText) infoText.style.cssText = 'font-size: 0.85em; color: var(--store-ink, #555); line-height: 1.5;';
             console.log('[SentimentPopup DEBUG] Info section styles applied');
         }
     } else {

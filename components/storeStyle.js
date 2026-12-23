@@ -26,7 +26,7 @@ export function showStyle(style) {
     appliedVars = Object.keys(vars);
 
     root.classList.toggle('store-styled', styled);
-    for (const part of ['font', 'buttons', 'frames']) {
+    for (const part of ['palette', 'font', 'buttons', 'frames']) {
         const key = `store${part[0].toUpperCase()}${part.slice(1)}`;
         if (full[part] === 'classic') delete root.dataset[key];
         else root.dataset[key] = full[part];

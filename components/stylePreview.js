@@ -1,7 +1,7 @@
 // The bar shown when a store is opened from a style preview link. Lets a publisher flip
 // through presets and move the plan from just started to complete, without saving anything
 // or touching the plan itself.
-import { PRESETS, decodeStyle } from '../utils/storeStyle.mjs';
+import { PRESETS, PANELS, completeStyle, decodeStyle, encodeStyle } from '../utils/storeStyle.mjs';
 import { showStyle } from './storeStyle.js';
 import { setManualProgress, setManualCrystal, pulse } from './planAtmosphere.js';
 
@@ -26,12 +26,22 @@ export function mountStylePreview({ saved, start }) {
 
     const exit = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Exit' });
 
-    select.addEventListener('change', () => {
-        showStyle(decodeStyle(select.value));
+    const panels = document.createElement('select');
+    panels.append(...PANELS.map(p => new Option(p.label, p.id)));
+    panels.value = completeStyle(decodeStyle(start)).panels;
+    const look = document.createElement('label');
+    look.append(caption('Panels'), panels);
+
+    // Panels stay as chosen while flipping through presets.
+    const update = () => {
+        const style = { ...decodeStyle(select.value), panels: panels.value };
+        showStyle(style);
         const url = new URL(window.location.href);
-        url.searchParams.set('stylePreview', select.value);
+        url.searchParams.set('stylePreview', encodeStyle(style));
         history.replaceState(history.state, '', url);
-    });
+    };
+    select.addEventListener('change', update);
+    panels.addEventListener('change', update);
     let last = 30;
     stage.addEventListener('input', () => {
         const value = Number(stage.value);
@@ -52,6 +62,6 @@ export function mountStylePreview({ saved, start }) {
         bar.remove();
     });
 
-    bar.append(pick, move, exit);
+    bar.append(pick, look, move, exit);
     document.body.append(bar);
 }

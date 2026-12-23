@@ -4201,7 +4201,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     const catSectionEl = document.createElement('div');
     catSectionEl.style.cssText = 'margin-bottom: 10px;';
     const catSubLabel = document.createElement('div');
-    catSubLabel.style.cssText = 'font-size: 0.75em; color: #666; margin-bottom: 6px; font-weight: 500;';
+    catSubLabel.style.cssText = 'font-size: 0.75em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;';
     catSubLabel.textContent = 'Categories (select at least one)';
     catSectionEl.appendChild(catSubLabel);
 
@@ -4240,7 +4240,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     const tagSectionEl = document.createElement('div');
     tagSectionEl.style.cssText = 'margin-bottom: 10px;';
     const tagSubLabel = document.createElement('div');
-    tagSubLabel.style.cssText = 'font-size: 0.75em; color: #666; margin-bottom: 6px; font-weight: 500;';
+    tagSubLabel.style.cssText = 'font-size: 0.75em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;';
     tagSubLabel.textContent = 'Tags';
     tagSectionEl.appendChild(tagSubLabel);
 
@@ -4273,7 +4273,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     tagGroups.filter(group => group.tags.length).forEach(group => {
         const groupDiv = document.createElement('div');
         const groupLabel = document.createElement('div');
-        groupLabel.style.cssText = 'font-size: 0.7em; color: #999; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
+        groupLabel.style.cssText = 'font-size: 0.7em; color: var(--store-muted, #999); margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
         groupLabel.textContent = group.label;
         groupDiv.appendChild(groupLabel);
 
@@ -4298,11 +4298,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     customTagInput.type = 'text';
     customTagInput.placeholder = 'Add custom tag...';
     customTagInput.maxLength = 30;
-    customTagInput.style.cssText = 'flex: 1; padding: 4px 8px; border: 1px solid #ddd; border-radius: 8px; font-size: 0.75em; outline: none;';
+    customTagInput.style.cssText = 'flex: 1; padding: 4px 8px; border: 1px solid var(--store-line, #ddd); border-radius: 8px; font-size: 0.75em; outline: none;';
     const addCustomTagBtn = document.createElement('button');
     addCustomTagBtn.type = 'button';
     addCustomTagBtn.textContent = '+ Add';
-    addCustomTagBtn.style.cssText = 'padding: 4px 10px; border: 1px solid #1565c0; background: #e3f2fd; color: #1565c0; border-radius: 8px; font-size: 0.75em; cursor: pointer; white-space: nowrap;';
+    addCustomTagBtn.style.cssText = 'padding: 4px 10px; border: 1px solid #1565c0; background: var(--store-panel-2, #e3f2fd); color: #1565c0; border-radius: 8px; font-size: 0.75em; cursor: pointer; white-space: nowrap;';
 
     function addCustomTagInEditMode() {
         const val = customTagInput.value.trim();
@@ -4336,7 +4336,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     aiSuggestBtn.style.cssText = `
         padding: 6px 14px;
         border: 1px solid #43a047;
-        background: white;
+        background: var(--store-panel, white);
         color: #43a047;
         border-radius: 8px;
         font-size: 0.8em;
@@ -5668,7 +5668,7 @@ async function initializePlanCarousel(componentRecords) {
         // Update item name with status badge
         const statusBadge = type === 'locked'
             ? '<span style="background: #28a745; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 8px;">✅ Locked In</span>'
-            : '<span style="background: #ffc107; color: #000; padding: 2px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 8px;">💡 Idea</span>';
+            : '<span style="background: #ffc107; color: var(--store-ink, #000); padding: 2px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 8px;">💡 Idea</span>';
         carouselItemName.innerHTML = `${record.fields.Name || 'Untitled'} ${statusBadge}`;
 
         // Update item details
@@ -5773,8 +5773,8 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     const editor = document.createElement('div');
     editor.className = 'categorization-editor';
     editor.style.cssText = `
-        background: #fafafa;
-        border: 1px solid #e0e0e0;
+        background: var(--store-panel-2, #fafafa);
+        border: 1px solid var(--store-line, #e0e0e0);
         border-radius: 12px;
         padding: 16px;
         margin: 12px 0;
@@ -5785,10 +5785,10 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     const headerRow = document.createElement('div');
     headerRow.style.cssText = 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;';
     headerRow.innerHTML = `
-        <span style="font-weight: 600; font-size: 0.9em; color: #333;">Edit Categories & Tags</span>
+        <span style="font-weight: 600; font-size: 0.9em; color: var(--store-ink, #333);">Edit Categories & Tags</span>
     `;
     const closeEditorBtn = document.createElement('button');
-    closeEditorBtn.style.cssText = 'background: none; border: none; cursor: pointer; font-size: 1.1em; color: #999; padding: 2px 6px;';
+    closeEditorBtn.style.cssText = 'background: none; border: none; cursor: pointer; font-size: 1.1em; color: var(--store-muted, #999); padding: 2px 6px;';
     closeEditorBtn.textContent = '✕';
     closeEditorBtn.addEventListener('click', () => editor.remove());
     headerRow.appendChild(closeEditorBtn);
@@ -5797,7 +5797,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     // -- Base Categories section --
     const catSection = document.createElement('div');
     catSection.style.cssText = 'margin-bottom: 14px;';
-    catSection.innerHTML = '<div style="font-size: 0.8em; color: #666; margin-bottom: 6px; font-weight: 500;">Categories</div>';
+    catSection.innerHTML = '<div style="font-size: 0.8em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;">Categories</div>';
 
     const catGrid = document.createElement('div');
     catGrid.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px;';
@@ -5832,7 +5832,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     // -- Tags section --
     const tagSection = document.createElement('div');
     tagSection.style.cssText = 'margin-bottom: 14px;';
-    tagSection.innerHTML = '<div style="font-size: 0.8em; color: #666; margin-bottom: 6px; font-weight: 500;">Tags</div>';
+    tagSection.innerHTML = '<div style="font-size: 0.8em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;">Tags</div>';
 
     const tagContainer = document.createElement('div');
     tagContainer.style.cssText = 'display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; padding-right: 4px;';
@@ -5840,7 +5840,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     TAG_GROUPS.forEach(group => {
         const groupDiv = document.createElement('div');
         const groupLabel = document.createElement('div');
-        groupLabel.style.cssText = 'font-size: 0.7em; color: #999; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
+        groupLabel.style.cssText = 'font-size: 0.7em; color: var(--store-muted, #999); margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
         groupLabel.textContent = group.label;
         groupDiv.appendChild(groupLabel);
 
@@ -5878,7 +5878,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     customInput.style.cssText = `
         flex: 1;
         padding: 4px 8px;
-        border: 1px solid #ddd;
+        border: 1px solid var(--store-line, #ddd);
         border-radius: 8px;
         font-size: 0.75em;
         outline: none;
@@ -5888,7 +5888,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     addTagBtn.style.cssText = `
         padding: 4px 10px;
         border: 1px solid #1565c0;
-        background: #e3f2fd;
+        background: var(--store-panel-2, #e3f2fd);
         color: #1565c0;
         border-radius: 8px;
         font-size: 0.75em;
@@ -5942,7 +5942,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     aiSuggestBtn.style.cssText = `
         padding: 6px 14px;
         border: 1px solid #43a047;
-        background: white;
+        background: var(--store-panel, white);
         color: #43a047;
         border-radius: 8px;
         font-size: 0.8em;
@@ -6533,7 +6533,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         applyItemDraftPaper(modalContentElEarly, record);
         const isMobileEarly = window.innerWidth <= 768;
         modalContentElEarly.style.cssText = `
-            background: var(--item-draft-grid, none) #fff;
+            background: var(--item-draft-grid, none) var(--store-panel, #fff);
             border-radius: 12px;
             box-shadow: 0 5px 15px rgba(0,0,0,0.3);
             width: 90%;
@@ -6544,7 +6544,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             flex-direction: ${isMobileEarly ? 'column' : 'row'};
             overflow: hidden;
             position: relative;
-            color: #333;
+            color: var(--store-ink, #333);
             transform: scale(1);
             opacity: 1;
             pointer-events: auto;
@@ -7502,9 +7502,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Create the main session components section
             const sessionComponentsSection = document.createElement('div');
             sessionComponentsSection.className = 'session-components-section';
-            sessionComponentsSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 8px;';
+            sessionComponentsSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 8px;';
 
-            const sectionHeader = '<h4 style="margin-top: 0; color: #495057;">📋 Plan Components</h4>';
+            const sectionHeader = '<h4 style="margin-top: 0; color: var(--store-ink, #495057);">📋 Plan Components</h4>';
             sessionComponentsSection.innerHTML = sectionHeader;
 
             // Create scrollable carousel container for component cards
@@ -7522,7 +7522,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const summaryDiv = document.createElement('div');
             summaryDiv.style.cssText = 'display: flex; gap: 15px; margin-top: 12px; font-size: 0.85em;';
             if (lockedComponentIds.length > 0) {
-                summaryDiv.innerHTML += `<span style="color: #28a745;"><strong>✅ ${lockedComponentIds.length}</strong> Locked In</span>`;
+                summaryDiv.innerHTML += `<span style="color: var(--store-good, #28a745);"><strong>✅ ${lockedComponentIds.length}</strong> Locked In</span>`;
             }
             if (ideaComponentIds.length > 0) {
                 summaryDiv.innerHTML += `<span style="color: #856404;"><strong>💡 ${ideaComponentIds.length}</strong> Ideas</span>`;
@@ -7588,7 +7588,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
                 const editPlanSection = document.createElement('div');
                 editPlanSection.className = 'edit-plan-section';
-                editPlanSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;';
+                editPlanSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 5px;';
 
                 // Show Edit Plan button for collaborators/owners/users with publish access
                 if (isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
@@ -9310,12 +9310,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         </button>
         <div class="ai-options-result" style="display: none;">
             <div class="ai-options-preview-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <span style="font-weight: 600; color: #333;">${isConceptItem ? 'AI Generated Solutions' : 'AI Generated Options'}</span>
-                <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: #666;">×</button>
+                <span style="font-weight: 600; color: var(--store-ink, #333);">${isConceptItem ? 'AI Generated Solutions' : 'AI Generated Options'}</span>
+                <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: var(--store-muted, #666);">×</button>
             </div>
             ${isConceptItem ? `
                 <div class="ai-solutions-edit-mode" style="display: none;">
-                    <textarea class="ai-solutions-editor" placeholder="Edit solutions as JSON..." style="width: 100%; min-height: 200px; font-family: monospace; font-size: 0.85em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
+                    <textarea class="ai-solutions-editor" placeholder="Edit solutions as JSON..." style="width: 100%; min-height: 200px; font-family: monospace; font-size: 0.85em; padding: 10px; border: 1px solid var(--store-line, #ddd); border-radius: 4px; resize: vertical;"></textarea>
                     <div class="ai-solutions-edit-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                         <button class="ai-solutions-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply Solutions</button>
                         <button class="ai-solutions-cancel-edit-btn" style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;">Cancel</button>
@@ -9328,13 +9328,13 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         <button class="ai-solutions-edit-all-btn" style="padding: 6px 12px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.85em;">✏️ Edit All</button>
                     </div>
                 </div>
-                <span class="ai-options-status" style="display: block; margin-top: 10px; font-size: 0.85em; color: #666;"></span>
+                <span class="ai-options-status" style="display: block; margin-top: 10px; font-size: 0.85em; color: var(--store-muted, #666);"></span>
             ` : `
-                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
+                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid var(--store-line, #ddd); border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
                     ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
-                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
+                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: var(--store-muted, #666);"></span>
                 </div>
             `}
         </div>
@@ -9476,7 +9476,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             editBtn.className = 'solution-edit-btn';
             editBtn.innerHTML = '✏️';
             editBtn.title = 'Edit this solution';
-            editBtn.style.cssText = 'padding: 6px 10px; background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; cursor: pointer; font-size: 0.9em;';
+            editBtn.style.cssText = 'padding: 6px 10px; background: var(--store-panel-2, #f8f9fa); border: 1px solid var(--store-line, #ddd); border-radius: 4px; cursor: pointer; font-size: 0.9em;';
             editBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 // Switch to edit mode with just this solution
@@ -9494,7 +9494,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             deleteBtn.className = 'solution-delete-btn';
             deleteBtn.innerHTML = '🗑️';
             deleteBtn.title = 'Remove this solution';
-            deleteBtn.style.cssText = 'padding: 6px 10px; background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; cursor: pointer; font-size: 0.9em;';
+            deleteBtn.style.cssText = 'padding: 6px 10px; background: var(--store-panel-2, #f8f9fa); border: 1px solid var(--store-line, #ddd); border-radius: 4px; cursor: pointer; font-size: 0.9em;';
             deleteBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (confirm(`Remove "${solution.name}" from solutions?`)) {
@@ -9829,14 +9829,14 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             </button>
             <div class="ai-options-result" style="display: none;">
                 <div class="ai-options-preview-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <span style="font-weight: 600; color: #333;">AI Generated Options</span>
-                    <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: #666;">×</button>
+                    <span style="font-weight: 600; color: var(--store-ink, #333);">AI Generated Options</span>
+                    <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: var(--store-muted, #666);">×</button>
                 </div>
-                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
+                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid var(--store-line, #ddd); border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
                     ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
-                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
+                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: var(--store-muted, #666);"></span>
                 </div>
             </div>
         `;
@@ -11261,7 +11261,7 @@ export async function showGroupDetailModal(group, allRecords) {
         const isMobile = window.innerWidth <= 768;
         if (isMobile) {
             modalContentEl.style.cssText = `
-                background: var(--item-draft-grid, none) #fff;
+                background: var(--item-draft-grid, none) var(--store-panel, #fff);
                 border-radius: 12px;
                 box-shadow: 0 5px 15px rgba(0,0,0,0.3);
                 width: 90%;
@@ -11272,14 +11272,14 @@ export async function showGroupDetailModal(group, allRecords) {
                 flex-direction: column;
                 overflow: hidden;
                 position: relative;
-                color: #333;
+                color: var(--store-ink, #333);
                 transform: scale(1);
                 opacity: 1;
                 pointer-events: auto;
             `;
         } else {
             modalContentEl.style.cssText = `
-                background: var(--item-draft-grid, none) #fff;
+                background: var(--item-draft-grid, none) var(--store-panel, #fff);
                 border-radius: 12px;
                 box-shadow: 0 5px 15px rgba(0,0,0,0.3);
                 width: 90%;
@@ -11290,7 +11290,7 @@ export async function showGroupDetailModal(group, allRecords) {
                 flex-direction: row;
                 overflow: hidden;
                 position: relative;
-                color: #333;
+                color: var(--store-ink, #333);
                 transform: scale(1);
                 opacity: 1;
                 pointer-events: auto;
@@ -12193,7 +12193,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         const emptyLi = document.createElement('li');
         emptyLi.className = 'checkout-no-confirmed-items';
         emptyLi.innerHTML = `
-            <div class="summary-item-details" style="color: #64748b; font-style: italic; padding: 6px 0;">
+            <div class="summary-item-details" style="color: var(--store-muted, #64748b); font-style: italic; padding: 6px 0;">
                 No items confirmed yet. Check an idea below to add it to your plan.
             </div>
             <span class="summary-item-price">$0.00</span>
@@ -12225,7 +12225,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
                 if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
                     edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #fd7e14; font-style: italic; display: block;">* At minimum headcount for off-site event</small>';
                 } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
-                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #28a745; font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
+                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: var(--store-good, #28a745); font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
                 }
             }
 
@@ -12601,9 +12601,9 @@ export async function showCheckoutModal(shopSettings, scope = null) {
     if (paymentHistory.length > 0 && !(scope && scope.mode === 'item')) {
         const paymentsReceivedSection = document.createElement('div');
         paymentsReceivedSection.className = 'checkout-payments-received';
-        paymentsReceivedSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;';
+        paymentsReceivedSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 5px;';
         
-        let paymentsHtml = '<h4 style="margin-top: 0; color: #28a745;">✅ Payments Received</h4>';
+        let paymentsHtml = '<h4 style="margin-top: 0; color: var(--store-good, #28a745);">✅ Payments Received</h4>';
         paymentsHtml += '<div class="payment-receipts-list">';
         
         // Sort payments by date (oldest first) and create index mapping
@@ -12617,10 +12617,10 @@ export async function showCheckoutModal(shopSettings, scope = null) {
                 year: 'numeric' 
             });
             paymentsHtml += `
-                <div class="payment-receipt-row" style="display: flex; justify-content: space-between; align-items: center; margin: 8px 0; padding: 8px; background-color: white; border-radius: 4px;">
+                <div class="payment-receipt-row" style="display: flex; justify-content: space-between; align-items: center; margin: 8px 0; padding: 8px; background-color: var(--store-panel, white); border-radius: 4px;">
                     <div>
                         <strong>Payment ${displayIndex + 1}</strong>
-                        <small style="display: block; color: #6c757d;">${paymentDate}</small>
+                        <small style="display: block; color: var(--store-muted, #6c757d);">${paymentDate}</small>
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-weight: bold;">$${payment.amount.toFixed(2)}</span>
@@ -12631,7 +12631,7 @@ export async function showCheckoutModal(shopSettings, scope = null) {
         });
         
         paymentsHtml += '</div>';
-        paymentsHtml += `<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #dee2e6; text-align: right;"><strong>Total Paid: $${amountReceived.toFixed(2)}</strong></div>`;
+        paymentsHtml += `<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--store-line, #dee2e6); text-align: right;"><strong>Total Paid: $${amountReceived.toFixed(2)}</strong></div>`;
         
         paymentsReceivedSection.innerHTML = paymentsHtml;
         

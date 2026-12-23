@@ -74,12 +74,20 @@ export const FRAMES = [
     { id: 'floating', label: 'Floating' },
 ];
 
+// How much of the background shows through side panels, conversations and collections.
+export const PANELS = [
+    { id: 'tinted', label: 'Tinted', note: 'Coloured, frosted panels with the background glowing through.' },
+    { id: 'airy', label: 'Airy', note: 'The most see-through.' },
+    { id: 'solid', label: 'Solid', note: 'Coloured panels with nothing showing through.' },
+];
+
 export const STYLE_PARTS = [
     { key: 'effect', label: 'Background', options: EFFECTS },
     { key: 'palette', label: 'Palette', options: PALETTES },
     { key: 'font', label: 'Fonts', options: FONTS },
     { key: 'buttons', label: 'Buttons', options: BUTTONS },
     { key: 'frames', label: 'Frames', options: FRAMES },
+    { key: 'panels', label: 'Panels', options: PANELS },
 ];
 export const COLOR_ROLES = [
     { key: 'main', label: 'Main', note: 'Buttons and links' },
@@ -87,7 +95,7 @@ export const COLOR_ROLES = [
     { key: 'accent', label: 'Accent', note: 'Badges and highlights' },
 ];
 
-const preset = (id, label, effect, paletteId, fontId, buttons, frames) => ({ id, label, style: { effect, palette: paletteId, font: fontId, buttons, frames } });
+const preset = (id, label, effect, paletteId, fontId, buttons, frames) => ({ id, label, style: { effect, palette: paletteId, font: fontId, buttons, frames, panels: 'tinted' } });
 export const PRESETS = [
     preset('classic', 'Original', 'classic', 'classic', 'classic', 'classic', 'classic'),
     preset('mystery', 'Midnight Mystery', 'silk', 'midnight', 'deco', 'square', 'framed'),
@@ -105,6 +113,9 @@ export const PRESETS = [
 ];
 
 const PARTS_KEYS = STYLE_PARTS.map(part => part.key);
+// A part's first option is what a store has when it has not chosen: the original look, and
+// tinted panels (which also covers styles saved before panels were a choice).
+const defaultOf = key => STYLE_PARTS.find(part => part.key === key).options[0].id;
 const HEX = /^#[0-9a-f]{6}$/;
 const cleanHex = value => (typeof value === 'string' && HEX.test(value.trim().toLowerCase()) ? value.trim().toLowerCase() : null);
 const DEFAULT_COLORS = { main: '#3a2a86', second: '#0a6b80', accent: '#e0b04c' };
@@ -113,14 +124,14 @@ const DEFAULT_COLORS = { main: '#3a2a86', second: '#0a6b80', accent: '#e0b04c' }
 export function completeStyle(input) {
     const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
     const style = {};
-    for (const { key, options } of STYLE_PARTS) style[key] = options.some(o => o.id === source[key]) ? source[key] : 'classic';
+    for (const { key, options } of STYLE_PARTS) style[key] = options.some(o => o.id === source[key]) ? source[key] : options[0].id;
     if (style.palette === 'custom') {
         style.colors = Object.fromEntries(COLOR_ROLES.map(({ key }) => [key, cleanHex(source.colors?.[key]) || DEFAULT_COLORS[key]]));
     }
     return style;
 }
 
-export const isClassicStyle = style => PARTS_KEYS.every(key => (style?.[key] || 'classic') === 'classic');
+export const isClassicStyle = style => PARTS_KEYS.every(key => (style?.[key] || defaultOf(key)) === defaultOf(key));
 
 /** The value to save: '' for the original look, otherwise a complete style. Null when invalid. */
 export function normalizeStyle(input) {
@@ -146,7 +157,7 @@ export function describeStyle(style) {
         + (full.colors ? ` (${COLOR_ROLES.map(({ key }) => full.colors[key]).join(' ')})` : '');
 }
 
-// Link form, e.g. "coastline" or "tide.custom.friendly.pill.soft.0a6b80-12508a-ffb067".
+// Link form, e.g. "coastline" or "tide.custom.friendly.pill.soft.airy.0a6b80-12508a-ffb067".
 export function encodeStyle(style) {
     const full = completeStyle(style);
     const match = presetFor(full);
@@ -160,7 +171,9 @@ export function decodeStyle(code) {
     const match = PRESETS.find(p => p.id === code);
     if (match) return completeStyle(match.style);
     const parts = code.split('.');
-    if (parts.length < PARTS_KEYS.length) return null;
+    // Links made before panels were a choice have one part fewer.
+    if (!PANELS.some(o => o.id === parts[5])) parts.splice(5, 0, 'tinted');
+    if (parts.length < PARTS_KEYS.length || parts.length > PARTS_KEYS.length + 1) return null;
     const input = Object.fromEntries(PARTS_KEYS.map((key, i) => [key, parts[i]]));
     if (input.palette === 'custom') {
         const colors = String(parts[PARTS_KEYS.length] || '').split('-');
@@ -204,24 +217,51 @@ export function resolvePalette(style) {
             ink: mixHex(main, '#111111', 0.8),
         };
     }
-    // Surfaces are always light, so text colours only ever need darkening. Text sits on
-    // `tint` (selected chips, hover) as well as on the surface, so check the darker one.
-    const tint = mixHex(base.surface, base.main, 0.1);
-    const ink = darkenUntil(base.ink, tint, 9);
-    const main = darkenUntil(base.main, tint, 4.6);
+    // Panels take their colour from the liveliest part of the background. Surfaces are always
+    // light, so text only ever needs darkening; check it against the darkest of them.
+    const lively = base.bg[2];
+    const panel = mixHex(base.surface, lively, 0.13);
+    const dock = mixHex(base.surface, lively, 0.3);
+    const tint = mixHex(panel, base.main, 0.1);
+    const ground = [base.surface, panel, dock, tint].reduce((a, b) => (luminance(a) < luminance(b) ? a : b));
+    const ink = darkenUntil(base.ink, ground, 9);
+    const main = darkenUntil(base.main, ground, 4.6);
     return {
         bg: base.bg,
         main,
         strong: mixHex(main, '#000000', 0.25),
-        second: darkenUntil(base.second, tint, 4.6),
+        second: darkenUntil(base.second, ground, 4.6),
         accent: base.accent,
         onAccent: contrast(base.accent, '#ffffff') >= 4.5 ? '#ffffff' : '#16131f',
         surface: base.surface,
+        panel,
+        dock,
         tint,
-        line: mixHex(base.surface, base.ink, 0.18),
+        line: mixHex(panel, base.ink, 0.2),
         ink,
-        muted: darkenUntil(mixHex(ink, base.surface, 0.3), tint, 4.6),
+        muted: darkenUntil(mixHex(ink, base.surface, 0.3), ground, 4.6),
+        // Prices, success and warnings keep their meaning, just deep enough to read on a tint.
+        good: darkenUntil('#28a745', ground, 4.6),
+        bad: darkenUntil('#dc3545', ground, 4.6),
     };
+}
+
+/**
+ * See-through panels for a palette: how opaque they are, and the text colours that stay
+ * readable when the darkest part of the background is behind them.
+ */
+const GLASS = { airy: { opacity: 0.58, floor: 4.6 }, tinted: { opacity: 0.74, floor: 6 }, solid: { opacity: 1, floor: 6 } };
+export function resolveGlass(style) {
+    const p = resolvePalette(style);
+    if (!p) return null;
+    const { opacity, floor } = GLASS[completeStyle(style).panels];
+    const behind = mixHex(p.bg.reduce((a, b) => (luminance(a) < luminance(b) ? a : b)), '#000000', 0.3);
+    const ink = mixHex(p.ink, '#000000', 0.35);
+    let a = opacity;
+    while (a < 1 && contrast(ink, mixHex(behind, p.dock, a)) < floor) a = Math.min(1, a + 0.01);
+    const worst = mixHex(behind, p.dock, a);
+    const main = darkenUntil(p.main, worst, 4.5);
+    return { opacity: Number(a.toFixed(2)), worst, ink, muted: darkenUntil(p.muted, worst, 4.5), main, strong: mixHex(main, '#000000', 0.2), good: darkenUntil(p.good, worst, 4.5), bad: darkenUntil(p.bad, worst, 4.5) };
 }
 
 /** How far to dim the background where white text sits straight on it (the plan view). */
@@ -238,10 +278,15 @@ export function styleVariables(style) {
     const vars = {};
     const p = resolvePalette(full);
     if (p) {
+        const glass = resolveGlass(full);
         Object.assign(vars, {
-            '--store-primary': p.main, '--store-primary-strong': p.strong, '--store-secondary': p.second,
+            '--store-primary': p.main, '--store-main': p.main, '--store-main-strong': p.strong, '--store-primary-strong': p.strong, '--store-secondary': p.second,
             '--store-accent': p.accent, '--store-on-accent': p.onAccent, '--store-tint': p.tint,
-            '--store-surface': p.surface, '--store-surface-glass': alpha(p.surface, 0.88), '--store-surface-open': alpha(p.surface, 0.74),
+            '--store-surface': p.surface, '--store-panel': p.panel, '--store-card': p.panel, '--store-panel-2': p.tint, '--store-menu': alpha(p.panel, 0.97),
+            '--store-dock': alpha(p.dock, glass.opacity), '--store-dock-ink': glass.ink, '--store-dock-muted': glass.muted,
+            '--store-good': p.good, '--store-bad': p.bad, '--store-dock-good': glass.good, '--store-dock-bad': glass.bad,
+            '--store-dock-primary': glass.main, '--store-dock-strong': glass.strong,
+            '--store-dock-panel': alpha(p.surface, 0.6), '--store-dock-panel-2': alpha(p.surface, 0.36),
             '--store-line': p.line, '--store-ink': p.ink, '--store-muted': p.muted, '--store-shadow': alpha(p.ink, 0.22),
             '--store-plan-dim': String(dimForWhiteText(p.bg)), '--store-plan-panel': alpha(p.ink, 0.42),
             '--store-boot': `linear-gradient(160deg, ${p.bg[0]} 0%, ${p.bg[1]} 55%, ${p.bg[4]} 100%)`,
