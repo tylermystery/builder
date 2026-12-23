@@ -1,3 +1,4 @@
+import { toCalendarFeedUrl } from './calendarUrl.mjs';
 import { STATUS_CONFIG_PATH, MAX_STATUSES, normalizeStatusConfig } from './storeStatuses.mjs';
 
 export const TAXONOMY_PATHS = { pillars: ['catalog', 'pillars'], categories: ['catalog', 'categories'] };
@@ -72,7 +73,7 @@ export const STORE_FIELDS = [
     { key: 'Description', field: 'Description', section: 'basics', label: 'Description', type: 'textarea', max: 5000 },
     { key: 'Marquee Text', field: 'Marquee Text', section: 'basics', label: 'Marquee text', type: 'textarea', max: 2000, help: 'Scrolling banner text. Defaults to the description.' },
     { key: 'Location or service area', field: 'Location or service area', section: 'basics', label: 'Location or service area', type: 'text', max: 200 },
-    { key: 'iCal', field: 'iCal', section: 'basics', label: 'Store calendar (iCal URL)', type: 'url', max: 1000 },
+    { key: 'iCal', field: 'iCal', section: 'basics', label: 'Store calendar (iCal URL)', type: 'url', max: 1000, help: 'Paste an iCal feed link or a Google Calendar share link. The calendar must be public.' },
 
     // Branding
     { key: 'LogoTag', field: 'LogoTag', section: 'branding', label: 'Logo image tag', type: 'text', max: 200, help: 'Set automatically when you upload a logo.' },
@@ -231,6 +232,7 @@ export function validateValue(entry, input) {
         let url;
         try { url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`); } catch { url = null; }
         if (!url || !['http:', 'https:', 'webcal:'].includes(url.protocol)) return { error: `${entry.label} must be a web address.` };
+        if (entry.key === 'iCal') return { value: toCalendarFeedUrl(value) };
     }
     if (value && entry.type === 'select' && !entry.allowCustom && !entry.choices.includes(value)) return { error: `Choose ${entry.label.toLowerCase()} from the list.` };
     return { value };

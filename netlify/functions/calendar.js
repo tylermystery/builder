@@ -13,16 +13,23 @@ exports.handler = async function (event) {
         };
     }
 
-    const decodedUrl = decodeURIComponent(url);
-    console.log(`[CAL] Fetching: ${decodedUrl}`);
+    // Query parameters arrive already decoded; decoding again would break ids that contain %23.
+    console.log(`[CAL] Fetching: ${url}`);
 
     try {
-        const response = await fetch(decodedUrl);
+        const response = await fetch(url);
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+            return unreadable('That calendar is private or doesn’t exist. Make it public in its sharing settings, or use its secret iCal address.');
+        }
         if (!response.ok) {
             throw new Error(`Fetch failed: ${response.status} ${response.statusText}`);
         }
         const rawText = await response.text();
         console.log(`[CAL] Received ${rawText.length} chars`);
+        // A web page parses as a calendar with no bookings, which would look fully available.
+        if (!/^\uFEFF?\s*BEGIN:VCALENDAR/i.test(rawText)) {
+            return unreadable('That link opens a web page, not a calendar feed. Paste the calendar’s iCal link instead.');
+        }
 
         const now = new Date();
         const windowStart = new Date(now);
@@ -59,6 +66,11 @@ exports.handler = async function (event) {
         };
     }
 };
+
+/** The link was reached but isn't a calendar anyone can read. */
+function unreadable(error) {
+    return { statusCode: 422, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ error }) };
+}
 
 /**
  * Parse an iCal feed and return busy times within the given window.

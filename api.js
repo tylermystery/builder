@@ -1,5 +1,6 @@
 // FILE: api.js (REPLACE ENTIRE FILE)
 
+import { normalizeCalendarUrl } from './utils/itemCalendar.js';
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
 import { isLocalManualItem } from './utils/storeTaxonomy.mjs';
@@ -2175,7 +2176,7 @@ export async function fetchCalendarForRecord(record) {
 
     const promise = (async () => {
         try {
-            const proxyUrl = `/api/calendar?url=${encodeURIComponent(icalUrl)}&debug=1`;
+            const proxyUrl = `/api/calendar?url=${encodeURIComponent(normalizeCalendarUrl(icalUrl) || icalUrl)}&debug=1`;
             const response = await fetch(proxyUrl);
             if (!response.ok) {
                 throw new Error(`Calendar proxy error: ${response.status} ${response.statusText}`);

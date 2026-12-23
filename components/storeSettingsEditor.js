@@ -2,6 +2,7 @@
 // the store settings that used to be changed by hand in Airtable, through
 // /api/store-settings. Fields come from utils/storeSettingsFields.mjs.
 import { SECTIONS, STORE_FIELDS, FIELD_BY_KEY, sameValue, cleanTaxonomyName, MAX_TAXONOMY_NAME } from '../utils/storeSettingsFields.mjs';
+import { calendarLinkProblem } from '../utils/calendarUrl.mjs';
 import { buildStoreStatuses, cleanStatusName, statusConfigFromList } from '../utils/storeStatuses.mjs';
 
 const ENDPOINT = '/api/store-settings';
@@ -444,6 +445,10 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
             const notes = [];
             if (result.skipped?.length) notes.push(`Not saved: ${result.skipped.map(s => s.label).join(', ')} — add the “${[...new Set(result.skipped.map(s => s.column))].join('”, “')}” column to the Stores table in Airtable to use ${result.skipped.length === 1 ? 'it' : 'them'}.`);
             if (result.historySaved === false) notes.push('Saved, but the change history could not be recorded.');
+            if (changes.iCal && result.values?.iCal) {
+                const problem = await calendarLinkProblem(result.values.iCal);
+                if (problem) notes.push(`Saved, but the store calendar isn’t working: ${problem}`);
+            }
             setStatus(notes.length ? notes.join(' ') : 'Saved. Changes show in the app on the next page load.', notes.length ? 'error' : 'success');
         } catch (error) {
             if (error.status === 400 && error.data?.errors) showErrors(error.data.errors);
