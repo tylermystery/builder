@@ -1,6 +1,7 @@
 import { getPlanLineTotal, remainingCents } from '../../../utils/planPackageTotals.mjs';
 import { packageDiscounts } from '../../../utils/packageInstances.mjs';
 import { paymentTotal } from '../../../utils/paymentHistory.mjs';
+import { catalogRecordsFor, isShopItemId, readShopItems } from './package-catalog-items.mjs';
 export const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
 export const UNPUBLISHED = 'Unavailable'; // the catalog status of a package that has been taken out
 export const MAX_TREE = 200;
@@ -75,8 +76,11 @@ function received(fields) {
     return Number(fields['Amount Received']) || 0;
 }
 
-/** Every confirmed item in a plan with the name, options and price the plan uses for it. */
-function resolveLines(plan, data, records, discounts, variations) {
+/**
+ * Every confirmed item in a plan with its name, options and price. Catalog items use their newest
+ * version, like the plan's total and checkout; `info.variationId` only affects the plan's own rows.
+ */
+function resolveLines(data, records, discounts) {
     const order = new Map((Array.isArray(data.planItemOrder) ? data.planItemOrder : []).map((id, index) => [id, index]));
     const discountFor = packageDiscounts(data.lockedInItems, id => discounts.get(id));
     let subtotal = 0;
@@ -86,29 +90,21 @@ function resolveLines(plan, data, records, discounts, variations) {
     ).map(([id, info]) => {
         const custom = data.aiRecords?.[id];
         const record = custom || records.get(id);
-        const source = isRecordId(custom?.planSourceId) ? records.get(custom.planSourceId) : null;
+        const source = custom?.planSourceId ? records.get(custom.planSourceId) : null;
         const sourceId = source?.id || custom?.planSourceId || id;
         const fields = { ...record?.fields };
         if (typeof info.generatedOptions === 'string') fields.Options = info.generatedOptions;
-        else if (source) fields.Options = source.fields?.Options;
-        const version = variations.get(String(info.variationId));
-        const hasVersion = version && (version.catalog_item_id === sourceId || version.origin_item_id === sourceId)
-            && version.store_id === plan.fields?.Stores?.[0];
-        if (hasVersion) {
-            if (version.name) fields.Name = version.name;
-            if (version.price != null) fields.Price = version.price;
-        }
+        else if (isRecordId(source?.id)) fields.Options = source.fields?.Options;
         const iterationIndex = Number(data.activeVariationIndices?.[id]);
         const iteration = iterationIndex > 0 ? data.itemIterations?.[id]?.iterations?.[iterationIndex] : null;
         const discount = discountFor(info);
         const amount = getPlanLineTotal({ fields }, info, discount);
-        if ((!record && info.overridePrice == null) || (info.variationId && !hasVersion && info.overridePrice == null)
-            || discount == null || !Number.isFinite(amount)) complete = false;
+        if ((!record && info.overridePrice == null) || discount == null || !Number.isFinite(amount)) complete = false;
         else subtotal += amount;
         const quantity = parseFloat(info.quantity) || 1;
         return {
             id, info, fields, discount, quantity,
-            itemId: isRecordId(sourceId) && records.has(sourceId) ? sourceId : null,
+            itemId: records.has(sourceId) ? sourceId : null,
             name: firstLabel(iteration?.title, fields.Name, info.itemName, info.name, 'Unavailable item'),
             unitPrice: Number.isFinite(amount) ? amount / quantity : null
         };
@@ -123,8 +119,8 @@ const publicItem = ({ name, quantity, itemId, fields }) => ({
     name, quantity, ...(itemId ? { itemId } : {}), ...(imageOf(fields) ? { image: imageOf(fields) } : {})
 });
 
-export function summarizePackage(plan, data, records, discounts, variations) {
-    const { lines, subtotal, complete } = resolveLines(plan, data, records, discounts, variations);
+export function summarizePackage(plan, data, records, discounts) {
+    const { lines, subtotal, complete } = resolveLines(data, records, discounts);
     return {
         name: planName(plan, data),
         items: lines.map(publicItem),
@@ -227,7 +223,7 @@ function countReactions(data, comments) {
 }
 
 /** Load plans with their items priced, plus who each is published to and its comments. */
-async function loadPlans(planIds, pool, load) {
+async function loadPlans(planIds, pool, load, readShop) {
     const [plans, publications] = await Promise.all([
         readRecords('Sessions', [...planIds], load),
         pool.query('SELECT plan_id, store_id, audience, detail, name, description, discount, item_id FROM package_publications WHERE plan_id = ANY($1::text[])', [[...planIds]])
@@ -238,25 +234,20 @@ async function loadPlans(planIds, pool, load) {
     }
     const ids = new Set();
     const packageIds = new Set();
-    const variationIds = new Set();
     for (const data of sources.values()) {
         for (const [id, info] of includedEntries(data)) {
             ids.add(id);
             ids.add(data.aiRecords?.[id]?.planSourceId);
             if (isRecordId(info.packageId)) packageIds.add(info.packageId);
-            const versionId = Number(info.variationId);
-            if (Number.isInteger(versionId) && versionId > 0 && versionId <= 2147483647) variationIds.add(versionId);
         }
+        Object.keys(data.ideasItems || {}).filter(isShopItemId).forEach(id => ids.add(id));
     }
 
-    const [records, versions, comments] = await Promise.all([
+    const [records, shopItems, comments] = await Promise.all([
         readRecords(ITEMS_TABLE, [...ids, ...packageIds], load),
-        variationIds.size ? pool.query(`SELECT v.id, v.name, v.price, p.store_id, p.catalog_item_id, p.origin_item_id
-            FROM item_variations v JOIN public_items p ON p.id = v.public_item_id
-            WHERE v.id = ANY($1::int[]) AND p.hidden = false AND v.hidden = false AND v.status = 'approved'`, [[...variationIds]]) : { rows: [] },
+        readShop(ids, pool, [...plans.values()].map(plan => plan.fields?.Stores?.[0])),
         readComments(sources.keys(), load).catch(() => null) // counts are extra: never lose the package over them
     ]);
-    const variations = new Map(versions.rows.map(version => [String(version.id), version]));
     const discountPlans = await readRecords('Sessions', [...packageIds].map(id => records.get(id)?.fields?.LinkedSession?.[0]), load);
     const discounts = new Map();
     for (const id of packageIds) {
@@ -271,9 +262,12 @@ async function loadPlans(planIds, pool, load) {
     const published = new Map(publications.rows.map(row => [row.plan_id, { ...row, discount: Number(row.discount) || 0 }]));
     return new Map([...sources].map(([id, data]) => {
         const plan = plans.get(id);
-        const { lines, subtotal, complete } = resolveLines(plan, data, records, discounts, variations);
+        const catalog = catalogRecordsFor(plan, records, shopItems);
+        const { lines, subtotal, complete } = resolveLines(data, catalog, discounts);
         return [id, {
-            plan, data, lines, publication: published.get(id) || null, comments: comments?.get(id) || null,
+            plan, data, lines,
+            addOns: Object.entries(data.ideasItems || {}).filter(([itemId]) => isRecordId(itemId) || (isShopItemId(itemId) && catalog.has(itemId))),
+            publication: published.get(id) || null, comments: comments?.get(id) || null,
             totalCents: complete ? Math.round(subtotal * 100) : null,
             dueCents: complete ? remainingCents(subtotal, received(plan.fields || {})) : null
         }];
@@ -281,11 +275,11 @@ async function loadPlans(planIds, pool, load) {
 }
 
 /** Everything needed to describe these plans and whatever is inside them to one viewer. */
-export async function openPackages(rootIds, actor, pool, load = requestAirtable) {
+export async function openPackages(rootIds, actor, pool, load = requestAirtable, readShop = readShopItems) {
     const children = await readPackageTree(rootIds, pool);
     const ids = new Set(rootIds.flatMap(id => [...plansWithin(id, children)]));
     const tooMany = ids.size > MAX_TREE;
-    const plans = await loadPlans(tooMany ? new Set([...rootIds, ...rootIds.flatMap(id => (children.get(id) || []).map(row => row.child_plan_id))]) : ids, pool, load);
+    const plans = await loadPlans(tooMany ? new Set([...rootIds, ...rootIds.flatMap(id => (children.get(id) || []).map(row => row.child_plan_id))]) : ids, pool, load, readShop);
     const teamStores = new Map();
     for (const { publication } of plans.values()) {
         if (publication?.audience === 'team' && !teamStores.has(publication.store_id)) {
@@ -348,10 +342,10 @@ export async function openPackages(rootIds, actor, pool, load = requestAirtable)
 }
 
 /** The tiles for a plan's linked packages, and what they add to its total with each plan counted once. */
-export async function readPackageSummaries(links, actor, pool, load = requestAirtable) {
+export async function readPackageSummaries(links, actor, pool, load = requestAirtable, readShop = readShopItems) {
     const direct = links.map(link => link.child_plan_id);
     if (!links.length) return { packages: [], linkedDueCents: 0 };
-    const view = await openPackages(direct, actor, pool, load);
+    const view = await openPackages(direct, actor, pool, load, readShop);
     return {
         packages: links.map(link => view.summary(link.child_plan_id, link.id)),
         linkedDueCents: view.sum(new Set(direct.flatMap(id => [...plansWithin(id, view.children)])), 'dueCents')
@@ -381,11 +375,11 @@ async function readFullPlan(entry, load) {
 }
 
 /** One linked package, opened. */
-export async function readPackageDetail(linkId, actor, pool, load = requestAirtable) {
+export async function readPackageDetail(linkId, actor, pool, load = requestAirtable, readShop = readShopItems) {
     const { rows } = await pool.query('SELECT id, child_plan_id FROM plan_package_links WHERE id = $1', [linkId]);
     if (!rows.length) return null;
     const planId = rows[0].child_plan_id;
-    const view = await openPackages([planId], actor, pool, load);
+    const view = await openPackages([planId], actor, pool, load, readShop);
     const entry = view.plans.get(planId);
     const level = view.access(planId);
     const summary = view.summary(planId, linkId, level);
@@ -402,12 +396,12 @@ const instanceFields = ['Name', 'Description', 'Price', 'Options', 'Pricing Type
 const pickFields = fields => Object.fromEntries(instanceFields.filter(key => fields[key] != null).map(key => [key, fields[key]]));
 
 /** A package in the catalog: what it contains, ready to be shown or added to a plan as a new instance. */
-export async function readCatalogPackage(itemId, actor, pool, load = requestAirtable) {
+export async function readCatalogPackage(itemId, actor, pool, load = requestAirtable, readShop = readShopItems) {
     const item = await load(`${ITEMS_TABLE}/${itemId}`);
     if (!item || item.fields?.['Item Type'] !== 'Package' || item.fields?.Status === UNPUBLISHED) return null;
     const planId = item.fields.LinkedSession?.[0];
     if (!isRecordId(planId)) return null;
-    const view = await openPackages([planId], actor, pool, load);
+    const view = await openPackages([planId], actor, pool, load, readShop);
     const entry = view.plans.get(planId);
     if (!entry || view.tooMany) return null;
     const { publication } = entry;
@@ -439,7 +433,7 @@ export async function readCatalogPackage(itemId, actor, pool, load = requestAirt
         available: view.sum(inside, 'totalCents') !== null,
         tiers: Array.isArray(entry.data.packageMetadata?.tiers) ? entry.data.packageMetadata.tiers : [],
         includedItems: [...entry.lines.map(contentLine), ...nested],
-        addOnItems: Object.entries(entry.data.ideasItems || {}).filter(([id]) => isRecordId(id)).map(([id, info]) => ({
+        addOnItems: entry.addOns.map(([id, info]) => ({
             id, itemId: id, quantity: parseFloat(info?.quantity) || 1, options: info?.selections || {}
         })),
         ...view.activity(inside),
