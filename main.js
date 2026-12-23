@@ -957,6 +957,7 @@ async function initialize() {
         for (let initAttempt = 0; initAttempt <= maxInitRetries; initAttempt++) {
             try {
                 const fetchStart = performance.now();
+                void api.fetchEventCoverImages(); // Memoized: starts now, awaited after the records arrive
                 [stores, records] = await Promise.all([api.fetchAllStores(), api.fetchAllRecords()]);
                 const fetchEnd = performance.now();
                 console.log(`[INIT DEBUG] Data fetched in ${(fetchEnd - fetchStart).toFixed(0)}ms: ${stores.length} stores, ${records.length} records`);
@@ -1306,6 +1307,10 @@ async function initialize() {
 
         document.title = `${activeShop.fields.Name} WTFun`;
 
+        // Look the logo up while the session is being created instead of after it.
+        const logoImagesPromise = activeShop.fields.LogoTag ? api.fetchImagesByTags(activeShop.fields.LogoTag) : null;
+        logoImagesPromise?.catch(() => {}); // Any failure is handled where it is awaited below
+
         if (!state.session.id) {
             // Skip auto-session creation when landing on a direct /item/ share URL.
             // Why: the visitor is just viewing a shared item; auto-creating a session
@@ -1379,7 +1384,7 @@ async function initialize() {
         
         const logoTag = activeShop.fields.LogoTag;
         if (logoTag) {
-            const imageUrls = await api.fetchImagesByTags(logoTag);
+            const imageUrls = await logoImagesPromise;
             if (imageUrls && imageUrls.length > 0) {
                 // Logos get a dedicated render path (separate from event imagery):
                 // start from the base Cloudinary asset so we are not stuck with the
@@ -1643,5 +1648,36 @@ window.addEventListener('unhandledrejection', function(event) {
     console.error('Unhandled Promise Rejection:', event.reason);
 });
 
+/** Resolves as soon as `ready()` is true, re-checked on DOM changes to `node`, or after `maxWait`. */
+function waitForDom(node, options, ready, maxWait) {
+    return new Promise(resolve => {
+        if (ready()) { resolve(); return; }
+        const done = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+        // Observer callbacks run before the next paint, so no in-between frame is shown.
+        const observer = new MutationObserver(() => { if (ready()) done(); });
+        const timer = setTimeout(done, maxWait);
+        observer.observe(node, options);
+    });
+}
 
-initialize(); // Start the application
+/** Reveal the page (see "Startup" in index.html) once it is styled and its first view has rendered. */
+async function finishBoot() {
+    try {
+        await waitForDeferredCss(5000);
+        const startupFailed = document.getElementById('loading-message')?.style.display !== 'none';
+        const view = new URLSearchParams(window.location.search).get('view');
+        const catalog = document.getElementById('catalog-container');
+        if (startupFailed) {
+            // An error with a retry button is showing: reveal it right away.
+        } else if (view === 'present') {
+            await waitForDom(document.body, { attributes: true, attributeFilter: ['class'] },
+                () => !document.body.classList.contains('presentation-loading'), 8000);
+        } else if (catalog && view !== 'tasks') {
+            await waitForDom(catalog, { childList: true }, () => catalog.childElementCount > 0, 1500);
+        }
+    } finally {
+        window.__appBoot?.finish();
+    }
+}
+
+initialize().finally(finishBoot); // Start the application

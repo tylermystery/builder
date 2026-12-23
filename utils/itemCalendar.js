@@ -10,15 +10,16 @@
 // are treated as using their own calendar.
 import { state } from '../state.js';
 import { CONSTANTS } from '../config.js';
+import { toCalendarFeedUrl } from './calendarUrl.mjs';
 
 export const CALENDAR_SOURCE_FIELD = 'Calendar Source';
 const ICAL_FIELD = CONSTANTS.FIELD_NAMES.ICAL_URL;
 
-/** Accept http(s) and webcal links; webcal is fetched over https. */
+/** Accept http(s), webcal and Google share links; webcal is fetched over https. */
 export function normalizeCalendarUrl(value) {
     const url = typeof value === 'string' ? value.trim() : '';
     if (!url || url.length > 1000) return '';
-    const httpUrl = url.replace(/^webcals?:\/\//i, 'https://');
+    const httpUrl = toCalendarFeedUrl(url).replace(/^webcals?:\/\//i, 'https://');
     try {
         const parsed = new URL(httpUrl);
         return ['http:', 'https:'].includes(parsed.protocol) ? parsed.toString() : '';

@@ -31,6 +31,12 @@ export function initializeWorkspace(actions) {
     let centerFocus = null;
     let switching = false;
     let updating = false;
+    // True while the last layout is being restored: rails reopen behind the center, so
+    // on small screens they never cover the page while their contents load.
+    let restoring = false;
+    let userActed = false;
+    // Anything the person does takes over from the restored layout.
+    const noteUserAction = () => { userActed = true; restoring = false; };
     const focusControl = node => node?.focus({ preventScroll: true });
 
     function update() {
@@ -52,7 +58,8 @@ export function initializeWorkspace(actions) {
                 browseBar.hidden = !presenting;
                 browseBar.style.display = presenting ? 'block' : 'none';
             }
-            if (leftOpen && !previousLeft) activateWorkspaceSurface('left');
+            if (restoring) { /* The center stays in front. */ }
+            else if (leftOpen && !previousLeft) activateWorkspaceSurface('left');
             else if (rightOpen && !previousRight) activateWorkspaceSurface('right');
             else if (detailOpen && !previousDetail) activateWorkspaceSurface('center');
             if (!leftOpen && previousLeft) {
@@ -128,6 +135,7 @@ export function initializeWorkspace(actions) {
     }
     leftToggle.addEventListener('click', event => {
         event.stopImmediatePropagation();
+        noteUserAction();
         if (isLeftOpen() && (window.innerWidth >= 1100 || document.body.dataset.workspaceSurface === 'left')) actions.closeLeft();
         else if (isLeftOpen()) activateWorkspaceSurface('left');
         else actions.openLeft();
@@ -135,6 +143,7 @@ export function initializeWorkspace(actions) {
     }, true);
     rightToggle.addEventListener('click', event => {
         event.stopImmediatePropagation();
+        noteUserAction();
         if (isRightOpen() && (window.innerWidth >= 1100 || document.body.dataset.workspaceSurface === 'right')) actions.closeRight();
         else if (isRightOpen()) activateWorkspaceSurface('right');
         else actions.openRight();
@@ -145,13 +154,14 @@ export function initializeWorkspace(actions) {
         const { surface, panel } = event.detail;
         if (panel === 'chat' && forum.classList.contains('open')) actions.closeForum();
         if (panel === 'forum' && document.body.classList.contains('ucp-panel-open')) actions.closeChat();
-        activateWorkspaceSurface(surface);
+        if (!restoring) activateWorkspaceSurface(surface);
     });
     document.addEventListener('workspace-surface-changed', () => {
         lastSurface = document.body.dataset.workspaceSurface || 'center';
         update();
     });
     document.addEventListener('pointerdown', event => {
+        noteUserAction();
         if (controls.contains(event.target)) return;
         lastSurface = left.contains(event.target) ? 'left' :
             (chat.contains(event.target) || forum.contains(event.target)) ? 'right' : 'center';
@@ -164,6 +174,7 @@ export function initializeWorkspace(actions) {
         if (lastSurface === 'center' && !detail.contains(event.target)) centerFocus = event.target;
     });
     document.addEventListener('keydown', event => {
+        noteUserAction();
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         // Leave blocking dialogs and nested popups to their existing handlers.
         if (document.querySelector('.modal-overlay.active:not(#detail-modal-overlay), .task-modal-overlay.active, .task-detail-modal-overlay.active, .image-lightbox-overlay, .emoji-picker.open, .ucp-pin-picker.open, .ucp-emoji-picker.open')) return;
@@ -207,6 +218,9 @@ export function initializeWorkspace(actions) {
         } catch { /* Storage can be unavailable in private browsing. */ }
     });
     document.addEventListener('workspace-restore', async () => {
+        userActed = false;
+        restoring = true;
+        activateWorkspaceSurface('center');
         try {
             const saved = JSON.parse(sessionStorage.getItem('wtf-workspace-layout') || 'null');
             if (saved?.left) {
@@ -214,9 +228,11 @@ export function initializeWorkspace(actions) {
                 const list = byId('wtf-plans-list-container');
                 if (list) list.scrollTop = Math.max(0, Number(saved.leftScrollTop) || 0);
             }
+            restoring = true; // The chat also reopens behind whatever is in front by now.
             if (saved?.right && !isRightOpen()) await actions.openRight(saved.rightPreferences);
         } catch { /* Invalid or unavailable transient UI preferences are ignored. */ }
-        activateWorkspaceSurface('center');
+        if (!userActed) activateWorkspaceSurface('center');
+        restoring = false;
         update();
     }, { once: true });
     activateWorkspaceSurface('center');

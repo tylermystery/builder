@@ -16,6 +16,9 @@ The application is built on a modular architecture to ensure maintainability and
 - **config.js:** A simple module for storing global constants and configuration values.
 - **session.js:** A minimal module, formerly used for managing session history in `localStorage`. This functionality has been deprecated in favor of a database-driven approach.
 
+## Startup
+`index.html` sets `html.app-booting` before anything paints, so only the header and loading skeleton show. `finishBoot()` in `main.js` removes it once the deferred stylesheet has applied and the first view has rendered; a 30-second timer and the `main.js` error handler are fallbacks. When you add or remove a static import, update the `modulepreload` list in `index.html` (`tests/startup.test.mjs` reports any difference).
+
 ## UI Modules
 - **ui.js:** The central "hub" for the user interface, importing and re-exporting functions from component modules. It also contains general-purpose UI functions.
 - **components/card.js:** Responsible for creating and rendering all card-based elements.

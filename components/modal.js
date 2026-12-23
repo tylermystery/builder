@@ -10,6 +10,7 @@ import * as api from '../api.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
 import { AVAILABILITY_STATUS_FIELD, isAvailabilityStatus, availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { getStoreStatuses, isStatusAvailableInStore, addStoreStatus, refreshStatusFilterOptions } from '../utils/storeStatusState.js';
+import { calendarLinkProblem } from '../utils/calendarUrl.mjs';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
@@ -4447,7 +4448,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             <label class="item-edit-calendar-option"><input type="radio" name="${calendarName}" value="store" ${storeCalendarUrl ? '' : 'disabled'}> Use the store calendar</label>
             <label class="item-edit-calendar-option"><input type="radio" name="${calendarName}" value="custom"> Use a calendar for this item only</label>
         </div>
-        <input type="url" class="item-edit-input item-edit-calendar-url" placeholder="https://… or webcal://… iCal link" />
+        <input type="url" class="item-edit-input item-edit-calendar-url" placeholder="iCal or Google Calendar share link" />
         <small class="item-edit-calendar-hint"></small>
     `;
     const calendarUrlInput = calendarContainer.querySelector('.item-edit-calendar-url');
@@ -4462,7 +4463,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         calendarHint.textContent = source === 'store'
             ? 'Shows availability from the store calendar set in Store Settings.'
             : source === 'custom'
-                ? 'Paste this item’s iCal feed link (Google, Apple, Outlook or booking tool).'
+                ? 'Paste a Google Calendar share link, or an iCal feed link from Apple, Outlook or a booking tool. The calendar must be public.'
                 : storeCalendarUrl ? 'The 📅 button is hidden on this item’s card.' : 'The 📅 button is hidden on this item’s card. No store calendar is set in Store Settings yet.';
     };
     calendarContainer.addEventListener('change', refreshCalendarControls);
@@ -4679,6 +4680,16 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
         }
         const calendarChanged = newCalendarSource !== initialCalendarChoice ||
             (newCalendarSource === 'custom' && newCalendarUrl !== normalizeCalendarUrl(originalCalendarUrl));
+        if (calendarChanged && newCalendarSource === 'custom') {
+            const problem = await calendarLinkProblem(newCalendarUrl);
+            if (!saveBtn.isConnected) return;
+            if (problem) {
+                ui.showToast(problem, 8000, 'error');
+                saveBtn.disabled = false;
+                saveBtn.textContent = '💾 Save Changes';
+                return;
+            }
+        }
         if (calendarChanged) {
             const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
             for (const target of targets) {
