@@ -5,7 +5,7 @@
  *
  * This renders the SAME background as the catalog view. Both the shader source and the
  * animated state are shared, so a plan looks identical wherever it is viewed:
- *   - the GLSL comes from components/effects/fluid.js;
+ *   - the GLSL comes from components/effects/ (the store's chosen effect and palette);
  *   - progress / crystallization / swirl / seed come from components/planAtmosphere.js.
  *
  * It previously drifted on a timer (autoProgressDrift), which meant the background moved
@@ -13,9 +13,9 @@
  * when the user moves their plan forward or back.
  */
 
-import { Shader } from '../../utils/shader.js';
 import { log } from '../../utils/debug.js';
 import { fluidShaderSource } from '../effects/fluid.js';
+import { createAtmosphereRenderer } from '../effects/storeEffects.js';
 import {
     tickAtmosphere,
     isAtmosphereSettled,
@@ -24,12 +24,10 @@ import {
     onAtmosphereChange,
 } from '../planAtmosphere.js';
 
-const { vsSource, fsSource } = fluidShaderSource;
-
 // Module-level state
 let bgCanvas = null;
 let gl = null;
-let shader = null;
+let renderer = null;
 let animationFrameId = null;
 let shimmerTimerId = null;
 let bgStartTime = 0;
@@ -52,7 +50,7 @@ export function init({ getState, getModal }) {
 }
 
 /**
- * Initialize the WebGL context and shader.
+ * Initialize the WebGL context and renderer.
  * @returns {boolean} Whether initialization succeeded
  */
 function initBackground() {
@@ -71,7 +69,7 @@ function initBackground() {
         return false;
     }
 
-    shader = new Shader(gl, vsSource, fsSource);
+    renderer = createAtmosphereRenderer(gl, fluidShaderSource);
     bgStartTime = performance.now();
 
     log('Presentation', 'Background engine initialized');
@@ -82,7 +80,7 @@ function initBackground() {
  * Start the background animation loop.
  */
 export function startAnimation() {
-    if (!gl || !shader) {
+    if (!gl || !renderer) {
         if (!initBackground()) {
             return;
         }
@@ -137,17 +135,7 @@ function animate(timestamp) {
     const elapsedTime = (timestamp - bgStartTime) / 1000.0;
     const frame = tickAtmosphere(timestamp);
 
-    shader.use();
-    gl.uniform2f(shader.getUniformLocation("u_resolution"), bgCanvas.width, bgCanvas.height);
-    gl.uniform1f(shader.getUniformLocation("u_time"), elapsedTime);
-    gl.uniform1f(shader.getUniformLocation("u_energy"), frame.energy);
-    gl.uniform1f(shader.getUniformLocation("u_progress"), frame.progress);
-    gl.uniform1f(shader.getUniformLocation("u_spin"), frame.spin);
-    gl.uniform1f(shader.getUniformLocation("u_crystal"), frame.crystal);
-    gl.uniform1f(shader.getUniformLocation("u_seed"), frame.seed);
-    gl.uniform1f(shader.getUniformLocation("u_shimmer"), frame.shimmer);
-    gl.uniform1f(shader.getUniformLocation("u_shimmer_phase"), frame.shimmerPhase);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    renderer.draw(bgCanvas.width, bgCanvas.height, elapsedTime, frame);
 
     const wasFirstFrame = !hasDrawnFirstFrame;
     hasDrawnFirstFrame = true;
@@ -212,5 +200,5 @@ export function cleanup() {
     stopAnimation(); // also drops the atmosphere subscription
     bgCanvas = null;
     gl = null;
-    shader = null;
+    renderer = null;
 }

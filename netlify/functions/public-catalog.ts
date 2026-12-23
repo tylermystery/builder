@@ -49,10 +49,11 @@
 // the version they were added with until their owner switches over.
 
 import jwt from "jsonwebtoken";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { catalogAccess, fetchPublishedCatalog, publishedCatalogItems } from "./utils/published-catalog.mjs";
-import { sanitizeVersionData } from "../../utils/catalogVersionData.mjs";
+import { applyVersionData, sanitizeVersionData, versionDiffers, versionFromRecord } from "../../utils/catalogVersionData.mjs";
+import { CATALOG_READY_MATURITY } from "../../utils/itemMaturity.mjs";
 import { markSharedRecordRemoved, syncAllSharedStores, syncSharedStore } from "./utils/shared-catalog.js";
 import {
   publicItems,
@@ -476,6 +477,57 @@ export function generatedImageUpdate(row: Pick<PublicItemRow, "data">, image: { 
   return { imageUrl: image.url, data };
 }
 
+// PUBLISHING AN EDITED IDEA
+// -------------------------
+// Adding an idea to a plan mirrors it into the public layer straight away, before
+// anyone has refined it. The edits a publisher then makes live in their plan, so by
+// the time they press "Add to store catalog" this row can be out of date. What they
+// publish is what they see: when the item they send differs from what the row shows,
+// it becomes the row's newest approved version and the one the catalog presents.
+
+// What the catalog shows for a row: its base fields with its current version on top.
+function shownVersion(row: PublicItemRow, current?: typeof itemVariations.$inferSelect) {
+  const data = (row.data && typeof row.data === "object" ? row.data : {}) as { fields?: Record<string, unknown> };
+  const record = structuredClone({ ...data, fields: { ...(data.fields || {}) } }) as { fields: Record<string, unknown>; _categorization?: unknown };
+  const f = record.fields;
+  if (row.name) f.Name = row.name;
+  if (row.description) f.Description = row.description;
+  if (row.imageUrl) f.imageUrl = row.imageUrl;
+  if (row.price != null && f.Price == null) f.Price = row.price;
+  if (current) {
+    if (current.name) f.Name = current.name;
+    if (current.description) f.Description = current.description;
+    if (current.imageUrl) f.imageUrl = current.imageUrl;
+    if (current.price != null) f.Price = current.price;
+    applyVersionData(f, current.data);
+    if ((current.data as { categories?: unknown } | null)?.categories) delete record._categorization;
+  }
+  return versionFromRecord(record);
+}
+
+// The item a publish / suggest request describes.
+function sentVersion(body: Record<string, unknown>) {
+  const data = (body.data && typeof body.data === "object" ? body.data : {}) as Record<string, unknown>;
+  const version = versionFromRecord(data);
+  return {
+    ...version,
+    name: body.name ? String(body.name).trim() : version.name,
+    description: typeof body.description === "string" ? body.description.trim() : version.description,
+    price: body.price != null && body.price !== "" ? String(body.price) : version.price,
+    imageUrl: typeof body.imageUrl === "string" ? body.imageUrl : version.imageUrl,
+  };
+}
+
+// Joining the catalog is what finishing an idea means, so a draft-stage maturity
+// saved on it no longer applies: without one, catalog items count as 100%.
+async function clearDraftMaturity(publicItemId: number) {
+  try {
+    await db.execute(sql`DELETE FROM item_maturity WHERE item_id = ${`public-${publicItemId}`} AND maturity < ${CATALOG_READY_MATURITY}`);
+  } catch (error) {
+    console.error("[public-catalog] could not reset maturity:", (error as Error).message);
+  }
+}
+
 async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const access = catalogAccess(url, process.env.NETLIFY_DEV);
@@ -739,13 +791,55 @@ async function handleRequest(req: Request): Promise<Response> {
           ? generatedImageUpdate(row, generatedImage)
           : {};
 
+        // Bring the edits made since the row was created. A row that is already in
+        // the catalog is left alone: edits to it are saved as versions, and a stale
+        // page must not put an older copy back.
+        const filled = { ...row, ...imageFill } as PublicItemRow;
+        let variation: typeof itemVariations.$inferSelect | undefined;
+        let contentUpdate: Partial<typeof publicItems.$inferInsert> = {};
+        if ((publishing || suggesting) && row.catalogStatus !== "published" && body.name) {
+          const versions = await db.select().from(itemVariations).where(eq(itemVariations.publicItemId, row.id));
+          const current = versions.find((v) => v.id === row!.currentVariationId && v.status === "approved");
+          const sent = sentVersion(body);
+          if (versionDiffers(sent, shownVersion(filled, current))) {
+            if (publishing) {
+              [variation] = await db
+                .insert(itemVariations)
+                .values({
+                  publicItemId: row.id,
+                  authorId: userId,
+                  ...sent,
+                  status: "approved",
+                  source: "edit",
+                  basedOnVariationId: current?.id ?? null,
+                  position: versions.length,
+                  reviewedAt: new Date(),
+                  reviewedBy: userId,
+                })
+                .returning();
+              contentUpdate = { currentVariationId: variation.id };
+            } else if (!current && row.authorId === userId) {
+              // The author's own idea, not in the catalog yet: reviewers should
+              // see it as it is now.
+              contentUpdate = {
+                name: String(body.name),
+                description: sent.description ?? row.description,
+                imageUrl: sent.imageUrl ?? filled.imageUrl,
+                price: sent.price ?? row.price,
+                data: body.data ?? filled.data,
+              };
+            }
+          }
+        }
+
         const [updated] = await db
           .update(publicItems)
-          .set({ ...nextStatus, ...imageFill })
+          .set({ ...nextStatus, ...imageFill, ...contentUpdate })
           .where(eq(publicItems.id, row.id))
           .returning();
+        if (publishing) await clearDraftMaturity(updated.id);
 
-        return json(200, { item: updated });
+        return json(200, { item: updated, ...(variation ? { variation } : {}) });
       }
 
       // Publisher decision on a suggested item: approve puts it in the catalog,
@@ -808,6 +902,8 @@ async function handleRequest(req: Request): Promise<Response> {
           })
           .where(eq(publicItems.id, row.id))
           .returning();
+
+        if (approved && row.catalogStatus !== "published") await clearDraftMaturity(updated.id);
 
         // Tell the idea's author (if their preference is Real-Time) once per stage.
         const stage = collabStage(updated);
@@ -974,11 +1070,20 @@ async function handleRequest(req: Request): Promise<Response> {
           if (variation.status !== "approved")
             return json(400, { error: "Approve the variation first" });
           variationId = variation.id;
+          // Choosing a version is the latest word on it, which is how copies of
+          // this item in other releases know this one is newer.
+          await db
+            .update(itemVariations)
+            .set({ reviewedAt: new Date(), reviewedBy: userId })
+            .where(eq(itemVariations.id, variation.id));
         }
 
         const [item] = await db
           .update(publicItems)
-          .set({ currentVariationId: variationId })
+          .set({
+            currentVariationId: variationId,
+            ...(variationId == null ? { reviewedAt: new Date(), reviewedBy: userId } : {}),
+          })
           .where(eq(publicItems.id, parent.id))
           .returning();
 

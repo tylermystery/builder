@@ -125,3 +125,62 @@ export function restoreVersionFields(fields, snapshot) {
         else fields[key] = value;
     }
 }
+
+// --- Comparing and copying what an item shows --------------------------------
+
+const labelsOf = value => Array.isArray(value) ? value : null;
+
+/**
+ * Everything a version can carry, read from a record: what publishing that
+ * record should show. `null` means the record says nothing about that detail.
+ */
+export function versionFromRecord(record) {
+    const fields = record?.fields || {};
+    const details = {};
+    for (const key of VERSION_DETAIL_KEYS) {
+        if (typeof fields[key] === 'string') details[key] = fields[key];
+    }
+    return {
+        name: typeof fields.Name === 'string' ? fields.Name.trim() : null,
+        description: typeof fields.Description === 'string' ? fields.Description.trim() : null,
+        price: fields.Price == null || fields.Price === '' ? null : String(fields.Price),
+        imageUrl: typeof fields.imageUrl === 'string' ? fields.imageUrl : null,
+        data: sanitizeVersionData({
+            pricingType: fields['Pricing Type'],
+            photos: labelsOf(fields._customImages),
+            categories: labelsOf(record?._categorization?.baseCategories) ?? labelsOf(fields.Categories),
+            tags: labelsOf(record?._categorization?.tags) ?? labelsOf(fields.Subcategories),
+            options: fields.Options,
+            details,
+        }),
+    };
+}
+
+const sameText = (a, b) => String(a ?? '').replace(/\r\n/g, '\n').trim() === String(b ?? '').replace(/\r\n/g, '\n').trim();
+const samePrice = (a, b) => {
+    const [x, y] = [a, b].map(value => value == null || value === '' ? 0 : Number(value));
+    return Number.isFinite(x) && Number.isFinite(y) ? x === y : sameText(a, b);
+};
+const sameList = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
+const photoUrls = version => (version?.data?.photos || []).map(photo => photo.url);
+
+/**
+ * True when `next` would change what `current` shows. Details `next` says
+ * nothing about are ignored, so a thinner record never counts as an edit.
+ */
+export function versionDiffers(next, current) {
+    if (next.name && !sameText(next.name, current.name)) return true;
+    if (next.description && !sameText(next.description, current.description)) return true;
+    if (next.price != null && !samePrice(next.price, current.price)) return true;
+    if (next.imageUrl && next.imageUrl !== current.imageUrl && !photoUrls(current).includes(next.imageUrl)) return true;
+    const a = next.data || {};
+    const b = current.data || {};
+    if (a.pricingType && !sameText(a.pricingType.toLowerCase(), (b.pricingType || 'flat rate').toLowerCase())) return true;
+    if (a.photos?.length && photoUrls(next).join('\n') !== photoUrls(current).join('\n')) return true;
+    if (a.categories && !sameList(a.categories, b.categories)) return true;
+    if (a.tags && !sameList(a.tags, b.tags)) return true;
+    if (a.options !== undefined && !sameText(a.options, b.options)) return true;
+    // An item with no status of its own shows as Available.
+    return Object.entries(a.details || {}).some(([key, value]) =>
+        !sameText(value, b.details?.[key] ?? (key === AVAILABILITY_STATUS_FIELD ? 'Available' : '')));
+}

@@ -11,6 +11,8 @@ import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTIO
 import { AVAILABILITY_STATUS_FIELD, isAvailabilityStatus, availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { getStoreStatuses, isStatusAvailableInStore, addStoreStatus, refreshStatusFilterOptions } from '../utils/storeStatusState.js';
 import { calendarLinkProblem } from '../utils/calendarUrl.mjs';
+import { describeDuration, formatPriceChange, priceBreakdown } from '../utils/priceBreakdown.mjs';
+import { fitDescription, moveAddToPlanIntoMenu, renderFooterPrice, renderKeyFacts, resetItemFooter, setDetailsSummary, showItemFooter, syncMoreMenu, updateRowSummaries } from './itemWindow.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
@@ -34,8 +36,8 @@ import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unified
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 import { getMaturityScore } from './refinementHandler.js';
-import { adoptResearchAccuracy, applyItemDraftPaper, clearItemDraftPaper, getKnownItemMaturity, refreshItemDraftPaper } from './itemDraftPaper.js';
-import { CONFIDENCE_TIERS, confidenceTier, getAiAccuracy } from '../utils/itemMaturity.mjs';
+import { adoptResearchAccuracy, applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
+import { CATALOG_READY_MATURITY, getDefaultMaturity, isInStoreCatalog, maturityItemId } from '../utils/itemMaturity.mjs';
 import { showGoodnessReport, updateModalVitalityBadge, isVitalityUIDormant } from '../vitality/vitalityUI.js';
 import { openActionMenu } from './actionMenu.js';
 import { collabSupHTML } from './collab/collabControl.js';
@@ -44,7 +46,7 @@ import { syncPlanState as syncPlanStateAcrossViews } from '../utils/planStateSyn
 import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIdeaRecord,
          canOfferCatalogPublish, isRecordInStoreCatalog, setRecordCatalogMembership,
          canOfferCatalogSuggestion, isRecordAwaitingCatalogReview, suggestRecordForCatalog,
-         renderItemVariations, isCatalogEditTarget, recordEditAsVariation,
+         renderItemVariations, isCatalogEditTarget, editSavesAsVersion, recordEditAsVariation,
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
@@ -2583,7 +2585,7 @@ export function getDetailModalPlanInstanceDraft(recordId) {
  * item is already part of the plan. It replaces the bare "Update Plan" call to
  * action with a confirmation of what was specifically added (quantity, adjusted
  * total, and any note) and carries a reactions affordance that opens the same
- * standard sentiment surface. The "Update plan" button is preserved beneath it
+ * standard sentiment surface. The "Done" button is preserved beneath it
  * so editing options stays possible. With isLocked=false there is no block: an idea
  * in the plan gets its status control alone, and anything else is just cleared.
  */
@@ -2616,44 +2618,18 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         return;
     }
 
-    const qty = (itemState && itemState.quantity) ? itemState.quantity : 1;
-    const optIndex = canAddPlanItemInstance(record) && Object.keys(itemState?.selections || {}).length
-        ? itemState.selections : (itemState?.selectedOptionIndex || 0);
-    let unitPrice = 0;
-    try { unitPrice = applyDiscount(itemState?.packageInstance ? itemState.overridePrice ?? getRecordPrice(record, optIndex) : getRecordPrice(record, optIndex), openPlanDiscounts()(itemState)) || 0; } catch (_) {}
-    const total = unitPrice * qty;
-    const note = (itemState && itemState.note) ? String(itemState.note) : '';
-
-    const details = [`<span class="in-plan-qty">Qty ${qty}</span>`];
-    if (total > 0) details.push(`<span class="in-plan-price">$${total.toFixed(2)}</span>`);
-
     const block = document.createElement('div');
     block.id = 'modal-in-plan-summary';
     block.className = 'modal-in-plan-summary';
-    // The plan sentiment control now lives here, as the block's button: it shows
-    // the plan-item summary emoji and count (or a "React" prompt) and opens the
-    // anchored plan sentiment popup. The name row keeps only the global chip.
-    const planS = getScopeSentiment(record.id, 'plan');
-    let reactLabel, reactTitle;
-    if (planS.has) {
-        reactLabel = `👥 ${planS.summaryEmoji}${planS.total > 1 ? ` ${planS.total}` : ''}`;
-        const sign = planS.democraticAverage >= 0 ? '+' : '';
-        reactTitle = `Plan sentiment ${planS.summaryEmoji} ${scoreToAdjective(planS.democraticAverage)} (${sign}${planS.democraticAverage.toFixed(1)}) · ${planS.total} reaction${planS.total !== 1 ? 's' : ''} — tap to weigh in`;
-    } else {
-        reactLabel = '👥 React';
-        reactTitle = 'Plan sentiment — no reactions yet, tap to react';
-    }
+    // Quantity, total and note aren't repeated here: the footer's price and the Notes
+    // row always show them. Reactions are in the title superscript and "Reactions & chats".
     block.innerHTML = `
         <div class="in-plan-head">
             <span class="in-plan-check">✓</span>
             <span class="in-plan-title">${itemState?.packageInstance ? `In “${escapeHtml(itemState.packageInstance.name)}”` : `In your plan${record.planSourceId ? ' · Additional instance' : ''}`}</span>
             ${planStatusHTML(record.id, 'detail')}
         </div>
-        <div class="in-plan-details">${details.join('<span class="in-plan-sep">·</span>')}</div>
-        ${note ? `<div class="in-plan-note">${escapeHtml(note)}</div>` : ''}
     `;
-    // Reactions are in the title superscript and the Collab section (one interface).
-    void reactLabel; void reactTitle;
 
     if (!isPlanReadOnly()) {
         const menu = document.createElement('details');
@@ -2670,6 +2646,11 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         if (!isInstance) {
             itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-downgrade">Move to Ideas</button>';
         }
+        // One "…" menu for an item in the plan, so paying is here too.
+        if (hasQuickPayOptions() && !isDonation(record)) {
+            itemsHtml += '<button type="button" class="in-plan-menu-btn" data-pay="modal-rapid-pay-btn">Rapid Pay</button>'
+                + '<button type="button" class="in-plan-menu-btn" data-pay="modal-chip-in-btn">Chip In</button>';
+        }
         if (!packaged) itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
 
         menu.innerHTML = `
@@ -2678,6 +2659,11 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
                 ${itemsHtml}
             </div>
         `;
+
+        menu.querySelectorAll('[data-pay]').forEach(button => button.addEventListener('click', () => {
+            menu.open = false;
+            document.getElementById(button.dataset.pay)?.click();
+        }));
 
         const addInstBtn = menu.querySelector('.in-plan-menu-add-instance');
         if (addInstBtn) {
@@ -2734,6 +2720,77 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     container.insertBefore(block, container.firstChild);
 }
 
+/** Side by side the details column scrolls; stacked, the whole window does. */
+function scrollDetailToTop() {
+    modalOverlay.querySelectorAll('.modal-content, .modal-sidebar-column').forEach(el => { el.scrollTop = 0; });
+}
+
+const isDonation = (record) => record?.fields?.['Item Type'] === 'Donation';
+
+/**
+ * The options an item opens with: the saved ones, or the older single index. With
+ * nothing saved, that index is 0 and the first choice of every group is preselected.
+ */
+function startingSelections(itemState, optionGroups) {
+    const selections = { ...itemState.selections };
+    const saved = itemState.selectedOptionIndex;
+    if (Object.keys(selections).length > 0 || saved === undefined) return selections;
+    let flatIndex = 0;
+    optionGroups.forEach((group, groupIndex) => {
+        for (let optionIndex = 0; optionIndex < group.options.length; optionIndex++) {
+            if (flatIndex === saved) {
+                selections[`group${groupIndex}`] = optionIndex;
+                break;
+            }
+            flatIndex++;
+        }
+    });
+    return selections;
+}
+
+/** The price of one of this item with the given options, as the plan and checkout charge it. */
+function itemUnitPrice(record, priceParam) {
+    const saved = state.cart.lockedItems.get(record.id);
+    if (!saved) return { unit: getRecordPrice(record, priceParam), discount: 0, fixed: false };
+    const discount = openPlanDiscounts()(saved) || 0;
+    const fixed = saved.overridePrice !== null && saved.overridePrice !== undefined;
+    return { unit: applyDiscount(fixed ? saved.overridePrice : getRecordPrice(record, priceParam), discount), discount, fixed };
+}
+
+/** Draw the footer's total and how it adds up. */
+function showFooterPrice(record, { quantity, selections, fallbackIndex = 0 }) {
+    const hasSelections = Object.keys(selections || {}).length > 0;
+    const { unit, discount, fixed } = itemUnitPrice(record, hasSelections ? selections : fallbackIndex);
+    if (typeof unit !== 'number' || Number.isNaN(unit)) return renderFooterPrice({ total: null });
+    let lines = fixed
+        ? [{ label: 'Price in this plan', amount: unit, base: true }]
+        : priceBreakdown(getRecordPrice(record), parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]), hasSelections ? selections : {}).lines;
+    if (!fixed && discount > 0) {
+        const before = lines.reduce((sum, line) => sum + line.amount, 0);
+        lines = [...lines, { label: 'Package discount', amount: -before * discount / 100, percent: -discount }];
+    }
+    renderFooterPrice({
+        total: unit * quantity,
+        text: quantity <= 0 ? 'Quantity 0' : undefined,
+        lines, unit, quantity,
+        pricingType: record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE],
+        minimum: getEffectiveMinQuantity(record)
+    });
+}
+
+/**
+ * Settle which controls the footer shows once an item's place in the plan is known.
+ * An item in the plan has its own "…" menu beside "In your plan", so the footer's is
+ * for everything else.
+ */
+function syncItemFooter(record) {
+    const inPlan = state.cart.lockedItems.has(record.id) && !isPackageRecord(record);
+    const addButton = document.getElementById('modal-add-to-plan-btn');
+    // In the menu there is nothing left to add, and the window's × already closes it.
+    if (addButton?.closest('#modal-more-panel')) addButton.style.display = inPlan ? 'none' : '';
+    syncMoreMenu(!inPlan);
+}
+
 /** Packages have their own buttons in the detail view, so no plan block or status there. */
 const isPackageRecord = (record) => record?.fields?.['Item Type'] === 'Package';
 
@@ -2767,8 +2824,8 @@ export function refreshModalInPlanState(record) {
     const addToPlanBtn = document.getElementById('modal-add-to-plan-btn');
     if (addToPlanBtn) {
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = isLocked ? 'Update plan' : 'Add to Plan';
-        addToPlanBtn.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
+        addToPlanBtn.textContent = isLocked ? 'Done' : 'Add to Plan';
+        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
         addToPlanBtn.disabled = false;
     }
 
@@ -2794,6 +2851,7 @@ export function refreshModalInPlanState(record) {
     if (rapidPayBtn && typeof rapidPayBtn._updateText === 'function') {
         rapidPayBtn._updateText();
     }
+    syncItemFooter(record);
 }
 
 /**
@@ -3690,7 +3748,7 @@ function resetModalState() {
     }
 
     // Remove dynamically created event-specific sections that persist between modal opens
-    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .session-components-section, .edit-plan-section, .modal-shared-maturity, .modal-store-link-row');
+    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .modal-calendar-export, .session-components-section, .edit-plan-section, .modal-idea-label, .modal-store-link-row');
     dynamicSections.forEach(section => section.remove());
 
     // Undo the published-event RSVP restructure and the Donation chip-in
@@ -3698,12 +3756,11 @@ function resetModalState() {
     // subsequently opened ordinary item is never left with type-specific controls.
     // The relocated Add to Plan button is rescued back into the action zone first,
     // and the item-quantity stepper those layouts hide is made visible again.
-    const actionsContainerReset = document.getElementById('modal-actions-container');
-    if (actionsContainerReset) {
-        const stowedAddBtn = actionsContainerReset.querySelector('.modal-secondary-menu #modal-add-to-plan-btn');
-        if (stowedAddBtn) actionsContainerReset.appendChild(stowedAddBtn);
-        actionsContainerReset.querySelectorAll('.modal-rsvp-primary, .modal-donation-primary, .modal-secondary-menu').forEach(el => el.remove());
-    }
+    document.querySelectorAll('.modal-rsvp-primary, .modal-donation-primary, .modal-zero-quantity-prompt').forEach(el => el.remove());
+    document.getElementById('modal-minimum-note')?.replaceChildren();
+    resetItemFooter();
+    setDetailsSummary([]);
+    renderKeyFacts(null);
     const quantitySelectorReset = document.getElementById('modal-quantity-selector');
     if (quantitySelectorReset) quantitySelectorReset.style.display = '';
 
@@ -3831,28 +3888,22 @@ function mountEditModeAiTools(afterEl) {
     afterEl.after(section);
 }
 
-function setModalMaturityReadout(readout, maturity) {
-    if (!readout) return;
-    readout.hidden = maturity == null;
-    if (maturity == null) return;
-    readout.textContent = 'Maturity: ';
-    const value = document.createElement('span');
-    value.dataset.accuracyItemId = readout.dataset.maturityItemId || '';
-    value.textContent = `${maturity}%`;
-    readout.append(value);
+// A quiet label beside the name of an item that is still an idea. Store catalog
+// items carry no label: being in the catalog already says they are ready.
+function renderModalIdeaLabel(record, nameEl) {
+    document.querySelector('.modal-idea-label')?.remove();
+    const type = record.fields?.['Item Type'];
+    const isIdea = isPublicIdeaRecord(record) || getDefaultMaturity(record) != null ||
+        /^(?:ai|manual|solution|custom)-/.test(String(record.id || ''));
+    if (!nameEl || !isIdea || isInStoreCatalog(record) || record.planSourceId || type === 'Event' || type === 'Package') return;
+    const label = document.createElement('span');
+    label.className = 'modal-idea-label';
+    label.textContent = 'Idea';
+    label.title = 'Still taking shape. Details and price may change.';
+    nameEl.after(label);
 }
 
-// Swap the open modal's accuracy tier (pencil/pen/typed/premium) to match the item's
-// maturity. Only modals that already show a tier are changed.
-function setModalConfidenceTier(maturity) {
-    const overlay = document.getElementById('detail-modal-overlay');
-    const tierClasses = CONFIDENCE_TIERS.map(tier => `modal-confidence-${tier}`);
-    if (maturity == null || !overlay || !tierClasses.some(name => overlay.classList.contains(name))) return;
-    overlay.classList.remove(...tierClasses);
-    overlay.classList.add(`modal-confidence-${confidenceTier(maturity)}`);
-}
-
-function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDetail) {
+function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
     // Store original values for cancel functionality
@@ -3904,50 +3955,79 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
 
     const maturityContainer = document.createElement('div');
     maturityContainer.className = 'item-edit-container item-edit-maturity';
-    // Maturity is the item's accuracy: start from the AI estimate when there is one,
-    // otherwise from the refinement history.
-    const aiAccuracy = getAiAccuracy(record);
-    const automaticMaturity = aiAccuracy ?? Math.round(100 * getMaturityScore(record.id));
+    // Catalog items are finished (100%) and ideas start from their AI estimate until
+    // someone sets a value.
+    const inCatalog = isInStoreCatalog(record);
+    const automaticMaturity = getDefaultMaturity(record) ?? Math.round(100 * getMaturityScore(record.id));
+    const maturityId = maturityItemId(record);
+    // Publishers graduate an idea into the catalog from here; for items already in it,
+    // the same tick box decides whether these changes are shown to everyone.
+    const savesVersion = editSavesAsVersion(record);
+    const canGraduate = !inCatalog && !record.planSourceId && canOfferCatalogPublish(record);
+    const canShowChanges = inCatalog && savesVersion && api.userHasPublishPermission();
     maturityContainer.innerHTML = `
         <div class="item-edit-maturity-heading">
-            <label class="item-edit-label" for="item-edit-maturity">Maturity (accuracy)</label>
+            <label class="item-edit-label" for="item-edit-maturity">Maturity</label>
             <output for="item-edit-maturity">${automaticMaturity}%</output>
         </div>
         <input id="item-edit-maturity" type="range" min="0" max="100" step="1" value="${automaticMaturity}" aria-describedby="item-edit-maturity-hint" disabled />
-        <small id="item-edit-maturity-hint" role="status">Loading shared maturity…</small>
+        <div class="item-edit-maturity-scale" aria-hidden="true"><span>Idea</span><span>Taking shape</span><span>Catalog ready</span></div>
+        <small id="item-edit-maturity-hint" role="status">Loading maturity…</small>
+        ${canGraduate || canShowChanges ? `
+        <label class="item-edit-publish">
+            <input type="checkbox" class="item-edit-publish-toggle"${canShowChanges ? ' checked' : ''} />
+            <span><strong>${canGraduate ? 'Add to the store catalog' : 'Show these changes in the store catalog'}</strong>
+            <small>${canGraduate
+                ? 'Everyone can see and book it, exactly as you save it here.'
+                : 'Untick to keep them as a saved version only.'}</small></span>
+        </label>` : ''}
     `;
     optionsContainer.after(maturityContainer);
-    const maturityInput = maturityContainer.querySelector('input');
+    if (canShowChanges || canGraduate) {
+        optionsContainer.querySelector('#item-edit-options-hint').lastChild.textContent =
+            '. Clear the field to remove all options.';
+    }
+    const maturityInput = maturityContainer.querySelector('#item-edit-maturity');
     const maturityOutput = maturityContainer.querySelector('output');
-    const maturityHint = maturityContainer.querySelector('small');
-    const sharedMaturityHint = 'A manual value applies wherever this item appears.';
+    const maturityHint = maturityContainer.querySelector('#item-edit-maturity-hint');
+    const publishToggle = maturityContainer.querySelector('.item-edit-publish-toggle');
+    const maturityText = () => {
+        if (inCatalog) return 'Store catalog items are 100% unless you set another value.';
+        if (maturityInput.valueAsNumber < CATALOG_READY_MATURITY) return `At ${CATALOG_READY_MATURITY}% or more, an idea is ready for the store catalog.`;
+        return canGraduate ? 'Ready for the store catalog.' : 'Ready to be suggested for the store catalog.';
+    };
     const planId = state.session.id;
-    const isCustomMaturityItem = /^(manual|ai|solution)-/.test(record.id);
+    const isCustomMaturityItem = /^(manual|ai|solution)-/.test(maturityId || '');
+    let storedMaturity = null;
     let initialMaturity = automaticMaturity;
+    let maturityTouched = false;
+    let publishTouched = false;
     const updateMaturityLabel = () => {
         maturityOutput.value = `${maturityInput.value}%`;
         maturityInput.setAttribute('aria-valuetext', maturityOutput.value);
+        maturityHint.textContent = maturityText();
     };
     maturityInput.addEventListener('input', () => {
+        maturityTouched = true;
+        // Reaching the ready mark ticks the box; the publisher can still untick it.
+        if (canGraduate && !publishTouched) publishToggle.checked = maturityInput.valueAsNumber >= CATALOG_READY_MATURITY;
         updateMaturityLabel();
-        maturityHint.textContent = sharedMaturityHint;
     });
-    api.getSharedItemMaturity(record.id).then(savedMaturity => {
-        initialMaturity = savedMaturity ?? automaticMaturity;
-        maturityInput.value = initialMaturity;
+    publishToggle?.addEventListener('change', () => {
+        publishTouched = true;
+        if (!canGraduate || !publishToggle.checked || maturityInput.valueAsNumber >= CATALOG_READY_MATURITY) return;
+        maturityInput.value = 100;
         updateMaturityLabel();
-        if (!state.session.user?.isAuthenticated) {
-            maturityHint.textContent = 'Sign in to change shared maturity.';
-        } else if (isCustomMaturityItem && !planId && savedMaturity === null) {
-            maturityHint.textContent = 'Save the custom item in your plan before setting its maturity.';
-        } else {
-            maturityInput.disabled = false;
-            maturityHint.textContent = savedMaturity === null
-                ? `${aiAccuracy === null ? 'Based on refinements' : 'AI-estimated accuracy'} until you set a value. ${sharedMaturityHint}`
-                : sharedMaturityHint;
-        }
+    });
+    api.getSharedItemMaturity(maturityId).then(savedMaturity => {
+        storedMaturity = savedMaturity;
+        initialMaturity = savedMaturity ?? automaticMaturity;
+        if (!publishTouched) maturityInput.value = initialMaturity;
+        updateMaturityLabel();
+        if (!state.session.user?.isAuthenticated) maturityHint.textContent = 'Sign in to change maturity.';
+        else maturityInput.disabled = false;
     }).catch(() => {
-        maturityHint.textContent = 'Shared maturity is unavailable. Reopen Edit Item to retry.';
+        maturityHint.textContent = 'Maturity could not be loaded. Reopen Edit Item to change it.';
     });
 
     // Add price editor
@@ -4201,7 +4281,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     const catSectionEl = document.createElement('div');
     catSectionEl.style.cssText = 'margin-bottom: 10px;';
     const catSubLabel = document.createElement('div');
-    catSubLabel.style.cssText = 'font-size: 0.75em; color: #666; margin-bottom: 6px; font-weight: 500;';
+    catSubLabel.style.cssText = 'font-size: 0.75em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;';
     catSubLabel.textContent = 'Categories (select at least one)';
     catSectionEl.appendChild(catSubLabel);
 
@@ -4240,7 +4320,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     const tagSectionEl = document.createElement('div');
     tagSectionEl.style.cssText = 'margin-bottom: 10px;';
     const tagSubLabel = document.createElement('div');
-    tagSubLabel.style.cssText = 'font-size: 0.75em; color: #666; margin-bottom: 6px; font-weight: 500;';
+    tagSubLabel.style.cssText = 'font-size: 0.75em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;';
     tagSubLabel.textContent = 'Tags';
     tagSectionEl.appendChild(tagSubLabel);
 
@@ -4273,7 +4353,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     tagGroups.filter(group => group.tags.length).forEach(group => {
         const groupDiv = document.createElement('div');
         const groupLabel = document.createElement('div');
-        groupLabel.style.cssText = 'font-size: 0.7em; color: #999; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
+        groupLabel.style.cssText = 'font-size: 0.7em; color: var(--store-muted, #999); margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
         groupLabel.textContent = group.label;
         groupDiv.appendChild(groupLabel);
 
@@ -4298,11 +4378,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     customTagInput.type = 'text';
     customTagInput.placeholder = 'Add custom tag...';
     customTagInput.maxLength = 30;
-    customTagInput.style.cssText = 'flex: 1; padding: 4px 8px; border: 1px solid #ddd; border-radius: 8px; font-size: 0.75em; outline: none;';
+    customTagInput.style.cssText = 'flex: 1; padding: 4px 8px; border: 1px solid var(--store-line, #ddd); border-radius: 8px; font-size: 0.75em; outline: none;';
     const addCustomTagBtn = document.createElement('button');
     addCustomTagBtn.type = 'button';
     addCustomTagBtn.textContent = '+ Add';
-    addCustomTagBtn.style.cssText = 'padding: 4px 10px; border: 1px solid #1565c0; background: #e3f2fd; color: #1565c0; border-radius: 8px; font-size: 0.75em; cursor: pointer; white-space: nowrap;';
+    addCustomTagBtn.style.cssText = 'padding: 4px 10px; border: 1px solid #1565c0; background: var(--store-panel-2, #e3f2fd); color: #1565c0; border-radius: 8px; font-size: 0.75em; cursor: pointer; white-space: nowrap;';
 
     function addCustomTagInEditMode() {
         const val = customTagInput.value.trim();
@@ -4336,7 +4416,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
     aiSuggestBtn.style.cssText = `
         padding: 6px 14px;
         border: 1px solid #43a047;
-        background: white;
+        background: var(--store-panel, white);
         color: #43a047;
         border-radius: 8px;
         font-size: 0.8em;
@@ -4709,25 +4789,35 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             ? { [AVAILABILITY_STATUS_FIELD]: newAvailabilityStatus } : {};
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
-        const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
+        const sameLines = (a, b) => a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
+        const otherDetailsUnchanged = newName === originalName.trim() && sameLines(newDesc, originalDescription) &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
             !galleryChanged() &&
             !categorizationChanged && !extraDetailsChanged && !calendarChanged && !availabilityStatusChanged;
-        if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
+        // Adding the idea to the catalog happens last, once its edits are saved.
+        const graduating = canGraduate && publishToggle.checked;
+        const showChanges = canShowChanges ? publishToggle.checked : !inCatalog;
+        const newMaturity = maturityInput.valueAsNumber;
+        // A value the editor set is saved even when it equals the automatic one.
+        const maturityChanged = !maturityInput.disabled && maturityTouched && newMaturity !== storedMaturity;
+        if (maturityChanged && !graduating) {
             maturityInput.disabled = true;
             try {
-                initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
+                // A plan's own item has to be in the saved plan before its maturity can be stored.
+                const inPlan = state.cart.items.has(record.id) || state.cart.lockedItems.has(record.id);
+                if (isCustomMaturityItem && storedMaturity === null && inPlan) await api.saveSessionToAirtable();
+                storedMaturity = initialMaturity = await api.saveSharedItemMaturity(maturityId, newMaturity, state.session.id || planId);
+                maturityTouched = false;
                 sharedMaturitySaved = true;
-                refreshItemDraftPaper(record.id, initialMaturity);
-                setModalMaturityReadout(maturityReadout, initialMaturity);
-                setModalConfidenceTier(initialMaturity);
+                refreshItemDraftPaper(maturityId, initialMaturity);
                 if (otherDetailsUnchanged && !optionsChanged) {
                     if (saveBtn.isConnected) disableItemEditMode(record, nameEl, descEl);
-                    ui.showToast('Shared maturity saved.');
+                    ui.showToast('Maturity saved.', 5000, 'success');
                     return;
                 }
             } catch (error) {
                 maturityHint.textContent = error.message;
+                ui.showToast(error.message, 6000, 'error');
                 saveBtn.disabled = false;
                 saveBtn.textContent = '💾 Save Changes';
                 return;
@@ -4736,15 +4826,21 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             }
             if (!saveBtn.isConnected) return;
         }
+        if (savesVersion && !graduating && otherDetailsUnchanged && !optionsChanged) {
+            disableItemEditMode(record, nameEl, descEl);
+            ui.showToast('No changes to save.');
+            return;
+        }
 
         try {
-            if (optionsChanged && otherDetailsUnchanged) {
+            // Options alone stay in the plan, unless the editor is publishing this item.
+            if (optionsChanged && otherDetailsUnchanged && !graduating && !(savesVersion && api.userHasPublishPermission())) {
                 applyOptionsEdit();
                 triggerSave();
                 syncPlanStateAcrossViews('modal', 'itemUpdated', { recordId: record.id, itemName: newName });
                 disableItemEditMode(record, nameEl, descEl);
                 await refreshDetail();
-                ui.showToast(sharedMaturitySaved ? 'Options updated and shared maturity saved.' : 'Options updated.');
+                ui.showToast(sharedMaturitySaved ? 'Options and maturity saved.' : 'Options updated.');
                 return;
             }
 
@@ -4833,6 +4929,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 log('Modal', `Solutions marked stale due to description/name change for: ${record.id}`);
             }
 
+            // This edit replaces the older copy the plan was keeping (see _planCopyFields).
+            for (const target of [record, getRecordById(record.id)]) {
+                if (target) target._planCopyFields = undefined;
+            }
+
             // Update the record in state.records.all
             const recordIndex = state.records.all.findIndex(r => r.id === record.id);
             if (recordIndex !== -1) {
@@ -4882,7 +4983,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             }
             // Store catalog items take the new status from their saved version
             // (below), so it only changes once that version is the current one.
-            const statusSavesAsVersion = canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated;
+            const statusSavesAsVersion = savesVersion;
             const applyAvailabilityStatus = () => {
                 const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
                 for (const target of targets) {
@@ -4957,14 +5058,10 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             // their version to the one the catalog shows; everyone else's goes to
             // the store for review. Plan-local AI / manual items are untouched by
             // this and keep saving exactly as before.
-            if (canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated) {
+            const contentChanged = !otherDetailsUnchanged || optionsChanged;
+            if (savesVersion && contentChanged) {
                 const editorIsPublisher = api.userHasPublishPermission();
-                const makeCurrent = editorIsPublisher && confirm(
-                    'Show this edited version in the store catalog from now on?\n\n' +
-                    'OK: everyone browsing the store sees your edits.\n' +
-                    'Cancel: your edits are kept as a saved version only, and the catalog keeps showing the current one.\n\n' +
-                    'Plans that already hold this item keep the version they were added with.'
-                );
+                const makeCurrent = editorIsPublisher && showChanges;
                 // A version is a full snapshot of what the edit form shows, so
                 // switching to it later restores every detail, not just the name.
                 const catalogOptions = optionsChanged ? newOptions : (record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] || '');
@@ -5002,11 +5099,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
 
                 if (ui && typeof ui.showToast === 'function') {
                     if (!variationResult) {
-                        ui.showToast('Saved to your plan, but the store catalog could not be updated. Please try again.', 6000, 'error');
+                        ui.showToast('Saved to your plan, but the store could not be updated. Please try again.', 6000, 'error');
                     } else if (!editorIsPublisher) {
                         ui.showToast('Your version was sent to the store for review.', 5000, 'success');
                     } else if (makeCurrent) {
-                        ui.showToast('Saved. The store catalog now shows this version.', 5000, 'success');
+                        if (!graduating) ui.showToast(inCatalog ? 'Saved. The store catalog now shows this version.' : 'Saved. Everyone now sees this version of the idea.', 5000, 'success');
                     } else {
                         ui.showToast('Saved as a version only. The store catalog still shows the current version; open Edit Item → Versions to switch.', 7000, 'info');
                     }
@@ -5018,9 +5115,25 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 if (editVersionsSection?.isConnected) renderItemVariations(editVersionsSection, record);
             }
 
+            // Graduate the idea: the store catalog gets it exactly as it was just saved.
+            if (graduating) {
+                const result = await setRecordCatalogMembership(record, true);
+                if (result.ok) {
+                    const catalogId = `public-${result.row.id}`;
+                    let maturity = 100;
+                    if (newMaturity >= CATALOG_READY_MATURITY && newMaturity < 100) {
+                        maturity = await api.saveSharedItemMaturity(catalogId, newMaturity).catch(() => 100);
+                    }
+                    refreshItemDraftPaper(catalogId, maturity);
+                    ui.showToast(`“${newName}” is now in the store catalog.`, 5000, 'success');
+                } else {
+                    ui.showToast(`Your changes were saved, but the item was not added to the catalog. ${result.error || ''} Please try again.`.replace(/\s+/g, ' '), 7000, 'error');
+                }
+            }
+
             // Catalog edits only save from the live site; say so instead of
             // letting a preview-site save look like it reached the catalog.
-            else if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
+            if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
                 ui.showToast?.('Saved to your plan only. Store catalog edits save on the live site.', 6000, 'info');
             }
 
@@ -5126,7 +5239,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 window.itemImagesCache.set(record.id, { images: [...savedUrls, ...extraUrls], currentIndex: 0 });
             }
 
-            if ((optionsChanged || extraDetailsChanged || photosChanged) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+            if ((optionsChanged || extraDetailsChanged || photosChanged || graduating) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
                 await refreshDetail();
             }
 
@@ -5136,7 +5249,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             console.error('Failed to save item changes:', error);
             saveBtn.disabled = false;
             saveBtn.textContent = '💾 Save Changes';
-            alert(sharedMaturitySaved ? 'Shared maturity was saved, but the other changes could not be saved. Please try again.'
+            alert(sharedMaturitySaved ? 'Maturity was saved, but the other changes could not be saved. Please try again.'
                 : 'Failed to save changes. Please try again.');
         }
     });
@@ -5668,7 +5781,7 @@ async function initializePlanCarousel(componentRecords) {
         // Update item name with status badge
         const statusBadge = type === 'locked'
             ? '<span style="background: #28a745; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 8px;">✅ Locked In</span>'
-            : '<span style="background: #ffc107; color: #000; padding: 2px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 8px;">💡 Idea</span>';
+            : '<span style="background: #ffc107; color: var(--store-ink, #000); padding: 2px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 8px;">💡 Idea</span>';
         carouselItemName.innerHTML = `${record.fields.Name || 'Untitled'} ${statusBadge}`;
 
         // Update item details
@@ -5700,7 +5813,7 @@ async function initializePlanCarousel(componentRecords) {
                 border: none;
                 cursor: pointer;
                 transition: background-color 0.3s;
-                ${index === currentIndex ? 'background-color: #007bff;' : 'background-color: #ccc;'}
+                ${index === currentIndex ? 'background-color: var(--store-primary, #007bff);' : 'background-color: #ccc;'}
             `;
             dot.addEventListener('click', () => {
                 currentIndex = index;
@@ -5773,8 +5886,8 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     const editor = document.createElement('div');
     editor.className = 'categorization-editor';
     editor.style.cssText = `
-        background: #fafafa;
-        border: 1px solid #e0e0e0;
+        background: var(--store-panel-2, #fafafa);
+        border: 1px solid var(--store-line, #e0e0e0);
         border-radius: 12px;
         padding: 16px;
         margin: 12px 0;
@@ -5785,10 +5898,10 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     const headerRow = document.createElement('div');
     headerRow.style.cssText = 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;';
     headerRow.innerHTML = `
-        <span style="font-weight: 600; font-size: 0.9em; color: #333;">Edit Categories & Tags</span>
+        <span style="font-weight: 600; font-size: 0.9em; color: var(--store-ink, #333);">Edit Categories & Tags</span>
     `;
     const closeEditorBtn = document.createElement('button');
-    closeEditorBtn.style.cssText = 'background: none; border: none; cursor: pointer; font-size: 1.1em; color: #999; padding: 2px 6px;';
+    closeEditorBtn.style.cssText = 'background: none; border: none; cursor: pointer; font-size: 1.1em; color: var(--store-muted, #999); padding: 2px 6px;';
     closeEditorBtn.textContent = '✕';
     closeEditorBtn.addEventListener('click', () => editor.remove());
     headerRow.appendChild(closeEditorBtn);
@@ -5797,7 +5910,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     // -- Base Categories section --
     const catSection = document.createElement('div');
     catSection.style.cssText = 'margin-bottom: 14px;';
-    catSection.innerHTML = '<div style="font-size: 0.8em; color: #666; margin-bottom: 6px; font-weight: 500;">Categories</div>';
+    catSection.innerHTML = '<div style="font-size: 0.8em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;">Categories</div>';
 
     const catGrid = document.createElement('div');
     catGrid.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px;';
@@ -5832,7 +5945,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     // -- Tags section --
     const tagSection = document.createElement('div');
     tagSection.style.cssText = 'margin-bottom: 14px;';
-    tagSection.innerHTML = '<div style="font-size: 0.8em; color: #666; margin-bottom: 6px; font-weight: 500;">Tags</div>';
+    tagSection.innerHTML = '<div style="font-size: 0.8em; color: var(--store-muted, #666); margin-bottom: 6px; font-weight: 500;">Tags</div>';
 
     const tagContainer = document.createElement('div');
     tagContainer.style.cssText = 'display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; padding-right: 4px;';
@@ -5840,7 +5953,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     TAG_GROUPS.forEach(group => {
         const groupDiv = document.createElement('div');
         const groupLabel = document.createElement('div');
-        groupLabel.style.cssText = 'font-size: 0.7em; color: #999; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
+        groupLabel.style.cssText = 'font-size: 0.7em; color: var(--store-muted, #999); margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;';
         groupLabel.textContent = group.label;
         groupDiv.appendChild(groupLabel);
 
@@ -5878,7 +5991,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     customInput.style.cssText = `
         flex: 1;
         padding: 4px 8px;
-        border: 1px solid #ddd;
+        border: 1px solid var(--store-line, #ddd);
         border-radius: 8px;
         font-size: 0.75em;
         outline: none;
@@ -5888,7 +6001,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     addTagBtn.style.cssText = `
         padding: 4px 10px;
         border: 1px solid #1565c0;
-        background: #e3f2fd;
+        background: var(--store-panel-2, #e3f2fd);
         color: #1565c0;
         border-radius: 8px;
         font-size: 0.75em;
@@ -5942,7 +6055,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
     aiSuggestBtn.style.cssText = `
         padding: 6px 14px;
         border: 1px solid #43a047;
-        background: white;
+        background: var(--store-panel, white);
         color: #43a047;
         border-radius: 8px;
         font-size: 0.8em;
@@ -6437,7 +6550,8 @@ export async function showDetailModalScheduling(record) {
     container.classList.add('expanded');
     document.getElementById('modal-time-toggle')?.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => {
-        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // Straight there: the calendar takes its place from where the field is now.
+        container.scrollIntoView({ behavior: 'instant', block: 'start' });
         if (!dateInput) return;
         // Same path as focusing the date field: builds this item's picker
         // (fetching its iCal busy times) and opens it.
@@ -6499,6 +6613,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     document.addEventListener('keydown', handleEscapeKey);
 
     resetModalState();
+    // A different item starts at the top; redrawing the same one keeps your place.
+    if (modalOverlay.dataset.recordId !== record.id || !modalOverlay.classList.contains('active')) scrollDetailToTop();
     modalOverlay.dataset.recordId = record.id;
 
     // === PERFORMANCE: Show modal immediately with loading placeholder for image ===
@@ -6533,7 +6649,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         applyItemDraftPaper(modalContentElEarly, record);
         const isMobileEarly = window.innerWidth <= 768;
         modalContentElEarly.style.cssText = `
-            background: var(--item-draft-grid, none) #fff;
+            background: var(--item-draft-grid, none) var(--store-panel, #fff);
             border-radius: 12px;
             box-shadow: 0 5px 15px rgba(0,0,0,0.3);
             width: 90%;
@@ -6544,7 +6660,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             flex-direction: ${isMobileEarly ? 'column' : 'row'};
             overflow: hidden;
             position: relative;
-            color: #333;
+            color: var(--store-ink, #333);
             transform: scale(1);
             opacity: 1;
             pointer-events: auto;
@@ -6555,30 +6671,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Start session lookups asynchronously (don't block modal display)
     let linkedSession = null;
     let linkedSessionId = null;
-    let itemIsContainedInSession = false; // Flag to indicate item is a component of a plan
     if (record.fields.LinkedSession && record.fields.LinkedSession.length > 0) {
         linkedSessionId = record.fields.LinkedSession[0];
         linkedSession = await api.fetchSessionById(linkedSessionId);
         log('Modal', `Item linked to session ${linkedSessionId}, using session chat context`);
-    } else {
-        // FALLBACK: For Events that were published before LinkedSession was added,
-        // try to find the session by searching for which session has this event in its LinkedItem field
-        if (record.fields['Item Type'] === 'Event') {
-            // Run both fallback lookups in parallel for speed
-            const [byLinkedItem, containingItem] = await Promise.all([
-                api.fetchSessionByLinkedItem(record.id),
-                api.fetchSessionContainingItem(record.id, state.ui.activeShopId)
-            ]);
-            if (byLinkedItem) {
-                linkedSession = byLinkedItem;
-                linkedSessionId = byLinkedItem.id;
-            } else if (containingItem) {
-                linkedSession = containingItem;
-                linkedSessionId = containingItem.id;
-                itemIsContainedInSession = true; // This item is a component, not the parent event
-                log('Modal', `Event item found as component in session ${linkedSessionId}`);
-            }
-        }
     }
 
     const isLocked = state.cart.lockedItems.has(record.id);
@@ -6590,10 +6686,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const isPackageItem = record.fields['Item Type'] === 'Package';
 
     if (addToPlanBtn) {
-        // Show Add to Plan / Update Plan button for all items including free ones
+        // Show Add to Plan / Done button for all items including free ones
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = draft ? 'Add another to plan' : (isLocked ? 'Update plan' : 'Add to Plan');
-        addToPlanBtn.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
+        addToPlanBtn.textContent = draft ? 'Add another to plan' : (isLocked ? 'Done' : 'Add to Plan');
+        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
     }
 
     // When the item is already in the plan, surface what specifically was added
@@ -6601,6 +6697,21 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Always called so any stale block from a prior modal open is cleared; only
     // renders for non-package locked items (packages have their own button flow).
     renderInPlanSummary(record, itemState, isLocked && !isPackageItem, !!draft);
+
+    // The footer is there straight away with the price; photos, quantity and options follow.
+    const itemType = record.fields['Item Type'];
+    const usesMinimum = !['Grouping', 'Package', 'Event', 'Donation'].includes(itemType);
+    renderKeyFacts(record.fields, usesMinimum ? getEffectiveMinQuantity(record) : 1);
+    if (itemType !== 'Grouping' && itemType !== 'Package') {
+        document.getElementById('modal-actions-container').style.display = '';
+        showItemFooter(true);
+        const savedQuantity = itemState.quantity || 1;
+        showFooterPrice(record, {
+            quantity: isLocked || !usesMinimum ? savedQuantity : Math.max(savedQuantity, getEffectiveMinQuantity(record)),
+            selections: startingSelections(itemState, parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS])),
+            fallbackIndex: itemState.selectedOptionIndex || 0
+        });
+    }
 
     // Setup Price Action Row buttons (Rapid Pay + Chip In) next to price
     const rapidPayBtn = document.getElementById('modal-rapid-pay-btn');
@@ -7073,86 +7184,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
     }
 
-    // Display confidence styling for AI-parsed items, AI solutions, and manually added items
     const isAIRecord = record?.id?.startsWith('ai-child-') || record?.id?.startsWith('ai-search-') || record?.id?.startsWith('ai-presentation-') || record?.isAI === true;
-    const isSolutionRecord = record?.isSolution === true || record?.id?.startsWith('solution-');
-    const isManualRecord = record?.isManual === true ||
-                           record?.id?.startsWith('manual-add-') ||
-                           record?.id?.startsWith('manual-presentation-');
-    const needsConfidenceStyling = isAIRecord || isSolutionRecord || isManualRecord;
-
-    console.log('[DEBUG Modal] showDetailModal called:', {
-        recordId: record?.id,
-        isAIRecord,
-        isSolutionRecord,
-        isManualRecord,
-        needsConfidenceStyling,
-        fields_aiConfidence: record?.fields?.['_aiConfidence'],
-        record_aiConfidence: record?._aiConfidence,
-        record_isAI: record?.isAI
-    });
-
-    const existingConfidenceBadge = document.querySelector('.ai-confidence-badge');
-    if (existingConfidenceBadge) existingConfidenceBadge.remove();
-
-    // Also remove any existing confidence text indicator
-    const existingConfidenceText = document.querySelector('.ai-confidence-text');
-    if (existingConfidenceText) existingConfidenceText.remove();
-
-    // Get the modal container to apply confidence styling to the entire modal
-    const modalContainer = document.getElementById('detail-modal-overlay');
-
-    // Remove previous confidence classes from modal
-    if (modalContainer) {
-        modalContainer.classList.remove('modal-confidence-pencil', 'modal-confidence-pen', 'modal-confidence-typed', 'modal-confidence-premium');
-    }
-
-    if (needsConfidenceStyling) {
-        // Resolve numeric confidence from multiple sources:
-        // 1. Research data (post-dig) takes priority
-        // 2. AI confidence fields for AI items
-        // 3. Solution string confidence mapped to numeric for solutions
-        // 4. Default 0.5 for manually added items (pen/approximated tier)
-        // Maturity and AI accuracy are one value (shared/hand-set value first, then the AI estimate)
-        const knownMaturity = getKnownItemMaturity(record);
-        const confidence = knownMaturity == null ? null : knownMaturity / 100;
-        console.log('[DEBUG Modal] Record confidence:', { confidence, type: typeof confidence, isAIRecord, isSolutionRecord, isManualRecord });
-
-        // Determine confidence style tier
-        let confidenceStyle, confidenceTooltip;
-
-        if (confidence === null || confidence === undefined) {
-            confidenceStyle = 'pencil';
-            confidenceTooltip = 'Draft information - please verify all details';
-        } else if (confidence < 0.5) {
-            confidenceStyle = 'pencil';
-            confidenceTooltip = `~${Math.round(confidence * 100)}% confident - Sketchy draft, please verify details`;
-        } else if (confidence < 0.75) {
-            confidenceStyle = 'pen';
-            confidenceTooltip = isManualRecord
-                ? `~${Math.round(confidence * 100)}% - Manually added, approximated details`
-                : `~${Math.round(confidence * 100)}% confident - Handwritten quality, some details may need verification`;
-        } else if (confidence < 0.95) {
-            confidenceStyle = 'typed';
-            confidenceTooltip = `${Math.round(confidence * 100)}% confident - Typed quality, reliable information`;
-        } else {
-            confidenceStyle = 'premium';
-            confidenceTooltip = `${Math.round(confidence * 100)}% confident - Premium verified information`;
-        }
-
-        console.log('[DEBUG Modal] Applying confidence style to modal:', { confidenceStyle });
-
-        // Apply confidence class to the entire modal — this drives visual styling
-        // of the title, description, and background (no explicit text label needed)
-        if (modalContainer) {
-            modalContainer.classList.add(`modal-confidence-${confidenceStyle}`);
-        }
-
-        // Set tooltip on the item name so users can hover to see confidence info
-        if (modalItemName) {
-            modalItemName.title = confidenceTooltip;
-        }
-    }
 
     // Display solution badge for AI-generated solution items
     const existingSolutionBadge = document.querySelector('.solution-type-badge');
@@ -7162,21 +7194,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const solutionBadge = document.createElement('div');
         solutionBadge.className = 'solution-type-badge';
 
-        // Use confidence from solution data
-        const confidence = record.solutionData.confidence;
-        const confidenceColors = {
-            high: '#28a745',
-            medium: '#ffc107',
-            low: '#6c757d'
-        };
-        const bgColor = confidenceColors[confidence] || confidenceColors.medium;
+        solutionBadge.textContent = 'AI Solution';
+        solutionBadge.title = 'Suggested by AI for your concept';
 
-        solutionBadge.innerHTML = `<span class="solution-badge-dot" style="background: ${bgColor};"></span> AI Solution`;
-        solutionBadge.title = `${confidence ? confidence.charAt(0).toUpperCase() + confidence.slice(1) : 'Medium'} confidence - This is an AI-suggested solution for your concept`;
-
-        // Insert badge after the item name (or after AI badge if present)
-        const insertAfter = document.querySelector('.ai-confidence-badge') || modalItemName;
-        insertAfter.parentNode.insertBefore(solutionBadge, insertAfter.nextSibling);
+        modalItemName.after(solutionBadge);
     }
 
     // --- SEO: Update page title, meta description, schema markup, OG tags, etc. ---
@@ -7522,18 +7543,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Create the main session components section
             const sessionComponentsSection = document.createElement('div');
             sessionComponentsSection.className = 'session-components-section';
-            sessionComponentsSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 8px;';
+            sessionComponentsSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 8px;';
 
-            // Use different header text based on whether this item is a contained component or the parent event
-            const planName = linkedSession.fields.Name || 'Plan';
-            let sectionHeader;
-            if (itemIsContainedInSession) {
-                // This event item is contained as a component in another plan
-                sectionHeader = `<h4 style="margin-top: 0; color: #495057;">📋 Part of Plan: ${planName}</h4>`;
-            } else {
-                // This is the parent event with its own linked session
-                sectionHeader = '<h4 style="margin-top: 0; color: #495057;">📋 Plan Components</h4>';
-            }
+            const sectionHeader = '<h4 style="margin-top: 0; color: var(--store-ink, #495057);">📋 Plan Components</h4>';
             sessionComponentsSection.innerHTML = sectionHeader;
 
             // Create scrollable carousel container for component cards
@@ -7551,7 +7563,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const summaryDiv = document.createElement('div');
             summaryDiv.style.cssText = 'display: flex; gap: 15px; margin-top: 12px; font-size: 0.85em;';
             if (lockedComponentIds.length > 0) {
-                summaryDiv.innerHTML += `<span style="color: #28a745;"><strong>✅ ${lockedComponentIds.length}</strong> Locked In</span>`;
+                summaryDiv.innerHTML += `<span style="color: var(--store-good, #28a745);"><strong>✅ ${lockedComponentIds.length}</strong> Locked In</span>`;
             }
             if (ideaComponentIds.length > 0) {
                 summaryDiv.innerHTML += `<span style="color: #856404;"><strong>💡 ${ideaComponentIds.length}</strong> Ideas</span>`;
@@ -7581,10 +7593,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 log('Modal', 'User is collaborator, owns the session store, or has publish access, showing Edit Plan button');
                 const editPlanBtn = document.createElement('button');
                 editPlanBtn.className = 'edit-plan-btn';
-                editPlanBtn.style.cssText = 'margin: 15px 0 0 0; padding: 10px 20px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
+                editPlanBtn.style.cssText = 'margin: 15px 0 0 0; padding: 10px 20px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
                 editPlanBtn.textContent = '✏️ Edit Plan';
-                editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = '#0056b3';
-                editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = '#007bff';
+                editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = 'var(--store-primary-strong, #0056b3)';
+                editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = 'var(--store-primary, #007bff)';
                 editPlanBtn.addEventListener('click', () => {
                     log('Modal', `Navigating to edit session ${linkedSessionId}`);
                     closeDetailModal();
@@ -7609,37 +7621,24 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Check if user has publish permission for the current store
             const userHasPublishAccess = api.userHasPublishPermission();
 
-            // For contained items, show "Part of Plan" even without other components
-            // Also show for collaborators, owners, or users with publish access
-            if (itemIsContainedInSession || isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
+            // Show for collaborators, owners, or users with publish access
+            if (isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
                 // Remove any existing edit plan section before creating new one
                 const existingEditPlanSection = document.querySelector('.edit-plan-section');
                 if (existingEditPlanSection) existingEditPlanSection.remove();
 
-                const planName = linkedSession.fields.Name || 'Plan';
                 const editPlanSection = document.createElement('div');
                 editPlanSection.className = 'edit-plan-section';
-                editPlanSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;';
-
-                // Add header for contained items
-                if (itemIsContainedInSession) {
-                    const headerEl = document.createElement('h4');
-                    headerEl.style.cssText = 'margin-top: 0; margin-bottom: 10px; color: #495057;';
-                    headerEl.textContent = `Part of Plan: ${planName}`;
-                    editPlanSection.appendChild(headerEl);
-                    log('Modal', `Showing "Part of Plan" indicator for contained item in session ${linkedSessionId}`);
-                } else {
-                    log('Modal', 'User is collaborator, owns the session store, or has publish access (no components yet), showing Edit Plan button');
-                }
+                editPlanSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 5px;';
 
                 // Show Edit Plan button for collaborators/owners/users with publish access
                 if (isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
                     const editPlanBtn = document.createElement('button');
                     editPlanBtn.className = 'edit-plan-btn';
-                    editPlanBtn.style.cssText = 'padding: 10px 20px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
+                    editPlanBtn.style.cssText = 'padding: 10px 20px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
                     editPlanBtn.textContent = '✏️ Edit Plan';
-                    editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = '#0056b3';
-                    editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = '#007bff';
+                    editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = 'var(--store-primary-strong, #0056b3)';
+                    editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = 'var(--store-primary, #007bff)';
                     editPlanBtn.addEventListener('click', () => {
                         log('Modal', `Navigating to edit session ${linkedSessionId}`);
                         closeDetailModal();
@@ -7659,12 +7658,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const fragment = document.createDocumentFragment();
         let hasRankings = false;
         const rankingsHtmlParts = [];
+        const shownDetails = [];
 
-        detailSpecs.forEach(spec => {
-            const value = record.fields[spec.fieldName];
+        // What people need to know first, then the facts, then how the item scores.
+        ['good-to-know', 'location', 'capacity', 'duration'].map(id => detailSpecs.find(spec => spec.id === id)).forEach(spec => {
+            const value = spec.id === 'duration' ? describeDuration(record.fields[spec.fieldName]) : record.fields[spec.fieldName];
             if (value) {
+                shownDetails.push(spec.label);
                 const detailItem = document.createElement('div');
-                detailItem.className = 'detail-item';
+                detailItem.className = spec.multiline ? 'detail-item is-wide' : 'detail-item';
                 detailItem.innerHTML = `
                     <span class="detail-label">${spec.label}</span>
                     <span class="detail-value">${String(value).replace(/\n/g, '<br>')}</span>
@@ -7726,6 +7728,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
 
         modalAdditionalDetails.appendChild(fragment);
+        if (hasRankings) shownDetails.push('Rankings');
+        setupModalAccordion('modal-details-section', 'modal-details-toggle');
+        setDetailsSummary(shownDetails);
     }
 
     const isGrouping = !record.id.startsWith('custom-') && !record.id.startsWith('ai-search-') && !record.id.startsWith('ai-child-') && !record.id.startsWith('ai-presentation-') && record.fields['Item Type'] === 'Grouping';
@@ -8595,43 +8600,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const hasResearchData = isResearchableItem && record._researchData?.confidence != null;
 
     if (isResearchableItem) {
-        if (hasResearchData) {
-            // Show accuracy badge for already-researched solutions
-            const confidenceScore = getKnownItemMaturity(record) ?? Math.round(record._researchData.confidence * 100);
-            const confidenceLevel = confidenceScore >= 80 ? 'high' : confidenceScore >= 50 ? 'medium' : 'low';
-            const confidenceColors = { high: '#28a745', medium: '#ffc107', low: '#6c757d' };
-
-            const accuracyBadge = document.createElement('span');
-            accuracyBadge.className = 'modal-accuracy-badge card-action-btn';
-            accuracyBadge.style.cssText = `
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                background: ${confidenceColors[confidenceLevel]}20;
-                color: ${confidenceColors[confidenceLevel]};
-                padding: 4px 10px;
-                border-radius: 12px;
-                font-size: 0.85em;
-                margin-right: 10px;
-                border: 1px solid ${confidenceColors[confidenceLevel]}40;
-                cursor: help;
-            `;
-            accuracyBadge.innerHTML = `<span style="font-size: 0.9em;">&#x2714;</span> <span data-accuracy-item-id="${escapeHtml(record.planSourceId || record.id)}">${confidenceScore}%</span> Accuracy`;
-            accuracyBadge.title = record._researchData.confidenceNotes || 'Based on AI research';
-            modalHeaderActions.appendChild(accuracyBadge);
-
-            // Initialize Tippy tooltip if available
-            if (window.tippy) {
-                tippy(accuracyBadge, {
-                    content: `AI research accuracy: ${confidenceScore}%<br><em>${record._researchData.confidenceNotes || 'Based on AI research'}</em>`,
-                    allowHTML: true,
-                    placement: 'bottom',
-                    arrow: true
-                });
-            }
-
-            log('Modal', `Showing accuracy badge for researched item: ${record.id} (${confidenceScore}%)`);
-        } else {
+        // Researched items need no badge here: the estimate is the starting point of
+        // the maturity slider in Edit Item.
+        if (!hasResearchData) {
             // Show "Dig Info" button for unresearched AI/solution items
             const digInfoBtn = document.createElement('button');
             digInfoBtn.className = 'card-action-btn modal-dig-info-btn dig-solution-btn';
@@ -8641,7 +8612,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
-                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
                 color: white;
                 border: none;
                 padding: 6px 12px;
@@ -8820,23 +8791,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Categorization UI (Categories & Tags) is now only accessible from Edit Mode
     // See the Categories & Tags section in enableItemEditMode()
 
-    const maturityItemId = record.planSourceId || record.id;
-    let maturityReadout;
-    if (/^(?:rec[A-Za-z0-9]{10,20}|public-[1-9]\d{0,9}|(?:manual|ai|solution)-[\w-]{1,140})$/.test(maturityItemId)) {
-        maturityReadout = document.createElement('p');
-        maturityReadout.className = 'modal-shared-maturity';
-        maturityReadout.dataset.maturityItemId = maturityItemId;
-        // Maturity is the item's accuracy: show the AI estimate until a shared value loads
-        const estimatedMaturity = getKnownItemMaturity(record);
-        setModalMaturityReadout(maturityReadout, estimatedMaturity);
-        modalItemDescription.after(maturityReadout);
-        api.getSharedItemMaturity(maturityItemId).then(maturity => {
-            if (maturity !== null && maturityReadout.isConnected) {
-                setModalMaturityReadout(maturityReadout, maturity);
-                setModalConfidenceTier(maturity);
-            }
-        }).catch(() => {});
-    }
+    renderModalIdeaLabel(record, modalItemName);
 
     // Add Edit Item button for manual/custom items, AI discovery items, and AI-generated solutions
     const isManuallyEditableItem = record.isManual === true ||
@@ -8885,7 +8840,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 // Enter edit mode
                 editItemBtn.innerHTML = '❌ Cancel Edit';
                 editItemBtn.classList.add('editing');
-                enableItemEditMode(record, modalItemName, modalItemDescription, maturityReadout,
+                enableItemEditMode(record, modalItemName, modalItemDescription,
                     () => showDetailModal(record, startPhotoIndex, fromGroup, draft));
             } else {
                 // Exit edit mode without saving
@@ -9064,29 +9019,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Track current selections for this modal instance
     // Initialize from itemState.selections or build from legacy selectedOptionIndex
-    let currentSelections = { ...itemState.selections } || {};
-
-    // Backward compatibility: if using legacy selectedOptionIndex, map to selections
-    if (Object.keys(currentSelections).length === 0 && itemState.selectedOptionIndex !== undefined) {
-        const flatOptions = flattenOptionGroups(optionGroups);
-        if (flatOptions.length > 0 && itemState.selectedOptionIndex < flatOptions.length) {
-            // Find which group contains this option
-            let flatIndex = 0;
-            for (let gIdx = 0; gIdx < optionGroups.length; gIdx++) {
-                const group = optionGroups[gIdx];
-                for (let oIdx = 0; oIdx < group.options.length; oIdx++) {
-                    if (flatIndex === itemState.selectedOptionIndex) {
-                        currentSelections[`group${gIdx}`] = oIdx;
-                        break;
-                    }
-                    flatIndex++;
-                }
-            }
-        }
-    }
+    const currentSelections = startingSelections(itemState, optionGroups);
 
     // Helper function to update UI when selections change
-    const updateOptionsUI = () => {
+    const updateOptionsUI = (fromClick = false) => {
         // Update price display. For Donation items the headline is the crowdfund
         // GOAL (the item total), which must stay fixed when a contribution tier is
         // selected — so re-render the stable goal instead of the tier's price.
@@ -9099,7 +9035,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
         // Update description with appended text from selected options
         const fullDescription = getRecordDescription(record, currentSelections);
+        const descriptionBefore = modalItemDescription.innerHTML;
         modalItemDescription.innerHTML = renderRichText(fullDescription);
+        // Text an option just added must not be hidden behind "Read more".
+        fitDescription({ open: fromClick && (modalItemDescription.innerHTML !== descriptionBefore || modalItemDescription.classList.contains('is-open')) });
 
         // Handle image tag changes
         const imageTag = getActiveImageTag(record, currentSelections);
@@ -9177,7 +9116,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 if (opt.priceOverride !== null) {
                     priceModText = `$${opt.priceOverride.toFixed(2)}`;
                 } else if (opt.priceModifier !== null) {
-                    priceModText = `${opt.priceModifier >= 0 ? '+' : ''}$${opt.priceModifier.toFixed(2)}`;
+                    priceModText = formatPriceChange(opt.priceModifier);
                 } else if (opt.pricePercent !== null && opt.pricePercent !== undefined) {
                     priceModText = `${opt.pricePercent >= 0 ? '+' : ''}${opt.pricePercent}%`;
                 }
@@ -9261,7 +9200,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         }
 
                         // Update UI reactively
-                        updateOptionsUI();
+                        updateOptionsUI(true);
 
                         // Update Rapid Pay button text when option changes
                         const rapidPayBtnRef = document.getElementById('modal-rapid-pay-btn');
@@ -9352,12 +9291,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         </button>
         <div class="ai-options-result" style="display: none;">
             <div class="ai-options-preview-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <span style="font-weight: 600; color: #333;">${isConceptItem ? 'AI Generated Solutions' : 'AI Generated Options'}</span>
-                <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: #666;">×</button>
+                <span style="font-weight: 600; color: var(--store-ink, #333);">${isConceptItem ? 'AI Generated Solutions' : 'AI Generated Options'}</span>
+                <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: var(--store-muted, #666);">×</button>
             </div>
             ${isConceptItem ? `
                 <div class="ai-solutions-edit-mode" style="display: none;">
-                    <textarea class="ai-solutions-editor" placeholder="Edit solutions as JSON..." style="width: 100%; min-height: 200px; font-family: monospace; font-size: 0.85em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
+                    <textarea class="ai-solutions-editor" placeholder="Edit solutions as JSON..." style="width: 100%; min-height: 200px; font-family: monospace; font-size: 0.85em; padding: 10px; border: 1px solid var(--store-line, #ddd); border-radius: 4px; resize: vertical;"></textarea>
                     <div class="ai-solutions-edit-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                         <button class="ai-solutions-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply Solutions</button>
                         <button class="ai-solutions-cancel-edit-btn" style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;">Cancel</button>
@@ -9370,13 +9309,13 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         <button class="ai-solutions-edit-all-btn" style="padding: 6px 12px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.85em;">✏️ Edit All</button>
                     </div>
                 </div>
-                <span class="ai-options-status" style="display: block; margin-top: 10px; font-size: 0.85em; color: #666;"></span>
+                <span class="ai-options-status" style="display: block; margin-top: 10px; font-size: 0.85em; color: var(--store-muted, #666);"></span>
             ` : `
-                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
+                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid var(--store-line, #ddd); border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
-                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: var(--store-muted, #666);"></span>
                 </div>
             `}
         </div>
@@ -9518,7 +9457,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             editBtn.className = 'solution-edit-btn';
             editBtn.innerHTML = '✏️';
             editBtn.title = 'Edit this solution';
-            editBtn.style.cssText = 'padding: 6px 10px; background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; cursor: pointer; font-size: 0.9em;';
+            editBtn.style.cssText = 'padding: 6px 10px; background: var(--store-panel-2, #f8f9fa); border: 1px solid var(--store-line, #ddd); border-radius: 4px; cursor: pointer; font-size: 0.9em;';
             editBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 // Switch to edit mode with just this solution
@@ -9536,7 +9475,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             deleteBtn.className = 'solution-delete-btn';
             deleteBtn.innerHTML = '🗑️';
             deleteBtn.title = 'Remove this solution';
-            deleteBtn.style.cssText = 'padding: 6px 10px; background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; cursor: pointer; font-size: 0.9em;';
+            deleteBtn.style.cssText = 'padding: 6px 10px; background: var(--store-panel-2, #f8f9fa); border: 1px solid var(--store-line, #ddd); border-radius: 4px; cursor: pointer; font-size: 0.9em;';
             deleteBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (confirm(`Remove "${solution.name}" from solutions?`)) {
@@ -9871,14 +9810,14 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             </button>
             <div class="ai-options-result" style="display: none;">
                 <div class="ai-options-preview-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <span style="font-weight: 600; color: #333;">AI Generated Options</span>
-                    <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: #666;">×</button>
+                    <span style="font-weight: 600; color: var(--store-ink, #333);">AI Generated Options</span>
+                    <button class="ai-options-close-btn" style="background: none; border: none; cursor: pointer; font-size: 1.2em; color: var(--store-muted, #666);">×</button>
                 </div>
-                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
+                <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid var(--store-line, #ddd); border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
-                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: var(--store-muted, #666);"></span>
                 </div>
             </div>
         `;
@@ -10015,23 +9954,28 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Also hide notes for published events - they use the description field for goals/notes instead
     const isEvent = record.fields['Item Type'] === 'Event';
     if (!isGrouping && !isPackage) {
-        modalActionsContainer.style.display = 'block';
+        modalActionsContainer.style.display = '';
+        showItemFooter(true);
         // Hide notes container for events - not needed for published event viewing
         modalNotesContainer.style.display = isEvent ? 'none' : 'block';
-        modalItemNote.value = itemState.note;
-        // Add Notes is a collapsible accordion, collapsed by default each open.
+        modalItemNote.value = itemState.note || '';
+        // Notes is a collapsible accordion, collapsed by default each open.
         setupModalAccordion('modal-notes-container', 'modal-notes-toggle');
 
         // Calculate effective minimum and Airtable minimum
         const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
         const effectiveMin = getEffectiveMinQuantity(record);
         const isLocked = state.cart.lockedItems.has(record.id);
+        // Adding to the plan raises a smaller quantity to the minimum, so start there:
+        // the total people see is the total they get.
+        const startQuantity = isLocked ? itemState.quantity : Math.max(itemState.quantity || 1, effectiveMin);
+        const minimumNote = document.getElementById('modal-minimum-note');
 
-        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${itemState.quantity}" min="${isLocked ? 0 : effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div><span class="quantity-total-display" aria-live="polite"></span></div>`;
+        modalQuantitySelector.innerHTML = `<div class="quantity-total-row"><div class="quantity-selector" data-record-id="${record.id}"><button type="button" class="quantity-btn minus" aria-label="Decrease quantity">-</button><input type="number" class="quantity-input" value="${startQuantity}" min="${isLocked ? 0 : effectiveMin}" step="0.1"><button type="button" class="quantity-btn plus" aria-label="Increase quantity">+</button></div></div>`;
 
         // Remove any existing nudge/badge elements to prevent duplication
-        const existingNudge = modalActionsContainer.querySelector('.umw-sales-nudge');
-        const existingBadge = modalActionsContainer.querySelector('.umw-benefit-badge');
+        const existingNudge = minimumNote.querySelector('.umw-sales-nudge');
+        const existingBadge = minimumNote.querySelector('.umw-benefit-badge');
         if (existingNudge) existingNudge.remove();
         if (existingBadge) existingBadge.remove();
 
@@ -10047,10 +9991,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
 
         if (nudgeHTML) {
-            modalActionsContainer.insertAdjacentHTML('beforeend', nudgeHTML);
+            minimumNote.insertAdjacentHTML('beforeend', nudgeHTML);
 
             // Add click handler for the search link if present
-            const searchLink = modalActionsContainer.querySelector('.search-link');
+            const searchLink = minimumNote.querySelector('.search-link');
             if (searchLink) {
                 searchLink.addEventListener('click', async (e) => {
                     e.preventDefault();
@@ -10081,13 +10025,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const plusBtn = modalQuantitySelector.querySelector('.plus');
         const minusBtn = modalQuantitySelector.querySelector('.minus');
         const input = modalQuantitySelector.querySelector('input');
-        const totalDisplay = modalQuantitySelector.querySelector('.quantity-total-display');
 
-        // Keep a running total (unit price × quantity) shown beside the quantity selector
+        // Keep a running total (unit price × quantity) in the footer
         // so the user always sees the current cost with quantity and options accounted for.
         const updateQuantityTotal = () => {
-            if (!totalDisplay) return;
-            const qty = input ? (parseFloat(input.value) || 1) : (itemState.quantity || 1);
+            const typed = input ? parseFloat(input.value) : NaN;
+            const qty = input ? (Number.isNaN(typed) ? 1 : typed) : (itemState.quantity || 1);
             // Read the current option selections straight from the DOM so this stays
             // self-contained (the earlier readLiveSelections helper is in a nested scope).
             const selections = {};
@@ -10112,26 +10055,23 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     selections['group0'] = parseInt(selectedBtn.dataset.optionIndex, 10) || 0;
                 }
             }
-            const priceParam = Object.keys(selections).length > 0
-                ? selections
-                : (itemState.selectedOptionIndex || 0);
-            const unitPrice = getRecordPrice(record, priceParam);
-            if (typeof unitPrice !== 'number') {
-                totalDisplay.textContent = '';
-                return;
-            }
-            const total = unitPrice * qty;
-            if (qty <= 0) {
-                totalDisplay.textContent = 'Qty: 0 (Remove from plan)';
-            } else {
-                totalDisplay.textContent = total > 0 ? `Total: $${total.toFixed(2)}` : 'Total: Free';
-            }
+            showFooterPrice(record, {
+                quantity: isEvent ? (parseFloat(document.getElementById('rsvp-quantity-input')?.value) || 1) : qty,
+                selections,
+                fallbackIndex: itemState.selectedOptionIndex || 0
+            });
         };
         // Expose so option-change handlers can refresh the total.
         modalQuantitySelector._updateTotal = updateQuantityTotal;
         updateQuantityTotal();
 
         if (plusBtn && minusBtn && input) {
+            // Before the listeners below, so they and the plan all read the corrected value.
+            input.addEventListener('change', () => {
+                if (state.cart.lockedItems.has(record.id)) return;
+                const typed = parseFloat(input.value);
+                if (Number.isNaN(typed) || typed < effectiveMin) input.value = effectiveMin;
+            });
             input.addEventListener('change', updateQuantityTotal);
             input.addEventListener('input', updateQuantityTotal);
 
@@ -10150,7 +10090,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                             <div class="zero-quantity-actions">
                                 <button type="button" class="zero-qty-btn zero-qty-downgrade">Move to Ideas</button>
                                 <button type="button" class="zero-qty-btn zero-qty-remove">Remove from Plan</button>
-                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty 1)</button>
+                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty ${effectiveMin || 1})</button>
                             </div>
                         `;
                         existingPrompt.querySelector('.zero-qty-downgrade').addEventListener('click', (ev) => {
@@ -10177,8 +10117,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 } else {
                     if (existingPrompt) existingPrompt.remove();
                     if (addToPlanBtn && isCurrentlyLocked) {
-                        addToPlanBtn.textContent = 'Update plan';
-                        addToPlanBtn.dataset.tooltip = 'Update plan with changes';
+                        addToPlanBtn.textContent = 'Done';
+                        addToPlanBtn.dataset.tooltip = 'Changes are already saved';
                     }
                 }
             };
@@ -10190,8 +10130,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Function to update pro-tip visibility based on current quantity
             const updateProTipVisibility = () => {
                 const currentQty = parseInt(input.value, 10) || 1;
-                const existingNudge = modalActionsContainer.querySelector('.umw-sales-nudge');
-                const existingBadge = modalActionsContainer.querySelector('.umw-benefit-badge');
+                const existingNudge = minimumNote.querySelector('.umw-sales-nudge');
+                const existingBadge = minimumNote.querySelector('.umw-benefit-badge');
 
                 // Determine if pro-tip should be shown
                 const shouldShowProTip = effectiveMin >= airtableMin && airtableMin > 1 && currentQty <= airtableMin;
@@ -10204,7 +10144,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = nudgeHTML;
                     const nudgeElement = tempDiv.firstElementChild;
-                    modalActionsContainer.appendChild(nudgeElement);
+                    minimumNote.appendChild(nudgeElement);
 
                     // Re-attach click handler for the search link
                     const searchLink = nudgeElement.querySelector('.search-link');
@@ -10239,7 +10179,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = badgeHTML;
                     const badgeElement = tempDiv.firstElementChild;
-                    modalActionsContainer.appendChild(badgeElement);
+                    minimumNote.appendChild(badgeElement);
                 } else if (!shouldShowBadge && existingBadge) {
                     // Remove badge if it shouldn't be shown but exists
                     existingBadge.remove();
@@ -10299,8 +10239,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const lockedInfo = isItemLocked ? state.cart.lockedItems.get(record.id) : null;
 
             // Show time section
+            modalTimeContainer.dataset.hasCalendar = String(!!record.fields[CONSTANTS.FIELD_NAMES.ICAL_URL]);
             modalTimeContainer.style.display = 'block';
-            // Item Scheduling is a collapsible accordion, collapsed by default each open.
+            // Schedule is a collapsible accordion, collapsed by default each open.
             setupModalAccordion('modal-item-time-container', 'modal-time-toggle');
 
             // Populate from saved item info
@@ -10775,8 +10716,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
     } else if (isPackage && packageContents) {
         // Package-specific UI: show headcount selector and package contents
-        modalActionsContainer.style.display = 'block';
+        modalActionsContainer.style.display = '';
+        showItemFooter(true);
         modalNotesContainer.style.display = 'none'; // No notes for packages
+        const showPackageTotal = (pricing, headcount) => renderFooterPrice({
+            total: pricing.totalPrice,
+            text: packageView.available ? undefined : 'Price unavailable',
+            note: packageView.available && pricing.hasPerGuestItems ? `for ${headcount} ${headcount === 1 ? 'guest' : 'guests'}` : ''
+        });
+        if (packagePricing) showPackageTotal(packagePricing, packageHeadcount);
 
         const discount = parseFloat(packageMetadata?.discount || 0);
         const packageEntry = (ref) => {
@@ -10808,7 +10756,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (packagePricing && packagePricing.hasPerGuestItems) {
             modalQuantitySelector.innerHTML = `
                 <div class="package-headcount-selector modal-package-headcount">
-                    <label>Number of Guests:</label>
+                    <label>Guests</label>
                     <div class="quantity-selector package-quantity" data-record-id="${record.id}">
                         <button type="button" class="quantity-btn minus" aria-label="Decrease guests">-</button>
                         <input type="number" class="quantity-input package-headcount-input" value="${packageHeadcount}" min="${packageHeadcount}" step="1">
@@ -10834,6 +10782,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
 
                 modalItemPrice.innerHTML = priceText + perGuestLabel;
+
+                showPackageTotal(updatedPricing, currentHeadcount);
 
                 // Store current headcount on modal for use when adding to plan
                 modalOverlay.dataset.packageHeadcount = currentHeadcount;
@@ -10904,6 +10854,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // (which is computed with the same selected option/variation).
         setupDonationGoalProgress(record, itemState);
     }
+    if (!isGrouping) syncItemFooter(record);
+    updateRowSummaries();
+    fitDescription();
     // --- END THE FIX ---\
 
     ui.updateCardIcon(record.id);
@@ -10946,8 +10899,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (modalSidebarColumn) {
             if (isMobile) {
                 modalSidebarColumn.style.cssText = `
-                    flex: 1;
-                    padding: 20px;
+                    flex: none;
+                    padding: 20px 20px 0;
                     overflow-y: auto;
                     display: flex;
                     flex-direction: column;
@@ -10956,7 +10909,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             } else {
                 modalSidebarColumn.style.cssText = `
                     flex: 1;
-                    padding: 30px;
+                    padding: 24px 28px 0;
                     overflow-y: auto;
                     display: flex;
                     flex-direction: column;
@@ -11078,6 +11031,8 @@ export async function showGroupDetailModal(group, allRecords) {
     // Reset modal state first
     resetModalState();
 
+    scrollDetailToTop();
+
     // Set the group name and description
     modalItemName.textContent = group.name || 'Options';
     renderModalCollabSup(null); // a group of options isn't a single item to collab on
@@ -11092,6 +11047,11 @@ export async function showGroupDetailModal(group, allRecords) {
     if (modalQuantitySelector) modalQuantitySelector.innerHTML = '';
     if (modalNotesContainer) modalNotesContainer.style.display = 'none';
     if (modalActionsContainer) modalActionsContainer.style.display = 'none';
+    ['modal-item-time-container', 'modal-similar-offerings'].forEach(id => {
+        const section = document.getElementById(id);
+        if (section) section.style.display = 'none';
+    });
+    renderModalAvailabilityStatus(null);
     if (modalAdditionalDetails) modalAdditionalDetails.innerHTML = '';
     if (modalHeaderActions) modalHeaderActions.innerHTML = '';
 
@@ -11279,6 +11239,8 @@ export async function showGroupDetailModal(group, allRecords) {
         }
     }
 
+    fitDescription();
+
     // Show the modal
     const modalZIndex = getModalZIndex('detail');
 
@@ -11303,7 +11265,7 @@ export async function showGroupDetailModal(group, allRecords) {
         const isMobile = window.innerWidth <= 768;
         if (isMobile) {
             modalContentEl.style.cssText = `
-                background: var(--item-draft-grid, none) #fff;
+                background: var(--item-draft-grid, none) var(--store-panel, #fff);
                 border-radius: 12px;
                 box-shadow: 0 5px 15px rgba(0,0,0,0.3);
                 width: 90%;
@@ -11314,14 +11276,14 @@ export async function showGroupDetailModal(group, allRecords) {
                 flex-direction: column;
                 overflow: hidden;
                 position: relative;
-                color: #333;
+                color: var(--store-ink, #333);
                 transform: scale(1);
                 opacity: 1;
                 pointer-events: auto;
             `;
         } else {
             modalContentEl.style.cssText = `
-                background: var(--item-draft-grid, none) #fff;
+                background: var(--item-draft-grid, none) var(--store-panel, #fff);
                 border-radius: 12px;
                 box-shadow: 0 5px 15px rgba(0,0,0,0.3);
                 width: 90%;
@@ -11332,7 +11294,7 @@ export async function showGroupDetailModal(group, allRecords) {
                 flex-direction: row;
                 overflow: hidden;
                 position: relative;
-                color: #333;
+                color: var(--store-ink, #333);
                 transform: scale(1);
                 opacity: 1;
                 pointer-events: auto;
@@ -11502,10 +11464,6 @@ function applyChipInSectionOrder(chipInLead) {
  * Mirrors the capture logic used when adding an item to the plan. Returns an
  * object with only the fields that are actually set.
  */
-// Holds the single outside-click handler that closes the event "…" menu, so we
-// can swap it on each modal open without leaking listeners across opens.
-let _eventMenuOutsideHandler = null;
-
 // Streamline a published event's action zone:
 //   • RSVP (a party-size "number of RSVPs" stepper + Yes / Maybe / No) becomes
 //     the prominent primary action.
@@ -11559,62 +11517,17 @@ function setupEventRsvpActionZone(record, linkedSession) {
         else if (dt) dt.value = '';
     }
 
-    actions.style.display = 'block';
-
-    // Tear down anything from a previous open. The Add to Plan button is rescued
-    // back to the actions container first so it is never lost across reopens.
-    const priorMenu = actions.querySelector('.modal-secondary-menu');
-    if (priorMenu) {
-        const moved = priorMenu.querySelector('#modal-add-to-plan-btn');
-        if (moved) actions.appendChild(moved);
-        priorMenu.remove();
-    }
-    const priorRsvp = actions.querySelector('.modal-rsvp-primary');
-    if (priorRsvp) priorRsvp.remove();
-
-    // --- Secondary "…" menu holding Add to Plan ----------------------------
-    const addBtn = document.getElementById('modal-add-to-plan-btn');
-    const menu = document.createElement('div');
-    menu.className = 'modal-secondary-menu';
-    const menuToggle = document.createElement('button');
-    menuToggle.type = 'button';
-    menuToggle.className = 'modal-secondary-menu-toggle';
-    menuToggle.setAttribute('aria-label', 'More actions');
-    menuToggle.setAttribute('aria-haspopup', 'true');
-    menuToggle.setAttribute('aria-expanded', 'false');
-    menuToggle.textContent = '⋯';
-    const menuDropdown = document.createElement('div');
-    menuDropdown.className = 'modal-secondary-menu-dropdown';
-    menuDropdown.hidden = true;
-    if (addBtn) {
-        addBtn.style.display = '';
-        menuDropdown.appendChild(addBtn); // relocate the existing button as-is
-    }
-    menu.appendChild(menuToggle);
-    menu.appendChild(menuDropdown);
-    menuToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const willOpen = menuDropdown.hidden;
-        menuDropdown.hidden = !willOpen;
-        menuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-    // Single, de-duplicated outside-click close (no per-open listener leak).
-    if (_eventMenuOutsideHandler) document.removeEventListener('click', _eventMenuOutsideHandler);
-    _eventMenuOutsideHandler = (e) => {
-        if (!menu.isConnected) return;
-        if (!menu.contains(e.target)) {
-            menuDropdown.hidden = true;
-            menuToggle.setAttribute('aria-expanded', 'false');
-        }
-    };
-    document.addEventListener('click', _eventMenuOutsideHandler);
+    actions.style.display = '';
+    actions.querySelector('.modal-rsvp-primary')?.remove(); // from a previous open
+    moveAddToPlanIntoMenu();
+    document.getElementById('modal-footer').dataset.kind = 'event';
 
     // --- RSVP primary block ------------------------------------------------
     const block = document.createElement('div');
     block.className = 'modal-rsvp-primary';
     block.innerHTML = `
         <div class="rsvp-party-row">
-            <label class="rsvp-party-label" for="rsvp-quantity-input">Number of RSVPs</label>
+            <label class="rsvp-party-label" for="rsvp-quantity-input">RSVPs</label>
             <div class="quantity-selector rsvp-quantity-selector">
                 <button type="button" class="quantity-btn minus" aria-label="Fewer RSVPs">-</button>
                 <input type="number" id="rsvp-quantity-input" class="quantity-input" value="1" min="1" step="1" inputmode="numeric">
@@ -11627,9 +11540,7 @@ function setupEventRsvpActionZone(record, linkedSession) {
             <button class="rsvp-btn rsvp-no ${hasNo ? 'active' : ''}" data-record-id="${record.id}" data-rsvp-type="no">${hasNo ? "Can't Go ❌" : 'No'}</button>
         </div>`;
 
-    // Primary block first, then the "…" menu — both at the top of the zone.
-    actions.insertBefore(menu, actions.firstChild);
-    actions.insertBefore(block, actions.firstChild);
+    actions.prepend(block);
 
     // Party-size stepper wiring (always clamped to >= 1).
     const qtyInput = block.querySelector('#rsvp-quantity-input');
@@ -11660,7 +11571,7 @@ function setupEventRsvpActionZone(record, linkedSession) {
         if (v > 999) v = 999;
         qtyInput.value = String(v);
         syncPlanQuantity();
-        document.getElementById('modal-rapid-pay-btn')?._updateText?.();
+        document.getElementById('modal-quantity-selector')?._updateTotal?.();
     };
     if (plusBtn) plusBtn.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
@@ -11682,7 +11593,7 @@ function setupEventRsvpActionZone(record, linkedSession) {
         if (data.mine && data.mine.quantity && qtyInput) {
             qtyInput.value = String(data.mine.quantity);
             syncPlanQuantity();
-            document.getElementById('modal-rapid-pay-btn')?._updateText?.();
+            document.getElementById('modal-quantity-selector')?._updateTotal?.();
         }
         const quantities = data.quantities || {};
         const section = document.querySelector('.rsvp-list-section');
@@ -11743,56 +11654,10 @@ function setupDonationActionZone(record) {
         else if (dt) dt.value = '';
     }
 
-    actions.style.display = 'block';
-
-    // Tear down anything from a previous open. The Add to Plan button is rescued
-    // back to the actions container first so it is never lost across reopens.
-    const priorMenu = actions.querySelector('.modal-secondary-menu');
-    if (priorMenu) {
-        const moved = priorMenu.querySelector('#modal-add-to-plan-btn');
-        if (moved) actions.appendChild(moved);
-        priorMenu.remove();
-    }
-    const priorPrimary = actions.querySelector('.modal-donation-primary');
-    if (priorPrimary) priorPrimary.remove();
-
-    // --- Secondary "…" menu holding Add to Plan ----------------------------
-    const addBtn = document.getElementById('modal-add-to-plan-btn');
-    const menu = document.createElement('div');
-    menu.className = 'modal-secondary-menu';
-    const menuToggle = document.createElement('button');
-    menuToggle.type = 'button';
-    menuToggle.className = 'modal-secondary-menu-toggle';
-    menuToggle.setAttribute('aria-label', 'More actions');
-    menuToggle.setAttribute('aria-haspopup', 'true');
-    menuToggle.setAttribute('aria-expanded', 'false');
-    menuToggle.textContent = '⋯';
-    const menuDropdown = document.createElement('div');
-    menuDropdown.className = 'modal-secondary-menu-dropdown';
-    menuDropdown.hidden = true;
-    if (addBtn) {
-        addBtn.style.display = '';
-        menuDropdown.appendChild(addBtn); // relocate the existing button as-is
-    }
-    menu.appendChild(menuToggle);
-    menu.appendChild(menuDropdown);
-    menuToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const willOpen = menuDropdown.hidden;
-        menuDropdown.hidden = !willOpen;
-        menuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-    // Single, de-duplicated outside-click close (shares the event-menu handler slot
-    // so no per-open listener leaks; only one type-specific menu is ever open).
-    if (_eventMenuOutsideHandler) document.removeEventListener('click', _eventMenuOutsideHandler);
-    _eventMenuOutsideHandler = (e) => {
-        if (!menu.isConnected) return;
-        if (!menu.contains(e.target)) {
-            menuDropdown.hidden = true;
-            menuToggle.setAttribute('aria-expanded', 'false');
-        }
-    };
-    document.addEventListener('click', _eventMenuOutsideHandler);
+    actions.style.display = '';
+    actions.querySelector('.modal-donation-primary')?.remove(); // from a previous open
+    moveAddToPlanIntoMenu();
+    document.getElementById('modal-footer').dataset.kind = 'donation';
 
     // --- Primary "Chip In" block -------------------------------------------
     const block = document.createElement('div');
@@ -11810,9 +11675,7 @@ function setupDonationActionZone(record) {
     chipInPrimary.addEventListener('click', () => chipInBtn.click());
     block.appendChild(chipInPrimary);
 
-    // Primary block first, then the "…" menu — both at the top of the zone.
-    actions.insertBefore(menu, actions.firstChild);
-    actions.insertBefore(block, actions.firstChild);
+    actions.prepend(block);
 }
 
 /**
@@ -12235,7 +12098,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         const emptyLi = document.createElement('li');
         emptyLi.className = 'checkout-no-confirmed-items';
         emptyLi.innerHTML = `
-            <div class="summary-item-details" style="color: #64748b; font-style: italic; padding: 6px 0;">
+            <div class="summary-item-details" style="color: var(--store-muted, #64748b); font-style: italic; padding: 6px 0;">
                 No items confirmed yet. Check an idea below to add it to your plan.
             </div>
             <span class="summary-item-price">$0.00</span>
@@ -12267,7 +12130,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
                 if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
                     edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #fd7e14; font-style: italic; display: block;">* At minimum headcount for off-site event</small>';
                 } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
-                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: #28a745; font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
+                    edgeCaseNote = '<small class="checkout-edge-case-note" style="color: var(--store-good, #28a745); font-style: italic; display: block;">✓ Below standard minimum (Union Machine Works venue)</small>';
                 }
             }
 
@@ -12643,9 +12506,9 @@ export async function showCheckoutModal(shopSettings, scope = null) {
     if (paymentHistory.length > 0 && !(scope && scope.mode === 'item')) {
         const paymentsReceivedSection = document.createElement('div');
         paymentsReceivedSection.className = 'checkout-payments-received';
-        paymentsReceivedSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;';
+        paymentsReceivedSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 5px;';
         
-        let paymentsHtml = '<h4 style="margin-top: 0; color: #28a745;">✅ Payments Received</h4>';
+        let paymentsHtml = '<h4 style="margin-top: 0; color: var(--store-good, #28a745);">✅ Payments Received</h4>';
         paymentsHtml += '<div class="payment-receipts-list">';
         
         // Sort payments by date (oldest first) and create index mapping
@@ -12659,21 +12522,21 @@ export async function showCheckoutModal(shopSettings, scope = null) {
                 year: 'numeric' 
             });
             paymentsHtml += `
-                <div class="payment-receipt-row" style="display: flex; justify-content: space-between; align-items: center; margin: 8px 0; padding: 8px; background-color: white; border-radius: 4px;">
+                <div class="payment-receipt-row" style="display: flex; justify-content: space-between; align-items: center; margin: 8px 0; padding: 8px; background-color: var(--store-panel, white); border-radius: 4px;">
                     <div>
                         <strong>Payment ${displayIndex + 1}</strong>
-                        <small style="display: block; color: #6c757d;">${paymentDate}</small>
+                        <small style="display: block; color: var(--store-muted, #6c757d);">${paymentDate}</small>
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-weight: bold;">$${payment.amount.toFixed(2)}</span>
-                        <button class="receipt-btn" data-payment-index="${payment.originalIndex}" style="padding: 5px 10px; font-size: 0.85em; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Receipt</button>
+                        <button class="receipt-btn" data-payment-index="${payment.originalIndex}" style="padding: 5px 10px; font-size: 0.85em; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Receipt</button>
                     </div>
                 </div>
             `;
         });
         
         paymentsHtml += '</div>';
-        paymentsHtml += `<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #dee2e6; text-align: right;"><strong>Total Paid: $${amountReceived.toFixed(2)}</strong></div>`;
+        paymentsHtml += `<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--store-line, #dee2e6); text-align: right;"><strong>Total Paid: $${amountReceived.toFixed(2)}</strong></div>`;
         
         paymentsReceivedSection.innerHTML = paymentsHtml;
         

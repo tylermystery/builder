@@ -19,6 +19,7 @@ import { setupCalendarEventListeners } from './components/calendarView.js';
 import { setupAuthEventListeners, updateUserProfileIcon, initializeBiometricAuth, showBiometricSetupPromptIfNeeded, updateBiometricManagementUI, showUserModal } from './auth.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
 import fluidEffect from './components/effects/fluid.js';
+import { applyStoreStyle, isStylePreview } from './components/storeStyle.js';
 import { showReceiptModal } from './components/receipt.js';
 import { updateFooter } from './components/footer.js';
 import { initializeProjectsDashboard, updateProjectsData, showProjectsLoading } from './components/projectsDashboard.js';
@@ -1284,6 +1285,7 @@ async function initialize() {
         };
         setState({ ui: uiUpdate });
         localStorage.setItem('lastVisitedShopId', activeShop.id);
+        try { applyStoreStyle(activeShop); } catch (e) { console.warn('[Main] Store style could not be applied:', e); }
         log('Main', `Active Shop set to: ${activeShop.fields.Name} (ID: ${activeShop.id})`);
 
         // Load this store's public community ideas and merge them into the
@@ -1319,6 +1321,8 @@ async function initialize() {
             const isDirectItemUrl = window.location.pathname.startsWith('/item/');
             if (isDirectItemUrl) {
                 log('Main', 'Direct item URL detected — skipping auto-session creation to keep share URL clean.');
+            } else if (isStylePreview()) {
+                log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
             } else if (api.isAirtableOnline()) {
                 log('Main', 'No session ID found, creating new session for guest chat...');
                 await api.saveSessionToAirtable();

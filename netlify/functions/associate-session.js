@@ -1,6 +1,7 @@
 // CREATE A NEW FILE AT: netlify/functions/associate-session.js
 
 const fetch = require('node-fetch');
+const jwt = require('jsonwebtoken');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
 
 // Helper function to prevent duplicate IDs in an array
@@ -19,6 +20,14 @@ exports.handler = async (event) => {
     const { userId, sessionId } = JSON.parse(event.body);
     if (!userId || !sessionId) {
       return { statusCode: 400, body: JSON.stringify({ error: 'User ID and Session ID are required.' }) };
+    }
+
+    // People can only add themselves to a plan.
+    const authorization = event.headers?.authorization || event.headers?.Authorization || '';
+    let signedInId = null;
+    try { signedInId = jwt.verify(authorization.replace(/^Bearer /, ''), process.env.JWT_SECRET).userId; } catch { /* not signed in */ }
+    if (!signedInId || signedInId !== userId) {
+      return { statusCode: 401, body: JSON.stringify({ error: 'Sign in to join this plan.' }) };
     }
 
     // 1. Fetch both the user and session records in parallel

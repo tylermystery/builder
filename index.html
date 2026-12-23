@@ -46,7 +46,6 @@
 
     <!-- Preconnect to critical third-party origins for faster resource loading -->
     <link rel="preconnect" href="https://res.cloudinary.com" crossorigin>
-    <link rel="preconnect" href="https://api.airtable.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
@@ -142,7 +141,7 @@ body.modal-open {
     pointer-events: auto;
 }
 .modal-content {
-    background: #fff;
+    background: var(--store-panel, #fff);
     border-radius: 12px;
     box-shadow: 0 5px 15px rgba(0,0,0,0.3);
     width: 90%;
@@ -152,7 +151,7 @@ body.modal-open {
     display: flex;
     overflow: hidden;
     position: relative;
-    color: #333;
+    color: var(--store-ink, #333);
     transform: scale(0.8);
     transition: transform 0.3s ease, opacity 0.3s ease;
     pointer-events: auto;
@@ -169,7 +168,7 @@ body.modal-open {
     border: none;
     font-size: 2em;
     cursor: pointer;
-    color: #999;
+    color: var(--store-muted, #999);
     z-index: 1010;
 }
 .modal-main-column {
@@ -183,8 +182,8 @@ body.modal-open {
     background-size: contain;
     background-position: center;
     background-repeat: no-repeat;
-    background-color: #f3f4f6;
-    border-right: 1px solid #eee;
+    background-color: var(--store-panel-2, #f3f4f6);
+    border-right: 1px solid var(--store-line, #eee);
     cursor: zoom-in;
 }
 #modal-main-image.image-portrait {
@@ -199,8 +198,8 @@ body.modal-open {
     display: flex;
     gap: 5px;
     padding: 10px;
-    background-color: #f8f9fa;
-    border-top: 1px solid #eee;
+    background-color: var(--store-panel-2, #f8f9fa);
+    border-top: 1px solid var(--store-line, #eee);
     overflow-x: auto;
 }
 .thumbnail-img {
@@ -213,7 +212,7 @@ body.modal-open {
     border: 2px solid transparent;
 }
 .thumbnail-img.active {
-    border-color: #007bff;
+    border-color: var(--store-primary, #007bff);
 }
 .modal-sidebar-column {
     flex: 1;
@@ -255,7 +254,7 @@ body.modal-open {
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
     width: max-content; min-width: 220px; max-width: min(320px, calc(100vw - 32px));
     display: flex; flex-direction: column; gap: 4px; padding: 6px;
-    background: #fff; border: 1px solid #e2e2e2; border-radius: 10px;
+    background: var(--store-panel, #fff); border: 1px solid var(--store-line, #e2e2e2); border-radius: 10px;
     box-shadow: 0 10px 28px rgba(0,0,0,.16);
 }
 .modal-header-menu-panel[hidden] { display: none; }
@@ -266,19 +265,19 @@ body.modal-open {
 /* AI tools and additional details inside Edit Item */
 .item-edit-ai-tools > .ai-top-options-container, .item-edit-ai-tools > .modal-dig-info-btn { margin-top: 8px !important; }
 .item-edit-detail-field { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-.item-edit-sublabel { font-size: .85em; color: #555; font-weight: 600; }
+.item-edit-sublabel { font-size: .85em; color: var(--store-ink, #555); font-weight: 600; }
 .modal-store-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
-.modal-store-link { font-weight: 600; color: #007bff; text-decoration: none; }
+.modal-store-link { font-weight: 600; color: var(--store-primary, #007bff); text-decoration: none; }
 .modal-store-link:hover { text-decoration: underline; }
 .modal-store-link-status { font-size: .8em; padding: 2px 8px; border-radius: 10px; background: #fff3cd; color: #7a5b00; }
 /* WTF publisher shop list controls */
-.shop-list-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #eee; }
+.shop-list-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--store-line, #eee); }
 .shop-list-row-actions { display: flex; gap: 6px; padding-right: 6px; }
-.shop-status-btn { font-size: .78em; padding: 4px 8px; border: 1px solid #ccc; border-radius: 6px; background: #f8f9fa; cursor: pointer; }
-.shop-status-btn:hover { background: #e9ecef; }
+.shop-status-btn { font-size: .78em; padding: 4px 8px; border: 1px solid var(--store-line, #ccc); border-radius: 6px; background: var(--store-panel-2, #f8f9fa); cursor: pointer; }
+.shop-status-btn:hover { background: var(--store-panel-2, #e9ecef); }
 .shop-status-btn:disabled { opacity: .5; cursor: default; }
-.shop-list-section-heading { margin: 16px 0 4px; font-size: .85em; text-transform: uppercase; letter-spacing: .06em; color: #6c757d; }
-.shop-list-note { font-size: .8em; color: #6c757d; margin-top: 12px; }
+.shop-list-section-heading { margin: 16px 0 4px; font-size: .85em; text-transform: uppercase; letter-spacing: .06em; color: var(--store-muted, #6c757d); }
+.shop-list-note { font-size: .8em; color: var(--store-muted, #6c757d); margin-top: 12px; }
 #modal-item-name {
     margin-top: 0;
 }
@@ -309,7 +308,7 @@ body.modal-open {
 }
 /* Moderate confidence - blue/likely */
 .ai-confidence-badge.confidence-moderate {
-    background: linear-gradient(135deg, #d1ecf1 0%, #bee5eb 100%);
+    background: linear-gradient(135deg, var(--store-panel-2, #d1ecf1) 0%, #bee5eb 100%);
     color: #0c5460;
     border: 1px solid #17a2b8;
 }
@@ -327,8 +326,8 @@ body.modal-open {
 }
 /* Unknown confidence - gray/suggested */
 .ai-confidence-badge.confidence-unknown {
-    background: linear-gradient(135deg, #e9ecef 0%, #dee2e6 100%);
-    color: #495057;
+    background: linear-gradient(135deg, var(--store-panel-2, #e9ecef) 0%, var(--store-panel-2, #dee2e6) 100%);
+    color: var(--store-ink, #495057);
     border: 1px solid #6c757d;
 }
 #modal-item-price {
@@ -351,7 +350,7 @@ body.modal-open {
 }
 #modal-add-to-plan-btn {
     padding: 12px 20px;
-    background-color: #007bff;
+    background-color: var(--store-primary, #007bff);
     color: white;
     border: none;
     border-radius: 5px;
@@ -359,7 +358,7 @@ body.modal-open {
     font-size: 1em;
 }
 #modal-add-to-plan-btn:hover {
-    background-color: #0056b3;
+    background-color: var(--store-primary-strong, #0056b3);
 }
 /* Mobile modal styles */
 @media (max-width: 768px) {
@@ -383,7 +382,7 @@ body.modal-open {
         min-height: 250px;
         flex: none;
         z-index: 10;
-        background: white;
+        background: var(--store-panel, white);
     }
     .modal-sidebar-column {
         flex: 1;
@@ -393,7 +392,7 @@ body.modal-open {
     }
     /* Mobile styles for search photos grid */
     #search-photos-results {
-        background: white;
+        background: var(--store-panel, white);
         position: relative;
         z-index: 5;
     }
@@ -409,11 +408,11 @@ body.modal-open {
     .search-photos-actions {
         position: sticky;
         bottom: 0;
-        background: #f8f9fa;
+        background: var(--store-panel-2, #f8f9fa);
         padding: 12px 0;
         margin-top: 10px;
         z-index: 10;
-        border-top: 1px solid #ddd;
+        border-top: 1px solid var(--store-line, #ddd);
     }
 }
 
@@ -457,8 +456,8 @@ body.modal-open {
 }
 
 .header-icon-btn {
-    background-color: #f8f9fa;
-    border: 2px solid #dee2e6;
+    background-color: var(--store-panel-2, #f8f9fa);
+    border: 2px solid var(--store-line, #dee2e6);
     border-radius: 8px;
     font-size: 1.2em;
     width: 36px;
@@ -472,7 +471,7 @@ body.modal-open {
 }
 
 .header-icon-btn:hover {
-    background-color: #e9ecef;
+    background-color: var(--store-panel-2, #e9ecef);
     border-color: #adb5bd;
     transform: scale(1.05);
 }
@@ -496,7 +495,7 @@ body.modal-open {
 }
 
 #parent-collective-trigger:hover {
-    background-color: #007bff;
+    background-color: var(--store-primary, #007bff);
 }
 
 #shop-logo-container {
@@ -523,8 +522,8 @@ body.modal-open {
 #header-search-wrapper {
     display: flex;
     align-items: center;
-    background-color: #fff;
-    border: 2px solid #dee2e6;
+    background-color: var(--store-panel, #fff);
+    border: 2px solid var(--store-line, #dee2e6);
     border-radius: 24px;
     padding: 0 4px 0 16px;
     transition: border-color 0.2s, box-shadow 0.2s;
@@ -532,7 +531,7 @@ body.modal-open {
 }
 
 #header-search-wrapper:focus-within {
-    border-color: #007bff;
+    border-color: var(--store-primary, #007bff);
     box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.15);
 }
 
@@ -549,7 +548,7 @@ body.modal-open {
 #header-search-hint {
     margin: 4px 0 0;
     padding-inline: 16px;
-    color: #495057;
+    color: var(--store-ink, #495057);
     font-size: 0.75rem;
     line-height: 1.35;
 }
@@ -558,7 +557,7 @@ body.modal-open {
     background: none;
     border: none;
     font-size: 1.2rem;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     cursor: pointer;
     padding: 8px;
     display: none;
@@ -572,19 +571,19 @@ body.modal-open {
     display: flex;
     align-items: center;
     gap: 6px;
-    background-color: #f8f9fa;
+    background-color: var(--store-panel-2, #f8f9fa);
     border: none;
-    border-left: 1px solid #dee2e6;
+    border-left: 1px solid var(--store-line, #dee2e6);
     border-radius: 0 20px 20px 0;
     padding: 8px 14px;
     font-size: 0.9rem;
-    color: #495057;
+    color: var(--store-ink, #495057);
     cursor: pointer;
     transition: background-color 0.2s;
 }
 
 #header-search-wrapper #filter-toggle-btn:hover {
-    background-color: #e9ecef;
+    background-color: var(--store-panel-2, #e9ecef);
 }
 
 #header-search-wrapper .filter-icon {
@@ -611,7 +610,7 @@ body.modal-open {
 }
 
 .filter-count-badge {
-    background-color: #007bff;
+    background-color: var(--store-primary, #007bff);
     color: #fff;
     font-size: 0.75rem;
     padding: 2px 6px;
@@ -645,8 +644,8 @@ body.modal-open {
     top: 100%;
     left: 0;
     margin-top: 8px;
-    background-color: #fff;
-    border: 1px solid #dee2e6;
+    background-color: var(--store-panel, #fff);
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 12px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
     min-width: 240px;
@@ -663,17 +662,17 @@ body.modal-open {
     background: none;
     cursor: pointer;
     font-size: 1em;
-    color: #333;
+    color: var(--store-ink, #333);
     text-align: left;
     transition: background-color 0.15s;
 }
 
 .hamburger-dropdown-item:hover {
-    background-color: #f8f9fa;
+    background-color: var(--store-panel-2, #f8f9fa);
 }
 
 .hamburger-dropdown-item:active {
-    background-color: #e9ecef;
+    background-color: var(--store-panel-2, #e9ecef);
 }
 
 .menu-item-icon {
@@ -683,14 +682,14 @@ body.modal-open {
 
 .hamburger-dropdown-divider {
     border: none;
-    border-top: 1px solid #dee2e6;
+    border-top: 1px solid var(--store-line, #dee2e6);
     margin: 0;
 }
 
 #main-shop-title {
     margin: 0;
     line-height: 1.2;
-    color: #2c3e50;
+    color: var(--store-ink, #2c3e50);
     cursor: pointer;
 }
 
@@ -738,9 +737,9 @@ body.modal-open {
 
 #right-sidebar h3, #left-sidebar h3 {
     margin-top: 0;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--store-line, #dee2e6);
     padding-bottom: 10px;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 /* Frosted Glass: Sidebar Panels */
@@ -776,7 +775,7 @@ body.modal-open {
 #filter-controls::after {
     content: attr(data-active-filters);
     display: inline-block;
-    background: #007bff;
+    background: var(--store-primary, #007bff);
     color: #fff;
     border-radius: 12px;
     padding: 2px 8px;
@@ -796,7 +795,7 @@ body.modal-open {
 .filter-group label {
     font-size: 0.9em;
     font-weight: 500;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .filter-btn-group {
@@ -807,22 +806,22 @@ body.modal-open {
 
 .filter-btn {
     padding: 8px;
-    border: 1px solid #ccc;
+    border: 1px solid var(--store-line, #ccc);
     border-radius: 4px;
-    background-color: #f8f8f8;
+    background-color: var(--store-panel-2, #f8f8f8);
     cursor: pointer;
     text-align: center;
     font-size: 0.85em;
 }
 
 .filter-btn.active {
-    background-color: #e7f3ff;
-    border-color: #007bff;
+    background-color: var(--store-panel-2, #e7f3ff);
+    border-color: var(--store-primary, #007bff);
     font-weight: bold;
 }
 
 #name-filter:not(:placeholder-shown) {
-    border-color: #007bff;
+    border-color: var(--store-primary, #007bff);
     box-shadow: 0 0 5px rgba(0,123,255,0.3);
 }
 
@@ -851,7 +850,7 @@ body.modal-open {
 
 /* Skeleton Loading - Critical for perceived performance */
 .skeleton {
-    background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+    background: linear-gradient(90deg, var(--store-panel-2, #f0f0f0) 25%, var(--store-panel-2, #e0e0e0) 50%, var(--store-panel-2, #f0f0f0) 75%);
     background-size: 200% 100%;
     animation: skeleton-loading 1.5s infinite;
     border-radius: 4px;
@@ -876,7 +875,7 @@ body.modal-open {
 .skeleton-image {
     width: 100%;
     height: 200px;
-    background: linear-gradient(90deg, #e0e0e0 25%, #f0f0f0 50%, #e0e0e0 75%);
+    background: linear-gradient(90deg, var(--store-panel-2, #e0e0e0) 25%, var(--store-panel-2, #f0f0f0) 50%, var(--store-panel-2, #e0e0e0) 75%);
     background-size: 200% 100%;
     animation: skeleton-loading 1.5s infinite;
 }
@@ -906,7 +905,7 @@ body.modal-open {
 
 .skeleton-footer {
     padding: 15px;
-    border-top: 1px solid #eee;
+    border-top: 1px solid var(--store-line, #eee);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -928,7 +927,7 @@ body.modal-open {
 #loading-message {
     text-align: center;
     padding: 40px;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 /* CRITICAL: Grouping carousel layout constraints - needed before deferred CSS loads */
@@ -965,12 +964,12 @@ body.modal-open {
     margin: 0;
     font-size: 1.4em;
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .grouping-carousel-count {
     font-size: 0.85em;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     background-color: rgba(0, 0, 0, 0.05);
     padding: 4px 10px;
     border-radius: 12px;
@@ -1159,7 +1158,7 @@ body.modal-open {
     left: 0;
     width: 320px;
     height: 100vh;
-    background-color: rgba(255, 255, 255, 0.95);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.95));
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     box-shadow: 4px 0 20px rgba(0, 0, 0, 0.15);
@@ -1179,14 +1178,14 @@ body.modal-open {
     justify-content: space-between;
     align-items: center;
     padding: 20px;
-    border-bottom: 1px solid #dee2e6;
-    background-color: rgba(255, 255, 255, 0.9);
+    border-bottom: 1px solid var(--store-line, #dee2e6);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.9));
 }
 
 .projects-panel-header h3 {
     margin: 0;
     font-size: 1.2em;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .projects-panel-close-btn {
@@ -1194,7 +1193,7 @@ body.modal-open {
     border: none;
     font-size: 24px;
     cursor: pointer;
-    color: #666;
+    color: var(--store-muted, #666);
     padding: 0;
     width: 32px;
     height: 32px;
@@ -1206,8 +1205,8 @@ body.modal-open {
 }
 
 .projects-panel-close-btn:hover {
-    background-color: #f0f0f0;
-    color: #333;
+    background-color: var(--store-panel-2, #f0f0f0);
+    color: var(--store-ink, #333);
 }
 
 .projects-panel-filters {
@@ -1215,28 +1214,28 @@ body.modal-open {
     flex-wrap: wrap;
     gap: 8px;
     padding: 15px 20px;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--store-line, #dee2e6);
 }
 
 .projects-filter-btn {
     padding: 6px 12px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 16px;
-    background-color: #f8f9fa;
+    background-color: var(--store-panel-2, #f8f9fa);
     cursor: pointer;
     font-size: 0.85em;
-    color: #495057;
+    color: var(--store-ink, #495057);
     transition: all 0.2s;
 }
 
 .projects-filter-btn:hover {
-    background-color: #e9ecef;
+    background-color: var(--store-panel-2, #e9ecef);
     border-color: #adb5bd;
 }
 
 .projects-filter-btn.active {
-    background-color: #007bff;
-    border-color: #007bff;
+    background-color: var(--store-primary, #007bff);
+    border-color: var(--store-primary, #007bff);
     color: white;
 }
 
@@ -1248,13 +1247,13 @@ body.modal-open {
 
 .projects-loading {
     text-align: center;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     padding: 40px 20px;
 }
 
 .projects-empty {
     text-align: center;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     padding: 40px 20px;
 }
 
@@ -1273,12 +1272,12 @@ body.modal-open {
 }
 
 .project-tree-node:hover {
-    background-color: #f8f9fa;
+    background-color: var(--store-panel-2, #f8f9fa);
 }
 
 .project-tree-node.active {
-    background-color: #e7f3ff;
-    border: 1px solid #007bff;
+    background-color: var(--store-panel-2, #e7f3ff);
+    border: 1px solid var(--store-primary, #007bff);
 }
 
 .project-tree-expand {
@@ -1288,7 +1287,7 @@ body.modal-open {
     align-items: center;
     justify-content: center;
     font-size: 0.8em;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     transition: transform 0.2s;
 }
 
@@ -1307,7 +1306,7 @@ body.modal-open {
 .project-tree-name {
     flex: 1;
     font-size: 0.95em;
-    color: #333;
+    color: var(--store-ink, #333);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1315,7 +1314,7 @@ body.modal-open {
 
 .project-tree-meta {
     font-size: 0.75em;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
 }
 
 .project-tree-children {
@@ -1329,14 +1328,14 @@ body.modal-open {
 
 .projects-panel-footer {
     padding: 15px 20px;
-    border-top: 1px solid #dee2e6;
-    background-color: rgba(255, 255, 255, 0.9);
+    border-top: 1px solid var(--store-line, #dee2e6);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.9));
 }
 
 .projects-create-btn {
     width: 100%;
     padding: 12px;
-    background-color: #007bff;
+    background-color: var(--store-primary, #007bff);
     color: white;
     border: none;
     border-radius: 8px;
@@ -1347,7 +1346,7 @@ body.modal-open {
 }
 
 .projects-create-btn:hover {
-    background-color: #0056b3;
+    background-color: var(--store-primary-strong, #0056b3);
 }
 
 /* Projects panel overlay for mobile */
@@ -1380,7 +1379,7 @@ body.modal-open {
     left: 0;
     width: 380px;
     height: 100vh;
-    background-color: rgba(255, 255, 255, 0.97);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.97));
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     box-shadow: 4px 0 20px rgba(0, 0, 0, 0.15);
@@ -1400,14 +1399,14 @@ body.modal-open {
     justify-content: space-between;
     align-items: center;
     padding: 20px;
-    border-bottom: 1px solid #dee2e6;
-    background-color: rgba(255, 255, 255, 0.95);
+    border-bottom: 1px solid var(--store-line, #dee2e6);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.95));
 }
 
 .wtf-plans-panel-header h3 {
     margin: 0;
     font-size: 1.2em;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .wtf-plans-panel-close-btn {
@@ -1415,7 +1414,7 @@ body.modal-open {
     border: none;
     font-size: 24px;
     cursor: pointer;
-    color: #666;
+    color: var(--store-muted, #666);
     padding: 0;
     width: 32px;
     height: 32px;
@@ -1427,14 +1426,14 @@ body.modal-open {
 }
 
 .wtf-plans-panel-close-btn:hover {
-    background-color: #f0f0f0;
-    color: #333;
+    background-color: var(--store-panel-2, #f0f0f0);
+    color: var(--store-ink, #333);
 }
 
 .wtf-plans-browse-catalog-bar {
     padding: 10px 16px;
-    border-bottom: 1px solid #dee2e6;
-    background-color: rgba(255, 255, 255, 0.9);
+    border-bottom: 1px solid var(--store-line, #dee2e6);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.9));
 }
 
 .wtf-plans-browse-catalog-btn {
@@ -1443,7 +1442,7 @@ body.modal-open {
     gap: 8px;
     width: 100%;
     padding: 10px 14px;
-    background: linear-gradient(135deg, #6c5ce7, #a29bfe);
+    background: linear-gradient(135deg, var(--store-primary, #6c5ce7), var(--store-secondary, #a29bfe));
     border: none;
     border-radius: 8px;
     color: #fff;
@@ -1471,18 +1470,18 @@ body.modal-open {
     flex-wrap: wrap;
     gap: 6px;
     padding: 12px 20px;
-    border-bottom: 1px solid #dee2e6;
-    background-color: rgba(249, 249, 249, 0.9);
+    border-bottom: 1px solid var(--store-line, #dee2e6);
+    background-color: var(--store-panel-2, rgba(249, 249, 249, 0.9));
 }
 
 .wtf-plans-filter-btn {
     padding: 5px 10px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 16px;
-    background-color: #fff;
+    background-color: var(--store-panel, #fff);
     cursor: pointer;
     font-size: 0.8em;
-    color: #495057;
+    color: var(--store-ink, #495057);
     transition: all 0.2s;
     display: flex;
     align-items: center;
@@ -1490,13 +1489,13 @@ body.modal-open {
 }
 
 .wtf-plans-filter-btn:hover {
-    background-color: #e9ecef;
+    background-color: var(--store-panel-2, #e9ecef);
     border-color: #adb5bd;
 }
 
 .wtf-plans-filter-btn.active {
-    background-color: #007bff;
-    border-color: #007bff;
+    background-color: var(--store-primary, #007bff);
+    border-color: var(--store-primary, #007bff);
     color: white;
 }
 
@@ -1516,13 +1515,13 @@ body.modal-open {
 #wtf-plans-list-container {
     flex: 1;
     overflow-y: auto;
-    background-color: #fff;
+    background-color: var(--store-panel, #fff);
 }
 
 .wtf-plans-loading,
 .wtf-plans-empty {
     text-align: center;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     padding: 40px 20px;
     font-size: 0.95em;
 }
@@ -1534,12 +1533,12 @@ body.modal-open {
     gap: 12px;
     padding: 14px 20px;
     cursor: pointer;
-    border-bottom: 1px solid #f0f0f0;
+    border-bottom: 1px solid var(--store-line, #f0f0f0);
     transition: background-color 0.15s;
 }
 
 .wtf-plans-item:hover {
-    background-color: #f8f9fa;
+    background-color: var(--store-panel-2, #f8f9fa);
 }
 
 .wtf-plans-item:last-child {
@@ -1554,7 +1553,7 @@ body.modal-open {
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: #f0f0f0;
+    background-color: var(--store-panel-2, #f0f0f0);
     border-radius: 50%;
 }
 
@@ -1567,7 +1566,7 @@ body.modal-open {
 .wtf-plans-item-name {
     font-weight: 500;
     font-size: 0.95em;
-    color: #333;
+    color: var(--store-ink, #333);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1576,7 +1575,7 @@ body.modal-open {
 
 .wtf-plans-item-preview {
     font-size: 0.8em;
-    color: #666;
+    color: var(--store-muted, #666);
     /* Long details wrap onto a second line (only for plans that need it), then truncate. */
     white-space: normal;
     overflow: hidden;
@@ -1589,7 +1588,7 @@ body.modal-open {
 
 .wtf-plans-item-time {
     font-size: 0.75em;
-    color: #999;
+    color: var(--store-muted, #999);
     flex-shrink: 0;
 }
 
@@ -1598,25 +1597,25 @@ body.modal-open {
 .wtf-plans-more { position: relative; display: flex; }
 .wtf-plans-more-btn {
     padding: 5px 10px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 16px;
-    background-color: #fff;
+    background-color: var(--store-panel, #fff);
     cursor: pointer;
     font-size: 0.8em;
-    color: #495057;
+    color: var(--store-ink, #495057);
     letter-spacing: 1px;
     line-height: 1;
 }
 .wtf-plans-more-btn:hover,
-.wtf-plans-more-btn[aria-expanded="true"] { background-color: #e9ecef; border-color: #adb5bd; }
+.wtf-plans-more-btn[aria-expanded="true"] { background-color: var(--store-panel-2, #e9ecef); border-color: #adb5bd; }
 .wtf-plans-more-menu {
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
     min-width: 180px;
     padding: 6px;
-    background: #fff;
-    border: 1px solid #dee2e6;
+    background: var(--store-panel, #fff);
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 10px;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
     z-index: 20;
@@ -1635,41 +1634,41 @@ body.modal-open {
     border: none;
     border-radius: 6px;
     background: transparent;
-    color: #333;
+    color: var(--store-ink, #333);
     font-size: 0.9em;
     text-align: left;
     cursor: pointer;
 }
-.wtf-plans-more-menu .wtf-plans-more-item:hover { background-color: #f0f4f8; }
-.wtf-plans-more-menu .wtf-plans-more-item.active { background-color: #e7f1ff; color: #0056b3; font-weight: 600; }
+.wtf-plans-more-menu .wtf-plans-more-item:hover { background-color: var(--store-panel-2, #f0f4f8); }
+.wtf-plans-more-menu .wtf-plans-more-item.active { background-color: var(--store-panel-2, #e7f1ff); color: var(--store-primary-strong, #0056b3); font-weight: 600; }
 .wtf-plans-more-menu .wtf-plans-more-item.active .wtf-plans-count { background-color: rgba(0, 0, 0, 0.1); }
-.wtf-plans-more-divider { height: 1px; margin: 4px 6px; background: #e9ecef; }
+.wtf-plans-more-divider { height: 1px; margin: 4px 6px; background: var(--store-panel-2, #e9ecef); }
 .wtf-plans-select-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 10px 16px;
-    border-bottom: 1px solid #dee2e6;
-    background: #eef5ff;
+    border-bottom: 1px solid var(--store-line, #dee2e6);
+    background: var(--store-panel-2, #eef5ff);
 }
 .wtf-plans-select-bar[hidden] { display: none; }
-.wtf-plans-select-count { flex: 1; font-size: 0.85em; font-weight: 600; color: #333; }
+.wtf-plans-select-count { flex: 1; font-size: 0.85em; font-weight: 600; color: var(--store-ink, #333); }
 .wtf-plans-bulk-btn {
     padding: 6px 12px;
-    border: 1px solid #007bff;
+    border: 1px solid var(--store-primary, #007bff);
     border-radius: 999px;
-    background: #fff;
-    color: #007bff;
+    background: var(--store-panel, #fff);
+    color: var(--store-primary, #007bff);
     font-size: 0.8em;
     font-weight: 600;
     cursor: pointer;
 }
-.wtf-plans-bulk-btn:hover:not(:disabled) { background: #007bff; color: #fff; }
-.wtf-plans-bulk-btn.danger { border-color: #dc3545; color: #dc3545; }
+.wtf-plans-bulk-btn:hover:not(:disabled) { background: var(--store-primary, #007bff); color: #fff; }
+.wtf-plans-bulk-btn.danger { border-color: #dc3545; color: var(--store-bad, #dc3545); }
 .wtf-plans-bulk-btn.danger:hover:not(:disabled) { background: #dc3545; color: #fff; }
-.wtf-plans-bulk-btn.subtle { border-color: #dee2e6; color: #495057; }
-.wtf-plans-bulk-btn.subtle:hover:not(:disabled) { background: #f0f0f0; color: #333; }
+.wtf-plans-bulk-btn.subtle { border-color: var(--store-line, #dee2e6); color: var(--store-ink, #495057); }
+.wtf-plans-bulk-btn.subtle:hover:not(:disabled) { background: var(--store-panel-2, #f0f0f0); color: var(--store-ink, #333); }
 .wtf-plans-bulk-btn:disabled { opacity: 0.5; cursor: default; }
 .wtf-plans-item {
     -webkit-touch-callout: none;
@@ -1690,28 +1689,28 @@ body.modal-open {
     line-height: 1;
 }
 .wtf-plans-selecting .wtf-plans-item.selectable .wtf-plans-item-check { display: flex; }
-.wtf-plans-selecting .wtf-plans-item.selected { background-color: #e7f1ff; }
-.wtf-plans-selecting .wtf-plans-item.selected .wtf-plans-item-check { background: #007bff; border-color: #007bff; }
+.wtf-plans-selecting .wtf-plans-item.selected { background-color: var(--store-panel-2, #e7f1ff); }
+.wtf-plans-selecting .wtf-plans-item.selected .wtf-plans-item-check { background: var(--store-primary, #007bff); border-color: var(--store-primary, #007bff); }
 .wtf-plans-selecting .wtf-plans-item:not(.selectable) { opacity: 0.45; cursor: default; }
 .wtf-plans-selecting .wtf-plans-item:not(.selectable):hover { background-color: transparent; }
 .wtf-plans-selecting .wtf-plans-open-badge,
 .wtf-plans-selecting .wtf-plans-restore-btn { display: none; }
-.wtf-plans-item.long-pressing { background-color: #e7f1ff; transition: background-color 0.4s; }
+.wtf-plans-item.long-pressing { background-color: var(--store-panel-2, #e7f1ff); transition: background-color 0.4s; }
 
 /* Restore button on archived plan rows */
 .wtf-plans-restore-btn {
     flex-shrink: 0;
     margin-left: 8px;
     padding: 5px 12px;
-    border: 1px solid #007bff;
+    border: 1px solid var(--store-primary, #007bff);
     border-radius: 999px;
-    background: #fff;
-    color: #007bff;
+    background: var(--store-panel, #fff);
+    color: var(--store-primary, #007bff);
     font-size: 0.8em;
     font-weight: 600;
     cursor: pointer;
 }
-.wtf-plans-restore-btn:hover:not(:disabled) { background: #007bff; color: #fff; }
+.wtf-plans-restore-btn:hover:not(:disabled) { background: var(--store-primary, #007bff); color: #fff; }
 .wtf-plans-restore-btn:disabled { opacity: 0.6; cursor: default; }
 
 /* Open chats/tasks on a plan row (selecting it opens the plan chat) */
@@ -1740,22 +1739,22 @@ body.modal-open {
 
 /* Current session styling in WTF Plans list */
 .wtf-plans-item.current-session {
-    background-color: #e8f4fd;
-    border-left: 3px solid #007bff;
+    background-color: var(--store-panel-2, #e8f4fd);
+    border-left: 3px solid var(--store-primary, #007bff);
 }
 
 .wtf-plans-item.current-session:hover {
-    background-color: #dceefb;
+    background-color: var(--store-panel-2, #dceefb);
 }
 
 .wtf-plans-item.current-session .wtf-plans-item-icon {
-    background-color: #007bff;
+    background-color: var(--store-primary, #007bff);
     color: white;
 }
 
 .wtf-plans-current-badge {
     display: inline-block;
-    background-color: #007bff;
+    background-color: var(--store-primary, #007bff);
     color: white;
     font-size: 0.65em;
     font-weight: 600;
@@ -1766,13 +1765,13 @@ body.modal-open {
 }
 
 .wtf-plans-item.current-session .wtf-plans-item-time {
-    color: #007bff;
+    color: var(--store-primary, #007bff);
     font-weight: 500;
 }
 
 /* Draft item styling in WTF Plans list */
 .wtf-plans-item.draft-item {
-    background-color: #fefef8;
+    background-color: var(--store-panel, #fefef8);
     border-left: 3px solid #ffc107;
 }
 
@@ -1827,7 +1826,7 @@ body.modal-open {
     gap: 4px;
     padding: 4px 10px;
     margin-left: 10px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border: none;
     border-radius: 14px;
@@ -1843,7 +1842,7 @@ body.modal-open {
 }
 
 .forum-panel-trigger-btn.active {
-    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+    background: linear-gradient(135deg, var(--store-secondary, #764ba2) 0%, var(--store-primary, #667eea) 100%);
     box-shadow: 0 2px 8px rgba(102, 126, 234, 0.5);
 }
 
@@ -1864,7 +1863,7 @@ body.modal-open {
     min-width: 400px;
     max-width: 700px;
     height: 100vh;
-    background-color: rgba(255, 255, 255, 0.97);
+    background-color: var(--store-panel, rgba(255, 255, 255, 0.97));
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     box-shadow: -4px 0 20px rgba(0, 0, 0, 0.15);
@@ -1885,14 +1884,14 @@ body.modal-open {
     justify-content: space-between;
     align-items: center;
     padding: 20px;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--store-line, #dee2e6);
     background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
 }
 
 .forum-panel-header h3 {
     margin: 0;
     font-size: 1.2em;
-    color: #333;
+    color: var(--store-ink, #333);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1907,7 +1906,7 @@ body.modal-open {
     border: none;
     font-size: 24px;
     cursor: pointer;
-    color: #666;
+    color: var(--store-muted, #666);
     padding: 0;
     width: 32px;
     height: 32px;
@@ -1920,7 +1919,7 @@ body.modal-open {
 
 .forum-panel-close-btn:hover {
     background-color: rgba(0, 0, 0, 0.1);
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 /* Forum Panel Filters */
@@ -1928,28 +1927,28 @@ body.modal-open {
     display: flex;
     gap: 6px;
     padding: 12px 20px;
-    border-bottom: 1px solid #dee2e6;
-    background-color: rgba(249, 249, 249, 0.9);
+    border-bottom: 1px solid var(--store-line, #dee2e6);
+    background-color: var(--store-panel-2, rgba(249, 249, 249, 0.9));
 }
 
 .forum-filter-btn {
     padding: 5px 12px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 16px;
-    background-color: #fff;
+    background-color: var(--store-panel, #fff);
     cursor: pointer;
     font-size: 0.8em;
-    color: #495057;
+    color: var(--store-ink, #495057);
     transition: all 0.2s;
 }
 
 .forum-filter-btn:hover {
-    background-color: #f0f0f0;
+    background-color: var(--store-panel-2, #f0f0f0);
     border-color: #adb5bd;
 }
 
 .forum-filter-btn.active {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border-color: transparent;
 }
@@ -2027,7 +2026,7 @@ body.modal-open {
 .forum-empty {
     text-align: center;
     padding: 40px 20px;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     font-size: 0.95em;
 }
 
@@ -2053,12 +2052,12 @@ body.modal-open {
 
 /* Forum Thread Styles */
 .forum-thread {
-    background: #fff;
+    background: var(--store-panel, #fff);
     border-radius: 12px;
     padding: 14px;
     margin-bottom: 12px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-    border: 1px solid #e9ecef;
+    border: 1px solid var(--store-line, #e9ecef);
     transition: box-shadow 0.2s;
 }
 
@@ -2067,7 +2066,7 @@ body.modal-open {
 }
 
 .forum-thread.sent {
-    border-left: 3px solid #667eea;
+    border-left: 3px solid var(--store-primary, #667eea);
 }
 
 .forum-thread.received {
@@ -2085,17 +2084,17 @@ body.modal-open {
 
 .forum-sender-name {
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
     font-size: 0.9em;
 }
 
 .forum-timestamp {
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     font-size: 0.75em;
 }
 
 .forum-component-badge {
-    background: #e7f3ff;
+    background: var(--store-panel-2, #e7f3ff);
     color: #0066cc;
     padding: 2px 8px;
     border-radius: 10px;
@@ -2105,14 +2104,14 @@ body.modal-open {
 
 /* Message Content */
 .forum-message-content {
-    color: #333;
+    color: var(--store-ink, #333);
     font-size: 0.95em;
     line-height: 1.5;
     word-wrap: break-word;
 }
 
 .forum-message-content a {
-    color: #667eea;
+    color: var(--store-primary, #667eea);
     text-decoration: none;
 }
 
@@ -2121,12 +2120,12 @@ body.modal-open {
 }
 
 .deleted-message {
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     font-style: italic;
 }
 
 .edited-indicator {
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     font-size: 0.75em;
     font-style: italic;
 }
@@ -2144,14 +2143,14 @@ body.modal-open {
     align-items: center;
     gap: 4px;
     padding: 3px 8px;
-    background: #f0f0f0;
+    background: var(--store-panel-2, #f0f0f0);
     border-radius: 12px;
     font-size: 0.8em;
-    color: #495057;
+    color: var(--store-ink, #495057);
 }
 
 .forum-reaction-badge.user-reacted {
-    background: #e7f3ff;
+    background: var(--store-panel-2, #e7f3ff);
     color: #0066cc;
 }
 
@@ -2164,14 +2163,14 @@ body.modal-open {
     border: none;
     padding: 8px 0;
     margin-top: 8px;
-    color: #667eea;
+    color: var(--store-primary, #667eea);
     font-size: 0.85em;
     cursor: pointer;
     transition: color 0.2s;
 }
 
 .forum-thread-indicator:hover {
-    color: #764ba2;
+    color: var(--store-secondary, #764ba2);
 }
 
 .forum-thread-indicator .thread-arrow {
@@ -2190,7 +2189,7 @@ body.modal-open {
     transition: max-height 0.3s ease;
     margin-top: 8px;
     padding-left: 16px;
-    border-left: 2px solid #e4e6eb;
+    border-left: 2px solid var(--store-line, #e4e6eb);
 }
 
 .forum-replies-container.expanded {
@@ -2201,13 +2200,13 @@ body.modal-open {
 .forum-reply {
     padding: 10px 12px;
     margin: 6px 0;
-    background: #f8f9fa;
+    background: var(--store-panel-2, #f8f9fa);
     border-radius: 10px;
     font-size: 0.9em;
 }
 
 .forum-reply.sent {
-    background: #e7f3ff;
+    background: var(--store-panel-2, #e7f3ff);
 }
 
 .forum-reply-header {
@@ -2226,7 +2225,7 @@ body.modal-open {
 }
 
 .forum-reply-content {
-    color: #333;
+    color: var(--store-ink, #333);
     line-height: 1.4;
 }
 
@@ -2237,7 +2236,7 @@ body.modal-open {
     gap: 12px;
     padding: 12px 14px;
     margin-bottom: 10px;
-    background: #f8f9fa;
+    background: var(--store-panel-2, #f8f9fa);
     border-radius: 10px;
     border-left: 3px solid #6c757d;
 }
@@ -2260,20 +2259,20 @@ body.modal-open {
 
 .forum-event-label {
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
     font-size: 0.9em;
     display: block;
 }
 
 .forum-event-detail {
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     font-size: 0.8em;
     display: block;
     margin-top: 2px;
 }
 
 .forum-event-time {
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     font-size: 0.75em;
     flex-shrink: 0;
 }
@@ -2281,8 +2280,8 @@ body.modal-open {
 /* Forum Panel Input Container */
 .forum-input-container {
     padding: 12px 16px;
-    border-top: 1px solid #dee2e6;
-    background: rgba(249, 249, 249, 0.95);
+    border-top: 1px solid var(--store-line, #dee2e6);
+    background: var(--store-panel-2, rgba(249, 249, 249, 0.95));
     flex-shrink: 0;
 }
 
@@ -2293,13 +2292,13 @@ body.modal-open {
     padding: 8px 12px;
     margin-bottom: 8px;
     background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
-    border-left: 3px solid #667eea;
+    border-left: 3px solid var(--store-primary, #667eea);
     border-radius: 4px;
     font-size: 0.85em;
 }
 
 .forum-reply-indicator .reply-indicator-text {
-    color: #333;
+    color: var(--store-ink, #333);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2310,14 +2309,14 @@ body.modal-open {
     background: none;
     border: none;
     font-size: 1.2em;
-    color: #666;
+    color: var(--store-muted, #666);
     cursor: pointer;
     padding: 0 4px;
     margin-left: 8px;
 }
 
 .forum-reply-indicator .cancel-reply-btn:hover {
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .forum-message-form {
@@ -2328,7 +2327,7 @@ body.modal-open {
 .forum-message-form input {
     flex: 1;
     padding: 10px 14px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 20px;
     font-size: 0.9em;
     outline: none;
@@ -2336,13 +2335,13 @@ body.modal-open {
 }
 
 .forum-message-form input:focus {
-    border-color: #667eea;
+    border-color: var(--store-primary, #667eea);
     box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
 }
 
 .forum-message-form button {
     padding: 10px 18px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border: none;
     border-radius: 20px;
@@ -2371,7 +2370,7 @@ body.modal-open {
     background: none;
     border: none;
     font-size: 0.8em;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     cursor: pointer;
     padding: 4px 8px;
     border-radius: 4px;
@@ -2380,7 +2379,7 @@ body.modal-open {
 
 .forum-action-btn:hover {
     background-color: rgba(0, 0, 0, 0.05);
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 /* Forum Panel Overlay - Made non-blocking to allow simultaneous plan interaction */
@@ -2444,7 +2443,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .forum-idea-card.own-idea {
-    border-left-color: #667eea;
+    border-left-color: var(--store-primary, #667eea);
 }
 
 .forum-idea-header {
@@ -2459,7 +2458,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .forum-idea-content {
-    color: #333;
+    color: var(--store-ink, #333);
     font-size: 0.95em;
     line-height: 1.5;
     word-wrap: break-word;
@@ -2480,8 +2479,8 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
     align-items: center;
     gap: 4px;
     padding: 4px 12px;
-    background: #f0f0f0;
-    border: 1px solid #dee2e6;
+    background: var(--store-panel-2, #f0f0f0);
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 16px;
     font-size: 0.85em;
     cursor: pointer;
@@ -2489,12 +2488,12 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .forum-idea-upvote:hover {
-    background: #e7f3ff;
-    border-color: #667eea;
+    background: var(--store-panel-2, #e7f3ff);
+    border-color: var(--store-primary, #667eea);
 }
 
 .forum-idea-upvote.upvoted {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border-color: transparent;
 }
@@ -2522,7 +2521,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .collab-toast {
-    background: rgba(255, 255, 255, 0.97);
+    background: var(--store-panel, rgba(255, 255, 255, 0.97));
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     border-radius: 12px;
@@ -2534,7 +2533,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
     pointer-events: auto;
     transform: translateX(-120%);
     transition: transform 0.3s ease, opacity 0.3s ease;
-    border-left: 3px solid #667eea;
+    border-left: 3px solid var(--store-primary, #667eea);
     cursor: pointer;
 }
 
@@ -2551,7 +2550,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     display: flex;
     align-items: center;
@@ -2569,11 +2568,11 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 .collab-toast-sender {
     font-weight: 600;
     font-size: 0.85em;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .collab-toast-message {
-    color: #555;
+    color: var(--store-ink, #555);
     font-size: 0.8em;
     line-height: 1.3;
     overflow: hidden;
@@ -2582,7 +2581,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .collab-toast-time {
-    color: #999;
+    color: var(--store-muted, #999);
     font-size: 0.7em;
     margin-top: 2px;
 }
@@ -2590,7 +2589,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 .collab-toast-dismiss {
     background: none;
     border: none;
-    color: #999;
+    color: var(--store-muted, #999);
     cursor: pointer;
     padding: 0;
     font-size: 1.1em;
@@ -2599,12 +2598,12 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .collab-toast-dismiss:hover {
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .collab-toast-more {
     background: rgba(102, 126, 234, 0.1);
-    color: #667eea;
+    color: var(--store-primary, #667eea);
     font-size: 0.8em;
     font-weight: 500;
     padding: 6px 12px;
@@ -2646,7 +2645,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .invite-modal {
-    background: white;
+    background: var(--store-panel, white);
     border-radius: 16px;
     width: 90%;
     max-width: 460px;
@@ -2657,7 +2656,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 .invite-modal h3 {
     margin: 0 0 16px 0;
     font-size: 1.15em;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .invite-form {
@@ -2668,7 +2667,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 
 .invite-form input[type="email"] {
     padding: 10px 14px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 8px;
     font-size: 0.9em;
     outline: none;
@@ -2676,13 +2675,13 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .invite-form input[type="email"]:focus {
-    border-color: #667eea;
+    border-color: var(--store-primary, #667eea);
     box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
 }
 
 .invite-role-select {
     padding: 8px 12px;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 8px;
     font-size: 0.9em;
 }
@@ -2696,7 +2695,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 .invite-send-btn {
     flex: 1;
     padding: 10px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border: none;
     border-radius: 8px;
@@ -2717,8 +2716,8 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 
 .invite-copy-link-btn {
     padding: 10px 16px;
-    background: #f0f0f0;
-    border: 1px solid #dee2e6;
+    background: var(--store-panel-2, #f0f0f0);
+    border: 1px solid var(--store-line, #dee2e6);
     border-radius: 8px;
     cursor: pointer;
     font-size: 0.85em;
@@ -2726,13 +2725,13 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .invite-copy-link-btn:hover {
-    background: #e0e0e0;
+    background: var(--store-panel-2, #e0e0e0);
 }
 
 .invite-cancel-btn {
     background: none;
     border: none;
-    color: #6c757d;
+    color: var(--store-muted, #6c757d);
     cursor: pointer;
     font-size: 0.85em;
     padding: 8px 0;
@@ -2745,16 +2744,16 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 }
 
 .invite-status.success {
-    color: #28a745;
+    color: var(--store-good, #28a745);
 }
 
 .invite-status.error {
-    color: #dc3545;
+    color: var(--store-bad, #dc3545);
 }
 
 .invite-pending-list {
     margin-top: 12px;
-    border-top: 1px solid #dee2e6;
+    border-top: 1px solid var(--store-line, #dee2e6);
     padding-top: 12px;
 }
 
@@ -2764,11 +2763,11 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
     justify-content: space-between;
     padding: 8px 0;
     font-size: 0.85em;
-    border-bottom: 1px solid #f0f0f0;
+    border-bottom: 1px solid var(--store-line, #f0f0f0);
 }
 
 .invite-pending-email {
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .invite-pending-status {
@@ -2791,7 +2790,7 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(255, 255, 255, 0.9);
+    background: var(--store-panel, rgba(255, 255, 255, 0.9));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -2803,13 +2802,13 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
 
 .collab-signin-required p {
     font-size: 0.9em;
-    color: #555;
+    color: var(--store-ink, #555);
     margin: 0;
 }
 
 .collab-signin-btn {
     padding: 8px 20px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border: none;
     border-radius: 20px;
@@ -3022,7 +3021,7 @@ body.presentation-active .modal-overlay {
 }
 
 .search-photos-btn {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: linear-gradient(135deg, #6366f1 0%, var(--store-primary, #8b5cf6) 100%);
     color: white;
     border: none;
     padding: 10px 20px;
@@ -3065,7 +3064,7 @@ body.presentation-active .modal-overlay {
 #search-photos-results {
     display: none;
     padding: 15px;
-    background: #f8f9fa;
+    background: var(--store-panel-2, #f8f9fa);
     border-radius: 8px;
     margin-top: 10px;
 }
@@ -3114,8 +3113,8 @@ body.presentation-active .modal-overlay {
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.9);
-    border: 2px solid #ccc;
+    background: var(--store-panel, rgba(255, 255, 255, 0.9));
+    border: 2px solid var(--store-line, #ccc);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3186,7 +3185,7 @@ body.presentation-active .modal-overlay {
 
 .search-photos-hint {
     text-align: center;
-    color: #6b7280;
+    color: var(--store-muted, #6b7280);
     font-size: 0.85rem;
     margin-bottom: 10px;
 }
@@ -3211,8 +3210,8 @@ body.presentation-active .modal-overlay {
     display: flex;
     justify-content: center;
     padding: 8px 10px;
-    background-color: #f8f9fa;
-    border-top: 1px solid #eee;
+    background-color: var(--store-panel-2, #f8f9fa);
+    border-top: 1px solid var(--store-line, #eee);
 }
 #set-cover-photo-btn {
     background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
@@ -3341,7 +3340,7 @@ body.presentation-active .modal-overlay {
         width: 100%;
         height: 28px;
         margin-bottom: -20px;
-        background: rgba(255, 255, 255, 0.96);
+        background: var(--store-panel, rgba(255, 255, 255, 0.96));
         touch-action: none;
         cursor: grab;
     }
@@ -3358,7 +3357,7 @@ body.presentation-active .modal-overlay {
         position: static;
         top: auto;
         border-radius: 18px 18px 0 0;
-        background-color: rgba(255, 255, 255, 0.96);
+        background-color: var(--store-panel, rgba(255, 255, 255, 0.96));
     }
 
     #mobile-summary-bar {
@@ -3369,8 +3368,8 @@ body.presentation-active .modal-overlay {
     }
 
     #mobile-view-plan-btn[aria-expanded="true"] {
-        background-color: #fff;
-        color: #1f2937;
+        background-color: var(--store-panel, #fff);
+        color: var(--store-ink, #1f2937);
     }
 
     body.mobile-bar-active #mobile-summary-bar {
@@ -3442,7 +3441,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-    outline: 2px solid #007bff;
+    outline: 2px solid var(--store-primary, #007bff);
     outline-offset: 2px;
 }
 
@@ -3481,7 +3480,7 @@ body.ucp-panel-open #chat-widget-container #chat-window {
     right: 0;
     z-index: 1100; /* Above presentation overlay (z-index: 1000) and chat widget (1050) */
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.97);
+    background: var(--store-panel, rgba(255, 255, 255, 0.97));
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border-left: 1px solid rgba(0, 0, 0, 0.08);
@@ -3501,7 +3500,7 @@ body.ucp-panel-open .unified-chat-panel {
     background: none;
     border: none;
     font-size: 22px;
-    color: #666;
+    color: var(--store-muted, #666);
     cursor: pointer;
     padding: 4px 8px;
     border-radius: 6px;
@@ -3510,7 +3509,7 @@ body.ucp-panel-open .unified-chat-panel {
 }
 .ucp-close-btn:hover {
     background: rgba(0, 0, 0, 0.08);
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 /* Panel Header */
@@ -3534,7 +3533,7 @@ body.ucp-panel-open .unified-chat-panel {
     margin: 0;
     font-size: 1em;
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .ucp-online-badge {
@@ -3546,7 +3545,7 @@ body.ucp-panel-open .unified-chat-panel {
     padding: 0 8px;
     font-size: 0.75em;
     font-weight: 600;
-    color: #1e7e34;
+    color: var(--store-good, #1e7e34);
     background: rgba(40, 167, 69, 0.12);
     border-radius: 11px;
     white-space: nowrap;
@@ -3622,7 +3621,7 @@ body.ucp-panel-open .unified-chat-panel {
     align-items: center;
     justify-content: center;
     border-radius: 6px;
-    color: #666;
+    color: var(--store-muted, #666);
     font-size: 1.3em;
     transition: background-color 0.2s, color 0.2s;
     line-height: 1;
@@ -3630,7 +3629,7 @@ body.ucp-panel-open .unified-chat-panel {
 
 .ucp-menu-btn:hover {
     background: rgba(0, 0, 0, 0.06);
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .ucp-header-right {
@@ -3645,7 +3644,7 @@ body.ucp-panel-open .unified-chat-panel {
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    background: white;
+    background: var(--store-panel, white);
     border-radius: 10px;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15), 0 1px 4px rgba(0, 0, 0, 0.08);
     z-index: 100;
@@ -3669,13 +3668,13 @@ body.ucp-panel-open .unified-chat-panel {
     background: none;
     cursor: pointer;
     font-size: 0.85em;
-    color: #333;
+    color: var(--store-ink, #333);
     transition: background 0.15s;
     text-align: left;
 }
 
 .ucp-chat-menu-item:hover:not(.disabled) {
-    background: #f5f5f5;
+    background: var(--store-panel-2, #f5f5f5);
 }
 
 .ucp-chat-menu-item.disabled {
@@ -3691,7 +3690,7 @@ body.ucp-panel-open .unified-chat-panel {
 .ucp-chat-menu-count {
     margin-left: auto;
     font-size: 0.8em;
-    color: #999;
+    color: var(--store-muted, #999);
     background: rgba(0, 0, 0, 0.05);
     padding: 1px 7px;
     border-radius: 10px;
@@ -3711,24 +3710,24 @@ body.ucp-panel-open .unified-chat-panel {
 
 .ucp-filter-btn {
     padding: 5px 12px;
-    border: 1px solid #e0e0e0;
+    border: 1px solid var(--store-line, #e0e0e0);
     border-radius: 16px;
-    background: white;
+    background: var(--store-panel, white);
     cursor: pointer;
     font-size: 0.78em;
-    color: #555;
+    color: var(--store-ink, #555);
     transition: all 0.2s;
     white-space: nowrap;
     position: relative;
 }
 
 .ucp-filter-btn:hover {
-    background: #f0f0f0;
-    border-color: #ccc;
+    background: var(--store-panel-2, #f0f0f0);
+    border-color: var(--store-line, #ccc);
 }
 
 .ucp-filter-btn.active {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
     color: white;
     border-color: transparent;
 }
@@ -3760,7 +3759,7 @@ body.ucp-panel-open .unified-chat-panel {
     margin-left: auto;
     cursor: pointer;
     font-size: 0.72em;
-    color: #888;
+    color: var(--store-muted, #888);
     white-space: nowrap;
     user-select: none;
     flex-shrink: 0;
@@ -3807,7 +3806,7 @@ body.ucp-panel-open .unified-chat-panel {
     margin-left: 4px;
     padding: 0 5px;
     border-radius: 9px;
-    background: #667eea;
+    background: var(--store-primary, #667eea);
     color: #fff;
     font-size: 0.75em;
     font-weight: 700;
@@ -3815,7 +3814,7 @@ body.ucp-panel-open .unified-chat-panel {
     text-align: center;
 }
 .ucp-tab-count[hidden] { display: none; }
-.ucp-filter-btn.active .ucp-tab-count { background: #fff; color: #667eea; }
+.ucp-filter-btn.active .ucp-tab-count { background: var(--store-panel, #fff); color: var(--store-primary, #667eea); }
 .ucp-hide-completed-toggle[hidden] { display: none; }
 .ucp-copy-link-btn {
     margin-left: auto;
@@ -3826,7 +3825,7 @@ body.ucp-panel-open .unified-chat-panel {
     padding: 4px 10px;
     border: 1px solid rgba(102, 126, 234, 0.35);
     border-radius: 999px;
-    background: #fff;
+    background: var(--store-panel, #fff);
     color: #4c5fd5;
     font-size: 12px;
     font-weight: 600;
@@ -3834,7 +3833,7 @@ body.ucp-panel-open .unified-chat-panel {
     cursor: pointer;
 }
 .ucp-copy-link-btn:hover { background: rgba(102, 126, 234, 0.08); }
-.ucp-copy-link-btn:focus-visible { outline: 2px solid #667eea; outline-offset: 2px; }
+.ucp-copy-link-btn:focus-visible { outline: 2px solid var(--store-primary, #667eea); outline-offset: 2px; }
 .ucp-view-chips {
     display: flex;
     align-items: center;
@@ -3843,23 +3842,23 @@ body.ucp-panel-open .unified-chat-panel {
 }
 .ucp-view-chip {
     padding: 3px 12px;
-    border: 1px solid #d9dcf5;
+    border: 1px solid var(--store-line, #d9dcf5);
     border-radius: 14px;
-    background: #fff;
-    color: #555;
+    background: var(--store-panel, #fff);
+    color: var(--store-ink, #555);
     font: inherit;
     font-size: 0.76em;
     cursor: pointer;
 }
 .ucp-view-chip.active {
-    background: #667eea;
-    border-color: #667eea;
+    background: var(--store-primary, #667eea);
+    border-color: var(--store-primary, #667eea);
     color: #fff;
 }
 .ucp-view-note {
     margin-left: auto;
     font-size: 0.72em;
-    color: #999;
+    color: var(--store-muted, #999);
 }
 #ucp-attach-bar {
     display: flex;
@@ -3886,7 +3885,7 @@ body.ucp-panel-open .unified-chat-panel {
     border: none;
     background: transparent;
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
     padding: 4px 2px;
 }
 .ucp-attach-clear {
@@ -3918,8 +3917,8 @@ body.ucp-panel-open .unified-chat-panel {
     margin-top: 2px;
     padding: 4px;
     border-radius: 10px;
-    background: #fff;
-    border: 1px solid #e6e6ee;
+    background: var(--store-panel, #fff);
+    border: 1px solid var(--store-line, #e6e6ee);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
 }
 .ucp-more-item {
@@ -3929,7 +3928,7 @@ body.ucp-panel-open .unified-chat-panel {
     background: none;
     font: inherit;
     font-size: 0.82em;
-    color: #333;
+    color: var(--store-ink, #333);
     text-align: left;
     cursor: pointer;
 }
@@ -3955,14 +3954,14 @@ textarea.ucp-message-input {
 .ucp-history-intro {
     margin: 0 0 8px;
     font-size: 0.75em;
-    color: #777;
+    color: var(--store-muted, #777);
 }
 .ucp-history-entry {
     margin: 0 0 10px;
     padding: 8px 10px;
     border-radius: 8px;
-    background: #fff;
-    border: 1px solid #eee;
+    background: var(--store-panel, #fff);
+    border: 1px solid var(--store-line, #eee);
 }
 .ucp-history-head {
     display: flex;
@@ -3973,17 +3972,17 @@ textarea.ucp-message-input {
 }
 .ucp-history-who {
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 .ucp-history-time {
-    color: #999;
+    color: var(--store-muted, #999);
     white-space: nowrap;
 }
 .ucp-history-changes {
     margin: 0;
     padding-left: 18px;
     font-size: 0.82em;
-    color: #444;
+    color: var(--store-ink, #444);
 }
 .ucp-history-change + .ucp-history-change {
     margin-top: 2px;
@@ -4033,7 +4032,7 @@ body.plan-view-readonly #radial-menu-container {
     border-radius: 16px;
     padding: 6px 14px;
     background: #ffc107;
-    color: #222;
+    color: var(--store-ink, #222);
     font: inherit;
     font-weight: 600;
     cursor: pointer;
@@ -4056,12 +4055,12 @@ body.plan-view-readonly #radial-menu-container {
     padding: 1px 8px;
     border-radius: 10px;
     background: rgba(40, 167, 69, 0.12);
-    color: #1e7e34;
+    color: var(--store-good, #1e7e34);
     font-size: 0.72em;
     font-weight: 600;
 }
 .ucp-action-btn.ucp-resolve-btn.is-resolved {
-    color: #1e7e34;
+    color: var(--store-good, #1e7e34);
 }
 
 /* Tasks tab: hide completed group when toggle is active */
@@ -4077,7 +4076,7 @@ body.plan-view-readonly #radial-menu-container {
     overflow-x: hidden;
     padding: 8px 10px;
     scroll-behavior: smooth;
-    background: #f5f5f7;
+    background: var(--store-panel-2, #f5f5f7);
 }
 
 .ucp-content::-webkit-scrollbar {
@@ -4103,15 +4102,15 @@ body.plan-view-readonly #radial-menu-container {
     left: 0;
     right: 0;
     height: 1px;
-    background: #e0e0e0;
+    background: var(--store-panel-2, #e0e0e0);
 }
 
 .ucp-date-divider span {
     position: relative;
-    background: #f5f5f7;
+    background: var(--store-panel-2, #f5f5f7);
     padding: 0 10px;
     font-size: 0.72em;
-    color: #888;
+    color: var(--store-muted, #888);
     font-weight: 500;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -4134,7 +4133,7 @@ body.plan-view-readonly #radial-menu-container {
 }
 
 .ucp-msg-comment {
-    border-left: 3px solid #667eea;
+    border-left: 3px solid var(--store-primary, #667eea);
     margin-left: 4px;
     padding-left: 10px;
     background: rgba(102, 126, 234, 0.03);
@@ -4156,7 +4155,7 @@ body.plan-view-readonly #radial-menu-container {
     border-radius: 10px;
     font-size: 0.7em;
     font-weight: 500;
-    background: linear-gradient(135deg, #e8edff, #f0e8ff);
+    background: linear-gradient(135deg, var(--store-panel-2, #e8edff), var(--store-panel-2, #f0e8ff));
     color: #5a5aab;
 }
 
@@ -4186,23 +4185,23 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-msg-sender {
     font-weight: 600;
     font-size: 0.82em;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .ucp-msg-time {
     font-size: 0.68em;
-    color: #999;
+    color: var(--store-muted, #999);
 }
 
 .ucp-msg-body {
     font-size: 0.88em;
-    color: #444;
+    color: var(--store-ink, #444);
     line-height: 1.5;
     word-wrap: break-word;
 }
 
 .ucp-msg-body a {
-    color: #667eea;
+    color: var(--store-primary, #667eea);
     text-decoration: none;
 }
 
@@ -4211,12 +4210,12 @@ body.plan-view-readonly #radial-menu-container {
 }
 
 .ucp-deleted-text {
-    color: #999;
+    color: var(--store-muted, #999);
     font-size: 0.85em;
 }
 
 .ucp-edited-tag {
-    color: #999;
+    color: var(--store-muted, #999);
     font-size: 0.72em;
     font-style: italic;
 }
@@ -4225,11 +4224,11 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-edit-input {
     width: 100%;
     padding: 6px 10px;
-    border: 1px solid #667eea;
+    border: 1px solid var(--store-primary, #667eea);
     border-radius: 6px;
     font-size: 0.88em;
     outline: none;
-    background: white;
+    background: var(--store-panel, white);
     box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.15);
 }
 
@@ -4243,7 +4242,7 @@ body.plan-view-readonly #radial-menu-container {
     padding: 3px 12px;
     border: none;
     border-radius: 4px;
-    background: #667eea;
+    background: var(--store-primary, #667eea);
     color: white;
     font-size: 0.78em;
     cursor: pointer;
@@ -4255,16 +4254,16 @@ body.plan-view-readonly #radial-menu-container {
 
 .ucp-edit-cancel {
     padding: 3px 12px;
-    border: 1px solid #ddd;
+    border: 1px solid var(--store-line, #ddd);
     border-radius: 4px;
-    background: white;
-    color: #666;
+    background: var(--store-panel, white);
+    color: var(--store-muted, #666);
     font-size: 0.78em;
     cursor: pointer;
 }
 
 .ucp-edit-cancel:hover {
-    background: #f5f5f5;
+    background: var(--store-panel-2, #f5f5f5);
 }
 
 /* Reactions row */
@@ -4280,8 +4279,8 @@ body.plan-view-readonly #radial-menu-container {
     align-items: center;
     gap: 3px;
     padding: 2px 7px;
-    background: #f5f5f5;
-    border: 1px solid #eee;
+    background: var(--store-panel-2, #f5f5f5);
+    border: 1px solid var(--store-line, #eee);
     border-radius: 12px;
     font-size: 0.78em;
     cursor: pointer;
@@ -4290,25 +4289,25 @@ body.plan-view-readonly #radial-menu-container {
 }
 
 .ucp-reaction:hover {
-    background: #e8edff;
-    border-color: #c7d2fe;
+    background: var(--store-panel-2, #e8edff);
+    border-color: var(--store-line, #c7d2fe);
 }
 
 .ucp-reaction.reacted {
-    background: #e8edff;
-    border-color: #667eea;
-    color: #667eea;
+    background: var(--store-panel-2, #e8edff);
+    border-color: var(--store-primary, #667eea);
+    color: var(--store-primary, #667eea);
 }
 
 .ucp-reaction-add {
-    color: #555;
+    color: var(--store-ink, #555);
     font-weight: 600;
 }
 
 .ucp-reaction-add:hover {
-    color: #111;
-    background: #e8edff;
-    border-color: #c7d2fe;
+    color: var(--store-ink, #111);
+    background: var(--store-panel-2, #e8edff);
+    border-color: var(--store-line, #c7d2fe);
 }
 
 .ucp-reaction-count {
@@ -4334,7 +4333,7 @@ body.plan-view-readonly #radial-menu-container {
     background: none;
     border: none;
     font-size: 0.76em;
-    color: #888;
+    color: var(--store-muted, #888);
     cursor: pointer;
     padding: 3px 8px;
     border-radius: 6px;
@@ -4346,7 +4345,7 @@ body.plan-view-readonly #radial-menu-container {
 
 .ucp-action-btn:hover {
     background: rgba(0, 0, 0, 0.04);
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 /* When a message has a linked task, keep the actions row visible so the View Task button is always accessible */
@@ -4386,7 +4385,7 @@ body.plan-view-readonly #radial-menu-container {
     border: 1px solid rgba(102, 126, 234, 0.25);
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.8);
-    color: #333;
+    color: var(--store-ink, #333);
     cursor: pointer;
     min-width: 0;
 }
@@ -4401,7 +4400,7 @@ body.plan-view-readonly #radial-menu-container {
     background: none;
     border: none;
     font-size: 1.1em;
-    color: #999;
+    color: var(--store-muted, #999);
     cursor: pointer;
     padding: 0 4px;
     line-height: 1;
@@ -4411,7 +4410,7 @@ body.plan-view-readonly #radial-menu-container {
 
 .ucp-focus-clear:hover {
     background: rgba(0, 0, 0, 0.06);
-    color: #666;
+    color: var(--store-muted, #666);
 }
 
 /* Focus active state indicator */
@@ -4426,7 +4425,7 @@ body.plan-view-readonly #radial-menu-container {
 
 /* v3.8 Phase 3: Pin action button */
 .ucp-action-btn.ucp-pin-btn {
-    color: #888;
+    color: var(--store-muted, #888);
 }
 
 .ucp-action-btn.ucp-pin-btn:hover {
@@ -4445,7 +4444,7 @@ body.plan-view-readonly #radial-menu-container {
     position: absolute;
     bottom: 100%;
     left: 0;
-    background: #fff;
+    background: var(--store-panel, #fff);
     border: 1px solid rgba(0, 0, 0, 0.12);
     border-radius: 8px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
@@ -4469,7 +4468,7 @@ body.plan-view-readonly #radial-menu-container {
     background: none;
     text-align: left;
     font-size: 0.8em;
-    color: #444;
+    color: var(--store-ink, #444);
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
@@ -4479,11 +4478,11 @@ body.plan-view-readonly #radial-menu-container {
 
 .ucp-pin-picker-item:hover {
     background: rgba(102, 126, 234, 0.08);
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .ucp-pin-picker-item.unpin {
-    color: #dc3545;
+    color: var(--store-bad, #dc3545);
     border-top: 1px solid rgba(0, 0, 0, 0.06);
     margin-top: 2px;
     padding-top: 8px;
@@ -4491,7 +4490,7 @@ body.plan-view-readonly #radial-menu-container {
 
 /* Auto-tagged indicator for messages sent while focus item active */
 .ucp-msg-context.ucp-msg-context-focus {
-    background: linear-gradient(135deg, #e8edff, #ede8ff);
+    background: linear-gradient(135deg, var(--store-panel-2, #e8edff), var(--store-panel-2, #ede8ff));
     border: 1px solid rgba(102, 126, 234, 0.2);
 }
 
@@ -4673,14 +4672,14 @@ body.plan-view-readonly #radial-menu-container {
     display: flex;
     gap: 12px;
     font-size: 0.82em;
-    color: #666;
+    color: var(--store-muted, #666);
 }
 .ucp-tasks-stat strong {
     font-weight: 600;
-    color: #333;
+    color: var(--store-ink, #333);
 }
-.ucp-tasks-stat-active strong { color: #007bff; }
-.ucp-tasks-stat-done strong { color: #28a745; }
+.ucp-tasks-stat-active strong { color: var(--store-primary, #007bff); }
+.ucp-tasks-stat-done strong { color: var(--store-good, #28a745); }
 
 .ucp-tasks-group {
     padding: 6px 0;
@@ -4692,7 +4691,7 @@ body.plan-view-readonly #radial-menu-container {
     padding: 6px 14px;
     font-size: 0.78em;
     font-weight: 600;
-    color: #555;
+    color: var(--store-ink, #555);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -4706,7 +4705,7 @@ body.plan-view-readonly #radial-menu-container {
     margin-left: auto;
     font-size: 0.9em;
     font-weight: 500;
-    color: #999;
+    color: var(--store-muted, #999);
 }
 
 .ucp-task-card {
@@ -4714,7 +4713,7 @@ body.plan-view-readonly #radial-menu-container {
     align-items: stretch;
     margin: 2px 10px;
     border-radius: 8px;
-    background: white;
+    background: var(--store-panel, white);
     border: 1px solid rgba(0,0,0,0.06);
     transition: background 0.15s, box-shadow 0.15s;
     cursor: pointer;
@@ -4743,9 +4742,9 @@ body.plan-view-readonly #radial-menu-container {
 }
 .ucp-task-card-item {
     font-size: 0.72em;
-    color: #374151;
-    background: #f3f4f6;
-    border: 1px solid #e5e7eb;
+    color: var(--store-ink, #374151);
+    background: var(--store-panel-2, #f3f4f6);
+    border: 1px solid var(--store-line, #e5e7eb);
     padding: 1px 6px;
     border-radius: 6px;
     display: inline-flex;
@@ -4763,8 +4762,8 @@ body.plan-view-readonly #radial-menu-container {
     position: absolute;
     bottom: 100%;
     left: 0;
-    background: white;
-    border: 1px solid #e0e0e0;
+    background: var(--store-panel, white);
+    border: 1px solid var(--store-line, #e0e0e0);
     border-radius: 10px;
     padding: 6px 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
@@ -4793,7 +4792,7 @@ body.plan-view-readonly #radial-menu-container {
 }
 
 .ucp-emoji-pick:hover {
-    background: #f0f0f0;
+    background: var(--store-panel-2, #f0f0f0);
     transform: scale(1.15);
 }
 
@@ -4801,7 +4800,7 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-subthread {
     margin-top: 4px;
     margin-left: 16px;
-    border-left: 2px solid #e0e0e0;
+    border-left: 2px solid var(--store-line, #e0e0e0);
     padding-left: 10px;
 }
 
@@ -4810,7 +4809,7 @@ body.plan-view-readonly #radial-menu-container {
     align-items: center;
     gap: 6px;
     padding: 3px 0;
-    color: #667eea;
+    color: var(--store-primary, #667eea);
     font-size: 0.78em;
     font-weight: 500;
     cursor: pointer;
@@ -4820,7 +4819,7 @@ body.plan-view-readonly #radial-menu-container {
 }
 
 .ucp-subthread-toggle:hover {
-    color: #764ba2;
+    color: var(--store-secondary, #764ba2);
 }
 
 .ucp-subthread-arrow {
@@ -4863,16 +4862,16 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-reply-sender {
     font-weight: 600;
     font-size: 0.82em;
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .ucp-reply-time {
     font-size: 0.68em;
-    color: #999;
+    color: var(--store-muted, #999);
 }
 
 .ucp-reply-body {
-    color: #444;
+    color: var(--store-ink, #444);
     line-height: 1.4;
 }
 
@@ -4880,7 +4879,7 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-input-area {
     padding: 10px 12px;
     border-top: 1px solid rgba(0, 0, 0, 0.06);
-    background: rgba(249, 249, 249, 0.9);
+    background: var(--store-panel-2, rgba(249, 249, 249, 0.9));
     flex-shrink: 0;
 }
 
@@ -4891,10 +4890,10 @@ body.plan-view-readonly #radial-menu-container {
     padding: 6px 10px;
     margin-bottom: 8px;
     background: linear-gradient(135deg, rgba(102, 126, 234, 0.08), rgba(118, 75, 162, 0.08));
-    border-left: 3px solid #667eea;
+    border-left: 3px solid var(--store-primary, #667eea);
     border-radius: 4px;
     font-size: 0.82em;
-    color: #555;
+    color: var(--store-ink, #555);
 }
 
 .ucp-reply-text {
@@ -4908,14 +4907,14 @@ body.plan-view-readonly #radial-menu-container {
     background: none;
     border: none;
     font-size: 1.2em;
-    color: #999;
+    color: var(--store-muted, #999);
     cursor: pointer;
     padding: 0 4px;
     margin-left: 6px;
 }
 
 .ucp-reply-cancel:hover {
-    color: #333;
+    color: var(--store-ink, #333);
 }
 
 .ucp-attach-bar {
@@ -4925,17 +4924,17 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-attach-select {
     width: 100%;
     padding: 6px 10px;
-    border: 1px solid #e0e0e0;
+    border: 1px solid var(--store-line, #e0e0e0);
     border-radius: 8px;
     font-size: 0.8em;
-    color: #555;
-    background: white;
+    color: var(--store-ink, #555);
+    background: var(--store-panel, white);
     cursor: pointer;
     outline: none;
 }
 
 .ucp-attach-select:focus {
-    border-color: #667eea;
+    border-color: var(--store-primary, #667eea);
     box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.12);
 }
 
@@ -4947,16 +4946,16 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-message-input {
     flex: 1;
     padding: 9px 14px;
-    border: 1px solid #e0e0e0;
+    border: 1px solid var(--store-line, #e0e0e0);
     border-radius: 20px;
     font-size: 0.88em;
     outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
-    background: white;
+    background: var(--store-panel, white);
 }
 
 .ucp-message-input:focus {
-    border-color: #667eea;
+    border-color: var(--store-primary, #667eea);
     box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.12);
 }
 
@@ -4965,7 +4964,7 @@ body.plan-view-readonly #radial-menu-container {
     height: 38px;
     border: none;
     border-radius: 50%;
-    background: linear-gradient(135deg, #667eea, #764ba2);
+    background: linear-gradient(135deg, var(--store-primary, #667eea), var(--store-secondary, #764ba2));
     color: white;
     cursor: pointer;
     display: flex;
@@ -4987,7 +4986,7 @@ body.plan-view-readonly #radial-menu-container {
     border: 1px solid rgba(102, 126, 234, 0.4);
     border-radius: 50%;
     background: rgba(102, 126, 234, 0.1);
-    color: #667eea;
+    color: var(--store-primary, #667eea);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -5000,7 +4999,7 @@ body.plan-view-readonly #radial-menu-container {
 }
 
 .chat-upload-plus-btn:hover {
-    background: #667eea;
+    background: var(--store-primary, #667eea);
     color: white;
     transform: scale(1.05);
 }
@@ -5057,7 +5056,7 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-empty {
     text-align: center;
     padding: 32px 16px;
-    color: #999;
+    color: var(--store-muted, #999);
     font-size: 0.9em;
 }
 
@@ -5067,8 +5066,8 @@ body.plan-view-readonly #radial-menu-container {
     width: 28px;
     height: 28px;
     margin: 0 auto 12px;
-    border: 3px solid #e0e0e0;
-    border-top-color: #667eea;
+    border: 3px solid var(--store-line, #e0e0e0);
+    border-top-color: var(--store-primary, #667eea);
     border-radius: 50%;
     animation: ucp-spin 0.8s linear infinite;
 }
@@ -5092,7 +5091,7 @@ body.plan-view-readonly #radial-menu-container {
     transform: translateY(-50%);
     writing-mode: vertical-rl;
     padding: 12px 6px;
-    background: linear-gradient(135deg, #667eea, #764ba2);
+    background: linear-gradient(135deg, var(--store-primary, #667eea), var(--store-secondary, #764ba2));
     color: white;
     border-radius: 8px 0 0 8px;
     cursor: pointer;
@@ -5112,7 +5111,7 @@ body.plan-view-readonly #radial-menu-container {
     width: 56px;
     height: 56px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #667eea, #764ba2);
+    background: linear-gradient(135deg, var(--store-primary, #667eea), var(--store-secondary, #764ba2));
     color: white;
     border: none;
     box-shadow: 0 4px 16px rgba(102, 126, 234, 0.4);
@@ -5308,8 +5307,8 @@ body.plan-view-readonly #radial-menu-container {
     width: fit-content;
     padding: 0.18rem 0.5rem;
     border-radius: 0.4rem;
-    color: #23383e;
-    background: #e8eff1;
+    color: var(--store-ink, #23383e);
+    background: var(--store-panel-2, #e8eff1);
     font-size: 0.72rem;
     font-weight: 600;
     line-height: 1.3;
@@ -5366,7 +5365,7 @@ body.plan-view-readonly #radial-menu-container {
     position: fixed;
     inset: 0;
     z-index: -2;
-    background: linear-gradient(160deg, #7a3df0 0%, #5b4bea 50%, #3f6fe6 100%);
+    background: var(--store-boot, linear-gradient(160deg, #7a3df0 0%, #5b4bea 50%, #3f6fe6 100%));
 }
 #kaleidoscope-bg { opacity: 0; transition: opacity 0.6s ease; }
 #kaleidoscope-bg.is-live { opacity: 1; }
@@ -5428,6 +5427,22 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
             }
         };
         var timer = setTimeout(window.__appBoot.finish, 30000);
+    })();
+    </script>
+
+    <!-- A returning visitor to a styled store sees its colours from the first paint.
+         Saved by components/storeStyle.js; ignored unless this page is for that store. -->
+    <script>
+    (function() {
+        try {
+            var saved = JSON.parse(localStorage.getItem('storeStyleBoot') || 'null');
+            var query = new URLSearchParams(location.search);
+            if (!saved || query.has('session') || query.has('stylePreview')) return;
+            var asked = query.get('shopId') || query.get('shop');
+            if (asked ? (asked === saved.id || asked === saved.slug) : localStorage.getItem('lastVisitedShopId') === saved.id) {
+                document.documentElement.style.setProperty('--store-boot', saved.boot);
+            }
+        } catch (e) { /* keep the default colours */ }
     })();
     </script>
 
@@ -5632,6 +5647,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/workspace.css">
     <link rel="stylesheet" href="/css/manual-payments.css">
     <link rel="stylesheet" href="/css/plan-packages.css">
+    <link rel="stylesheet" href="/css/store-style.css">
+    <link rel="stylesheet" href="/css/item-window.css">
     </head>
 <body>
     <!-- The canvas is now our one and only background element -->
@@ -5639,14 +5656,14 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <canvas id="kaleidoscope-bg"></canvas>
     
     <!-- Background Settings Panel (Hidden by default) -->
-    <div id="bg-settings-panel" style="display: none; position: fixed; top: 80px; right: 20px; width: 320px; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); z-index: 2000; padding: 20px; max-height: 80vh; overflow-y: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 2px solid #007bff; padding-bottom: 10px;">
-            <h3 style="margin: 0; color: #333;">🎨 Background Engine</h3>
-            <button id="bg-settings-close" style="background: none; border: none; font-size: 24px; cursor: pointer; color: #999;">×</button>
+    <div id="bg-settings-panel" style="display: none; position: fixed; top: 80px; right: 20px; width: 320px; background: var(--store-panel, rgba(255,255,255,0.95)); backdrop-filter: blur(10px); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); z-index: 2000; padding: 20px; max-height: 80vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 2px solid var(--store-primary, #007bff); padding-bottom: 10px;">
+            <h3 style="margin: 0; color: var(--store-ink, #333);">🎨 Background Engine</h3>
+            <button id="bg-settings-close" style="background: none; border: none; font-size: 24px; cursor: pointer; color: var(--store-muted, #999);">×</button>
         </div>
         
-        <div id="bg-debug-info" style="background: #f8f9fa; padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 0.85em; font-family: monospace;">
-            <div><strong>Status:</strong> <span id="bg-status-indicator" style="color: #28a745;">●</span> <span id="bg-status-text">Loading...</span></div>
+        <div id="bg-debug-info" style="background: var(--store-panel-2, #f8f9fa); padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 0.85em; font-family: monospace;">
+            <div><strong>Status:</strong> <span id="bg-status-indicator" style="color: var(--store-good, #28a745);">●</span> <span id="bg-status-text">Loading...</span></div>
             <div style="margin-top: 8px;"><strong>Progress:</strong> <span id="bg-progress-value">0.30</span></div>
             <div><strong>Energy:</strong> <span id="bg-energy-value">0.00</span></div>
             <div><strong>Time:</strong> <span id="bg-time-value">0.0s</span></div>
@@ -5654,9 +5671,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         </div>
         
         <div style="margin-bottom: 20px;">
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: #555;">Color Progress (0-1)</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Color Progress (0-1)</label>
             <input type="range" id="bg-progress-slider" min="0" max="1" step="0.01" value="0.3" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.8em; color: #666; margin-top: 4px;">
+            <div style="display: flex; justify-content: space-between; font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px;">
                 <span>🟣 Purple</span>
                 <span>🔵 Blue</span>
                 <span>🟢 Green</span>
@@ -5666,25 +5683,25 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         </div>
         
         <div style="margin-bottom: 20px;">
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: #555;">Energy Boost</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Energy Boost</label>
             <input type="range" id="bg-energy-slider" min="0" max="1" step="0.05" value="0" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="font-size: 0.8em; color: #666; margin-top: 4px;">Higher = more movement & swirls</div>
+            <div style="font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px;">Higher = more movement & swirls</div>
         </div>
         
-        <div style="margin-bottom: 20px; padding-top: 15px; border-top: 1px solid #eee;">
-            <h4 style="margin: 0 0 12px 0; color: #555; font-size: 0.95em;">🎛️ Fine Tuning</h4>
+        <div style="margin-bottom: 20px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee);">
+            <h4 style="margin: 0 0 12px 0; color: var(--store-ink, #555); font-size: 0.95em;">🎛️ Fine Tuning</h4>
             
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: #555;">Progress Sensitivity: <span id="bg-progress-multiplier-value">1.0</span>x</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Progress Sensitivity: <span id="bg-progress-multiplier-value">1.0</span>x</label>
             <input type="range" id="bg-progress-multiplier" min="0" max="2" step="0.1" value="1.0" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="font-size: 0.8em; color: #666; margin-top: 4px; margin-bottom: 15px;">How fast colors change as you interact</div>
+            <div style="font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px; margin-bottom: 15px;">How fast colors change as you interact</div>
             
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: #555;">Energy Decay Rate: <span id="bg-energy-decay-value">0.985</span></label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Energy Decay Rate: <span id="bg-energy-decay-value">0.985</span></label>
             <input type="range" id="bg-energy-decay" min="0.85" max="0.99" step="0.01" value="0.985" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="font-size: 0.8em; color: #666; margin-top: 4px;">How quickly animation calms down (higher = slower decay)</div>
+            <div style="font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px;">How quickly animation calms down (higher = slower decay)</div>
         </div>
         
         <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-            <button id="bg-test-energy" style="flex: 1; padding: 10px; background: #007bff; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">⚡ Test Energy</button>
+            <button id="bg-test-energy" style="flex: 1; padding: 10px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">⚡ Test Energy</button>
             <button id="bg-test-progress" style="flex: 1; padding: 10px; background: #28a745; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">+0.1 Progress</button>
         </div>
         
@@ -5692,7 +5709,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
             <strong>💡 Tip:</strong> In the full system, background colors will automatically evolve as you add items, lock in details, and build your plan!
         </div>
         
-        <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #eee; font-size: 0.75em; color: #999;">
+        <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee); font-size: 0.75em; color: var(--store-muted, #999);">
             Background Engine v1.0 | Debug Mode
         </div>
     </div>
@@ -5834,8 +5851,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
                 <div id="invite-status" class="invite-status" style="display: none;"></div>
             </form>
-            <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid #eee; padding-top: 12px;">
-                <button type="button" id="invite-manage-team-btn" class="invite-manage-team-btn" style="background: none; border: 1px solid #007bff; color: #007bff; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85em;">Manage Team Members</button>
+            <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid var(--store-line, #eee); padding-top: 12px;">
+                <button type="button" id="invite-manage-team-btn" class="invite-manage-team-btn" style="background: none; border: 1px solid var(--store-primary, #007bff); color: var(--store-primary, #007bff); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85em;">Manage Team Members</button>
                 <button id="invite-cancel-btn" class="invite-cancel-btn">Close</button>
             </div>
         </div>
@@ -5863,7 +5880,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                         <!-- WTF Section -->
                         <div class="hamburger-section-label">My WTF</div>
-                        <button id="menu-wtf-plans-btn" class="hamburger-dropdown-item" style="background-color: #f0f7ff; font-weight: 500;">
+                        <button id="menu-wtf-plans-btn" class="hamburger-dropdown-item" style="background-color: var(--store-panel-2, #f0f7ff); font-weight: 500;">
                             <span class="menu-item-icon">🎯</span> WTF Plans
                         </button>
                         <button id="menu-plan-btn" class="hamburger-dropdown-item">
@@ -6054,7 +6071,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     </div>
                 </div>
 
-                <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+                <hr style="border: none; border-top: 1px solid var(--store-line, #eee); margin: 20px 0;">
                 
                 <div id="favorites-section">
                     <div class="sidebar-header-group">
@@ -6081,8 +6098,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                          <div class="empty-state-description">Browse the catalog and add items to start building your perfect event!</div>
                      </div>
                 </div>
-                <div id="event-health-score" style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #eee;">
-                    <p style="font-size: 0.9em; color: #6c757d; text-align: center;">Add an item to see your Plan Health.</p>
+                <div id="event-health-score" style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee);">
+                    <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); text-align: center;">Add an item to see your Plan Health.</p>
                 </div>
                 <div id="cart-footer">
                     <div id="payment-status-message"></div>
@@ -6257,9 +6274,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
             </div>
 <div class="modal-sidebar-column">
-                <div id="modal-header-actions"></div>
-
-                <div id="modal-breadcrumbs"></div>
+                <div class="modal-top-row">
+                    <div id="modal-breadcrumbs"></div>
+                    <div id="modal-header-actions"></div>
+                </div>
 
                 <div class="modal-item-name-row">
                     <h2 id="modal-item-name"></h2>
@@ -6269,9 +6287,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                 <div id="modal-price-action-row">
                     <p id="modal-item-price" class="price"></p>
+                    <p id="modal-item-status" class="modal-item-status" hidden></p>
                 </div>
 
-                <p id="modal-item-status" class="modal-item-status" hidden></p>
+                <ul id="modal-key-facts" class="modal-key-facts" aria-label="Key facts" hidden></ul>
 
                 <div id="modal-donation-meter" style="display: none;">
                     <div class="donation-meter-header">
@@ -6303,50 +6322,17 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
 
                 <p id="modal-item-description"></p>
+                <button type="button" id="modal-description-more" class="modal-description-more" aria-controls="modal-item-description" aria-expanded="false" hidden>Read more</button>
 
                 <div id="modal-options-container"></div>
 
-                <div id="modal-quantity-selector"></div>
-
-                <div id="modal-actions-container">
-                    <button id="modal-add-to-plan-btn" class="primary-action-btn" data-tooltip="Select options to add to plan">Add to Plan</button>
-                    <div id="modal-price-actions">
-                        <button id="modal-rapid-pay-btn" class="price-action-btn rapid-pay-btn" title="Quick checkout">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-                            <span class="price-action-label">Rapid Pay</span>
-                        </button>
-                        <button id="modal-chip-in-btn" class="price-action-btn chip-in-btn" title="Chip in to help make this free for someone in need">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-                            <span class="price-action-label">Chip In</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div id="modal-collab-container" class="modal-accordion modal-collab" style="display: none;">
-                    <button type="button" class="modal-accordion-header" id="modal-collab-toggle" aria-expanded="false" aria-controls="modal-collab-body">
-                        <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-6A8.4 8.4 0 1 1 21 11.5z"></path></svg>
-                        <span>Reactions &amp; chats</span>
-                        <span class="modal-collab-counts"></span>
-                        <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </button>
-                    <div class="modal-accordion-body" id="modal-collab-body"></div>
-                </div>
-
-                <div id="modal-notes-container" class="modal-accordion">
-                    <button type="button" class="modal-accordion-header" id="modal-notes-toggle" aria-expanded="false" aria-controls="modal-notes-body">
-                        <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                        <span>Add Notes</span>
-                        <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </button>
-                    <div class="modal-accordion-body" id="modal-notes-body">
-                        <textarea id="modal-item-note" placeholder="Add notes about customization, timing, or special requests..." autocomplete="off"></textarea>
-                    </div>
-                </div>
+                <div id="modal-minimum-note"></div>
 
                 <div id="modal-item-time-container" class="modal-time-section modal-accordion" style="display: none;">
                     <button type="button" class="modal-accordion-header" id="modal-time-toggle" aria-expanded="false" aria-controls="modal-time-body">
                         <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                        <span>Item Scheduling</span>
+                        <span>Schedule</span>
+                        <span class="modal-row-value"></span>
                         <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                     </button>
                     <div class="modal-accordion-body" id="modal-time-body">
@@ -6377,6 +6363,40 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     </div>
                 </div>
 
+                <div id="modal-notes-container" class="modal-accordion">
+                    <button type="button" class="modal-accordion-header" id="modal-notes-toggle" aria-expanded="false" aria-controls="modal-notes-body">
+                        <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                        <span>Notes</span>
+                        <span class="modal-row-value"></span>
+                        <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                    <div class="modal-accordion-body" id="modal-notes-body">
+                        <textarea id="modal-item-note" placeholder="Add notes about customization, timing, or special requests..." autocomplete="off"></textarea>
+                    </div>
+                </div>
+
+                <section id="modal-details-section" class="modal-accordion" style="display: none;">
+                    <button type="button" class="modal-accordion-header" id="modal-details-toggle" aria-expanded="false" aria-controls="modal-details-body">
+                        <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
+                        <span>Additional details</span>
+                        <span class="modal-row-value"></span>
+                        <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                    <div class="modal-accordion-body" id="modal-details-body">
+                        <div id="modal-additional-details" class="details-section"></div>
+                    </div>
+                </section>
+
+                <div id="modal-collab-container" class="modal-accordion modal-collab" style="display: none;">
+                    <button type="button" class="modal-accordion-header" id="modal-collab-toggle" aria-expanded="false" aria-controls="modal-collab-body">
+                        <svg class="modal-accordion-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-6A8.4 8.4 0 1 1 21 11.5z"></path></svg>
+                        <span>Reactions &amp; chats</span>
+                        <span class="modal-collab-counts"></span>
+                        <svg class="modal-accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                    <div class="modal-accordion-body" id="modal-collab-body"></div>
+                </div>
+
                 <section id="modal-item-variations" class="modal-item-variations" style="display: none;"></section>
 
                 <section id="modal-similar-offerings" class="modal-accordion similar-offerings" style="display: none;">
@@ -6391,10 +6411,33 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     </div>
                 </section>
 
-                <div id="modal-additional-details" class="details-section">
+                <!-- Always in view: the total and how it adds up, quantity, the main action and a "…" menu. -->
+                <div id="modal-footer" class="modal-footer" hidden>
+                    <div id="modal-price-breakdown" class="modal-price-breakdown" role="region" aria-label="How the price adds up" hidden></div>
+                    <button type="button" id="modal-footer-price" class="modal-footer-price" aria-expanded="false" aria-controls="modal-price-breakdown" title="How the price adds up">
+                        <span class="footer-price-total" aria-live="polite"></span>
+                        <span class="footer-price-note"></span>
+                    </button>
+                    <div id="modal-quantity-selector"></div>
+                    <div id="modal-actions-container">
+                        <button id="modal-add-to-plan-btn" class="primary-action-btn" data-tooltip="Select options to add to plan">Add to Plan</button>
+                        <div id="modal-more" class="modal-more" hidden>
+                            <button type="button" id="modal-more-toggle" class="modal-more-toggle" aria-label="More ways to pay or add" aria-expanded="false" aria-controls="modal-more-panel">&hellip;</button>
+                            <div id="modal-more-panel" class="modal-more-panel" hidden>
+                            <div id="modal-price-actions">
+                                <button id="modal-rapid-pay-btn" class="price-action-btn rapid-pay-btn" title="Quick checkout">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                                    <span class="price-action-label">Rapid Pay</span>
+                                </button>
+                                <button id="modal-chip-in-btn" class="price-action-btn chip-in-btn" title="Chip in to help make this free for someone in need">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+                                    <span class="price-action-label">Chip In</span>
+                                </button>
+                            </div>
+                            </div>
+                        </div>
                     </div>
-
-
+                </div>
             </div>
         </div>
     </div>
@@ -6505,7 +6548,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <span id="deposit-price">$0.00</span>
                 </div>
             </div>
-            <div id="payment-choice-container" style="display: none; margin: 15px 0; padding: 10px; background-color: #f8f9fa; border-radius: 5px;">
+            <div id="payment-choice-container" style="display: none; margin: 15px 0; padding: 10px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 5px;">
                 <h4 style="margin-top: 0;">Payment Option</h4>
                 <div style="display: flex; flex-wrap: wrap; gap: 12px 20px;">
                     <label id="deposit-payment-choice"><input type="radio" name="paymentChoice" value="deposit" checked> <span id="deposit-choice-label">Pay 35% Deposit</span></label>
@@ -6514,9 +6557,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
                 <div id="custom-payment-amount-container" style="display: none; margin-top: 12px;">
                     <label for="custom-payment-amount" style="display: block; margin-bottom: 5px; font-weight: 600;">Partial payment amount</label>
-                    <input type="number" id="custom-payment-amount" min="0.50" step="0.01" inputmode="decimal" placeholder="0.00" style="width: 100%; padding: 9px 10px; border: 1px solid #ced4da; border-radius: 5px;">
-                    <small id="custom-payment-help" style="display: block; margin-top: 5px; color: #6c757d;"></small>
-                    <small id="custom-payment-error" role="alert" style="display: none; margin-top: 5px; color: #dc3545;"></small>
+                    <input type="number" id="custom-payment-amount" min="0.50" step="0.01" inputmode="decimal" placeholder="0.00" style="width: 100%; padding: 9px 10px; border: 1px solid var(--store-line, #ced4da); border-radius: 5px;">
+                    <small id="custom-payment-help" style="display: block; margin-top: 5px; color: var(--store-muted, #6c757d);"></small>
+                    <small id="custom-payment-error" role="alert" style="display: none; margin-top: 5px; color: var(--store-bad, #dc3545);"></small>
                 </div>
             </div>
             <div class="terms-and-conditions"></div>
@@ -6555,7 +6598,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <label for="card-element">Payment Details</label>
                     <div id="payment-element" role="group" aria-label="Payment details"></div> <div id="card-errors" role="alert" aria-live="polite"></div>
 
-                    <div class="checkout-total-row processing-fee-row" style="font-size: 0.9em; color: #6c757d; margin-top: 10px; display: flex; justify-content: space-between;">
+                    <div class="checkout-total-row processing-fee-row" style="font-size: 0.9em; color: var(--store-muted, #6c757d); margin-top: 10px; display: flex; justify-content: space-between;">
                         <span>Processing Fee:</span>
                         <span id="processing-fee-price">$0.00</span>
                     </div>
@@ -6569,7 +6612,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <span class="button-text">Pay Now</span>
                     <span class="spinner" style="display: none;">Processing...</span>
                 </button>
-                <button id="save-plan-checkout-btn" type="button" style="margin-top: 12px; width: 100%; background: transparent; border: 1px solid #667eea; color: #667eea; padding: 12px; border-radius: 8px; font-weight: 600; cursor: pointer;">
+                <button id="save-plan-checkout-btn" type="button" style="margin-top: 12px; width: 100%; background: transparent; border: 1px solid var(--store-primary, #667eea); color: var(--store-primary, #667eea); padding: 12px; border-radius: 8px; font-weight: 600; cursor: pointer;">
                     <span class="button-text">💾 Save plan &amp; email me a link (no payment now)</span>
                     <span class="spinner" style="display: none;">Saving...</span>
                 </button>
@@ -6589,8 +6632,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
             <div id="payment-success-message" style="display: none; text-align: center; padding: 30px;">
                 <div style="font-size: 64px; margin-bottom: 20px; animation: checkmark-bounce 0.6s ease-out;">✅</div>
-                <h3 style="color: #28a745; margin-bottom: 15px;">Payment Successful!</h3>
-                <p style="color: #6c757d;">Your items are reserved. This window will close shortly.</p>
+                <h3 style="color: var(--store-good, #28a745); margin-bottom: 15px;">Payment Successful!</h3>
+                <p style="color: var(--store-muted, #6c757d);">Your items are reserved. This window will close shortly.</p>
             </div>
         </div>
     </div>
@@ -6664,12 +6707,12 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <h4 id="cutout-picker-title" style="margin-top: 0; margin-bottom: 0;"></h4>
                     </div>
                     
-                    <p style="font-size: 0.9em; color: #6c757d; margin-top: 15px;">1. Click an image to use as the source.</p>
+                    <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); margin-top: 15px;">1. Click an image to use as the source.</p>
                     <div id="cutout-picker-thumbnails" style="display: flex; flex-wrap: wrap; gap: 10px; max-height: 200px; overflow-y: auto;">
                         </div>
                     
-                    <div id="cutout-prompt-container" style="display: none; margin-top: 20px; border-top: 1px solid #eee; padding-top: 15px;">
-                        <p style="font-size: 0.9em; color: #6c757d; margin-top: 0;">2. Tell the AI what to cut out (e.g., "taco bar", "person in blue").</p>
+                    <div id="cutout-prompt-container" style="display: none; margin-top: 20px; border-top: 1px solid var(--store-line, #eee); padding-top: 15px;">
+                        <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); margin-top: 0;">2. Tell the AI what to cut out (e.g., "taco bar", "person in blue").</p>
                         <div class="form-row" style="display: flex; gap: 10px;">
                             <input type="text" id="cutout-ai-prompt" placeholder="Leave blank to remove background">
                             <button id="cutout-picker-submit-btn" class="primary-action-btn" style="width: 100px; padding: 10px; font-size: 0.9em; margin-top: 0;">Create</button>
@@ -6986,7 +7029,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 </div>
                                 <div id="collaborators-modal-list" class="collaborators-modal-list"></div>
                                 <div id="collaborators-modal-footer" class="collaborators-modal-footer">
-                                    <span id="collaborators-count-info" class="collaborators-count-info" style="font-size: 0.82em; color: #6c757d;"></span>
+                                    <span id="collaborators-count-info" class="collaborators-count-info" style="font-size: 0.82em; color: var(--store-muted, #6c757d);"></span>
                                     <button type="button" id="collaborators-modal-invite-btn" class="collaborators-modal-invite-btn">+ Invite People</button>
                                 </div>
                             </div>
@@ -7367,21 +7410,21 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                 <!-- Email Magic Link Authentication (Recommended) -->
                 <div id="email-auth-section" style="margin-bottom: 20px;">
-                    <h4 style="margin-bottom: 10px; color: #007bff;">Sign In with Email</h4>
+                    <h4 style="margin-bottom: 10px; color: var(--store-primary, #007bff);">Sign In with Email</h4>
                     <form id="signin-form">
                         <div class="form-row">
                             <label for="signin-email">Email Address</label>
                             <input type="email" id="signin-email" autocomplete="email" required>
                         </div>
-                        <p style="margin-top: 10px; font-size: 0.85em; line-height: 1.5; color: #666;">By entering your email, you agree to receive transactional and project-related emails from WTFun. You can manage your notification preferences in your Account Settings at any time. View our <a href="/privacy-policy.html" target="_blank" style="color: #007bff; text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: #007bff; text-decoration: underline;">Terms of Service</a>.</p>
-                        <button class="primary-action-btn" type="submit" style="background-color: #007bff;">Email Me a Sign-In Code</button>
+                        <p style="margin-top: 10px; font-size: 0.85em; line-height: 1.5; color: var(--store-muted, #666);">By entering your email, you agree to receive transactional and project-related emails from WTFun. You can manage your notification preferences in your Account Settings at any time. View our <a href="/privacy-policy.html" target="_blank" style="color: var(--store-primary, #007bff); text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: var(--store-primary, #007bff); text-decoration: underline;">Terms of Service</a>.</p>
+                        <button class="primary-action-btn" type="submit" style="background-color: var(--store-primary, #007bff);">Email Me a Sign-In Code</button>
                     </form>
                     <!-- Shown after the email is sent: paste the code, or open the link in the email -->
                     <form id="signin-code-form" class="signin-code-form" hidden novalidate>
                         <p id="signin-code-intro" class="signin-code-intro"></p>
                         <label for="signin-code">6-digit code</label>
                         <input type="text" id="signin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456" aria-describedby="signin-message">
-                        <button class="primary-action-btn" type="submit" style="background-color: #007bff;">Sign In</button>
+                        <button class="primary-action-btn" type="submit" style="background-color: var(--store-primary, #007bff);">Sign In</button>
                         <div class="signin-code-actions">
                             <button type="button" id="signin-code-resend" class="auth-link-btn">Send a new email</button>
                             <button type="button" id="signin-code-change" class="auth-link-btn">Use a different email</button>
@@ -7392,7 +7435,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                 <!-- DORMANT FEATURE: Phone/SMS Authentication - temporarily disabled until backend is fully operable
                 <details style="margin-bottom: 15px;">
-                    <summary style="cursor: pointer; padding: 10px; background: #f5f5f5; border-radius: 4px;">Sign In with Phone</summary>
+                    <summary style="cursor: pointer; padding: 10px; background: var(--store-panel-2, #f5f5f5); border-radius: 4px;">Sign In with Phone</summary>
                     <div style="padding: 15px 0;">
                         <form id="sms-signin-form">
                             <div class="form-row">
@@ -7402,7 +7445,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <div class="form-row" style="margin-top: 15px;">
                                 <label style="display: flex; align-items: flex-start; cursor: pointer; font-size: 0.85em; line-height: 1.5;">
                                     <input type="checkbox" id="sms-consent-checkbox" style="margin-right: 10px; margin-top: 4px; cursor: pointer; flex-shrink: 0;">
-                                    <span>I agree to receive automated transactional and operational communications (Email and SMS) from WTFun regarding my projects, task updates, and account security. Message/email frequency varies. For SMS, message and data rates may apply and you can reply STOP to opt-out. View our <a href="/privacy-policy.html" target="_blank" style="color: #007bff; text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: #007bff; text-decoration: underline;">Terms of Service</a>.</span>
+                                    <span>I agree to receive automated transactional and operational communications (Email and SMS) from WTFun regarding my projects, task updates, and account security. Message/email frequency varies. For SMS, message and data rates may apply and you can reply STOP to opt-out. View our <a href="/privacy-policy.html" target="_blank" style="color: var(--store-primary, #007bff); text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: var(--store-primary, #007bff); text-decoration: underline;">Terms of Service</a>.</span>
                                 </label>
                             </div>
                             <button class="primary-action-btn" type="submit" style="background-color: #4CAF50;">Send SMS Code</button>
@@ -7436,27 +7479,27 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <div class="sso-divider">
                         <span>OR</span>
                     </div>
-                    <button id="biometric-login-btn" class="sso-btn" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none;">
+                    <button id="biometric-login-btn" class="sso-btn" style="background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%); color: white; border: none;">
                         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;">
                             <path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path>
                         </svg>
                         <span id="biometric-btn-text">Sign In with Biometrics</span>
                     </button>
-                    <p id="biometric-message" style="margin-top: 10px; font-size: 0.9em; color: #666;"></p>
+                    <p id="biometric-message" style="margin-top: 10px; font-size: 0.9em; color: var(--store-muted, #666);"></p>
                 </div>
 
                 <!-- Setup Biometric option (shown after email login) -->
-                <div id="biometric-setup-prompt" style="display: none; margin-top: 15px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
-                    <p style="margin: 0 0 10px 0; font-size: 0.9em; color: #333;">
+                <div id="biometric-setup-prompt" style="display: none; margin-top: 15px; padding: 15px; background: var(--store-panel-2, #f8f9fa); border-radius: 8px;">
+                    <p style="margin: 0 0 10px 0; font-size: 0.9em; color: var(--store-ink, #333);">
                         <strong>Enable quick login!</strong> Set up Face ID, Touch ID, or fingerprint for faster sign-in next time.
                     </p>
-                    <button id="setup-biometric-btn" class="sso-btn" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; width: 100%;">
+                    <button id="setup-biometric-btn" class="sso-btn" style="background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%); color: white; border: none; width: 100%;">
                         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;">
                             <path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path>
                         </svg>
                         Set Up Biometric Login
                     </button>
-                    <button id="skip-biometric-setup" style="margin-top: 8px; background: none; border: none; color: #666; cursor: pointer; font-size: 0.85em; text-decoration: underline;">Skip for now</button>
+                    <button id="skip-biometric-setup" style="margin-top: 8px; background: none; border: none; color: var(--store-muted, #666); cursor: pointer; font-size: 0.85em; text-decoration: underline;">Skip for now</button>
                 </div>
             </div>
 
@@ -7486,24 +7529,24 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             </select>
                         </div>
 
-                        <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+                        <hr style="border: none; border-top: 1px solid var(--store-line, #eee); margin: 20px 0;">
 
                         <!-- Biometric Login Management -->
                         <div id="biometric-management-section" class="form-row" style="display: none;">
                             <label style="font-weight: 600; margin-bottom: 10px; display: block;">Biometric Login</label>
-                            <div id="biometric-status" style="margin-bottom: 10px; padding: 10px; border-radius: 8px; background: #e8f5e9;">
+                            <div id="biometric-status" style="margin-bottom: 10px; padding: 10px; border-radius: 8px; background: var(--store-panel-2, #e8f5e9);">
                                 <span id="biometric-status-text" style="color: #2e7d32; font-size: 0.9em;">Biometric login is enabled</span>
                             </div>
-                            <button id="add-passkey-btn" class="primary-action-btn" type="button" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); width: 100%;">
+                            <button id="add-passkey-btn" class="primary-action-btn" type="button" style="background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%); width: 100%;">
                                 Add New Passkey
                             </button>
-                            <p style="font-size: 0.85em; color: #6c757d; margin-top: 5px;">Use Face ID, Touch ID, or fingerprint to sign in quickly</p>
+                            <p style="font-size: 0.85em; color: var(--store-muted, #6c757d); margin-top: 5px;">Use Face ID, Touch ID, or fingerprint to sign in quickly</p>
                         </div>
 
                         <div class="form-row">
                             <label style="font-weight: 600; margin-bottom: 10px; display: block;">Background Animation</label>
                             <button id="bg-settings-trigger" class="primary-action-btn" type="button" style="background-color: #6c757d; width: 100%;">🎨 Background Settings</button>
-                            <p style="font-size: 0.85em; color: #6c757d; margin-top: 5px;">Customize the animated background effects</p>
+                            <p style="font-size: 0.85em; color: var(--store-muted, #6c757d); margin-top: 5px;">Customize the animated background effects</p>
                         </div>
 
                         <button class="primary-action-btn" type="submit" style="margin-top: 15px;">Save Preferences</button>
@@ -7611,6 +7654,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
     <!-- Every module main.js statically imports, fetched in parallel. Without this the browser
          discovers them one import level at a time. tests/startup.test.mjs checks the list. -->
+    <link rel="modulepreload" href="/utils/storeStyle.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/components/storeStyle.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/effects/storeEffects.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/debug-panel.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/storeSettingsFields.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/storeStatusState.js" fetchpriority="low">
@@ -7665,6 +7711,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/sidebar.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/taskManager.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/itemDraftPaper.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/itemWindow.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/priceBreakdown.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/components/rsvpSignupPopup.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/projectSelector.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/realtimeUpdates.js" fetchpriority="low">

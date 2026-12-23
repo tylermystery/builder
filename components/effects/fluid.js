@@ -5,7 +5,7 @@
 console.log('[fluid.js] File execution started. (Progress-Controlled)');
 // --- DEBUG ---
 
-import { Shader } from '../../utils/shader.js';
+import { createAtmosphereRenderer } from './storeEffects.js';
 
 // --- GLSL (Shader Language) Code ---
 // This is the code that runs on the GPU.
@@ -136,8 +136,7 @@ const fsSource = `
 // background from the exact same source. A plan must look identical in both views.
 export const fluidShaderSource = { vsSource, fsSource };
 
-let gl;
-let shader;
+let renderer;
 
 const fluidEffect = {
     name: "Fluid Energy",
@@ -147,31 +146,15 @@ const fluidEffect = {
         // --- DEBUG ---
         console.log('[fluid.js] init() called.');
         // --- DEBUG ---
-        gl = context;
-        shader = new Shader(gl, vsSource, fsSource);
+        // Draws this original background, or the effect and palette the store has chosen.
+        renderer = createAtmosphereRenderer(context, fluidShaderSource);
     }, 
 
     // Draws one frame of the shared plan atmosphere: journey position (progress), the
     // directional swirl left over from the last action (energy/spin), how finalized the plan
     // is (crystal), the plan's own seed, and the crystalline shimmer sweep.
     draw: (gl, width, height, time, energy, progress, spin, crystal, seed, shimmer, shimmerPhase) => {
-        if (!shader) return;
-
-        shader.use();
-
-        // Pass all our "uniform" variables to the shader
-        gl.uniform2f(shader.getUniformLocation("u_resolution"), width, height);
-        gl.uniform1f(shader.getUniformLocation("u_time"), time);
-        gl.uniform1f(shader.getUniformLocation("u_energy"), energy);
-        gl.uniform1f(shader.getUniformLocation("u_progress"), progress);
-        gl.uniform1f(shader.getUniformLocation("u_spin"), spin || 0.0);
-        gl.uniform1f(shader.getUniformLocation("u_crystal"), crystal || 0.0);
-        gl.uniform1f(shader.getUniformLocation("u_seed"), seed || 0.0);
-        gl.uniform1f(shader.getUniformLocation("u_shimmer"), shimmer || 0.0);
-        gl.uniform1f(shader.getUniformLocation("u_shimmer_phase"), shimmerPhase || 0.0);
-
-        // Draw the full-screen rectangle
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        renderer?.draw(width, height, time, { energy, progress, spin, crystal, seed, shimmer, shimmerPhase });
     },
     
     // We don't need controls, so we return an empty array

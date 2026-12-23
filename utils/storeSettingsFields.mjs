@@ -1,5 +1,6 @@
 import { toCalendarFeedUrl } from './calendarUrl.mjs';
 import { STATUS_CONFIG_PATH, MAX_STATUSES, normalizeStatusConfig } from './storeStatuses.mjs';
+import { STYLE_PATH, normalizeStyle } from './storeStyle.mjs';
 
 export const TAXONOMY_PATHS = { pillars: ['catalog', 'pillars'], categories: ['catalog', 'categories'] };
 export const MAX_TAXONOMY_NAME = 60;
@@ -39,6 +40,7 @@ export function normalizeTaxonomyNames(input) {
 export const SECTIONS = [
     { id: 'basics', title: 'Store basics', note: 'How the store is named and introduced across the app and its public /shops/ page.' },
     { id: 'branding', title: 'Logo', note: 'Shown in the app header and browser tab.' },
+    { id: 'style', title: 'Store style', note: 'Background, colours, fonts, buttons and frames shoppers see.' },
     { id: 'catalog', title: 'Catalog & filters', note: 'How shoppers browse this store.' },
     { id: 'labels', title: 'Plan wording', note: 'Labels in the plan panel. Leave blank to keep the app default.' },
     { id: 'checkout', title: 'Checkout & payments', note: 'Payment choices and the handles shown for peer-to-peer payments.' },
@@ -78,6 +80,9 @@ export const STORE_FIELDS = [
     // Branding
     { key: 'LogoTag', field: 'LogoTag', section: 'branding', label: 'Logo image tag', type: 'text', max: 200, help: 'Set automatically when you upload a logo.' },
     { key: 'LogoKeepBackground', field: 'LogoKeepBackground', section: 'branding', label: 'Keep the logo’s background (skip automatic background removal)', type: 'checkbox' },
+
+    // Style (Store Details json → style). One value, so a look saves and undoes as a whole.
+    { key: 'style', field: 'Store Details json', path: STYLE_PATH, section: 'style', label: 'Store style', type: 'storeStyle' },
 
     // Catalog
     { key: 'ShopType', field: 'ShopType', section: 'catalog', label: 'Shop type', type: 'text', max: 60, suggestions: ['Events'], help: 'Defaults to “Events”.' },
@@ -183,6 +188,7 @@ export function readValue(entry, fields = {}, context = {}) {
     }
     if (entry.type === 'checkbox') return raw === true || raw === 'true' || raw === 1;
     if (entry.type === 'statusList') return normalizeStatusConfig(raw) || [];
+    if (entry.type === 'storeStyle') return normalizeStyle(raw) || '';
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
         const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
         return list.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
@@ -203,6 +209,10 @@ export function validateValue(entry, input) {
     if (entry.type === 'checkbox') {
         if (typeof input !== 'boolean') return { error: `${entry.label} must be on or off.` };
         return { value: input };
+    }
+    if (entry.type === 'storeStyle') {
+        const value = normalizeStyle(input);
+        return value === null ? { error: 'That style isn’t valid. Pick it again.' } : { value };
     }
     if (entry.type === 'taxonomyNames') {
         if (!Array.isArray(input) || input.length > MAX_TAXONOMY_NAMES) return { error: `${entry.label} is not a valid list.` };

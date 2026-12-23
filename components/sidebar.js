@@ -22,6 +22,7 @@ import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
+import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
 import { blockIfCannotManagePlan } from '../utils/planAccess.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { applyDiscount } from '../utils/packageInstances.mjs';
@@ -259,7 +260,7 @@ async function createLockedInItemElement(record, itemInfo) {
             quantityDisplay += ` <span class="min-qty-warning" data-tippy-content="Minimum of ${effectiveMin} required for off-site events.<br><strong>Host at Union Machine Works to waive.</strong>">*</span>`;
         } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
             // On-site below minimum: show check mark with tooltip
-            quantityDisplay += ` <span class="umw-benefit-indicator" data-tippy-content="Below standard minimum of ${airtableMin}<br><strong>Allowed due to Union Machine Works venue</strong>" style="color: #28a745; font-weight: bold; cursor: help; margin-left: 2px;">✓</span>`;
+            quantityDisplay += ` <span class="umw-benefit-indicator" data-tippy-content="Below standard minimum of ${airtableMin}<br><strong>Allowed due to Union Machine Works venue</strong>" style="color: var(--store-good, #28a745); font-weight: bold; cursor: help; margin-left: 2px;">✓</span>`;
         }
     }
 
@@ -293,7 +294,8 @@ async function createLockedInItemElement(record, itemInfo) {
             // === DIG INFO DEBUG START ===
             console.log('[DIG-INFO DEBUG] Rendering accuracy badge for researched item:', record.id);
             // === DIG INFO DEBUG END ===
-            solutionBadgeHtml = `
+            // (a store catalog item is finished, so it carries no estimate).
+            if (!isInStoreCatalog(record)) solutionBadgeHtml = `
                 <span class="solution-accuracy-badge"
                       style="display: inline-flex; align-items: center; gap: 4px; background: ${confidenceColors[confidenceLevel]}20; color: ${confidenceColors[confidenceLevel]}; padding: 2px 6px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; border: 1px solid ${confidenceColors[confidenceLevel]}40;"
                       data-tippy-content="AI research accuracy: ${confidenceScore}%<br><em>${record._researchData.confidenceNotes || 'Based on AI research'}</em>">
@@ -307,7 +309,7 @@ async function createLockedInItemElement(record, itemInfo) {
             solutionBadgeHtml = `
                 <button class="dig-solution-btn"
                         data-record-id="${record.id}"
-                        style="display: inline-flex; align-items: center; gap: 3px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; padding: 2px 8px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
+                        style="display: inline-flex; align-items: center; gap: 3px; background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%); color: white; border: none; padding: 2px 8px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
                         data-tippy-content="Click to research this item and get detailed information with accuracy score">
                     <span style="font-size: 1em;">&#x1F50D;</span> Dig Info
                 </button>`;
@@ -514,7 +516,7 @@ function updateTotalPlanScoreDisplay(score) {
         if (!scoreEl) {
              scoreEl = document.createElement('h5');
              scoreEl.className = 'plan-score-display';
-             scoreEl.style.cssText = 'margin: 5px 0 0 0; text-align: center; color: #007bff; font-size: 1.2em;';
+             scoreEl.style.cssText = 'margin: 5px 0 0 0; text-align: center; color: var(--store-primary, #007bff); font-size: 1.2em;';
              // Prepend the score above the health score text
              container.prepend(scoreEl);
         }
@@ -1058,9 +1060,9 @@ async function handleInviteGuest() {
         let summaryHtml = `
             <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
                 <thead>
-                    <tr style="background-color: #f8f9fa; text-align: left;">
-                        <th style="padding: 8px; border-bottom: 2px solid #dee2e6;">Item</th>
-                        <th style="padding: 8px; border-bottom: 2px solid #dee2e6; text-align: center;">Qty</th>
+                    <tr style="background-color: var(--store-panel-2, #f8f9fa); text-align: left;">
+                        <th style="padding: 8px; border-bottom: 2px solid var(--store-line, #dee2e6);">Item</th>
+                        <th style="padding: 8px; border-bottom: 2px solid var(--store-line, #dee2e6); text-align: center;">Qty</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1071,8 +1073,8 @@ async function handleInviteGuest() {
             if (record) {
                 summaryHtml += `
                     <tr>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>${record.fields.Name}</strong></td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${info.quantity || 1}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid var(--store-line, #eee);"><strong>${record.fields.Name}</strong></td>
+                        <td style="padding: 8px; border-bottom: 1px solid var(--store-line, #eee); text-align: center;">${info.quantity || 1}</td>
                     </tr>
                 `;
             }
@@ -1767,7 +1769,7 @@ export async function updateEventPlanSection() {
         console.log('[PUBLISH DEBUG] updateSessionPublishingControls completed');
 
         if (state.cart.lockedItems.size === 0) {
-            container.innerHTML = `<p style="font-size: 0.9em; color: #6c757d;">No items locked in yet.</p>`;
+            container.innerHTML = `<p style="font-size: 0.9em; color: var(--store-muted, #6c757d);">No items locked in yet.</p>`;
         } else {
             // Create a document fragment to batch DOM updates
             const fragment = document.createDocumentFragment();
@@ -1945,7 +1947,7 @@ async function updateInviteControls() {
     if (state.session.id && !inviteSection) {
         inviteSection = document.createElement('div');
         inviteSection.id = 'invite-collaborator-section';
-        inviteSection.style.cssText = 'margin: 15px 0; padding: 15px; background-color: #f0f8ff; border-radius: 5px; border: 1px solid #cce5ff;';
+        inviteSection.style.cssText = 'margin: 15px 0; padding: 15px; background-color: var(--store-panel-2, #f0f8ff); border-radius: 5px; border: 1px solid var(--store-line, #cce5ff);';
         
         // Insert it after the "Publish" controls if they exist, or before cart items container
         const publishingControls = document.getElementById('session-publishing-controls');
@@ -1956,19 +1958,19 @@ async function updateInviteControls() {
         }
 
         inviteSection.innerHTML = `
-            <h4 style="margin-top: 0; color: #0056b3; font-size: 1em; display: flex; align-items: center; gap: 5px;">&#128236; Invite Collaborator</h4>
-            <p style="font-size: 0.85em; color: #666; margin-bottom: 10px; margin-top: 5px;">Share this plan with a friend. They'll sign in with this email.</p>
+            <h4 style="margin-top: 0; color: var(--store-primary-strong, #0056b3); font-size: 1em; display: flex; align-items: center; gap: 5px;">&#128236; Invite Collaborator</h4>
+            <p style="font-size: 0.85em; color: var(--store-muted, #666); margin-bottom: 10px; margin-top: 5px;">Share this plan with a friend. They'll sign in with this email.</p>
             <div style="display: flex; gap: 5px; margin-bottom: 10px;">
-                <input type="email" id="collab-email" placeholder="Friend's Email" style="flex: 1; padding: 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 0.9em;" autocomplete="email">
+                <input type="email" id="collab-email" placeholder="Friend's Email" style="flex: 1; padding: 8px; border: 1px solid var(--store-line, #ced4da); border-radius: 4px; font-size: 0.9em;" autocomplete="email">
             </div>
-            <button id="invite-btn" style="width: 100%; padding: 8px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9em; transition: background-color 0.2s;">Send Invite</button>
+            <button id="invite-btn" style="width: 100%; padding: 8px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9em; transition: background-color 0.2s;">Send Invite</button>
             <div id="invite-status" style="font-size: 0.85em; margin-top: 5px; text-align: center; min-height: 1.2em;"></div>
         `;
         
         // Add hover effect to button
         const btn = inviteSection.querySelector('#invite-btn');
-        btn.onmouseover = () => btn.style.backgroundColor = "#0056b3";
-        btn.onmouseout = () => btn.style.backgroundColor = "#007bff";
+        btn.onmouseover = () => btn.style.backgroundColor = "var(--store-primary-strong, #0056b3)";
+        btn.onmouseout = () => btn.style.backgroundColor = "var(--store-primary, #007bff)";
         
         btn.addEventListener('click', handleInvite);
     } else if (!state.session.id && inviteSection) {
@@ -2152,7 +2154,7 @@ export function updateEventHealthScore() {
         html += `</div>`;
     } else {
         // --- THIS IS THE FIX (Removed \") ---
-        html += `<p style="font-size: 0.9em; margin: 0; text-align: center; color: #28a745;">
+        html += `<p style="font-size: 0.9em; margin: 0; text-align: center; color: var(--store-good, #28a745);">
             You've covered all the core components for a great guest experience!
         </p>`;
     }
@@ -2260,7 +2262,7 @@ export function updateTotalCost() {
             checkoutBtn.textContent = 'View Receipt';
             checkoutBtn.disabled = false;
             if (statusMessageEl) {
-                statusMessageEl.innerHTML = '<span style="color: #28a745; font-weight: bold; font-size: 1.2em; text-align: center; display: block; margin-bottom: 10px;">✅ Paid in Full</span>';
+                statusMessageEl.innerHTML = '<span style="color: var(--store-good, #28a745); font-weight: bold; font-size: 1.2em; text-align: center; display: block; margin-bottom: 10px;">✅ Paid in Full</span>';
             }
             // --- END MODIFICATION ---
         } else if (amountReceived > 0) {
@@ -2292,7 +2294,7 @@ export function displayReservedStatus() {
     
     if (statusMessageEl) {
         // --- THIS IS THE FIX (Removed \\\" ) ---
-        statusMessageEl.innerHTML = '<span style="color: #28a745; font-weight: bold; font-size: 1.2em; text-align: center; display: block; margin-bottom: 10px;">✅ Event Reserved</span>';
+        statusMessageEl.innerHTML = '<span style="color: var(--store-good, #28a745); font-weight: bold; font-size: 1.2em; text-align: center; display: block; margin-bottom: 10px;">✅ Event Reserved</span>';
     }
     if (checkoutBtn) {
         // Change text and ensure it's visible

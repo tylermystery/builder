@@ -9,6 +9,8 @@ const itemFields = [
     'Package Contents', 'Package Discount', 'Package Tiers',
 ];
 
+const planItemId = /^(?:ai|manual|solution|custom)-[\w-]{1,140}$/;
+
 export function catalogAccess(url, netlifyDev) {
     if (isLiveCatalogOrigin(url.origin)) return 'live';
     if (netlifyDev === 'true' && isLocalCatalogHost(url.hostname)) return 'local';
@@ -38,6 +40,8 @@ export function publishedCatalogItems(items, storeId) {
             imageUrl: item.imageUrl,
             price: item.price,
             source: item.source,
+            // Lets a release match the listing to the copy of the idea in the visitor's own plan.
+            originItemId: planItemId.test(item.originItemId || '') ? item.originItemId : null,
             data: { fields },
             currentVariationId: variations.some(version => version.id === item.currentVariationId) ? item.currentVariationId : null,
             variations,

@@ -1,0 +1,135 @@
+/* Store styling. Everything here is scoped to html.store-styled, which the app sets only
+   while the open store has a saved look (components/storeStyle.js). Stores without one are
+   untouched. Main colours elsewhere use var(--store-primary, <original>), so they follow
+   the palette on their own. */
+html.store-styled {
+    --s-surface: var(--store-panel, #ffffff);
+    --s-dock: var(--store-dock, rgba(255, 255, 255, 0.8));
+    --s-tint: var(--store-tint, #eef2f7);
+    --s-line: var(--store-line, #d5d8de);
+    --s-ink: var(--store-ink, #2c3e50);
+    --s-muted: var(--store-muted, #565e66);
+    --s-shadow: var(--store-shadow, rgba(0, 0, 0, 0.2));
+    --s-main: var(--store-primary, #0062cc);
+    --s-strong: var(--store-primary-strong, #004a99);
+    --s-panel-radius: 8px;
+    --s-card-radius: 10px;
+    --s-btn-radius: 6px;
+}
+
+/* Docks: the see-through panels. The background shows through them, so inside one the text
+   colours are the ones checked against it, and nested boxes turn into light veils rather
+   than covering the glass up again. Menus opened from a dock go back to solid. */
+html.store-styled :is(#main-header, #filter-controls, #event-plan-panel, .grouping-carousel-section, #wtf-plans-panel, #unified-chat-panel, #forum-panel, #chat-window, #breadcrumbs) {
+    --store-ink: var(--store-dock-ink, #22282e);
+    --store-muted: var(--store-dock-muted, #474d54);
+    --store-panel: var(--store-dock-panel, rgba(255, 255, 255, 0.6));
+    --store-panel-2: var(--store-dock-panel-2, rgba(255, 255, 255, 0.36));
+    --s-surface: var(--store-panel);
+    --s-ink: var(--store-ink);
+    --s-muted: var(--store-muted);
+    color: var(--store-ink);
+}
+html.store-styled[data-store-palette] :is(#main-header, #filter-controls, #event-plan-panel, .grouping-carousel-section, #wtf-plans-panel, #unified-chat-panel, #forum-panel, #chat-window, #breadcrumbs) {
+    --store-primary: var(--store-dock-primary);
+    --store-good: var(--store-dock-good);
+    --store-bad: var(--store-dock-bad);
+    --store-primary-strong: var(--store-dock-strong);
+    --s-main: var(--store-dock-primary);
+    --s-strong: var(--store-dock-strong);
+}
+/* Filled buttons and solid cards inside a dock do not sit on the glass, so they keep the
+   palette's true main colour. */
+html.store-styled[data-store-palette] :is(.event-card, .card-action-btn, .primary-action-btn, .apply-datetime-btn, .wtf-plans-browse-catalog-btn) {
+    --store-primary: var(--store-main);
+    --store-primary-strong: var(--store-main-strong);
+    --s-main: var(--store-main);
+    --s-strong: var(--store-main-strong);
+}
+html.store-styled :is(#wtf-plans-panel, #unified-chat-panel, #forum-panel, #chat-window) { background: var(--s-dock); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3); }
+html.store-styled :is(.hamburger-dropdown, .wtf-plans-more-menu, .ucp-more-menu, .ucp-chat-menu, .ucp-emoji-picker, .ucp-pin-picker, .stream-context-menu, .stream-reaction-picker, .comment-reaction-picker, .share-dropdown, .in-plan-menu-dropdown, .plan-status-menu, .collab-menu, .task-modal, .confirm-dialog) {
+    --store-panel: var(--store-menu, #ffffff);
+    --store-panel-2: var(--store-tint, #f1f3f6);
+}
+
+/* Surfaces and text */
+html.store-styled #main-header { background-color: var(--s-dock); border-bottom-color: var(--s-line); }
+html.store-styled :is(#main-shop-title, #filter-controls h3, #event-plan-panel h3, #event-plan-panel h4, .grouping-carousel-title, .event-card, .event-card h3, #modal-item-name) { color: var(--s-ink); }
+html.store-styled :is(#filter-controls, #event-plan-panel) { background-color: var(--s-dock); border-color: var(--s-line); border-radius: var(--s-panel-radius); }
+html.store-styled :is(.filter-group label, .event-card .description) { color: var(--s-muted); }
+/* Doubled class: the original shifts each section's hue by position with a stronger selector. */
+html.store-styled .grouping-carousel-section.grouping-carousel-section { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); background-color: var(--s-dock); border-color: var(--s-line); border-radius: calc(var(--s-panel-radius) + 4px); }
+html.store-styled .grouping-carousel-section :is(.grouping-carousel-description, .grouping-carousel-header ~ p, .description) { color: var(--s-ink); }
+html.store-styled .grouping-carousel-wrapper::before { background: linear-gradient(to right, var(--store-panel), transparent); }
+html.store-styled .grouping-carousel-wrapper::after { background: linear-gradient(to left, var(--store-panel), transparent); }
+html.store-styled .grouping-carousel-count { background-color: var(--store-accent, rgba(0, 0, 0, 0.08)); color: var(--store-on-accent, #333); }
+/* A card is solid, so photos and prices stand out from the glass it sits on. */
+html.store-styled .event-card { --s-surface: var(--store-card, #ffffff); background-color: var(--store-card, rgba(255, 255, 255, 0.92)); border-radius: var(--s-card-radius); }
+html.store-styled .card-footer { background-color: var(--s-tint); }
+html.store-styled #breadcrumbs:not(:empty) { background: var(--s-dock); color: var(--s-ink); padding: 5px 12px; border-radius: var(--s-btn-radius); flex: 0 1 auto; width: fit-content; }
+html.store-styled :is(.filter-count-badge, #header-search-wrapper .filter-count-badge) { background-color: var(--store-accent, #0062cc); color: var(--store-on-accent, #fff); }
+html.store-styled #detail-modal-overlay .modal-content { background-color: var(--s-surface); border-radius: calc(var(--s-card-radius) + 2px); }
+html.store-styled .modal-accordion { background-color: var(--s-tint); }
+/* The plan view has white text over the background, so a palette is dimmed there just
+   enough to read against, and its panels darken it further instead of shifting its hue. */
+html.store-styled .presentation-bg-canvas { filter: brightness(var(--store-plan-dim, 1)); }
+html.store-styled .itinerary-section.itinerary-section:not(.itinerary-add-section) { background-color: var(--store-plan-panel, rgba(20, 20, 40, 0.3)); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: calc(var(--s-panel-radius) + 4px); }
+html.store-styled #presentation-close-btn { color: rgba(255, 255, 255, 0.85); }
+html.store-styled .itinerary-section :is(.collab-board-title, .itinerary-accordion-summary, .collab-board-tagline, .collab-board-empty) { color: rgba(255, 255, 255, 0.92); }
+html.store-styled .presentation-header { background-color: color-mix(in srgb, var(--s-strong) 78%, transparent); }
+
+/* Quiet buttons */
+html.store-styled :is(.filter-btn, .option-btn, .header-icon-btn:not(.presentation-header *)) { background-color: var(--s-surface); border-color: var(--s-line); color: var(--s-ink); }
+html.store-styled :is(.filter-btn, .option-btn):hover { background-color: var(--s-tint); border-color: var(--s-main); }
+html.store-styled :is(.filter-btn.active, .option-btn.selected) { background-color: var(--s-tint); border-color: var(--s-main); color: var(--s-strong); box-shadow: inset 0 0 0 1px var(--s-main); }
+
+html.store-styled :is(#filter-controls select, #sort-by) { background-color: var(--s-surface); border-color: var(--s-line); color: var(--s-ink); }
+html.store-styled #header-event-name { border: 1px solid var(--s-line); border-radius: 4px; padding: 6px 8px; }
+html.store-styled #itinerary-btn { color: var(--s-ink); }
+
+/* Fonts */
+html.store-styled[data-store-font] :is(body, button, input, select, textarea) { font-family: var(--store-font-body); }
+html.store-styled[data-store-font] :is(#main-shop-title, .grouping-carousel-title, #filter-controls h3, #event-plan-panel h3, #event-plan-panel h4, #itinerary-btn, .event-card h3, #modal-item-name, .presentation-shop-title, .presentation-event-label) { font-family: var(--store-font-heading); font-weight: 600; }
+html.store-styled:is([data-store-font="poster"], [data-store-font="deco"]) :is(#main-shop-title, .grouping-carousel-title, #filter-controls h3, #event-plan-panel h3, #event-plan-panel h4, #itinerary-btn, .event-card h3, #modal-item-name, .presentation-shop-title, .presentation-event-label) { font-weight: 400; letter-spacing: 0.02em; }
+
+/* Main buttons */
+html.store-styled[data-store-buttons="pill"] { --s-btn-radius: 999px; }
+html.store-styled[data-store-buttons="square"] { --s-btn-radius: 0px; }
+html.store-styled[data-store-buttons="outline"] { --s-btn-radius: 4px; }
+html.store-styled[data-store-buttons="raised"] { --s-btn-radius: 8px; }
+html.store-styled[data-store-buttons] :is(.card-action-btn, .primary-action-btn, .filter-btn, .option-btn, .apply-datetime-btn, .price-action-btn) { border-radius: var(--s-btn-radius); }
+/* Options hold several lines, so a full pill would cut into their text. */
+html.store-styled[data-store-buttons="pill"] .option-btn { border-radius: 18px; }
+html.store-styled[data-store-buttons="outline"] :is(.see-options-btn, .see-collection-btn, .add-to-plan-btn, .primary-action-btn, .apply-datetime-btn):not(:disabled, .in-plan, .added) {
+    background: var(--s-surface); color: var(--s-main); border: 2px solid var(--s-main); box-shadow: none; }
+html.store-styled[data-store-buttons="outline"] :is(.see-options-btn, .see-collection-btn, .add-to-plan-btn, .primary-action-btn, .apply-datetime-btn):not(:disabled, .in-plan, .added):hover { background: var(--s-main); color: #fff; }
+html.store-styled[data-store-buttons="raised"] :is(.see-options-btn, .see-collection-btn, .add-to-plan-btn, .primary-action-btn, .apply-datetime-btn):not(:disabled) {
+    box-shadow: 0 3px 0 var(--s-strong), 0 5px 10px var(--s-shadow); transition: transform 0.08s ease, box-shadow 0.08s ease; }
+html.store-styled[data-store-buttons="raised"] :is(.see-options-btn, .see-collection-btn, .add-to-plan-btn, .primary-action-btn, .apply-datetime-btn):not(:disabled):active { transform: translateY(3px); box-shadow: 0 0 0 var(--s-strong); }
+
+/* Frames: panels, collections and cards */
+html.store-styled[data-store-frames="soft"] { --s-panel-radius: 20px; --s-card-radius: 18px; }
+html.store-styled[data-store-frames="soft"] .event-card { box-shadow: 0 2px 10px var(--s-shadow); overflow: hidden; }
+html.store-styled[data-store-frames="crisp"] { --s-panel-radius: 0px; --s-card-radius: 0px; }
+html.store-styled[data-store-frames="crisp"] :is(.event-card, #filter-controls, #event-plan-panel, .grouping-carousel-section) { border: 1px solid var(--s-ink); box-shadow: none; }
+html.store-styled[data-store-frames="crisp"] .grouping-carousel-wrapper { border-radius: 0; }
+html.store-styled[data-store-frames="framed"] { --s-panel-radius: 6px; --s-card-radius: 6px; }
+html.store-styled[data-store-frames="framed"] :is(.event-card, #filter-controls, #event-plan-panel) { border: 1px solid var(--store-accent, #b9a06a); outline: 1px solid var(--store-accent, #b9a06a); outline-offset: -6px; box-shadow: 0 4px 14px var(--s-shadow); }
+html.store-styled[data-store-frames="floating"] { --s-panel-radius: 14px; --s-card-radius: 14px; }
+html.store-styled[data-store-frames="floating"] .event-card { border-color: transparent; box-shadow: 0 10px 26px var(--s-shadow); overflow: hidden; }
+html.store-styled[data-store-frames="floating"] :is(#filter-controls, #event-plan-panel) { box-shadow: 0 14px 34px var(--s-shadow); border-color: transparent; }
+
+/* Style preview bar (?stylePreview=) */
+#style-preview-bar { position: fixed; left: 0; right: 0; bottom: 14px; margin: 0 auto; width: fit-content; z-index: 100000; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center;
+    max-width: calc(100vw - 24px); box-sizing: border-box; padding: 10px 14px; border-radius: 12px; background: #17171c; color: #fff; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); font: 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+#style-preview-bar label { display: flex; align-items: center; gap: 8px; }
+#style-preview-bar :is(select, button) { font: inherit; min-height: 34px; padding: 4px 10px; border-radius: 7px; border: 1px solid #5b5b68; background: #2a2a33; color: #fff; }
+#style-preview-bar button { cursor: pointer; }
+#style-preview-bar input[type="range"] { width: 130px; accent-color: #fff; }
+#style-preview-bar :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 600px) {
+    #style-preview-bar { bottom: 8px; padding: 6px 8px; gap: 6px; flex-wrap: nowrap; font-size: 13px; }
+    #style-preview-bar label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #style-preview-bar select { max-width: 112px; }
+    #style-preview-bar input[type="range"] { width: 64px; }
+}

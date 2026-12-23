@@ -468,7 +468,7 @@ export function showProjectsError(message) {
     if (container) {
         container.innerHTML = `
             <div class="projects-empty">
-                <p style="color: #dc3545;">Error loading projects</p>
+                <p style="color: var(--store-bad, #dc3545);">Error loading projects</p>
                 <p style="font-size: 0.9em; margin-top: 10px;">${message}</p>
             </div>
         `;

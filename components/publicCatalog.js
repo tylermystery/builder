@@ -30,7 +30,7 @@ import { togglePendingReaction, queuePendingComment } from '../utils/pendingColl
 import { collabSupHTML } from './collab/collabControl.js';
 import { log } from '../utils/debug.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
-import { applyVersionData, snapshotVersionFields, restoreVersionFields, isAvailabilityStatus } from '../utils/catalogVersionData.mjs';
+import { VERSION_FIELD_KEYS, applyVersionData, snapshotVersionFields, restoreVersionFields, isAvailabilityStatus, versionDiffers, versionFromRecord } from '../utils/catalogVersionData.mjs';
 
 export const PUBLIC_IDEA_STATUS = 'Public Idea';
 
@@ -247,12 +247,37 @@ function adoptOriginRecord(row, record) {
     if (!origin) return false;
     origin.publicItemId = row.id;
     origin.catalogStatus = 'published';
+    origin.catalogReadOnly = row.catalogReadOnly === true;
     origin.publicAuthorId = row.authorId || null;
-    if (origin.fields) origin.fields.Status = 'Available';
+    showPublishedVersion(origin, record);
     // Drop any previously injected twin of this row.
     const twinIdx = state.records.all.findIndex(r => r.id === record.id);
     if (twinIdx >= 0) state.records.all.splice(twinIdx, 1);
     return true;
+}
+
+// A plan keeps its own copy of the ideas in it. Once an idea is in the store
+// catalog, the version a publisher published is the one to show, so an older copy
+// saved in a plan must not stand in for it. When the two differ, the plan's copy is
+// kept aside: it goes on being saved with the plan, and a publisher can still
+// publish it from the item's Versions.
+function showPublishedVersion(origin, published) {
+    if (!origin.fields) origin.fields = {};
+    const fields = origin.fields;
+    if (!origin._planCopyFields && versionDiffers(versionFromRecord(origin), versionFromRecord(published))) {
+        origin._planCopyFields = structuredClone(fields);
+    }
+    for (const key of ['Name', 'Description', 'Price', 'imageUrl', ...VERSION_FIELD_KEYS]) {
+        if (Object.hasOwn(published.fields, key)) fields[key] = structuredClone(published.fields[key]);
+    }
+    if (origin._categorization && Array.isArray(published.fields.Categories)) {
+        origin._categorization = {
+            ...origin._categorization,
+            baseCategories: [...published.fields.Categories],
+            tags: Array.isArray(published.fields.Subcategories) ? [...published.fields.Subcategories] : origin._categorization.tags
+        };
+    }
+    if (published.publicImageUrl) origin.publicImageUrl = published.publicImageUrl;
 }
 
 // A curated Airtable item renders from Airtable, not from its community
@@ -617,11 +642,21 @@ export async function setRecordCatalogMembership(record, publish) {
 
         // Keep the cached row and the on-screen record in sync, then re-render so
         // the item moves between the catalog and the Public Ideas filter without
-        // a reload.
-        const publicId = publicRecordId(row);
-        const cached = publicIdeaIndex.get(publicId);
-        if (cached) cached.catalogStatus = row.catalogStatus;
-        injectOnePublicRow(row, row.storeId || storeId);
+        // a reload. The response carries the row alone, so the versions, reactions
+        // and comments already loaded for it are kept: without them the item would
+        // fall back to its original version until the next reload.
+        const cached = publicIdeaIndex.get(publicRecordId(row));
+        const { newVersion, ...savedRow } = row;
+        injectOnePublicRow({
+            ...cached,
+            ...savedRow,
+            reactions: cached?.reactions || {},
+            comments: cached?.comments || [],
+            variations: [
+                ...(cached?.variations || []).filter(v => v.id !== newVersion?.id),
+                ...(newVersion ? [{ reactions: {}, comments: [], ...newVersion }] : [])
+            ]
+        }, row.storeId || storeId);
 
         record.publicItemId = row.id;
         record.catalogStatus = row.catalogStatus;
@@ -1606,8 +1641,7 @@ function setPlanVariation(recordId, variationId) {
  * @param {{name?, description?, price?, imageUrl?, source?, label?, makeCurrent?}} changes
  */
 export async function recordEditAsVariation(record, changes = {}) {
-    if (!canEditCatalogFromPage() || !record || record.catalogReadOnly || !isCatalogEditTarget(record)) return null;
-    if (!state.session?.user?.isAuthenticated) return null;
+    if (!editSavesAsVersion(record)) return null;
 
     const publicItemId = record.publicItemId ?? null;
     const payload = {
@@ -1641,6 +1675,18 @@ export function isCatalogEditTarget(record) {
     if (!record) return false;
     if (typeof record.id === 'string' && record.id.startsWith('rec')) return true;
     return record.catalogStatus === 'published';
+}
+
+/**
+ * True when saving an edit to this record has to reach the store, not just the
+ * editor's plan: any store catalog item, and a community idea opened by one of the
+ * store's publishers (whose edits would otherwise be gone after a reload).
+ */
+export function editSavesAsVersion(record) {
+    if (!record || record.catalogReadOnly || !canEditCatalogFromPage()) return false;
+    if (!state.session?.user?.isAuthenticated) return false;
+    return isCatalogEditTarget(record) ||
+        (isPublicIdeaRecord(record) && record.publicItemId != null && api.userHasPublishPermission());
 }
 
 // Fold a variation write's response back into the cached row so the accordion
@@ -1745,6 +1791,7 @@ export function renderItemVariations(section, record, opts = {}) {
     const ctx = { section, record, row, canEditCatalog, canReview, inPlan, currentId, planId, opts };
 
     if (needsItemReview) body.appendChild(buildItemReviewBar(ctx));
+    if (canReview && record._planCopyFields) body.appendChild(buildPlanCopyBar(ctx));
 
     // The base version always comes first: it is what the item was before anyone
     // proposed anything.
@@ -1757,6 +1804,39 @@ export function renderItemVariations(section, record, opts = {}) {
 
     section.appendChild(header);
     section.appendChild(body);
+}
+
+// The open plan holds its own, different copy of this catalog item: usually edits
+// made before the idea was published. Offer to make that copy the published version.
+function buildPlanCopyBar(ctx) {
+    const { record } = ctx;
+    const copy = versionFromRecord({ fields: record._planCopyFields });
+    const wrap = document.createElement('div');
+    wrap.className = 'variation-item-review variation-plan-copy';
+    const price = copy.price ? ` · ${Number.isFinite(Number(copy.price)) ? `$${copy.price}` : copy.price}` : '';
+    wrap.innerHTML = `
+        <div class="variation-item-review-text"><strong>This plan has a different copy of this item.</strong> Everyone sees the published version. If the plan's copy is the one you meant to publish, you can publish it now.</div>
+        <div class="variation-name">${escapeHtml((copy.name || 'Untitled') + price)}</div>
+        ${copy.description ? `<div class="variation-description">${escapeHtml(copy.description)}</div>` : ''}
+        <div class="variation-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'variation-action-btn variation-approve-btn';
+    btn.textContent = "Publish this plan's copy";
+    btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        btn.disabled = true;
+        const result = await recordEditAsVariation(record, { ...copy, source: 'edit', makeCurrent: true });
+        btn.disabled = false;
+        if (!result) return notify(ctx, 'Could not publish that copy.', 'error');
+        record._planCopyFields = undefined;
+        refreshAfterVariationChange(ctx);
+        if (typeof window.triggerSave === 'function') window.triggerSave();
+        notify(ctx, 'Published. The catalog now shows this version.', 'success');
+    });
+    wrap.querySelector('.variation-actions').appendChild(btn);
+    return wrap;
 }
 
 // Re-render in place, keeping the accordion open (the viewer just acted).
@@ -1950,7 +2030,15 @@ function applyItemReviewResult(record, row, item) {
     }
 }
 
-// and can be what a plan holds.
+// The item's own details, before any version was shown over them.
+function originalFields(record, row) {
+    if (record._variationBaseFields) return record._variationBaseFields;
+    if (row?.id == null || row.catalogItemId) return record.fields || {};
+    return transformPublicRowToRecord({ ...row, currentVariationId: null }, row.storeId).fields;
+}
+
+// One version of the item. The original is listed too: the catalog can go back to it,
+// and it can be what a plan holds.
 function buildVariationCard(ctx, variation, index) {
     const { record, row, canReview, inPlan, currentId, planId } = ctx;
     const variationId = variation ? variation.id : null;
@@ -1964,7 +2052,9 @@ function buildVariationCard(ctx, variation, index) {
         + (isPlanned ? ' is-planned' : '')
         + (status !== 'approved' ? ` is-${status}` : '');
 
-    const fields = record.fields || {};
+    // The record on screen shows the current version, so the original's own details
+    // come from where it is stored.
+    const fields = variation ? (record.fields || {}) : originalFields(record, row);
     const name = variation ? (variation.name || fields.Name) : fields.Name;
     const description = variation ? (variation.description || '') : (fields.Description || '');
     const price = variation ? variation.price : fields.Price;
@@ -2300,7 +2390,15 @@ function refreshAfterVariationChange(ctx) {
     const row = getCommunityRowForRecord(ctx.record);
     if (row) {
         if (row.catalogItemId) applyCurrentVariationToCatalogItem(row);
-        else applyCurrentVariationFields(ctx.record, row);
+        else {
+            // Rebuilt from the row, so going back to the original shows it straight away.
+            const { fields } = transformPublicRowToRecord(row, row.storeId);
+            for (const key of ['Name', 'Description', 'Price', 'imageUrl', ...VERSION_FIELD_KEYS]) {
+                if (Object.hasOwn(fields, key)) ctx.record.fields[key] = fields[key];
+                else delete ctx.record.fields[key];
+            }
+            ctx.record.currentVariationId = currentVariationIdForRecord(ctx.record);
+        }
     }
     invalidateRecordsIndex();
     rerenderVariations(ctx);

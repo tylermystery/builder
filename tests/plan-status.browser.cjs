@@ -17,13 +17,14 @@ async function run(browser, { name, options }) {
     page.on('dialog', d => { dialogs.push(d.message()); return accept ? d.accept() : d.dismiss(); });
     await page.route('**/*', async route => {
         const url = new URL(route.request().url());
-        if (url.hostname === 'localhost') {
+        const isData = url.pathname.startsWith('/api/airtable-data/');
+        if (url.hostname === 'localhost' && !isData) {
             if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
             if (url.pathname === '/api/task-archives') return route.fulfill({ json: { archived: [], itemLinks: {} } });
             if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
             return route.continue();
         }
-        if (url.hostname === 'api.airtable.com') return route.fulfill({ json: { records: [] } });
+        if (isData) return route.fulfill({ json: { records: [] } });
         return route.abort();
     });
     await page.goto('http://localhost:8889/');
@@ -156,7 +157,7 @@ async function run(browser, { name, options }) {
     await shot('detail-idea');
     await inDetail.click(); await option('Confirmed').click();
     await detail.locator('#modal-in-plan-summary').waitFor();
-    assert.equal((await detail.locator('#modal-add-to-plan-btn').textContent()).trim(), 'Update plan');
+    assert.equal((await detail.locator('#modal-add-to-plan-btn').textContent()).trim(), 'Done');
     await inDetail.click(); await option('Done').click(); await until('recB', 'done');
     await page.waitForFunction(() => /done/i.test(document.querySelector('#modal-in-plan-summary .plan-status')?.innerText));
     // "…" Remove now confirms, like the tile.

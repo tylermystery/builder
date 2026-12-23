@@ -130,3 +130,18 @@ test('maturity and AI accuracy resolve to one value: shared first, then AI estim
     assert.equal(resolveItemMaturity(null, null, 10), 10);
     assert.deepEqual([null, 49, 50, 74, 75, 94, 95].map(confidenceTier), ['pencil', 'pencil', 'pen', 'pen', 'typed', 'typed', 'premium']);
 });
+
+test('catalog items count as finished until someone sets a value; ideas keep their estimate', async () => {
+    const { getDefaultMaturity, isInStoreCatalog, maturityItemId } = await import('../utils/itemMaturity.mjs');
+    assert.equal(getDefaultMaturity({ id: catalogId }), 100);
+    assert.equal(getDefaultMaturity({ id: 'plan-instance-1', planSourceId: catalogId }), 100);
+    assert.equal(getDefaultMaturity({ id: 'public-2', catalogStatus: 'published' }), 100);
+    assert.equal(getDefaultMaturity({ id: 'manual-add-1', isManual: true }), 50);
+    assert.equal(getDefaultMaturity({ id: 'public-3', catalogStatus: 'recommended' }), null);
+    // Joining the catalog ends the draft stage, whatever the AI estimated before.
+    const graduated = { id: 'ai-child-1', _aiConfidence: 0.4, catalogStatus: 'published', publicItemId: 12 };
+    assert.equal(getDefaultMaturity(graduated), 100);
+    assert.equal(maturityItemId(graduated), 'public-12');
+    assert.equal(maturityItemId({ id: 'ai-child-1' }), 'ai-child-1');
+    assert.equal(isInStoreCatalog({ id: 'recShort' }), false);
+});
