@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { createPlanPackagesHandler } from '../netlify/functions/plan-packages.js';
+import { readLiveShopItems } from '../netlify/functions/utils/package-catalog-items.mjs';
 import { summarizePackage } from '../netlify/functions/utils/plan-packages.mjs';
 import { createPublicationsHandler } from '../netlify/functions/package-publications.js';
 import checkoutEmails from '../netlify/functions/utils/checkout-emails.js';
@@ -33,6 +34,7 @@ function fixture({ useActualAuth = false } = {}) {
     const operations = [];
     const publications = [];
     const team = new Set();
+    const shopItems = [];
     const query = async (sql, args = []) => {
         operations.push(sql);
         if (sql.includes('RECURSIVE tree')) {
@@ -48,6 +50,7 @@ function fixture({ useActualAuth = false } = {}) {
         if (sql.includes('FROM package_publications WHERE store_id')) return { rows: publications.filter(row => row.store_id === args[0] && row.audience === 'team') };
         if (sql.includes("audience = 'team'")) return { rows: publications.filter(row => args[0].includes(row.plan_id) && row.audience === 'team') };
         if (sql.includes('FROM package_publications')) return { rows: publications.filter(row => args[0].includes(row.plan_id)) };
+        if (sql.includes('FROM public_items')) return { rows: shopItems.filter(row => args[0].includes(row.id) || args[1].includes(row.catalog_item_id)) };
         if (sql.includes('FROM store_members')) return { rows: team.has(args[1]) ? [{}] : [] };
         if (sql.includes('FROM plan_package_links WHERE id')) return { rows: rows.filter(row => row.id === args[0]) };
         if (sql.includes('parent_plan_id = ANY')) return { rows: rows.filter(row => args[0].includes(row.parent_plan_id)) };
@@ -80,7 +83,7 @@ function fixture({ useActualAuth = false } = {}) {
             method, headers: actor ? { Authorization: actor } : {}, body: body && JSON.stringify(body)
         }));
     };
-    return { request, plans, items, rows, operations, publications, team, messages, tasks, permissions };
+    return { request, plans, items, rows, operations, publications, team, messages, tasks, permissions, shopItems };
 }
 
 const quiet = { reactions: 0, topEmojis: [], comments: 0 };
@@ -214,6 +217,50 @@ test('a catalog package carries what a new instance needs, with nested packages 
     assert.equal((await request({ item })).status, 404);
 });
 
+test('items from the shop’s own catalog carry their newest name, photo, options and price into packages', async () => {
+    const { request, plans, items, publications, shopItems } = fixture();
+    const item = 'recPackage1111111';
+    const photo = 'https://example.test/meal.png';
+    items.push({ id: item, fields: { Name: 'Full day', 'Item Type': 'Package', Status: 'Available', LinkedSession: [child] } });
+    const shopItem = (id, extra) => ({ id, store_id: store, catalog_item_id: null, catalog_status: 'published', author_id: guest,
+        name: `Item ${id}`, description: '', image_url: null, price: '0', data: { fields: { Price: 0 } }, version: null, ...extra });
+    shopItems.push(
+        shopItem(15, { name: 'Old meals', version: { name: 'Meal packs', price: '15', data: { photos: [{ url: photo }], options: '[Add-ons] (optional)\nSnack [price: +5]\nDrink [price: +3]' } } }),
+        shopItem(12, { image_url: photo, data: null, price: '30' }),
+        shopItem(9, { catalog_status: 'pending' }),
+        shopItem(40, { catalog_item_id: catalog, version: { name: 'Sea kayak', price: '60', data: null } })
+    );
+    const contents = lockedInItems => plans.set(child, plan(child, owner, { lockedInItems, ideasItems: { 'public-12': {}, 'public-9': {} } }));
+    contents({ 'public-15': { quantity: 2, variationId: 1, selections: { group0: [0, 1] } }, 'public-12': { quantity: 2 }, [catalog]: { quantity: 1, variationId: null } });
+    publish(publications, child, 'public');
+    let found = await (await request({ item })).json();
+    assert.equal(found.available, true);
+    assert.deepEqual(found.includedItems.map(ref => [ref.itemId, ref.fields.Name, ref.fields.Price, ref.fields._customImages?.[0].url]),
+        [['public-15', 'Meal packs', '15', photo], ['public-12', 'Item 12', '30', photo], [catalog, 'Sea kayak', '60', undefined]]);
+    assert.deepEqual(found.addOnItems.map(ref => ref.id), ['public-12']);
+    const linked = (await (await request({ actor: owner })).json()).packages[0];
+    assert.equal(linked.totalCents, 16600); // (15 + 5 + 3) × 2 + 30 × 2 + 60
+    assert.equal(linked.items[0].image, photo);
+
+    // An idea still awaiting review stays hidden unless its author is on the plan.
+    contents({ 'public-9': { quantity: 1 } });
+    found = await (await request({ item })).json();
+    assert.deepEqual([found.available, found.includedItems[0].fields.Name], [false, 'Unavailable item']);
+    plans.get(child).fields.Collaborators.push(guest);
+    assert.equal((await (await request({ item })).json()).available, true);
+});
+
+test('previews read shop items from the live catalog at their newest version', async () => {
+    const asked = [];
+    const version = { id: 7, name: 'New', price: '9', imageUrl: 'https://example.test/new.png', data: null };
+    const fetchCatalog = async storeId => { asked.push(storeId); return [{ id: 15, storeId, catalogStatus: 'published', name: 'Old', price: '0', data: { fields: {} }, currentVariationId: 7, variations: [version] }, { id: 16, storeId, variations: [] }]; };
+    const rows = await readLiveShopItems(new Set(['public-15', catalog]), null, [store, store, undefined], fetchCatalog);
+    assert.deepEqual(asked, [store]);
+    assert.deepEqual(rows.map(row => [row.id, row.version.name, row.version.price, row.version.image_url]), [[15, 'New', '9', version.imageUrl]]);
+    assert.deepEqual(await readLiveShopItems(new Set([catalog]), null, [store], fetchCatalog), []);
+    assert.equal(asked.length, 1);
+});
+
 test('destinations leave out the sources, plans they contain, full plans, and ones already linked', async () => {
     const { request, plans, rows } = fixture();
     const available = 'recAvailable11111';
@@ -275,24 +322,22 @@ test('destination requests verify real app JWTs before listing plans', async () 
     }
 });
 
-test('summary prices selected versions, quantities, option modifiers, and discounts before subtracting payments', () => {
+test('summary prices quantities, option modifiers, and discounts before subtracting payments', () => {
     const source = plan(child, owner, {}, { 'Amount Received': 15 });
     const data = {
-        lockedInItems: { [catalog]: { quantity: 2, variationId: 11, selections: { group0: 0, group1: 0 }, packageId: 'old-package' } }
+        lockedInItems: { [catalog]: { quantity: 2, selections: { group0: 0, group1: 0 }, packageId: 'old-package' } }
     };
-    const records = new Map([[catalog, { fields: { Name: 'Base', Price: 50, Options: '[Upgrade]\nDeluxe [price: +20]\n[Discount]\nEarly [price: -10%]' } }]]);
-    const versions = new Map([['11', { name: 'New version', price: 100, catalog_item_id: catalog, store_id: store }]]);
-    const summary = summarizePackage(source, data, records, new Map([['old-package', 25]]), versions);
-    assert.deepEqual(summary.items, [{ name: 'New version', quantity: 2, itemId: catalog }]);
+    const records = new Map([[catalog, { fields: { Name: 'Kayak', Price: 100, Options: '[Upgrade]\nDeluxe [price: +20]\n[Discount]\nEarly [price: -10%]' } }]]);
+    const summary = summarizePackage(source, data, records, new Map([['old-package', 25]]));
+    assert.deepEqual(summary.items, [{ name: 'Kayak', quantity: 2, itemId: catalog }]);
     assert.equal(summary.dueCents, 14700);
-    assert.equal(summarizePackage(source, data, records, new Map(), versions).dueCents, null);
-    assert.equal(summarizePackage(source, data, records, new Map([['old-package', 25]]), new Map()).dueCents, null);
+    assert.equal(summarizePackage(source, data, records, new Map()).dueCents, null);
 });
 
 test('a new instance’s discount applies only while all of its items are in the plan', () => {
     const tag = { id: 'one', name: 'Trip', discount: 50, size: 2 };
     const items = { a: { quantity: 1, overridePrice: 10, packageInstance: tag }, b: { quantity: 1, overridePrice: 30, packageInstance: tag } };
-    const due = lockedInItems => summarizePackage(plan(child, owner), { lockedInItems }, new Map(), new Map(), new Map()).dueCents;
+    const due = lockedInItems => summarizePackage(plan(child, owner), { lockedInItems }, new Map(), new Map()).dueCents;
     assert.equal(due(items), 2000);
     assert.equal(due({ a: items.a }), 1000);
     const receipt = lockedInItems => getCheckoutItems({ lockedInItems }).map(item => item.unitPrice);

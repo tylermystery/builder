@@ -1,6 +1,8 @@
 import { getDatabase } from '@netlify/database';
 import jwt from 'jsonwebtoken';
 import { canEditPackages, canLinkPlans, isRecordId, listPackageDestinations, listPackageOptions, MAX_TREE, plansWithin, readCatalogPackage, readPackageDetail, readPackageSummaries, readPackageTree, readPlansContaining, readRecords, requestAirtable } from './utils/plan-packages.mjs';
+import { readLiveShopItems, readShopItems } from './utils/package-catalog-items.mjs';
+import { catalogAccess } from './utils/published-catalog.mjs';
 import { withPlanHistory } from './plan-write.mjs';
 import { appendPlanRecords } from './utils/plan-replay.mjs';
 
@@ -58,11 +60,11 @@ async function writeLinks(client, parentId, childIds, actor) {
     return json(200, { ok: true });
 }
 
-export function createPlanPackagesHandler({ getPool = () => getDatabase().pool, load = requestAirtable, authenticate = getActor, history = null } = {}) {
-    return request => planPackages(request, getPool, load, authenticate, history);
+export function createPlanPackagesHandler({ getPool = () => getDatabase().pool, load = requestAirtable, authenticate = getActor, history = null, readShop = readShopItems } = {}) {
+    return request => planPackages(request, getPool, load, authenticate, history, readShop);
 }
 
-async function planPackages(request, getPool, load, authenticate, history) {
+async function planPackages(request, getPool, load, authenticate, history, readShop) {
     const method = request.method;
     if (!['GET', 'POST', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed.' });
     const params = new URL(request.url).searchParams;
@@ -73,12 +75,12 @@ async function planPackages(request, getPool, load, authenticate, history) {
         const pool = getPool();
         if (wants('item')) {
             if (!isRecordId(params.get('item'))) return json(400, { error: 'Select a package.' });
-            const found = await readCatalogPackage(params.get('item'), actor, pool, load);
+            const found = await readCatalogPackage(params.get('item'), actor, pool, load, readShop);
             return found ? json(200, found) : json(404, { error: 'This package is no longer available.' });
         }
         if (wants('link')) {
             if (!uuid.test(params.get('link'))) return json(400, { error: 'Select a linked package.' });
-            const found = await readPackageDetail(params.get('link'), actor, pool, load);
+            const found = await readPackageDetail(params.get('link'), actor, pool, load, readShop);
             return found ? json(200, found) : json(404, { error: 'This package is no longer linked.' });
         }
 
@@ -101,7 +103,7 @@ async function planPackages(request, getPool, load, authenticate, history) {
                 WHERE parent_plan_id = $1 ORDER BY created_at, id`, [parentId]);
             const parent = rows.length || actor ? await load(`Sessions/${parentId}`) : null;
             if (!parent) return json(200, { canManage: false, packages: [], linkedDueCents: 0 });
-            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load), readPackageSummaries(rows, actor, pool, load)]);
+            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load), readPackageSummaries(rows, actor, pool, load, readShop)]);
             return json(200, { canManage, ...summaries });
         }
 
@@ -135,5 +137,7 @@ async function planPackages(request, getPool, load, authenticate, history) {
     }
 }
 
-export default createPlanPackagesHandler({ history: withPlanHistory });
+const livePackages = createPlanPackagesHandler({ history: withPlanHistory });
+const previewPackages = createPlanPackagesHandler({ history: withPlanHistory, readShop: readLiveShopItems });
+export default request => (catalogAccess(new URL(request.url), process.env.NETLIFY_DEV) === 'read-only' ? previewPackages : livePackages)(request);
 export const config = { path: '/api/plan-packages' };
