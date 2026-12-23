@@ -5356,7 +5356,80 @@ body.plan-view-readonly #radial-menu-container {
         display: none;
     }
 }
+
+/* ===== Startup =====
+   html.app-booting is set by the script below and removed by main.js once the
+   app is wired up and the deferred stylesheet has applied. Until then only the
+   header and the loading skeleton show, so half-built panels and unstyled menus
+   never flash. Opacity (not display) keeps layout measurable during setup. */
+#bg-placeholder {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: linear-gradient(160deg, #7a3df0 0%, #5b4bea 50%, #3f6fe6 100%);
+}
+#kaleidoscope-bg { opacity: 0; transition: opacity 0.6s ease; }
+#kaleidoscope-bg.is-live { opacity: 1; }
+body.presentation-active #bg-placeholder { display: none; }
+
+#boot-skeleton { display: none; }
+html.app-booting { overflow: hidden; }
+html.app-booting body > *:not(#bg-placeholder):not(#kaleidoscope-bg):not(#main-header):not(#catalog-workspace):not(#toast-notification):not(#collab-toast-container),
+html.app-booting #catalog-workspace > *:not(#loading-message):not(#boot-skeleton) {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: none !important;
+}
+html.app-booting #main-header,
+html.app-booting #loading-message { display: block !important; }
+html.app-booting #loading-message { color: #fff; padding: 24px 40px 12px !important; }
+html.app-booting #boot-skeleton {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+    gap: 20px;
+    max-width: 1800px;
+    margin: 0 auto;
+    padding: 12px 20px;
+}
+/* One compositor-only pulse instead of repainting gradients and blurs while scripts load. */
+html.app-booting #boot-skeleton { animation: boot-pulse 1.4s ease-in-out infinite alternate; }
+html.app-booting #boot-skeleton * { animation: none; }
+html.app-booting #boot-skeleton .skeleton-card { backdrop-filter: none; -webkit-backdrop-filter: none; height: 340px; }
+@keyframes boot-pulse { from { opacity: 0.85; } to { opacity: 0.5; } }
+/* Hold the title's place so the header does not jump when the shop name arrives. */
+html.app-booting #main-shop-title:empty {
+    width: min(220px, 45vw);
+    height: 1.2em;
+    border-radius: 6px;
+    background: rgba(44, 62, 80, 0.12);
+}
+html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
+@keyframes boot-reveal { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+    #kaleidoscope-bg { transition: none; }
+    html.app-booted .main-content,
+    html.app-booting #boot-skeleton { animation: none; }
+}
     </style>
+
+    <!-- Startup gate: see "Startup" in the styles above. finish() is called by main.js;
+         the timer and the main.js onerror handler reveal the page if startup never completes. -->
+    <script>
+    (function() {
+        var root = document.documentElement;
+        root.classList.add('app-booting');
+        window.__appBoot = {
+            finish: function() {
+                if (!root.classList.contains('app-booting')) return;
+                clearTimeout(timer);
+                root.classList.remove('app-booting');
+                root.classList.add('app-booted');
+                setTimeout(function() { root.classList.remove('app-booted'); }, 400);
+            }
+        };
+        var timer = setTimeout(window.__appBoot.finish, 30000);
+    })();
+    </script>
 
     <!-- Early presentation mode detection - runs before DOM loads to prevent catalog flash -->
     <script>
@@ -5562,7 +5635,8 @@ body.plan-view-readonly #radial-menu-container {
     </head>
 <body>
     <!-- The canvas is now our one and only background element -->
-    <canvas id="kaleidoscope-bg" style="background-color: #000;"></canvas>
+    <div id="bg-placeholder" aria-hidden="true"></div>
+    <canvas id="kaleidoscope-bg"></canvas>
     
     <!-- Background Settings Panel (Hidden by default) -->
     <div id="bg-settings-panel" style="display: none; position: fixed; top: 80px; right: 20px; width: 320px; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); z-index: 2000; padding: 20px; max-height: 80vh; overflow-y: auto;">
@@ -5852,7 +5926,15 @@ body.plan-view-readonly #radial-menu-container {
     </header>
     <div id="catalog-workspace">
     
-    <div id="loading-message" style="text-align: center; padding: 40px;">Loading catalog...</div>
+    <div id="loading-message" style="text-align: center; padding: 40px;">Loading...</div>
+    <div id="boot-skeleton" aria-hidden="true">
+        <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
+        <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
+        <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
+        <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
+        <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
+        <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
+    </div>
 
     <div class="main-content">
 <div id="right-sidebar">
@@ -6955,7 +7037,7 @@ body.plan-view-readonly #radial-menu-container {
         <!-- Drag-and-Drop Zones for Presentation View (Enhanced) -->
         <!-- Left side: Actions (Goals at top, Archive/Delete at bottom) -->
         <!-- Right side: Reactions and Comments -->
-        <div id="presentation-drag-buckets" class="presentation-drag-buckets">
+        <div id="presentation-drag-buckets" class="presentation-drag-buckets" style="display: none;">
             <!-- RADIAL MENU CONTAINER (populated dynamically by JS) -->
             <div id="radial-menu-container" class="radial-menu-container">
                 <div class="radial-center-indicator"></div>
@@ -7527,7 +7609,144 @@ body.plan-view-readonly #radial-menu-container {
     console.log('[GLOBAL DEBUG] Error handlers installed.', performance.now().toFixed(2) + 'ms');
     </script>
 
-    <script type="module" src="/main.js"></script>
+    <!-- Every module main.js statically imports, fetched in parallel. Without this the browser
+         discovers them one import level at a time. tests/startup.test.mjs checks the list. -->
+    <link rel="modulepreload" href="/utils/debug-panel.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/storeSettingsFields.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/storeStatusState.js" fetchpriority="low">
+    <link rel="modulepreload" href="/state.js" fetchpriority="low">
+    <link rel="modulepreload" href="/config.js" fetchpriority="low">
+    <link rel="modulepreload" href="/api.js" fetchpriority="low">
+    <link rel="modulepreload" href="/ui.js" fetchpriority="low">
+    <link rel="modulepreload" href="/filtering.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/debug.js" fetchpriority="low">
+    <link rel="modulepreload" href="/availability.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils.js" fetchpriority="low">
+    <link rel="modulepreload" href="/events.js" fetchpriority="low">
+    <link rel="modulepreload" href="/chat.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/calendarView.js" fetchpriority="low">
+    <link rel="modulepreload" href="/auth.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/backgroundEngine.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/effects/fluid.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/receipt.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/footer.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/projectsDashboard.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/planSync.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/collabControl.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/liveUpdates.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/communityComments.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/wtfPlansPanel.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/workspace.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/unifiedChatPanel.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/forumPanel.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/publicCatalog.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/wtfPlatform.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/imageOptimizer.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/refinementHandler.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/paymentHistory.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planInviteRoster.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/storeStatuses.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/storeTaxonomy.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/projectTasks.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/taskItemIds.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/openConversations.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planMerge.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planAccess.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planItemInstances.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planBlank.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planWriteFetch.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/planAtmosphere.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/airtableCache.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/card.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/itinerary.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/modal.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/sidebar.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/taskManager.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/itemDraftPaper.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/rsvpSignupPopup.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/projectSelector.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/realtimeUpdates.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planStateSync.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/guestNamePrompt.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planShareLinks.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/packages/packageActions.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/planItemActions.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/taskDiscussion.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/unifiedStream.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/toastNotifications.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/chatUnread.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/onlinePresence.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/signInAccounts.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/effects/fractal.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/shader.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planPackageDiscounts.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/packageInstances.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/presentationChat.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/pendingCollab.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/collabSummary.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/planStatusControl.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/taskCard.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/conversationList.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/linkPlanDialog.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/detailModalLayout.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/taskCollaborators.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/taskCollab.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/imageResizer.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/catalogOrigin.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/catalogVersionData.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/vitality/vitalityEngine.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/packages/packageView.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/itemMaturity.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/itemCalendar.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/promotions-client.js" fetchpriority="low">
+    <link rel="modulepreload" href="/vitality/vitalityUI.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/actionMenu.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/backgroundEngine.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/rsvpSection.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/collaborators.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/reactionRankings.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/accordions.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/planFocus.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/voiceCommandsUI.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/emojiPicker.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/sentimentPopup.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/searchModal.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/componentComments.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/liveStreamToolbar.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/itemRendering.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/reactionSummaryBar.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/cardInteractions.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/itemActions.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/dragAndDrop.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/mergeSystem.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/taskStatusManagement.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/reactions.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/presState.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/headerSummary.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/openConversationBadges.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/planMenu.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/planPackages.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/calendarExport.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/itemCollabSection.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/toolCreditCalculator.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/completionStatus.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/manualPayments.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/packages/publishPackageDialog.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/taskDiscussion.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/taskCollaboratorPicker.js" fetchpriority="low">
+    <link rel="modulepreload" href="/pusher.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planPackagesApi.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planPackageTotals.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planItemStatus.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/liveStream.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/statusMenu.js" fetchpriority="low">
+    <link rel="modulepreload" href="/vitality/vitalityProfiles.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/voiceCommands.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/collabBoard.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planCompletion.js" fetchpriority="low">
+    <script type="module" src="/main.js" onerror="window.__appBoot.finish()"></script>
     <!-- SortableJS and calendarExport will be loaded on-demand when needed -->
 
     <!-- Web Vitals Performance Monitoring -->
@@ -7608,6 +7827,8 @@ body.plan-view-readonly #radial-menu-container {
     }
 
     if ('serviceWorker' in navigator) {
+      let hadController = !!navigator.serviceWorker.controller;
+      let reloading = false;
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/service-worker.js')
           .then((registration) => {
@@ -7621,15 +7842,14 @@ body.plan-view-readonly #radial-menu-container {
               const newWorker = registration.installing;
               
               newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                if (newWorker.state === 'installed' && hadController) {
                   // New service worker available, reload to get fresh content
-                  console.log('[App] New version available! Reloading...');
+                  console.log('[App] New version available! Activating...');
                   
                   // Tell the new service worker to skip waiting
                   newWorker.postMessage({ type: 'SKIP_WAITING' });
                   
-                  // Reload the page to get the new version
-                  window.location.reload();
+                  // The controllerchange handler below reloads once the new version is active.
                 }
               });
             });
@@ -7645,6 +7865,13 @@ body.plan-view-readonly #radial-menu-container {
         
         // Listen for controller change (new SW activated)
         navigator.serviceWorker.addEventListener('controllerchange', () => {
+          // The first visit gains a controller too, but its page is already current:
+          // reloading there would restart the whole app right after it appeared.
+          if (!hadController || reloading) {
+            hadController = true;
+            return;
+          }
+          reloading = true;
           console.log('[App] New service worker activated, reloading...');
           window.location.reload();
         });

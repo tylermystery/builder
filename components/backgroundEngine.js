@@ -133,6 +133,7 @@ function animationLoop(timestamp) {
             frame.shimmer, frame.shimmerPhase
         );
         hasDrawnFirstFrame = true;
+        canvas.classList.add('is-live'); // fades in over the page's placeholder background
 
     } else if (currentEffect.type === 'canvas') {
         if (!ctx_2d) {
@@ -144,6 +145,7 @@ function animationLoop(timestamp) {
         updateDebugPanel(state.ui.currentProgress, 0, (timestamp - startTime) / 1000.0, loopIterations);
         currentEffect.draw(ctx_2d, canvas.width, canvas.height, deltaTime, currentColors, settings);
         hasDrawnFirstFrame = true;
+        canvas.classList.add('is-live'); // fades in over the page's placeholder background
     }
 
     if (shouldKeepAnimating()) {
