@@ -419,6 +419,7 @@ let energy = 0;
 let spin = 0;
 let spinDirection = 1;
 let manualProgress = null;          // debug-panel override; suspends derivation while set
+let manualCrystal = null;           // style-preview override, likewise
 
 let lastTickTimestamp = -1;
 
@@ -605,13 +606,14 @@ export function tickAtmosphere(timestamp) {
     }
 
     const goalProgress = manualProgress !== null ? manualProgress : targetProgress;
+    const goalCrystal = manualCrystal !== null ? manualCrystal : targetCrystal;
     const k = 1 - Math.exp(-dt / EASE_TAU);
 
     displayedProgress += (goalProgress - displayedProgress) * k;
-    displayedCrystal += (targetCrystal - displayedCrystal) * k;
+    displayedCrystal += (goalCrystal - displayedCrystal) * k;
 
     if (Math.abs(goalProgress - displayedProgress) < SETTLE_EPS) displayedProgress = goalProgress;
-    if (Math.abs(targetCrystal - displayedCrystal) < SETTLE_EPS) displayedCrystal = targetCrystal;
+    if (Math.abs(goalCrystal - displayedCrystal) < SETTLE_EPS) displayedCrystal = goalCrystal;
 
     // Advance the shimmer sweep. It eases in with intensity so crystallization arrives as a
     // gathering glint rather than a highlight that switches on.
@@ -634,7 +636,7 @@ export function isAtmosphereSettled() {
 
     return energy === 0
         && Math.abs(goalProgress - displayedProgress) < SETTLE_EPS
-        && Math.abs(targetCrystal - displayedCrystal) < SETTLE_EPS;
+        && Math.abs((manualCrystal !== null ? manualCrystal : targetCrystal) - displayedCrystal) < SETTLE_EPS;
 }
 
 // --- Debug-panel hooks --------------------------------------------------------------------
@@ -642,6 +644,17 @@ export function isAtmosphereSettled() {
 /** Pin progress to a value, suspending derivation. Pass null to hand control back. */
 export function setManualProgress(value) {
     manualProgress = value === null ? null : clamp01(value);
+    notify();
+}
+
+/** Pin how crystallized the background looks (0..1). Pass null to follow the plan again. */
+export function setManualCrystal(value) {
+    manualCrystal = value === null ? null : clamp01(value);
+    notify();
+}
+
+/** Redraw without any plan movement, e.g. when the store's look changes. */
+export function redrawAtmosphere() {
     notify();
 }
 

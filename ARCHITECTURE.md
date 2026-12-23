@@ -43,6 +43,7 @@ The application is built on a modular architecture to ensure maintainability and
 - **utils/shader.js:** A minimal helper class to compile and run WebGL shader programs.
 - **utils/debug-panel.js:** Visual debug panel for in-browser diagnostics.
 - **/api/airtable-data:** The browser's only route to Airtable for reads, RSVPs and event publishing. The Airtable key exists only on the server. Allowed queries are listed in `netlify/functions/utils/airtable-query.mjs`; a new client query needs an entry there. Plan, task, message and permission changes go through `/api/plan-write`.
+- **Store style:** Choices, presets and colour rules are in `utils/storeStyle.mjs`; `components/storeStyle.js` applies a store's saved look, `components/effects/storeEffects.js` draws the backgrounds, and `css/store-style.css` holds the page rules. Stylesheets use `var(--store-primary, <original colour>)`, so a store without a style keeps the original look.
 - **utils/airtableCache.js:** Caching layer for Airtable data to reduce API calls.
 - **utils/planStateSync.js:** Plan state synchronization between client and Airtable, including plan-level reaction summary data (`planReactionEmoji`, `planReactionScore`, `planTotalReactions`, `planReactedItemCount`).
 - **utils/realtimeUpdates.js:** Real-time update handling for collaborative features.

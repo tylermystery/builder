@@ -307,7 +307,7 @@ async function createLockedInItemElement(record, itemInfo) {
             solutionBadgeHtml = `
                 <button class="dig-solution-btn"
                         data-record-id="${record.id}"
-                        style="display: inline-flex; align-items: center; gap: 3px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; padding: 2px 8px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
+                        style="display: inline-flex; align-items: center; gap: 3px; background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%); color: white; border: none; padding: 2px 8px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
                         data-tippy-content="Click to research this item and get detailed information with accuracy score">
                     <span style="font-size: 1em;">&#x1F50D;</span> Dig Info
                 </button>`;
@@ -514,7 +514,7 @@ function updateTotalPlanScoreDisplay(score) {
         if (!scoreEl) {
              scoreEl = document.createElement('h5');
              scoreEl.className = 'plan-score-display';
-             scoreEl.style.cssText = 'margin: 5px 0 0 0; text-align: center; color: #007bff; font-size: 1.2em;';
+             scoreEl.style.cssText = 'margin: 5px 0 0 0; text-align: center; color: var(--store-primary, #007bff); font-size: 1.2em;';
              // Prepend the score above the health score text
              container.prepend(scoreEl);
         }
@@ -1956,19 +1956,19 @@ async function updateInviteControls() {
         }
 
         inviteSection.innerHTML = `
-            <h4 style="margin-top: 0; color: #0056b3; font-size: 1em; display: flex; align-items: center; gap: 5px;">&#128236; Invite Collaborator</h4>
+            <h4 style="margin-top: 0; color: var(--store-primary-strong, #0056b3); font-size: 1em; display: flex; align-items: center; gap: 5px;">&#128236; Invite Collaborator</h4>
             <p style="font-size: 0.85em; color: #666; margin-bottom: 10px; margin-top: 5px;">Share this plan with a friend. They'll sign in with this email.</p>
             <div style="display: flex; gap: 5px; margin-bottom: 10px;">
                 <input type="email" id="collab-email" placeholder="Friend's Email" style="flex: 1; padding: 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 0.9em;" autocomplete="email">
             </div>
-            <button id="invite-btn" style="width: 100%; padding: 8px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9em; transition: background-color 0.2s;">Send Invite</button>
+            <button id="invite-btn" style="width: 100%; padding: 8px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9em; transition: background-color 0.2s;">Send Invite</button>
             <div id="invite-status" style="font-size: 0.85em; margin-top: 5px; text-align: center; min-height: 1.2em;"></div>
         `;
         
         // Add hover effect to button
         const btn = inviteSection.querySelector('#invite-btn');
-        btn.onmouseover = () => btn.style.backgroundColor = "#0056b3";
-        btn.onmouseout = () => btn.style.backgroundColor = "#007bff";
+        btn.onmouseover = () => btn.style.backgroundColor = "var(--store-primary-strong, #0056b3)";
+        btn.onmouseout = () => btn.style.backgroundColor = "var(--store-primary, #007bff)";
         
         btn.addEventListener('click', handleInvite);
     } else if (!state.session.id && inviteSection) {

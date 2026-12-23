@@ -1,0 +1,70 @@
+// Applies the open store's saved look: page colours, fonts, button and frame shapes, and
+// which background effect the plan's atmosphere is drawn with. Choices and colours come
+// from utils/storeStyle.mjs; the rules they drive are in css/store-style.css.
+import { STYLE_PATH, completeStyle, isClassicStyle, normalizeStyle, styleVariables, fontStylesheet, atmosphereLook, encodeStyle, decodeStyle } from '../utils/storeStyle.mjs';
+import { parseJsonColumn } from '../utils/storeSettingsFields.mjs';
+import { storeSlug } from '../utils.js';
+import { setAtmosphereLook } from './effects/storeEffects.js';
+import { redrawAtmosphere } from './planAtmosphere.js';
+
+const BOOT_KEY = 'storeStyleBoot';
+let appliedVars = ['--store-boot']; // may already be set by the startup script
+
+export function savedStoreStyle(store) {
+    const details = parseJsonColumn(store?.fields?.['Store Details json']);
+    return normalizeStyle(details?.[STYLE_PATH[0]]) || '';
+}
+
+/** Show a style ('' or null for the original look). Safe to call repeatedly. */
+export function showStyle(style) {
+    const root = document.documentElement;
+    const full = completeStyle(style);
+    const styled = !isClassicStyle(full);
+    for (const name of appliedVars) root.style.removeProperty(name);
+    const vars = styled ? styleVariables(full) : {};
+    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+    appliedVars = Object.keys(vars);
+
+    root.classList.toggle('store-styled', styled);
+    for (const part of ['font', 'buttons', 'frames']) {
+        const key = `store${part[0].toUpperCase()}${part.slice(1)}`;
+        if (full[part] === 'classic') delete root.dataset[key];
+        else root.dataset[key] = full[part];
+    }
+
+    const href = fontStylesheet(full);
+    if (href && ![...document.querySelectorAll('link[data-store-font-css]')].some(link => link.href === href)) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = href;
+        link.dataset.storeFontCss = '';
+        document.head.append(link);
+    }
+
+    setAtmosphereLook(atmosphereLook(full));
+    redrawAtmosphere();
+}
+
+/** The style named in this page's ?stylePreview= link, or null. */
+export const previewedStyle = () => decodeStyle(new URLSearchParams(window.location.search).get('stylePreview'));
+
+export const isStylePreview = () => !!previewedStyle();
+let previewing = false;
+
+export function applyStoreStyle(store) {
+    const saved = savedStoreStyle(store);
+    const preview = previewedStyle();
+    showStyle(preview || saved);
+    // Lets the next visit paint this store's colours before its record has loaded
+    // (read by the startup script in index.html). Previews are never remembered.
+    try {
+        const boot = styleVariables(saved)['--store-boot'];
+        if (boot) localStorage.setItem(BOOT_KEY, JSON.stringify({ id: store.id, slug: storeSlug(store.fields?.Name), boot }));
+        else localStorage.removeItem(BOOT_KEY);
+    } catch { /* storage is optional */ }
+    if (preview && !previewing) {
+        previewing = true;
+        import('./stylePreview.js').then(m => m.mountStylePreview({ store, saved, start: encodeStyle(preview) }))
+            .catch(error => console.warn('[Store style] Preview controls unavailable', error));
+    }
+}

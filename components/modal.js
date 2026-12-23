@@ -5700,7 +5700,7 @@ async function initializePlanCarousel(componentRecords) {
                 border: none;
                 cursor: pointer;
                 transition: background-color 0.3s;
-                ${index === currentIndex ? 'background-color: #007bff;' : 'background-color: #ccc;'}
+                ${index === currentIndex ? 'background-color: var(--store-primary, #007bff);' : 'background-color: #ccc;'}
             `;
             dot.addEventListener('click', () => {
                 currentIndex = index;
@@ -7552,10 +7552,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 log('Modal', 'User is collaborator, owns the session store, or has publish access, showing Edit Plan button');
                 const editPlanBtn = document.createElement('button');
                 editPlanBtn.className = 'edit-plan-btn';
-                editPlanBtn.style.cssText = 'margin: 15px 0 0 0; padding: 10px 20px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
+                editPlanBtn.style.cssText = 'margin: 15px 0 0 0; padding: 10px 20px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
                 editPlanBtn.textContent = '✏️ Edit Plan';
-                editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = '#0056b3';
-                editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = '#007bff';
+                editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = 'var(--store-primary-strong, #0056b3)';
+                editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = 'var(--store-primary, #007bff)';
                 editPlanBtn.addEventListener('click', () => {
                     log('Modal', `Navigating to edit session ${linkedSessionId}`);
                     closeDetailModal();
@@ -7594,10 +7594,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 if (isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
                     const editPlanBtn = document.createElement('button');
                     editPlanBtn.className = 'edit-plan-btn';
-                    editPlanBtn.style.cssText = 'padding: 10px 20px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
+                    editPlanBtn.style.cssText = 'padding: 10px 20px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
                     editPlanBtn.textContent = '✏️ Edit Plan';
-                    editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = '#0056b3';
-                    editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = '#007bff';
+                    editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = 'var(--store-primary-strong, #0056b3)';
+                    editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = 'var(--store-primary, #007bff)';
                     editPlanBtn.addEventListener('click', () => {
                         log('Modal', `Navigating to edit session ${linkedSessionId}`);
                         closeDetailModal();
@@ -8599,7 +8599,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
-                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
                 color: white;
                 border: none;
                 padding: 6px 12px;
@@ -9333,7 +9333,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
                     <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
                 </div>
             `}
@@ -9835,7 +9835,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 <textarea class="ai-options-editor" placeholder="Loading..." style="width: 100%; min-height: 120px; font-family: monospace; font-size: 0.9em; padding: 10px; border: 1px solid #ddd; border-radius: 4px; resize: vertical;"></textarea>
                 <div class="ai-options-actions" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <button class="ai-options-apply-btn" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Apply to Item</button>
-                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
+                    ${canEditCatalogFromPage() && userIsAuthenticated && (isRealRecord && userHasPublishPermissionForOptions) ? '<button class="ai-options-save-catalog-btn" style="padding: 8px 16px; background: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Save to Catalog</button>' : ''}
                     <span class="ai-options-status" style="align-self: center; font-size: 0.85em; color: #666;"></span>
                 </div>
             </div>
@@ -12624,7 +12624,7 @@ export async function showCheckoutModal(shopSettings, scope = null) {
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-weight: bold;">$${payment.amount.toFixed(2)}</span>
-                        <button class="receipt-btn" data-payment-index="${payment.originalIndex}" style="padding: 5px 10px; font-size: 0.85em; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Receipt</button>
+                        <button class="receipt-btn" data-payment-index="${payment.originalIndex}" style="padding: 5px 10px; font-size: 0.85em; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Receipt</button>
                     </div>
                 </div>
             `;

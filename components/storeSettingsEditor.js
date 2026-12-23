@@ -4,6 +4,8 @@
 import { SECTIONS, STORE_FIELDS, FIELD_BY_KEY, sameValue, cleanTaxonomyName, MAX_TAXONOMY_NAME } from '../utils/storeSettingsFields.mjs';
 import { calendarLinkProblem } from '../utils/calendarUrl.mjs';
 import { buildStoreStatuses, cleanStatusName, statusConfigFromList } from '../utils/storeStatuses.mjs';
+import { describeStyle } from '../utils/storeStyle.mjs';
+import { buildStyleControl } from './storeStyleEditor.js';
 
 const ENDPOINT = '/api/store-settings';
 const MAX_LOGO_SIDE = 1000;
@@ -43,6 +45,7 @@ const describe = (entry, value, groupings) => {
     // Changes recorded before Pillars / Categories became names hold record ids.
     if (!entry) return Array.isArray(value) ? value.map(id => groupings.get(id) || id).join(', ') || '(none)' : String(value ?? '');
     if (entry.type === 'checkbox') return value ? 'On' : 'Off';
+    if (entry.type === 'storeStyle') return describeStyle(value);
     if (entry.type === 'statusList') {
         if (!Array.isArray(value) || !value.length) return '(standard statuses)';
         return value.map(s => `${s.name}${s.available ? ' (available)' : ''}${s.hidden ? ' (hidden)' : ''}`).join(', ');
@@ -110,6 +113,8 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         const control = state.inputs.get(key);
         if (!control) return baselineValue(entry);
         if (entry.type === 'checkbox') return control.checked;
+        // Read-only copies still let styles be tried; nothing tried there counts as an edit.
+        if (entry.type === 'storeStyle') return state.canEdit ? control._getStyle() : baselineValue(entry);
         if (entry.type === 'statusList') return statusConfigFromList(control._statuses || []);
         if (entry.type === 'taxonomyNames') return [...(control._names || [])];
         if (entry.type === 'multiselect' || entry.type === 'groupings') {
@@ -122,6 +127,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         const control = state.inputs.get(key);
         if (!control) return;
         if (entry.type === 'checkbox') control.checked = !!value;
+        else if (entry.type === 'storeStyle') control._setStyle(value);
         else if (entry.type === 'taxonomyNames') {
             control._names = Array.isArray(value) ? [...value] : [];
             control._render();
@@ -172,6 +178,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         let control;
         if (entry.type === 'textarea') control = el('textarea', { id, rows: entry.max > 3000 ? 6 : 3, maxlength: entry.max });
         else if (entry.type === 'checkbox') control = el('input', { id, type: 'checkbox' });
+        else if (entry.type === 'storeStyle') control = buildStyleControl({ id, storeId });
         else if (entry.type === 'statusList') control = buildStatusList(id, entry);
         else if (entry.type === 'taxonomyNames') control = buildTaxonomyPicker(id, entry);
         else if (entry.type === 'select') {
@@ -193,7 +200,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
             }
         }
         control.disabled = !state.canEdit;
-        for (const box of control.querySelectorAll?.('input') || []) box.disabled = !state.canEdit;
+        if (entry.type !== 'storeStyle') for (const box of control.querySelectorAll?.('input') || []) box.disabled = !state.canEdit;
         control.addEventListener(entry.type === 'checkbox' || control.tagName === 'DIV' || control.tagName === 'SELECT' ? 'change' : 'input', refreshDirty);
         state.inputs.set(entry.key, control);
         const error = el('p', { class: 'settings-error', role: 'alert' });
@@ -202,9 +209,9 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         if (entry.type === 'checkbox') {
             return el('div', { class: 'settings-field settings-field--checkbox' }, el('label', { for: id }, control, el('span', { text: entry.label })), help, error);
         }
-        const wide = ['textarea', 'multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type);
+        const wide = ['textarea', 'multiselect', 'groupings', 'statusList', 'taxonomyNames', 'storeStyle'].includes(entry.type);
         return el('div', { class: `settings-field${wide ? ' settings-field--wide' : ''}` },
-            ['multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type) ? el('span', { class: 'settings-label', text: entry.label }) : el('label', { class: 'settings-label', for: id, text: entry.label }),
+            entry.type === 'storeStyle' ? null : ['multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type) ? el('span', { class: 'settings-label', text: entry.label }) : el('label', { class: 'settings-label', for: id, text: entry.label }),
             control, control._datalist, help, error);
     }
 

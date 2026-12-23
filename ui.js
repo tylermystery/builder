@@ -316,7 +316,7 @@ async function createNestedCollectionTile(nestedGrouping, allRecords, imageCache
 
     // Fallback if no images
     if (!collageImagesHTML) {
-        collageImagesHTML = `<div class="collage-image" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);"></div>`;
+        collageImagesHTML = `<div class="collage-image" style="background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);"></div>`;
     }
 
     tile.innerHTML = `
@@ -1107,7 +1107,7 @@ function shopLink(record) {
     link.style.padding = '10px';
     link.style.borderBottom = '1px solid #eee';
     link.style.textDecoration = 'none';
-    link.style.color = '#007bff';
+    link.style.color = 'var(--store-primary, #007bff)';
     return link;
 }
 
