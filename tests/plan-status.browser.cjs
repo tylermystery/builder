@@ -17,13 +17,14 @@ async function run(browser, { name, options }) {
     page.on('dialog', d => { dialogs.push(d.message()); return accept ? d.accept() : d.dismiss(); });
     await page.route('**/*', async route => {
         const url = new URL(route.request().url());
-        if (url.hostname === 'localhost') {
+        const isData = url.pathname.startsWith('/api/airtable-data/');
+        if (url.hostname === 'localhost' && !isData) {
             if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
             if (url.pathname === '/api/task-archives') return route.fulfill({ json: { archived: [], itemLinks: {} } });
             if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
             return route.continue();
         }
-        if (url.hostname === 'api.airtable.com') return route.fulfill({ json: { records: [] } });
+        if (isData) return route.fulfill({ json: { records: [] } });
         return route.abort();
     });
     await page.goto('http://localhost:8889/');

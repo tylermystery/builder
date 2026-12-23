@@ -157,7 +157,7 @@ function messageApiHarness(fetcher) {
     const start = code.indexOf('async function readChatMessagePages');
     const end = code.indexOf('/**\n * Event types for plan history tracking', start);
     const context = vm.createContext({
-        URL, BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages', PERSONAL_ACCESS_TOKEN: '',
+        URL, BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages',
         fetch: fetcher, console: { log() {}, error() {} }, log() {}, syncChatThreadsFromMessages() {}
     });
     vm.runInContext(code.slice(start, end).replace(/^export /gm, ''), context);
@@ -179,10 +179,11 @@ test('task discussions load every message page, including replies after the firs
 });
 
 test('fallback loads every page and filters by plan; strict errors do not look like empty discussion', async () => {
-    let failAll = false;
+    let failAll = false, attempts = 0;
     const context = messageApiHarness(async url => {
         const query = new URL(url).searchParams;
-        if (failAll || query.has('filterByFormula')) return { ok: false, text: async () => 'Unavailable' };
+        assert.match(query.get('filterByFormula'), /recPlan/, 'the retry never asks for other plans');
+        if (failAll || attempts++ === 0) return { ok: false, text: async () => 'Unavailable' };
         return { ok: true, json: async () => query.has('offset')
             ? { records: [message('reply', 'Answer', 'root', null, { SessionID: ['recPlan'] }), message('other', 'Other plan', null, null, { SessionID: ['recOther'] })] }
             : { records: [message('root', 'Source', null, null, { SessionID: ['recPlan'] })], offset: 'next' } };
@@ -200,9 +201,9 @@ test('editing a converted chat keeps its persisted task and custom-item affiliat
     const end = source.indexOf('export async function updateChatMessageItemLink', start);
     const requests = [];
     const context = vm.createContext({
-        BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages', PERSONAL_ACCESS_TOKEN: '',
+        BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages',
         console: { log() {}, error() {} }, log() {}, announceLive() {},
-        async fetch(url, options) {
+        async fetch(url, options = {}) {
             requests.push(options);
             if (options.method === 'PATCH') return { ok: true, json: async () => ({ id: 'recRoot', fields: JSON.parse(options.body).fields }) };
             return { ok: true, json: async () => message('recRoot', '[PLAN_COMMENT:item:manual] [CHAT_TASK:recTask] Old title') };
@@ -220,7 +221,7 @@ test('task thread placeholders skip notifications while normal chat keeps existi
     const end = source.indexOf('export async function banUser', start);
     const calls = [];
     const context = vm.createContext({
-        BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages', PERSONAL_ACCESS_TOKEN: '',
+        BASE_ID: 'test-base', ITEM_MESSAGES_TABLE_NAME: 'Messages',
         console: { log() {}, error() {} }, log() {}, registerChatThread() {}, notePlanParticipation() {}, announceLive() {},
         async fetch(url) {
             calls.push(url);

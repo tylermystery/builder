@@ -6,6 +6,7 @@ node_modules/
 
 # Generated project source text exports (build artifacts)
 project_source*.txt
+project_source.json
 project_source - *.txt
 
 # Build artifacts

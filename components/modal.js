@@ -6555,30 +6555,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Start session lookups asynchronously (don't block modal display)
     let linkedSession = null;
     let linkedSessionId = null;
-    let itemIsContainedInSession = false; // Flag to indicate item is a component of a plan
     if (record.fields.LinkedSession && record.fields.LinkedSession.length > 0) {
         linkedSessionId = record.fields.LinkedSession[0];
         linkedSession = await api.fetchSessionById(linkedSessionId);
         log('Modal', `Item linked to session ${linkedSessionId}, using session chat context`);
-    } else {
-        // FALLBACK: For Events that were published before LinkedSession was added,
-        // try to find the session by searching for which session has this event in its LinkedItem field
-        if (record.fields['Item Type'] === 'Event') {
-            // Run both fallback lookups in parallel for speed
-            const [byLinkedItem, containingItem] = await Promise.all([
-                api.fetchSessionByLinkedItem(record.id),
-                api.fetchSessionContainingItem(record.id, state.ui.activeShopId)
-            ]);
-            if (byLinkedItem) {
-                linkedSession = byLinkedItem;
-                linkedSessionId = byLinkedItem.id;
-            } else if (containingItem) {
-                linkedSession = containingItem;
-                linkedSessionId = containingItem.id;
-                itemIsContainedInSession = true; // This item is a component, not the parent event
-                log('Modal', `Event item found as component in session ${linkedSessionId}`);
-            }
-        }
     }
 
     const isLocked = state.cart.lockedItems.has(record.id);
@@ -7524,16 +7504,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             sessionComponentsSection.className = 'session-components-section';
             sessionComponentsSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 8px;';
 
-            // Use different header text based on whether this item is a contained component or the parent event
-            const planName = linkedSession.fields.Name || 'Plan';
-            let sectionHeader;
-            if (itemIsContainedInSession) {
-                // This event item is contained as a component in another plan
-                sectionHeader = `<h4 style="margin-top: 0; color: #495057;">📋 Part of Plan: ${planName}</h4>`;
-            } else {
-                // This is the parent event with its own linked session
-                sectionHeader = '<h4 style="margin-top: 0; color: #495057;">📋 Plan Components</h4>';
-            }
+            const sectionHeader = '<h4 style="margin-top: 0; color: #495057;">📋 Plan Components</h4>';
             sessionComponentsSection.innerHTML = sectionHeader;
 
             // Create scrollable carousel container for component cards
@@ -7609,28 +7580,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             // Check if user has publish permission for the current store
             const userHasPublishAccess = api.userHasPublishPermission();
 
-            // For contained items, show "Part of Plan" even without other components
-            // Also show for collaborators, owners, or users with publish access
-            if (itemIsContainedInSession || isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
+            // Show for collaborators, owners, or users with publish access
+            if (isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {
                 // Remove any existing edit plan section before creating new one
                 const existingEditPlanSection = document.querySelector('.edit-plan-section');
                 if (existingEditPlanSection) existingEditPlanSection.remove();
 
-                const planName = linkedSession.fields.Name || 'Plan';
                 const editPlanSection = document.createElement('div');
                 editPlanSection.className = 'edit-plan-section';
                 editPlanSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;';
-
-                // Add header for contained items
-                if (itemIsContainedInSession) {
-                    const headerEl = document.createElement('h4');
-                    headerEl.style.cssText = 'margin-top: 0; margin-bottom: 10px; color: #495057;';
-                    headerEl.textContent = `Part of Plan: ${planName}`;
-                    editPlanSection.appendChild(headerEl);
-                    log('Modal', `Showing "Part of Plan" indicator for contained item in session ${linkedSessionId}`);
-                } else {
-                    log('Modal', 'User is collaborator, owns the session store, or has publish access (no components yet), showing Edit Plan button');
-                }
 
                 // Show Edit Plan button for collaborators/owners/users with publish access
                 if (isCollaborator || isOwnerOfSessionStore || userHasPublishAccess) {

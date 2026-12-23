@@ -36,7 +36,8 @@ async function run(browser, { name, options }) {
     await page.route('**/*', async route => {
         const request = route.request();
         const url = new URL(request.url());
-        if (url.hostname === 'localhost') {
+        const isData = url.pathname.startsWith('/api/airtable-data/');
+        if (url.hostname === 'localhost' && !isData) {
             if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
             if (url.pathname === '/api/task-archives') return route.fulfill({ json: { archived: [], itemLinks: {} } });
             if (url.pathname === '/api/plan-write') {
@@ -53,7 +54,7 @@ async function run(browser, { name, options }) {
             if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
             return route.continue();
         }
-        if (url.hostname === 'api.airtable.com') {
+        if (isData) {
             const one = [...messages, ...tasks].find(m => url.pathname.endsWith(`/${m.id}`));
             if (one) return route.fulfill({ json: one });
             return route.fulfill({ json: { records: /Messages/.test(url.pathname) ? messages : /Tasks/.test(url.pathname) ? tasks : [] } });

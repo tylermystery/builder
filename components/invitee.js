@@ -13,7 +13,6 @@ console.log('[Invitee DEBUG] Window location:', window.location.href);
 console.log('[Invitee DEBUG] ========================================');
 
 // API Configuration (self-contained for this standalone view)
-const PERSONAL_ACCESS_TOKEN = 'patI1bum8NZvXmYV5.9961c676b00f5e5a9f006c6c26d1ba93ecde2b489f419a68d2a1cb43ff781c57';
 const BASE_ID = 'app5yTznb3R5YNUFw';
 const SESSIONS_TABLE_NAME = 'Sessions';
 const ITEMS_TABLE_ID = 'tblUA4uuS8IYlhKpD'; // Use Table ID for Items (not table name)
@@ -108,9 +107,7 @@ async function fetchSessionById(sessionId) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
     console.log('[Invitee DEBUG] fetchSessionById URL:', url);
 
-    const response = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-    });
+    const response = await fetch(url);
 
     console.log('[Invitee DEBUG] fetchSessionById response status:', response.status, response.statusText);
 
@@ -137,9 +134,7 @@ async function fetchItemsByIds(itemIds) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE_ID}?filterByFormula=${formula}`;
     console.log('[Invitee DEBUG] fetchItemsByIds URL:', url);
 
-    const response = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-    });
+    const response = await fetch(url);
 
     console.log('[Invitee DEBUG] fetchItemsByIds response status:', response.status, response.statusText);
 
@@ -162,9 +157,7 @@ async function fetchChatMessages(sessionId) {
     console.log('[Invitee DEBUG] fetchChatMessages URL:', url);
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         console.log('[Invitee DEBUG] fetchChatMessages response status:', response.status, response.statusText);
 
@@ -201,7 +194,6 @@ async function postChatMessage(sessionId, senderId, senderName, content) {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({

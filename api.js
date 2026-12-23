@@ -37,7 +37,6 @@ import {
 // Re-export cache utilities for use by main.js and other modules
 export { isAirtableOnline, onAirtableStatusChange, getCacheInfo, getPendingWriteCount, flushWriteQueue };
 
-const PERSONAL_ACCESS_TOKEN = 'patI1bum8NZvXmYV5.9961c676b00f5e5a9f006c6c26d1ba93ecde2b489f419a68d2a1cb43ff781c57';
 const BASE_ID = 'app5yTznb3R5YNUFw';
 const TABLE_ID = 'tblUA4uuS8IYlhKpD'; // Items Table
 const SESSIONS_TABLE_NAME = 'Sessions';
@@ -191,9 +190,7 @@ export async function fetchPlansForUser(userId, includeFullDetails = false) {
         let pages = 0;
         do {
             const pageUrl = offset ? `${url}&offset=${encodeURIComponent(offset)}` : url;
-            const response = await fetch(pageUrl, {
-                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-            });
+            const response = await fetch(pageUrl);
             if (!response.ok) {
                 const errorText = await response.text();
                 console.error('Airtable Error fetching plans:', errorText);
@@ -234,9 +231,7 @@ export async function fetchSessionsByIds(sessionIds) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${formula}`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
         if (!response.ok) {
             console.error('[API] fetchSessionsByIds error:', await response.text());
             return [];
@@ -267,7 +262,7 @@ export async function fetchChatParticipation(userId) {
         let pages = 0;
         do {
             const pageUrl = offset ? `${base}&offset=${encodeURIComponent(offset)}` : base;
-            const response = await fetch(pageUrl, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } });
+            const response = await fetch(pageUrl);
             if (!response.ok) {
                 console.warn('[PLANS-FETCH] Could not read chat participation:', await response.text());
                 break;
@@ -357,9 +352,7 @@ export async function fetchProjectHierarchy(userId) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${encodedFormula}&${fieldsQuery}`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -386,94 +379,6 @@ export async function fetchProjectHierarchy(userId) {
     }
 }
 
-export async function fetchSessionsWithDatesForStore(storeId) {
-    console.log('[FETCH SESSIONS] ========== fetchSessionsWithDatesForStore START ==========');
-    console.log('[FETCH SESSIONS] Requested storeId:', storeId);
-
-    if (!storeId) {
-        console.log('[FETCH SESSIONS] ⚠️ No storeId provided, returning empty array');
-        return [];
-    }
-
-    console.log('[FETCH SESSIONS] Building Airtable query...');
-
-    // Create formula to filter sessions that:
-    // 1. Have the specified store ID in their Stores field
-    // 2. Have a non-empty Date field
-    // Using OR to try both approaches: FIND in ARRAYJOIN or direct field check
-    const formula = `AND(OR(FIND('${storeId}', ARRAYJOIN({Stores})), FIND('${storeId}', {Stores}&'')), {Date} != '')`;
-    const encodedFormula = encodeURIComponent(formula);
-    console.log('[FETCH SESSIONS] Airtable formula:', formula);
-    console.log('[FETCH SESSIONS] Encoded formula:', encodedFormula);
-
-    // Request specific fields needed for calendar display
-    const fieldsQuery = [
-        'Name',
-        'Date',
-        'Guest Count',
-        'Goals',
-        'Stores',
-        'Collaborators'
-    ].map(field => `fields%5B%5D=${encodeURIComponent(field)}`).join('&');
-
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${encodedFormula}&${fieldsQuery}`;
-    console.log('[FETCH SESSIONS] Full API URL:', url);
-
-    try {
-        console.log('[FETCH SESSIONS] Making fetch request...');
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
-
-        console.log('[FETCH SESSIONS] Response status:', response.status, response.statusText);
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('[FETCH SESSIONS] ⚠️ Airtable Error response:', errorText);
-            throw new Error('Failed to fetch sessions with dates from Airtable.');
-        }
-
-        const data = await response.json();
-
-        if (data.records && data.records.length > 0) {
-            return data.records;
-        } else {
-            // Fallback: Try to fetch ALL sessions with dates and filter manually
-            const fallbackFormula = `{Date} != ''`;
-            const fallbackEncodedFormula = encodeURIComponent(fallbackFormula);
-            const fallbackUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${fallbackEncodedFormula}&${fieldsQuery}`;
-
-            try {
-                const fallbackResponse = await fetch(fallbackUrl, {
-                    headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-                });
-
-                if (fallbackResponse.ok) {
-                    const fallbackData = await fallbackResponse.json();
-                    if (fallbackData.records && fallbackData.records.length > 0) {
-                        // Filter manually to sessions that match the storeId
-                        const matchingSessions = fallbackData.records.filter(record => {
-                            const stores = record.fields.Stores;
-                            if (!stores) return false;
-                            if (Array.isArray(stores)) return stores.includes(storeId);
-                            return stores === storeId;
-                        });
-                        return matchingSessions;
-                    }
-                }
-            } catch (fallbackError) {
-                console.error('[Calendar API] Fallback query failed:', fallbackError);
-            }
-        }
-
-        return [];
-    } catch (error) {
-        console.error("[Calendar API] Error fetching sessions with dates:", error);
-        return [];
-    }
-}
-
-
 export async function associateSessionWithUser(sessionId, userId) {
     console.log(`[PLAN-ASSOC] ========== associateSessionWithUser START ==========`);
     console.log(`[PLAN-ASSOC] sessionId: ${sessionId}, userId: ${userId}`);
@@ -484,23 +389,11 @@ export async function associateSessionWithUser(sessionId, userId) {
     log('API', `Associating session ${sessionId} with user ${userId}`);
 
     const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
-    const userUrl = `https://api.airtable.com/v0/${BASE_ID}/Users/${userId}`;
 
     try {
-        // Fetch existing records to get current links
-        console.log(`[PLAN-ASSOC] Fetching session and user records...`);
-        const [sessionRes, userRes] = await Promise.all([
-            fetch(sessionUrl, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } }),
-            fetch(userUrl, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } })
-        ]);
-
+        const sessionRes = await fetch(sessionUrl);
         if (!sessionRes.ok) throw new Error(`Could not fetch session ${sessionId}. Status: ${sessionRes.status}`);
-        if (!userRes.ok) throw new Error(`Could not fetch user ${userId}. Status: ${userRes.status}`);
-
         const sessionRecord = await sessionRes.json();
-        const userRecord = await userRes.json();
-        console.log(`[PLAN-ASSOC] Session "${sessionRecord.fields?.Name}" - current Collaborators:`, sessionRecord.fields.Collaborators || []);
-        console.log(`[PLAN-ASSOC] User record fields available:`, Object.keys(userRecord.fields || {}));
 
         // Update Session with User collaborator
         const currentCollaborators = sessionRecord.fields.Collaborators || [];
@@ -510,7 +403,7 @@ export async function associateSessionWithUser(sessionId, userId) {
             console.log(`[PLAN-ASSOC] Adding user to session Collaborators. Was: [${currentCollaborators}], Now: [${updatedCollaborators}]`);
             const patchSessionRes = await fetch(sessionUrl, {
                 method: 'PATCH',
-                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(sessionPayload)
             });
             if (!patchSessionRes.ok) {
@@ -525,31 +418,6 @@ export async function associateSessionWithUser(sessionId, userId) {
             log('API', `User ${userId} already a collaborator on session ${sessionId}.`);
         }
 
-        // Update User with Associated Session
-        // Field name: 'Associated Sessions' (matches auth-verify.js)
-        const currentSessions = userRecord.fields['Associated Sessions'] || [];
-        console.log(`[PLAN-ASSOC] User's current Associated Sessions:`, currentSessions);
-        if (!currentSessions.includes(sessionId)) {
-            const updatedSessions = [...currentSessions, sessionId];
-            const userPayload = { fields: { 'Associated Sessions': updatedSessions } };
-            console.log(`[PLAN-ASSOC] Adding session to user's Associated Sessions. Was: [${currentSessions}], Now: [${updatedSessions}]`);
-            const patchUserRes = await fetch(userUrl, {
-                 method: 'PATCH',
-                 headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
-                 body: JSON.stringify(userPayload)
-            });
-            // Log error but don't throw, as login can still proceed
-            if (!patchUserRes.ok) {
-                const errText = await patchUserRes.text();
-                console.error(`[PLAN-ASSOC] Failed to update user Associated Sessions:`, errText);
-            } else {
-                console.log(`[PLAN-ASSOC] Successfully added session ${sessionId} to user ${userId}'s Associated Sessions.`);
-                log('API', `Successfully added session ${sessionId} to user ${userId}'s associated sessions.`);
-            }
-        } else {
-            console.log(`[PLAN-ASSOC] Session ${sessionId} already in user ${userId}'s Associated Sessions. No update needed.`);
-            log('API', `Session ${sessionId} already associated with user ${userId}.`);
-        }
         console.log(`[PLAN-ASSOC] ========== associateSessionWithUser END (SUCCESS) ==========`);
         return true;
 
@@ -874,7 +742,7 @@ export async function loadSessionFromAirtable(sessionId) {
 
     // Step 1: Fetch session record from Airtable (or fall back to cache)
     try {
-        const response = await fetch(url, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } });
+        const response = await fetch(url);
         console.log(`[SESSION-LOAD] Airtable response: ${response.status}`);
         if (!response.ok) {
             const errorData = await response.json();
@@ -897,7 +765,7 @@ export async function loadSessionFromAirtable(sessionId) {
             record = cached.record;
             loadedFromCache = true;
             setAirtableStatus(false);
-            startHealthChecks(PERSONAL_ACCESS_TOKEN, BASE_ID);
+            startHealthChecks(BASE_ID);
         } else {
             console.error('[SESSION-LOAD] ❌ Error loading session (no cache available):', fetchError.message);
             log('API', `Failed to load session: ${fetchError.message}`);
@@ -1071,7 +939,6 @@ export async function updatePaymentHistory(sessionId, paymentHistory) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -1356,7 +1223,7 @@ function buildSessionData() {
 async function fetchLatestSessionRecord(sessionId) {
     if (!sessionId || !String(sessionId).startsWith('rec')) return null;
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
-    const response = await fetch(url, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } });
+    const response = await fetch(url);
     if (!response.ok) throw new Error(`Could not read the latest plan (${response.status})`);
     return response.json();
 }
@@ -1625,7 +1492,7 @@ export async function saveSessionToAirtable() {
     try {
         const response = await fetch(url, {
             method: method,
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(isUpdate ? payload : { records: [payload] })
         }, operationId);
 
@@ -1683,7 +1550,7 @@ export async function saveSessionToAirtable() {
                 body: requestBody
             });
             setAirtableStatus(false);
-            startHealthChecks(PERSONAL_ACCESS_TOKEN, BASE_ID);
+            startHealthChecks(BASE_ID);
             state.ui.saveState = 'QUEUED';
             if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
             console.warn('[SESSION-SAVE] ⚠️ Save queued for when Airtable comes back online');
@@ -1729,7 +1596,6 @@ export async function addItemToSession(sessionId, itemId, itemInfo = {}) {
         const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
         const response = await fetch(url, {
             headers: {
-                'Authorization': `Bearer ${AIRTABLE_API_KEY}`,
                 'Content-Type': 'application/json'
             }
         });
@@ -1795,7 +1661,6 @@ export async function addItemToSession(sessionId, itemId, itemInfo = {}) {
         const updateResponse = await fetch(updateUrl, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${AIRTABLE_API_KEY}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
@@ -1948,9 +1813,7 @@ export async function fetchAllRecords() {
 
             console.log(`[FETCH DEBUG] Requesting URL (page ${allRecords.length > 0 ? Math.ceil(allRecords.length / 100) + 1 : 1}):`, url.substring(0, 100) + '...');
 
-            const response = await fetchWithAirtableRetry(url, {
-                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-            });
+            const response = await fetchWithAirtableRetry(url);
 
             if (!response.ok) {
                 // Log status and potentially body for debugging
@@ -2025,7 +1888,7 @@ export async function fetchAllRecords() {
         const cached = getCachedItems();
         if (cached) {
             setAirtableStatus(false);
-            startHealthChecks(PERSONAL_ACCESS_TOKEN, BASE_ID);
+            startHealthChecks(BASE_ID);
             console.warn(`[FETCH DEBUG] ✅ Tier 2 SUCCESS: Serving ${cached.records.length} items from local cache (cached ${cached.isStale ? 'STALE - ' : ''}${new Date(cached.timestamp).toLocaleString()})`);
             return cached.records;
         }
@@ -2037,7 +1900,7 @@ export async function fetchAllRecords() {
             const backup = await _fetchFromServerBackup();
             if (backup && backup.items && backup.items.length > 0) {
                 setAirtableStatus(false);
-                startHealthChecks(PERSONAL_ACCESS_TOKEN, BASE_ID);
+                startHealthChecks(BASE_ID);
                 // Also populate localStorage cache from the backup for future use
                 cacheItems(backup.items);
                 console.warn(`[FETCH DEBUG] ✅ Tier 3 SUCCESS: Serving ${backup.items.length} items from server backup (backed up ${backup.backupAge ? Math.round(backup.backupAge / 60000) + 'm ago' : 'unknown time ago'})`);
@@ -2060,9 +1923,7 @@ export async function fetchAllStores() {
     try {
         do {
             const url = offset ? `${baseUrl}&offset=${offset}` : baseUrl;
-            const response = await fetchWithAirtableRetry(url, {
-                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-            });
+            const response = await fetchWithAirtableRetry(url);
             if (!response.ok) {
                 const errorText = await response.text();
                 console.error('[FETCH DEBUG] Airtable Error fetching stores: Status', response.status, errorText);
@@ -2089,7 +1950,7 @@ export async function fetchAllStores() {
         const cached = getCachedStores();
         if (cached) {
             setAirtableStatus(false);
-            startHealthChecks(PERSONAL_ACCESS_TOKEN, BASE_ID);
+            startHealthChecks(BASE_ID);
             console.warn(`[FETCH DEBUG] ✅ Tier 2 SUCCESS: Serving ${cached.records.length} stores from local cache (cached ${cached.isStale ? 'STALE - ' : ''}${new Date(cached.timestamp).toLocaleString()})`);
             return cached.records;
         }
@@ -2101,7 +1962,7 @@ export async function fetchAllStores() {
             const backup = await _fetchFromServerBackup();
             if (backup && backup.stores && backup.stores.length > 0) {
                 setAirtableStatus(false);
-                startHealthChecks(PERSONAL_ACCESS_TOKEN, BASE_ID);
+                startHealthChecks(BASE_ID);
                 cacheStores(backup.stores);
                 console.warn(`[FETCH DEBUG] ✅ Tier 3 SUCCESS: Serving ${backup.stores.length} stores from server backup (backed up ${backup.backupAge ? Math.round(backup.backupAge / 60000) + 'm ago' : 'unknown time ago'})`);
                 return backup.stores;
@@ -2135,9 +1996,7 @@ export async function fetchStoreDetailsByIds(storeIds) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${STORES_TABLE_NAME}?filterByFormula=${encodedFormula}&${fieldsQuery}`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
         if (!response.ok) {
             const errorText = await response.text();
             console.error('Airtable Error fetching store details:', errorText);
@@ -2420,7 +2279,7 @@ export async function fetchCuratedImagesByRecord(record) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${IMAGE_GALLERY_TABLE_NAME}?filterByFormula=${encodedFormula}${sortParams}&fields[]=ImageURL`;
 
     try {
-        const response = await fetch(url, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } });
+        const response = await fetch(url);
         if (!response.ok) {
             const errorData = await response.json();
             throw new Error(`Airtable fetch error for curated images: ${errorData?.error?.message || response.statusText}`);
@@ -2820,9 +2679,7 @@ async function readChatMessagePages(url, response) {
         offsets.add(data.offset);
         const next = new URL(url);
         next.searchParams.set('offset', data.offset);
-        response = await fetch(next.toString(), {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        response = await fetch(next.toString());
     }
     return { records: [...new Map(records.map(record => [record.id, record])).values()] };
 }
@@ -2840,9 +2697,7 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
     const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodedFormula}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         // If the filter failed (likely because SessionID_Rollup field doesn't exist),
         // fall back to fetching all messages and filtering client-side
@@ -2879,15 +2734,13 @@ function announceLive(change) {
 async function fetchChatMessagesWithClientSideFilter(sessionId, { throwOnError = false } = {}) {
     const startedAt = Date.now();
     console.log('[CHAT DEBUG] ========== CLIENT-SIDE FILTER ==========');
-    console.log('[CHAT DEBUG] Fetching all messages and filtering client-side for session:', sessionId);
+    console.log('[CHAT DEBUG] Retrying with the plan filter only for session:', sessionId);
 
-    // Fetch all messages without a filter, sorted by timestamp
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
+    // Ask again for this plan's messages with the simplest filter, sorted by timestamp
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodeURIComponent(`FIND('${sessionId}', {SessionID_Rollup})`)}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -2970,7 +2823,6 @@ export async function postPlanEvent(sessionId, eventType, eventData = {}) {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3035,7 +2887,6 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3129,9 +2980,7 @@ export async function updateChatMessage(messageId, newContent, senderId) {
     // Preserve task affiliation when a chat view edits the visible message text.
     // Task discussions are discovered from this persisted prefix after reload.
     try {
-        const originalResponse = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const originalResponse = await fetch(url);
         if (!originalResponse.ok) return null;
         const original = await originalResponse.json();
         const prefix = (original.fields?.Content || '').match(/^(?:\[PLAN_COMMENT:item:[^\]]+\]\s*)?\[(?:CHAT_TASK|TASK):[^\]]+\]\s*/)?.[0];
@@ -3155,7 +3004,6 @@ export async function updateChatMessage(messageId, newContent, senderId) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3207,7 +3055,6 @@ export async function updateChatMessageItemLink(messageId, itemId) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields })
@@ -3266,7 +3113,6 @@ export async function deleteChatMessage(messageId, senderId) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3282,9 +3128,6 @@ export async function deleteChatMessage(messageId, senderId) {
                 console.log('[deleteChatMessage DEBUG] IsDeleted field not found, attempting hard DELETE...');
                 const deleteResponse = await fetch(url, {
                     method: 'DELETE',
-                    headers: {
-                        'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`
-                    }
                 });
                 console.log('[deleteChatMessage DEBUG] Hard delete response status:', deleteResponse.status);
 
@@ -3365,7 +3208,6 @@ export async function clearChatMessages(sessionId) {
             const response = await fetch(url, {
                 method: 'PATCH',
                 headers: {
-                    'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ records })
@@ -3382,7 +3224,6 @@ export async function clearChatMessages(sessionId) {
                         try {
                             const delResp = await fetch(`${url}/${id}`, {
                                 method: 'DELETE',
-                                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
                             });
                             if (delResp.ok) success++;
                             else failed++;
@@ -3440,7 +3281,6 @@ export async function archiveCompletedTasks(projectId) {
         try {
             const response = await fetch(url, {
                 method: 'DELETE',
-                headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
             });
 
             if (response.ok) {
@@ -3479,9 +3319,7 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
     const getUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}/${messageId}`;
 
     try {
-        const getResponse = await fetch(getUrl, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const getResponse = await fetch(getUrl);
 
         if (!getResponse.ok) {
             log('API', `Failed to fetch message for reactions`);
@@ -3529,7 +3367,6 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
         const updateResponse = await fetch(updateUrl, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3594,7 +3431,6 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3634,9 +3470,7 @@ export async function fetchMessageReplies(parentMessageId) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodedFormula}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             log('API', `Failed to fetch replies for message ${parentMessageId}`);
@@ -3754,7 +3588,6 @@ export async function postComponentComment(sessionId, componentType, componentId
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
@@ -3857,9 +3690,7 @@ export async function fetchComponentComments(sessionId, componentType, component
 
     try {
         console.log('[ComponentComment DEBUG] Sending GET request...');
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         console.log('[ComponentComment DEBUG] Response status:', response.status, response.statusText);
 
@@ -3898,15 +3729,13 @@ export async function fetchComponentComments(sessionId, componentType, component
  */
 async function fetchComponentCommentsWithClientSideFilter(sessionId, componentType, componentId = null) {
     console.log('[ComponentComment DEBUG] ========== CLIENT-SIDE FILTER ==========');
-    console.log('[ComponentComment DEBUG] Fetching all messages and filtering client-side for session:', sessionId);
+    console.log('[ComponentComment DEBUG] Retrying with the plan filter only for session:', sessionId);
 
-    // Fetch all messages without a filter, sorted by timestamp
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
+    // Ask again for this plan's messages with the simplest filter, sorted by timestamp
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodeURIComponent(`FIND('${sessionId}', {SessionID_Rollup})`)}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             console.error('[ComponentComment DEBUG] Client-side filter fetch failed');
@@ -3983,9 +3812,7 @@ export async function fetchAllComponentComments(sessionId) {
 
     try {
         console.log('[ComponentComment DEBUG] Sending GET request for all comments...');
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         console.log('[ComponentComment DEBUG] Response status:', response.status, response.statusText);
 
@@ -4012,15 +3839,13 @@ export async function fetchAllComponentComments(sessionId) {
  */
 async function fetchAllComponentCommentsWithClientSideFilter(sessionId) {
     console.log('[ComponentComment DEBUG] ========== CLIENT-SIDE FILTER FOR ALL ==========');
-    console.log('[ComponentComment DEBUG] Fetching all messages and filtering client-side for session:', sessionId);
+    console.log('[ComponentComment DEBUG] Retrying with the plan filter only for session:', sessionId);
 
-    // Fetch all messages without a filter, sorted by timestamp
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
+    // Ask again for this plan's messages with the simplest filter, sorted by timestamp
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodeURIComponent(`FIND('${sessionId}', {SessionID_Rollup})`)}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             console.error('[ComponentComment DEBUG] Client-side filter fetch failed');
@@ -4111,9 +3936,7 @@ export async function fetchRecentChats(userId, limit = 10) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodedFormula}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=desc&maxRecords=100`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
         if (!response.ok) {
             const errorData = await response.json();
             throw new Error(`Failed to fetch recent chats: ${errorData?.error?.message || response.statusText}`);
@@ -4160,9 +3983,7 @@ export async function fetchRecentChats(userId, limit = 10) {
                 // Try to get session name
                 try {
                     const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${chat.id}`;
-                    const sessionResponse = await fetch(sessionUrl, {
-                        headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-                    });
+                    const sessionResponse = await fetch(sessionUrl);
                     if (sessionResponse.ok) {
                         const sessionData = await sessionResponse.json();
                         chat.name = sessionData.fields?.Name || 'Session Chat';
@@ -4176,9 +3997,7 @@ export async function fetchRecentChats(userId, limit = 10) {
                 // Try to get item name
                 try {
                     const itemUrl = `https://api.airtable.com/v0/${BASE_ID}/${TABLE_ID}/${chat.id}`;
-                    const itemResponse = await fetch(itemUrl, {
-                        headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-                    });
+                    const itemResponse = await fetch(itemUrl);
                     if (itemResponse.ok) {
                         const itemData = await itemResponse.json();
                         chat.name = itemData.fields?.Name || 'Item Chat';
@@ -4208,9 +4027,7 @@ export async function updateRsvpForEvent(eventId, userId, rsvpType) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${TABLE_ID}/${eventId}`;
 
     try {
-        const getResponse = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const getResponse = await fetch(url);
         if (!getResponse.ok) {
              if (getResponse.status === 404) throw new Error(`Event ${eventId} not found.`);
              throw new Error(`Could not fetch the event to update RSVPs. Status: ${getResponse.status}`);
@@ -4243,7 +4060,6 @@ export async function updateRsvpForEvent(eventId, userId, rsvpType) {
         const patchResponse = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(rsvpPayload)
@@ -4373,9 +4189,7 @@ export async function fetchUserNamesByIds(userIds) {
         const encodedFormula = encodeURIComponent(formula);
         const url = `https://api.airtable.com/v0/${BASE_ID}/Users?filterByFormula=${encodedFormula}&fields%5B%5D=Name`;
 
-        const response = await fetchWithTimeout(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetchWithTimeout(url);
 
         if (!response.ok) {
             console.error(`[API] Failed to fetch user names: ${response.status}`);
@@ -4555,9 +4369,7 @@ export async function fetchGhostItems(recordIds) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${TABLE_ID}?filterByFormula=${encodedFormula}`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -4683,7 +4495,6 @@ export async function publishSessionAsEvent(sessionId, eventData) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: itemFields })
@@ -4703,7 +4514,6 @@ export async function publishSessionAsEvent(sessionId, eventData) {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: itemFields })
@@ -4721,7 +4531,6 @@ export async function publishSessionAsEvent(sessionId, eventData) {
                 const retryResponse = await fetch(url, {
                     method: 'POST',
                     headers: {
-                        'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ fields: itemFieldsWithoutDate })
@@ -4746,7 +4555,6 @@ export async function publishSessionAsEvent(sessionId, eventData) {
         await fetch(updateSessionUrl, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: { 'LinkedItem': [itemRecord.id] } })
@@ -4873,7 +4681,7 @@ export async function saveOpenConversationsSnapshot(sessionId, snapshot) {
     if (state.ui?.isInitializing || ['MODIFIED', 'SAVING'].includes(state.ui?.saveState)) return false;
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
     try {
-        const response = await fetch(url, { headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` } });
+        const response = await fetch(url);
         if (!response.ok) return false;
         const record = await response.json();
         const raw = record.fields?.['Items with Variations'];
@@ -4892,7 +4700,7 @@ export async function saveOpenConversationsSnapshot(sessionId, snapshot) {
         data.openConversations = snapshot;
         const patch = await fetch(url, {
             method: 'PATCH',
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fields: { 'Items with Variations': JSON.stringify(data) } })
         });
         if (patch.ok) log('API', `Saved open chat/task snapshot for ${sessionId}: ${snapshot.total}`);
@@ -4920,9 +4728,7 @@ export async function fetchSessionById(sessionId) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -5037,7 +4843,6 @@ export async function createSessionFromEvent(eventId, eventRecord, storeId, user
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ records: [{ fields: sessionFields }] })
@@ -5063,7 +4868,6 @@ export async function createSessionFromEvent(eventId, eventRecord, storeId, user
         await fetch(updateEventUrl, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: { 'LinkedSession': [newSession.id] } })
@@ -5103,143 +4907,6 @@ export function userHasPublishPermission() {
     return allowedUsers.includes(currentUser.id);
 }
 
-/**
- * Finds a session by searching for which session has this event in its LinkedItem field
- * This is a fallback for when an Event record doesn't have a LinkedSession field
- * @param {string} eventId - The event/item record ID to search for
- * @returns {Promise<Object|null>} The session record if found, null otherwise
- */
-export async function fetchSessionByLinkedItem(eventId) {
-    if (!eventId) {
-        return null;
-    }
-
-    // Check cache first
-    const cached = getMemCachedSession(`linked:${eventId}`);
-    if (cached !== undefined) {
-        return cached;
-    }
-
-    // Build a formula to find sessions where LinkedItem contains this event ID
-    const formula = `FIND('${eventId}', ARRAYJOIN({LinkedItem}))`;
-    const encodedFormula = encodeURIComponent(formula);
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${encodedFormula}`;
-
-    try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('Airtable Error searching sessions by LinkedItem:', errorText);
-            return null;
-        }
-
-        const data = await response.json();
-
-        if (data.records && data.records.length > 0) {
-            const result = data.records[0];
-            setMemCachedSession(`linked:${eventId}`, result);
-            return result; // Take the first match
-        } else {
-            setMemCachedSession(`linked:${eventId}`, null);
-            return null;
-        }
-    } catch (error) {
-        console.error("Error fetching session by LinkedItem:", error);
-        return null;
-    }
-}
-
-/**
- * Finds sessions that contain a specific item in their lockedInItems or ideasItems
- * This is used to show plan membership for event items that have been added to plans
- * @param {string} itemId - The item record ID to search for
- * @param {string} storeId - Optional store ID to filter sessions
- * @returns {Promise<Object|null>} The first matching session record if found, null otherwise
- */
-export async function fetchSessionContainingItem(itemId, storeId = null) {
-    if (!itemId) {
-        return null;
-    }
-
-    // Check cache first
-    const cacheKey = `containing:${itemId}:${storeId || 'all'}`;
-    const cached = getMemCachedSession(cacheKey);
-    if (cached !== undefined) {
-        return cached;
-    }
-
-    log('API', `Searching for sessions containing item ${itemId}...`);
-
-    // Build formula to fetch sessions - optionally filtered by store
-    let formula;
-    if (storeId) {
-        formula = `FIND('${storeId}', ARRAYJOIN({Stores}))`;
-    } else {
-        formula = `TRUE()`; // Fetch all sessions if no store filter
-    }
-    const encodedFormula = encodeURIComponent(formula);
-
-    // We need to fetch the "Items with Variations" field to search within the JSON
-    const fieldsQuery = [
-        'Name',
-        'Items with Variations',
-        'Stores',
-        'Collaborators',
-        'LinkedItem'
-    ].map(field => `fields%5B%5D=${encodeURIComponent(field)}`).join('&');
-
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${encodedFormula}&${fieldsQuery}`;
-
-    try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('Airtable Error searching sessions for item:', errorText);
-            return null;
-        }
-
-        const data = await response.json();
-
-        if (data.records && data.records.length > 0) {
-            // Search through each session's Items with Variations for the item ID
-            for (const session of data.records) {
-                const itemsWithVariations = session.fields['Items with Variations'];
-                if (itemsWithVariations) {
-                    try {
-                        const sessionData = JSON.parse(itemsWithVariations);
-                        const lockedInItems = sessionData.lockedInItems || {};
-                        const ideasItems = sessionData.ideasItems || {};
-
-                        // Check if itemId is in lockedInItems or ideasItems
-                        if (lockedInItems[itemId] || ideasItems[itemId]) {
-                            log('API', `Found item ${itemId} in session ${session.id} (${session.fields.Name})`);
-                            setMemCachedSession(cacheKey, session);
-                            return session;
-                        }
-                    } catch (e) {
-                        console.warn('Could not parse Items with Variations for session:', session.id, e);
-                    }
-                }
-            }
-            log('API', `Item ${itemId} not found in any session's plan items`);
-            setMemCachedSession(cacheKey, null);
-            return null;
-        } else {
-            setMemCachedSession(cacheKey, null);
-            return null;
-        }
-    } catch (error) {
-        console.error("Error fetching sessions containing item:", error);
-        return null;
-    }
-}
-
 // ============================================================================
 // PHASE 3: TASK MANAGEMENT API FUNCTIONS
 // ============================================================================
@@ -5273,14 +4940,12 @@ async function applyTaskMetadata(tasks) {
     });
 }
 
-// Airtable returns tasks in pages, including on the client-side filter fallback.
+// Airtable returns tasks in pages.
 async function appendTaskPages(url, data) {
     if (!Array.isArray(data.records)) throw new Error('Invalid task response');
     let offset = data.offset;
     while (offset) {
-        const response = await fetchWithTimeout(`${url}&offset=${encodeURIComponent(offset)}`, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetchWithTimeout(`${url}&offset=${encodeURIComponent(offset)}`);
         if (!response.ok) throw new Error('Unable to load all tasks');
         const page = await response.json();
         if (!Array.isArray(page.records)) throw new Error('Invalid task response');
@@ -5306,8 +4971,7 @@ export async function fetchTasks(projectId, { throwOnError = false } = {}) {
     log('API', `Fetching tasks for project: ${projectId}`);
 
     // Filter tasks by the ProjectId field (linked to Sessions)
-    // Uses ARRAYJOIN to convert linked record IDs to searchable text for the server-side filter
-    // Falls back to client-side filtering if the server-side filter fails
+    // Airtable cannot match linked record ids itself, so /api/airtable-data does it
 
     // Request fields needed for task display
     // Note: Only request fields that exist in the Airtable Tasks table
@@ -5330,8 +4994,6 @@ export async function fetchTasks(projectId, { throwOnError = false } = {}) {
 
     console.log('[TASK PERSISTENCE DEBUG] fetchTasks fields requested:', fieldsToFetch);
 
-    // Filter server-side using ARRAYJOIN on the linked ProjectId field
-    // ARRAYJOIN converts linked record IDs to a comma-separated string we can search with FIND
     const filterFormula = `FIND('${projectId}', ARRAYJOIN({ProjectId}))`;
     const encodedFormula = encodeURIComponent(filterFormula);
     const url = `https://api.airtable.com/v0/${BASE_ID}/${TASKS_TABLE_NAME}?filterByFormula=${encodedFormula}&${fieldsQuery}&sort%5B0%5D%5Bfield%5D=Order&sort%5B0%5D%5Bdirection%5D=asc&sort%5B1%5D%5Bfield%5D=DueDate&sort%5B1%5D%5Bdirection%5D=asc`;
@@ -5345,21 +5007,13 @@ export async function fetchTasks(projectId, { throwOnError = false } = {}) {
         console.log('[API DEBUG] fetchTasks starting fetch request...');
         const fetchStart = performance.now();
 
-        const response = await fetchWithTimeout(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetchWithTimeout(url);
 
         const fetchEnd = performance.now();
         console.log(`[API DEBUG] fetchTasks fetch completed in ${(fetchEnd - fetchStart).toFixed(2)}ms`);
         console.log('[API DEBUG] fetchTasks response status:', response.status, response.statusText);
 
-        // If the filter failed, fall back to fetching all tasks and filtering client-side
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.log('[TASK PERSISTENCE DEBUG] Server-side filter failed:', errorText);
-            console.log('[TASK PERSISTENCE DEBUG] Falling back to client-side filtering...');
-            return await fetchTasksWithClientSideFilter(projectId, fieldsQuery, throwOnError);
-        }
+        if (!response.ok) throw new Error('Unable to load tasks');
 
         const data = await response.json();
         await appendTaskPages(url, data);
@@ -5386,82 +5040,11 @@ export async function fetchTasks(projectId, { throwOnError = false } = {}) {
             return await applyTaskMetadata(data.records);
         }
 
-        // If server-side filter returned 0 results, try client-side filtering
-        // This handles the case where ProjectId_Rollup field exists but is empty,
-        // or where the field doesn't contain the expected data
-        console.log('[TASK PERSISTENCE DEBUG] No tasks found with server filter, trying client-side filter...');
-        return await fetchTasksWithClientSideFilter(projectId, fieldsQuery, throwOnError);
+        scheduleAtmosphereRefresh('tasks-loaded');
+        return [];
 
     } catch (error) {
         console.error('[API DEBUG] fetchTasks caught error:', error);
-        console.log('[TASK PERSISTENCE DEBUG] Falling back to client-side filtering after error...');
-        return await fetchTasksWithClientSideFilter(projectId, fieldsQuery, throwOnError);
-    }
-}
-
-/**
- * Fallback function to fetch all tasks and filter client-side by ProjectId
- * Used when the server-side filter doesn't work (e.g., ProjectId_Rollup field doesn't exist)
- * @param {string} projectId - The project/session ID to filter by
- * @param {string} fieldsQuery - URL query string for fields to fetch
- * @returns {Promise<Array>} - Array of task records for this project
- */
-async function fetchTasksWithClientSideFilter(projectId, fieldsQuery, throwOnError = false) {
-    console.log('[TASK PERSISTENCE DEBUG] ========== CLIENT-SIDE FILTER ==========');
-    console.log('[TASK PERSISTENCE DEBUG] Fetching all tasks and filtering client-side for project:', projectId);
-
-    // Fetch all tasks without a filter (or with a very broad filter)
-    // Note: This is less efficient but works without requiring Airtable schema changes
-    const url = `https://api.airtable.com/v0/${BASE_ID}/${TASKS_TABLE_NAME}?${fieldsQuery}&sort%5B0%5D%5Bfield%5D=Order&sort%5B0%5D%5Bdirection%5D=asc&sort%5B1%5D%5Bfield%5D=DueDate&sort%5B1%5D%5Bdirection%5D=asc`;
-
-    try {
-        const response = await fetchWithTimeout(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('[TASK PERSISTENCE DEBUG] Client-side filter fetch failed:', response.status);
-            if (throwOnError) throw new Error('Unable to load tasks');
-            return [];
-        }
-
-        const data = await response.json();
-        await appendTaskPages(url, data);
-        console.log('[TASK PERSISTENCE DEBUG] Total tasks in table:', data.records.length);
-
-        // Filter client-side by checking if ProjectId array contains the target projectId
-        // The API returns linked records as arrays of record IDs
-        const filteredTasks = data.records.filter(task => {
-            const taskProjectIds = task.fields?.ProjectId;
-            if (!taskProjectIds || !Array.isArray(taskProjectIds)) {
-                return false;
-            }
-            return taskProjectIds.includes(projectId);
-        });
-
-        console.log('[TASK PERSISTENCE DEBUG] Tasks matching project (client-side):', filteredTasks.length);
-        if (filteredTasks.length > 0) {
-            console.log('[TASK PERSISTENCE DEBUG] Matched task IDs:', filteredTasks.map(t => t.id));
-            console.log('[TASK PERSISTENCE DEBUG] Matched task names:', filteredTasks.map(t => t.fields?.Name));
-        }
-
-        // Log sample of all tasks for debugging if no matches found
-        if (filteredTasks.length === 0 && data.records.length > 0) {
-            console.log('[TASK PERSISTENCE DEBUG] No matching tasks found. Target projectId:', projectId);
-            console.log('[TASK PERSISTENCE DEBUG] Sample of first 5 tasks with their ProjectId values:');
-            data.records.slice(0, 5).forEach((task, index) => {
-                console.log(`[TASK PERSISTENCE DEBUG] Task ${index + 1}: "${task.fields?.Name}" | ProjectId:`, task.fields?.ProjectId, '| type:', Array.isArray(task.fields?.ProjectId) ? 'array' : typeof task.fields?.ProjectId);
-            });
-        }
-
-        console.log('[TASK PERSISTENCE DEBUG] ================================================');
-        log('API', `Fetched ${filteredTasks.length} tasks for project ${projectId} (client-side filter)`);
-        scheduleAtmosphereRefresh('tasks-loaded');
-        return await applyTaskMetadata(filteredTasks);
-
-    } catch (error) {
-        console.error('[TASK PERSISTENCE DEBUG] Client-side filter error:', error);
         if (throwOnError) throw error;
         return [];
     }
@@ -5542,7 +5125,6 @@ export async function createTask(projectId, taskData) {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields })
@@ -5627,7 +5209,6 @@ export async function updateTask(taskId, taskData) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields })
@@ -5756,9 +5337,6 @@ export async function deleteTask(taskId) {
     try {
         const response = await fetch(url, {
             method: 'DELETE',
-            headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`
-            }
         });
 
         if (!response.ok) {
@@ -5816,7 +5394,6 @@ export async function updateTaskOrder(taskOrders) {
             const response = await fetch(url, {
                 method: 'PATCH',
                 headers: {
-                    'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ records })
@@ -5882,9 +5459,7 @@ export async function fetchUserRole(projectId, userId) {
         console.log('[API DEBUG] fetchUserRole table name:', COLLABORATOR_PERMISSIONS_TABLE_NAME);
         const fetchStart = performance.now();
 
-        const response = await fetchWithTimeout(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetchWithTimeout(url);
 
         const fetchEnd = performance.now();
         console.log(`[API DEBUG] fetchUserRole fetch completed in ${(fetchEnd - fetchStart).toFixed(2)}ms`);
@@ -5938,9 +5513,7 @@ async function fetchLegacyUserRole(projectId, userId) {
         console.log('[API DEBUG] fetchLegacyUserRole fetching session...');
         const fetchStart = performance.now();
 
-        const response = await fetchWithTimeout(sessionUrl, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetchWithTimeout(sessionUrl);
 
         const fetchEnd = performance.now();
         console.log(`[API DEBUG] fetchLegacyUserRole fetch completed in ${(fetchEnd - fetchStart).toFixed(2)}ms`);
@@ -6024,7 +5597,6 @@ export async function createPermissionRecord(projectId, userId, role = PERMISSIO
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields })
@@ -6069,7 +5641,6 @@ export async function updatePermissionRole(permissionId, newRole) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields })
@@ -6108,9 +5679,6 @@ export async function deletePermissionRecord(permissionId) {
     try {
         const response = await fetch(url, {
             method: 'DELETE',
-            headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`
-            }
         });
 
         if (!response.ok) {
@@ -6145,9 +5713,7 @@ export async function fetchProjectPermissions(projectId) {
         const encodedFormula = encodeURIComponent(formula);
         const url = `https://api.airtable.com/v0/${BASE_ID}/${COLLABORATOR_PERMISSIONS_TABLE_NAME}?filterByFormula=${encodedFormula}`;
 
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -6187,9 +5753,7 @@ export async function inviteUserToSession(sessionId, userId, role = PERMISSION_R
 
         // 2. Also add to legacy Collaborators field for backwards compatibility
         const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
-        const sessionResponse = await fetch(sessionUrl, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const sessionResponse = await fetch(sessionUrl);
 
         if (sessionResponse.ok) {
             const session = await sessionResponse.json();
@@ -6200,7 +5764,6 @@ export async function inviteUserToSession(sessionId, userId, role = PERMISSION_R
                 await fetch(sessionUrl, {
                     method: 'PATCH',
                     headers: {
-                        'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({
@@ -6290,9 +5853,7 @@ export async function fetchUserSessions(userId, storeId = null) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}?filterByFormula=${encodedFormula}&${fieldsQuery}`;
 
     try {
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}` }
-        });
+        const response = await fetch(url);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -6330,7 +5891,6 @@ export async function archiveSession(sessionId) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
@@ -6366,7 +5926,6 @@ export async function setSessionArchived(sessionId, archived) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields: { Archived: false } })
@@ -6406,7 +5965,6 @@ export async function leaveSession(sessionId, userId) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
@@ -6513,7 +6071,6 @@ export async function removeCollaboratorFromSession(sessionId, userId) {
             const response = await fetch(url, {
                 method: 'PATCH',
                 headers: {
-                    'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
@@ -6644,7 +6201,6 @@ export async function archiveSessionsBulk(sessionIds) {
             const response = await fetch(url, {
                 method: 'PATCH',
                 headers: {
-                    'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ records })
@@ -6683,9 +6239,6 @@ export async function deleteSession(sessionId) {
     try {
         const response = await fetch(url, {
             method: 'DELETE',
-            headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`
-            }
         });
 
         if (!response.ok) {
@@ -6726,9 +6279,6 @@ export async function deleteSessionsBulk(sessionIds) {
         try {
             const response = await fetch(url, {
                 method: 'DELETE',
-                headers: {
-                    'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`
-                }
             });
 
             if (response.ok) {
@@ -6786,7 +6336,6 @@ export async function createNewSession(storeId, userId, name = 'New Plan') {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ records: [{ fields: sessionFields }] })
@@ -6841,7 +6390,6 @@ export async function updateItemOptions(itemId, optionsString) {
         const response = await fetch(url, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({ fields })
@@ -7344,7 +6892,6 @@ export async function ensureTopLevelPlan(userId, userName, storeId = null) {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
@@ -7399,7 +6946,6 @@ export async function updateStreamMetadata(sessionId, streamData) {
         const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
         const getResponse = await fetch(sessionUrl, {
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             }
         });
@@ -7425,7 +6971,6 @@ export async function updateStreamMetadata(sessionId, streamData) {
         const updateResponse = await fetch(sessionUrl, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
@@ -7460,7 +7005,6 @@ export async function clearStreamMetadata(sessionId) {
         const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
         const getResponse = await fetch(sessionUrl, {
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             }
         });
@@ -7486,7 +7030,6 @@ export async function clearStreamMetadata(sessionId) {
         const updateResponse = await fetch(sessionUrl, {
             method: 'PATCH',
             headers: {
-                'Authorization': `Bearer ${PERSONAL_ACCESS_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({

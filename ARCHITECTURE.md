@@ -42,6 +42,7 @@ The application is built on a modular architecture to ensure maintainability and
 - **utils/debug.js:** Provides a simple, toggleable logging system for development.
 - **utils/shader.js:** A minimal helper class to compile and run WebGL shader programs.
 - **utils/debug-panel.js:** Visual debug panel for in-browser diagnostics.
+- **/api/airtable-data:** The browser's only route to Airtable for reads, RSVPs and event publishing. The Airtable key exists only on the server. Allowed queries are listed in `netlify/functions/utils/airtable-query.mjs`; a new client query needs an entry there. Plan, task, message and permission changes go through `/api/plan-write`.
 - **utils/airtableCache.js:** Caching layer for Airtable data to reduce API calls.
 - **utils/planStateSync.js:** Plan state synchronization between client and Airtable, including plan-level reaction summary data (`planReactionEmoji`, `planReactionScore`, `planTotalReactions`, `planReactedItemCount`).
 - **utils/realtimeUpdates.js:** Real-time update handling for collaborative features.

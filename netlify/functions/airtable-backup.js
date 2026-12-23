@@ -16,6 +16,8 @@ try {
     console.error('[airtable-backup] Failed to load @netlify/blobs:', err.message);
 }
 
+const { publicItem, publicStore } = require('./utils/airtable-public.js');
+
 const { AIRTABLE_PAT, BASE_ID } = process.env;
 const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
 const STORES_TABLE = 'Stores';
@@ -227,8 +229,8 @@ exports.handler = async (event) => {
                     statusCode: 200,
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        items,
-                        stores,
+                        items: items.map(publicItem),
+                        stores: stores.map(store => publicStore(store)),
                         backupTimestamp: meta?.timestamp || null,
                         backupAge: meta?.timestamp ? Date.now() - meta.timestamp : null
                     })

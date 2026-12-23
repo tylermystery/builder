@@ -111,7 +111,7 @@ test('empty results finish loading, failed reads remain retryable, and refreshin
 function apiHarness(fetchWithTimeout) {
     const h = harness();
     Object.assign(h.context, { fetchWithTimeout, fetch: fetchWithTimeout, BASE_ID: 'test-base', TASKS_TABLE_NAME: 'Tasks',
-        PERSONAL_ACCESS_TOKEN: '', URLSearchParams, log() {}, scheduleAtmosphereRefresh() {}, announceLive() {},
+        URLSearchParams, log() {}, scheduleAtmosphereRefresh() {}, announceLive() {},
         console: { log() {}, warn() {}, error() {} }, performance });
     const source = fs.readFileSync('api.js', 'utf8');
     const start = source.indexOf('export const TASK_STATUS =');
@@ -153,12 +153,14 @@ test('task loading follows every server-filtered result page', async () => {
     assert.ok(requests[1].includes('&offset=next%20page'));
 });
 
-test('fallback task loading filters all pages by project and surfaces failures for retry', async () => {
-    const { run, context } = apiHarness(async url => {
-        if (url.includes('filterByFormula')) return { ok: false, text: async () => '' };
-        return response(url.includes('&offset=') ? { records: [task('matching')] } : { records: [task('other', 'plan-b')], offset: 'next' });
-    });
-    assert.deepEqual(ids(await run("fetchTasks('plan-a', { throwOnError: true })")), ['matching']);
+test('task loading asks only for its own plan, once, and surfaces failures for retry', async () => {
+    const urls = [];
+    const { run, context } = apiHarness(async url => { urls.push(url); return response({ records: [] }); });
+    assert.deepEqual(ids(await run("fetchTasks('plan-a', { throwOnError: true })")), []);
+    assert.equal(urls.length, 1, 'an empty plan is a final answer, not a reason to read every task');
+    assert.match(decodeURIComponent(urls[0]), /FIND\('plan-a', ARRAYJOIN\(\{ProjectId\}\)\)/);
+    context.fetchWithTimeout = async () => ({ ok: false, status: 503 });
+    await assert.rejects(run("fetchTasks('plan-a', { throwOnError: true })"), /Unable to load tasks/);
     context.fetchWithTimeout = async () => { throw new Error('Offline'); };
     await assert.rejects(run("fetchTasks('plan-a', { throwOnError: true })"), /Offline/);
     assert.deepEqual(ids(await run("fetchTasks('plan-a')")), []);

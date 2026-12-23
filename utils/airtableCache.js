@@ -312,20 +312,16 @@ export async function flushWriteQueue() {
 /**
  * Perform a lightweight Airtable health check.
  * Uses a HEAD request to the Stores table (minimal data transfer).
- * @param {string} pat - Airtable personal access token
  * @param {string} baseId - Airtable base ID
  * @returns {Promise<boolean>}
  */
-export async function checkAirtableHealth(pat, baseId) {
+export async function checkAirtableHealth(baseId) {
     try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 5000);
-        const response = await fetch(
+        const response = await planWriteFetch(
             `https://api.airtable.com/v0/${baseId}/Stores?maxRecords=1&fields%5B%5D=Name`,
-            {
-                headers: { 'Authorization': `Bearer ${pat}` },
-                signal: controller.signal
-            }
+            { signal: controller.signal }
         );
         clearTimeout(timeoutId);
         const isOk = response.ok;
@@ -339,15 +335,14 @@ export async function checkAirtableHealth(pat, baseId) {
 
 /**
  * Start periodic health checks when offline.
- * @param {string} pat - Airtable PAT
  * @param {string} baseId - Airtable base ID
  */
-export function startHealthChecks(pat, baseId) {
+export function startHealthChecks(baseId) {
     if (_healthCheckTimer) return; // already running
     console.log('[AirtableCache] Starting periodic Airtable health checks...');
     _healthCheckTimer = setInterval(async () => {
         if (!_isAirtableReachable) {
-            const isBack = await checkAirtableHealth(pat, baseId);
+            const isBack = await checkAirtableHealth(baseId);
             if (isBack) {
                 console.log('[AirtableCache] ✅ Airtable is back online!');
                 stopHealthChecks();
