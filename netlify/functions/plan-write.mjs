@@ -247,6 +247,27 @@ function allowed(table, method, previous, fields, access, actor, signedName, inv
     return Boolean(access?.editor || anonymousPlan);
 }
 
+// The app sends the whole plan on every save, including the shop it is being viewed
+// in and everyone it has seen on the plan. Those belong to the plan's owner, so an
+// ordinary edit by anyone else keeps the stored values instead of being refused.
+// Removing someone is never part of an ordinary edit; allowed() still decides that.
+function keepOwnerFields(fields, current, actor) {
+    const kept = { ...fields };
+    delete kept.Stores;
+    const stored = current.Collaborators || [];
+    if (actor && stored.length && Array.isArray(fields.Collaborators) && stored.every(id => fields.Collaborators.includes(id))) {
+        kept.Collaborators = fields.Collaborators.includes(actor.id) && !stored.includes(actor.id) ? [...stored, actor.id] : stored;
+    }
+    // A plan started while signed out has no recorded creator; the app guesses one.
+    const proposed = planData({ fields });
+    const activity = planData({ fields: current }).planActivity;
+    if (stored.length && activity && !activity.createdBy && proposed.planActivity?.createdBy) {
+        proposed.planActivity.createdBy = null;
+        kept['Items with Variations'] = JSON.stringify(proposed, null, 2);
+    }
+    return kept;
+}
+
 function restrictViewerSave(fields, plan, actorId) {
     const previous = planData(plan);
     const requested = planData({ fields }).itemReactions || {};
@@ -340,6 +361,9 @@ export async function handlePlanWrite(request, pool) {
             if (table === 'Sessions' && method === 'PATCH' && access?.member && !access.editor && Object.hasOwn(entry.fields, 'Items with Variations')) {
                 entry.fields = restrictViewerSave(entry.fields, access.plan, actor.id);
                 continue;
+            }
+            if (table === 'Sessions' && method === 'PATCH' && access?.plan && !access.owner && Object.hasOwn(entry.fields, 'Items with Variations')) {
+                entry.fields = keepOwnerFields(entry.fields, previous[index].fields || {}, actor);
             }
             if (plans.some(planId => !accesses.get(planId)?.plan) ||
                 !(plans.length ? plans : [null]).every(planId => allowed(table, method, previous[index], entry.fields || {}, accesses.get(planId), actor, guestId, invited.get(planId)))) {

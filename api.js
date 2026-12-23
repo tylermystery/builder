@@ -1505,7 +1505,8 @@ export async function saveSessionToAirtable() {
         state.session.planActivity = payloadData.planActivity || nextPlanActivity;
         state.session.contentFingerprint = contentFingerprint;
         state.session.loadedCollaborators = [...validCollaboratorIds];
-        state.session.storeIds = storesValue || [];
+        // The plan stays in its own shop when someone other than its owner saves it from another one.
+        state.session.storeIds = (isUpdate && result.fields?.Stores) || storesValue || [];
         await afterPlanSaved({ isCreateSave, syncBase, localSnapshot, payloadData, mergeOutcome, serializedSessionData });
 
         if (!isUpdate && result.records && result.records.length > 0) {
