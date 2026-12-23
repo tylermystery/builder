@@ -34,6 +34,7 @@ import {
   buildRecordBody,
   recordHash,
   recordIsLive,
+  publisherStamp,
   isVisiblePublished,
   normName,
   planAdditiveMerge,
@@ -208,8 +209,30 @@ async function insertRecord(tx: Tx, record: Rec, preserveIds: boolean) {
   if (useId || explicit) await bumpSequences(tx);
 }
 
+/**
+ * Brings a linked local copy up to the record's newer revision. The local row is
+ * read again under a lock first, because a publisher can save an edit, or another
+ * sync can finish, between listing the items and getting here:
+ *   - a copy that already matches only has its revision updated;
+ *   - a copy a publisher changed later than the record keeps its content, takes
+ *     the record's missing activity and is written back as the next revision;
+ *   - anything else is replaced with the record.
+ */
+async function updateLinked(tx: Tx, localId: number, record: Rec, preserveIds: boolean) {
+  const [local] = await tx.select().from(publicItems).where(eq(publicItems.id, localId)).for("update");
+  if (!local || (record.revision || 0) <= (local.sharedRevision || 0)) return;
+  const existing = await snapshot(tx, local);
+  if (recordHash(existing) === recordHash(record)) {
+    await tx.update(publicItems).set({ sharedRevision: record.revision, sharedHash: recordHash(record) }).where(eq(publicItems.id, local.id));
+  } else if (recordIsLive(record) && isVisiblePublished(local) && publisherStamp(existing) > publisherStamp(record)) {
+    await adoptLocal(tx, local, record);
+  } else {
+    await replaceFromRecord(tx, local, record, preserveIds);
+  }
+}
+
 /** Replaces an older linked local copy with the record's newer revision. */
-async function replaceFromRecord(tx: Tx, local: Rec, record: Rec) {
+async function replaceFromRecord(tx: Tx, local: Rec, record: Rec, preserveIds: boolean) {
   if (record.removed) {
     await tx
       .update(publicItems)
@@ -233,17 +256,19 @@ async function replaceFromRecord(tx: Tx, local: Rec, record: Rec) {
       catalogStatus: item.catalogStatus || local.catalogStatus,
     })
     .where(eq(publicItems.id, local.id));
-  const { varLocal } = await addActivity(tx, local.id, EMPTY, record, { keepVariations: true, preserveIds: false });
+  // Keep version ids where they are free, so plans holding a version still find it.
+  const { varLocal, explicit } = await addActivity(tx, local.id, EMPTY, record, { keepVariations: true, preserveIds });
   const current = item.currentVariationRef != null ? varLocal.get(item.currentVariationRef) ?? null : null;
   await tx
     .update(publicItems)
     .set({ currentVariationId: current, sharedRevision: record.revision, sharedHash: recordHash(record) })
     .where(eq(publicItems.id, local.id));
+  if (explicit) await bumpSequences(tx);
 }
 
 /**
  * Links an unlinked local copy of the same item to the record. Live records are
- * merged in additively; the newer publication's content wins. A record that is
+ * merged in additively; the content a publisher chose last wins. A record that is
  * no longer live hides an older local copy so it does not come back.
  */
 async function adoptLocal(tx: Tx, local: Rec, record: Rec) {
@@ -259,8 +284,10 @@ async function adoptLocal(tx: Tx, local: Rec, record: Rec) {
       .where(eq(publicItems.id, local.id));
     return;
   }
-  const recordNewer = String(record.item.publishedAt || "") > (local.publishedAt ? new Date(local.publishedAt).toISOString() : "");
   const existing = await snapshot(tx, local);
+  // Compared by the publisher's last decision, not by publish date alone: copies of
+  // one item share their publish date, so an edit made after publishing would lose.
+  const recordNewer = publisherStamp(record) > publisherStamp(existing);
   const { varLocal } = await addActivity(tx, local.id, existing, record, { keepVariations: true, preserveIds: false });
   const item = record.item;
   const update: Rec = { sharedUid: record.uid, sharedRevision: record.revision, sharedHash: null };
@@ -342,7 +369,7 @@ async function syncStoreNow(storeId: string) {
       if (linked) {
         claimed.add(linked.id);
         if ((record.revision || 0) > (linked.sharedRevision || 0)) {
-          await db.transaction((tx: Tx) => replaceFromRecord(tx, linked, record));
+          await withIdFallback((tx, preserveIds) => updateLinked(tx, linked.id, record, preserveIds));
         }
         continue;
       }

@@ -17,6 +17,7 @@ export function setPlanOnlyOptions(record, options) {
         catalogOptionsBeforeOverride.set(record, record.fields[OPTIONS]);
     }
     record.fields[OPTIONS] = options;
+    if (record._planCopyFields) record._planCopyFields[OPTIONS] = options;
 }
 
 export function setCatalogOptions(record, options) {

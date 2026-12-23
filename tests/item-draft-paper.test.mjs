@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getAiAccuracy, isDraftMaturity, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
+import { CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getDefaultMaturity, isDraftMaturity, maturityItemId, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
 
 test('item text surfaces batch shared reads and update immediately after a maturity save', async () => {
     const elements = new Set();
@@ -18,7 +18,7 @@ test('item text surfaces batch shared reads and update immediately after a matur
     const source = readFileSync(new URL('../components/itemDraftPaper.js', import.meta.url), 'utf8')
         .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
     const { applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } = runInNewContext(`${source}\n({ applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper })`, {
-        CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getAiAccuracy, isDraftMaturity, sharedMaturityItemId,
+        CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getDefaultMaturity, isDraftMaturity, maturityItemId, sharedMaturityItemId,
         saveSharedItemMaturity: async () => { throw new Error('not used'); },
         document: { querySelectorAll: () => elements, addEventListener() {} },
         setTimeout: callback => timeouts.push(callback),

@@ -1,5 +1,5 @@
 import { getSharedItemMaturities, saveSharedItemMaturity } from '../api.js';
-import { CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getAiAccuracy, isDraftMaturity, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
+import { CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getDefaultMaturity, isDraftMaturity, maturityItemId, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
 import { getMaturityScore } from './refinementHandler.js';
 
 const bindings = new WeakMap();
@@ -33,9 +33,9 @@ function syncAccuracyBadges(itemId, maturity) {
 }
 
 export function getKnownItemMaturity(record) {
-    const itemId = record?.planSourceId || record?.id;
+    const itemId = maturityItemId(record);
     const stored = itemId ? scores.get(itemId) : null;
-    return stored?.shared ?? getAiAccuracy(record);
+    return stored?.shared ?? getDefaultMaturity(record);
 }
 
 function flush() {
@@ -66,9 +66,9 @@ function flush() {
     }
 }
 
-export function applyItemDraftPaper(element, record, ai = getAiAccuracy(record)) {
+export function applyItemDraftPaper(element, record, ai = getDefaultMaturity(record)) {
     if (!element || !record?.id) return;
-    const itemId = record.planSourceId || record.id;
+    const itemId = maturityItemId(record);
     const binding = { recordId: record.id, itemId, ai };
     bindings.set(element, binding);
     element.setAttribute('data-item-draft-paper', '');
@@ -108,7 +108,7 @@ export function refreshItemDraftPaper(itemId, maturity) {
 // hand-set value when the user is allowed to change the shared value. Without that
 // permission (or signed out) the research still updates the item locally.
 export async function adoptResearchAccuracy(record, confidence, planId) {
-    const itemId = record?.planSourceId || record?.id;
+    const itemId = maturityItemId(record);
     const maturity = Math.round(Math.min(1, Math.max(0, Number(confidence))) * 100);
     if (!itemId || !sharedMaturityItemId.test(itemId) || !Number.isFinite(maturity)) return null;
     try {

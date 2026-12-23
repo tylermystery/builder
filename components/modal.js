@@ -36,8 +36,8 @@ import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unified
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 import { getMaturityScore } from './refinementHandler.js';
-import { adoptResearchAccuracy, applyItemDraftPaper, clearItemDraftPaper, getKnownItemMaturity, refreshItemDraftPaper } from './itemDraftPaper.js';
-import { CONFIDENCE_TIERS, confidenceTier, getAiAccuracy } from '../utils/itemMaturity.mjs';
+import { adoptResearchAccuracy, applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
+import { CATALOG_READY_MATURITY, getDefaultMaturity, isInStoreCatalog, maturityItemId } from '../utils/itemMaturity.mjs';
 import { showGoodnessReport, updateModalVitalityBadge, isVitalityUIDormant } from '../vitality/vitalityUI.js';
 import { openActionMenu } from './actionMenu.js';
 import { collabSupHTML } from './collab/collabControl.js';
@@ -46,7 +46,7 @@ import { syncPlanState as syncPlanStateAcrossViews } from '../utils/planStateSyn
 import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIdeaRecord,
          canOfferCatalogPublish, isRecordInStoreCatalog, setRecordCatalogMembership,
          canOfferCatalogSuggestion, isRecordAwaitingCatalogReview, suggestRecordForCatalog,
-         renderItemVariations, isCatalogEditTarget, recordEditAsVariation,
+         renderItemVariations, isCatalogEditTarget, editSavesAsVersion, recordEditAsVariation,
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
@@ -3748,7 +3748,7 @@ function resetModalState() {
     }
 
     // Remove dynamically created event-specific sections that persist between modal opens
-    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .modal-calendar-export, .session-components-section, .edit-plan-section, .modal-shared-maturity, .modal-store-link-row');
+    const dynamicSections = document.querySelectorAll('.event-info-section, .rsvp-list-section, .calendar-export-section, .modal-calendar-export, .session-components-section, .edit-plan-section, .modal-idea-label, .modal-store-link-row');
     dynamicSections.forEach(section => section.remove());
 
     // Undo the published-event RSVP restructure and the Donation chip-in
@@ -3888,28 +3888,22 @@ function mountEditModeAiTools(afterEl) {
     afterEl.after(section);
 }
 
-function setModalMaturityReadout(readout, maturity) {
-    if (!readout) return;
-    readout.hidden = maturity == null;
-    if (maturity == null) return;
-    readout.textContent = 'Maturity: ';
-    const value = document.createElement('span');
-    value.dataset.accuracyItemId = readout.dataset.maturityItemId || '';
-    value.textContent = `${maturity}%`;
-    readout.append(value);
+// A quiet label beside the name of an item that is still an idea. Store catalog
+// items carry no label: being in the catalog already says they are ready.
+function renderModalIdeaLabel(record, nameEl) {
+    document.querySelector('.modal-idea-label')?.remove();
+    const type = record.fields?.['Item Type'];
+    const isIdea = isPublicIdeaRecord(record) || getDefaultMaturity(record) != null ||
+        /^(?:ai|manual|solution|custom)-/.test(String(record.id || ''));
+    if (!nameEl || !isIdea || isInStoreCatalog(record) || record.planSourceId || type === 'Event' || type === 'Package') return;
+    const label = document.createElement('span');
+    label.className = 'modal-idea-label';
+    label.textContent = 'Idea';
+    label.title = 'Still taking shape. Details and price may change.';
+    nameEl.after(label);
 }
 
-// Swap the open modal's accuracy tier (pencil/pen/typed/premium) to match the item's
-// maturity. Only modals that already show a tier are changed.
-function setModalConfidenceTier(maturity) {
-    const overlay = document.getElementById('detail-modal-overlay');
-    const tierClasses = CONFIDENCE_TIERS.map(tier => `modal-confidence-${tier}`);
-    if (maturity == null || !overlay || !tierClasses.some(name => overlay.classList.contains(name))) return;
-    overlay.classList.remove(...tierClasses);
-    overlay.classList.add(`modal-confidence-${confidenceTier(maturity)}`);
-}
-
-function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDetail) {
+function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
 
     // Store original values for cancel functionality
@@ -3961,50 +3955,79 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
 
     const maturityContainer = document.createElement('div');
     maturityContainer.className = 'item-edit-container item-edit-maturity';
-    // Maturity is the item's accuracy: start from the AI estimate when there is one,
-    // otherwise from the refinement history.
-    const aiAccuracy = getAiAccuracy(record);
-    const automaticMaturity = aiAccuracy ?? Math.round(100 * getMaturityScore(record.id));
+    // Catalog items are finished (100%) and ideas start from their AI estimate until
+    // someone sets a value.
+    const inCatalog = isInStoreCatalog(record);
+    const automaticMaturity = getDefaultMaturity(record) ?? Math.round(100 * getMaturityScore(record.id));
+    const maturityId = maturityItemId(record);
+    // Publishers graduate an idea into the catalog from here; for items already in it,
+    // the same tick box decides whether these changes are shown to everyone.
+    const savesVersion = editSavesAsVersion(record);
+    const canGraduate = !inCatalog && !record.planSourceId && canOfferCatalogPublish(record);
+    const canShowChanges = inCatalog && savesVersion && api.userHasPublishPermission();
     maturityContainer.innerHTML = `
         <div class="item-edit-maturity-heading">
-            <label class="item-edit-label" for="item-edit-maturity">Maturity (accuracy)</label>
+            <label class="item-edit-label" for="item-edit-maturity">Maturity</label>
             <output for="item-edit-maturity">${automaticMaturity}%</output>
         </div>
         <input id="item-edit-maturity" type="range" min="0" max="100" step="1" value="${automaticMaturity}" aria-describedby="item-edit-maturity-hint" disabled />
-        <small id="item-edit-maturity-hint" role="status">Loading shared maturity…</small>
+        <div class="item-edit-maturity-scale" aria-hidden="true"><span>Idea</span><span>Taking shape</span><span>Catalog ready</span></div>
+        <small id="item-edit-maturity-hint" role="status">Loading maturity…</small>
+        ${canGraduate || canShowChanges ? `
+        <label class="item-edit-publish">
+            <input type="checkbox" class="item-edit-publish-toggle"${canShowChanges ? ' checked' : ''} />
+            <span><strong>${canGraduate ? 'Add to the store catalog' : 'Show these changes in the store catalog'}</strong>
+            <small>${canGraduate
+                ? 'Everyone can see and book it, exactly as you save it here.'
+                : 'Untick to keep them as a saved version only.'}</small></span>
+        </label>` : ''}
     `;
     optionsContainer.after(maturityContainer);
-    const maturityInput = maturityContainer.querySelector('input');
+    if (canShowChanges || canGraduate) {
+        optionsContainer.querySelector('#item-edit-options-hint').lastChild.textContent =
+            '. Clear the field to remove all options.';
+    }
+    const maturityInput = maturityContainer.querySelector('#item-edit-maturity');
     const maturityOutput = maturityContainer.querySelector('output');
-    const maturityHint = maturityContainer.querySelector('small');
-    const sharedMaturityHint = 'A manual value applies wherever this item appears.';
+    const maturityHint = maturityContainer.querySelector('#item-edit-maturity-hint');
+    const publishToggle = maturityContainer.querySelector('.item-edit-publish-toggle');
+    const maturityText = () => {
+        if (inCatalog) return 'Store catalog items are 100% unless you set another value.';
+        if (maturityInput.valueAsNumber < CATALOG_READY_MATURITY) return `At ${CATALOG_READY_MATURITY}% or more, an idea is ready for the store catalog.`;
+        return canGraduate ? 'Ready for the store catalog.' : 'Ready to be suggested for the store catalog.';
+    };
     const planId = state.session.id;
-    const isCustomMaturityItem = /^(manual|ai|solution)-/.test(record.id);
+    const isCustomMaturityItem = /^(manual|ai|solution)-/.test(maturityId || '');
+    let storedMaturity = null;
     let initialMaturity = automaticMaturity;
+    let maturityTouched = false;
+    let publishTouched = false;
     const updateMaturityLabel = () => {
         maturityOutput.value = `${maturityInput.value}%`;
         maturityInput.setAttribute('aria-valuetext', maturityOutput.value);
+        maturityHint.textContent = maturityText();
     };
     maturityInput.addEventListener('input', () => {
+        maturityTouched = true;
+        // Reaching the ready mark ticks the box; the publisher can still untick it.
+        if (canGraduate && !publishTouched) publishToggle.checked = maturityInput.valueAsNumber >= CATALOG_READY_MATURITY;
         updateMaturityLabel();
-        maturityHint.textContent = sharedMaturityHint;
     });
-    api.getSharedItemMaturity(record.id).then(savedMaturity => {
-        initialMaturity = savedMaturity ?? automaticMaturity;
-        maturityInput.value = initialMaturity;
+    publishToggle?.addEventListener('change', () => {
+        publishTouched = true;
+        if (!canGraduate || !publishToggle.checked || maturityInput.valueAsNumber >= CATALOG_READY_MATURITY) return;
+        maturityInput.value = 100;
         updateMaturityLabel();
-        if (!state.session.user?.isAuthenticated) {
-            maturityHint.textContent = 'Sign in to change shared maturity.';
-        } else if (isCustomMaturityItem && !planId && savedMaturity === null) {
-            maturityHint.textContent = 'Save the custom item in your plan before setting its maturity.';
-        } else {
-            maturityInput.disabled = false;
-            maturityHint.textContent = savedMaturity === null
-                ? `${aiAccuracy === null ? 'Based on refinements' : 'AI-estimated accuracy'} until you set a value. ${sharedMaturityHint}`
-                : sharedMaturityHint;
-        }
+    });
+    api.getSharedItemMaturity(maturityId).then(savedMaturity => {
+        storedMaturity = savedMaturity;
+        initialMaturity = savedMaturity ?? automaticMaturity;
+        if (!publishTouched) maturityInput.value = initialMaturity;
+        updateMaturityLabel();
+        if (!state.session.user?.isAuthenticated) maturityHint.textContent = 'Sign in to change maturity.';
+        else maturityInput.disabled = false;
     }).catch(() => {
-        maturityHint.textContent = 'Shared maturity is unavailable. Reopen Edit Item to retry.';
+        maturityHint.textContent = 'Maturity could not be loaded. Reopen Edit Item to change it.';
     });
 
     // Add price editor
@@ -4766,25 +4789,35 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             ? { [AVAILABILITY_STATUS_FIELD]: newAvailabilityStatus } : {};
         const sameSet = (current, original) => current.size === original.size && [...current].every(value => original.has(value));
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
-        const otherDetailsUnchanged = newName === originalName.trim() && newDesc === originalDescription.trim() &&
+        const sameLines = (a, b) => a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
+        const otherDetailsUnchanged = newName === originalName.trim() && sameLines(newDesc, originalDescription) &&
             newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
             !galleryChanged() &&
             !categorizationChanged && !extraDetailsChanged && !calendarChanged && !availabilityStatusChanged;
-        if (!maturityInput.disabled && maturityInput.valueAsNumber !== initialMaturity) {
+        // Adding the idea to the catalog happens last, once its edits are saved.
+        const graduating = canGraduate && publishToggle.checked;
+        const showChanges = canShowChanges ? publishToggle.checked : !inCatalog;
+        const newMaturity = maturityInput.valueAsNumber;
+        // A value the editor set is saved even when it equals the automatic one.
+        const maturityChanged = !maturityInput.disabled && maturityTouched && newMaturity !== storedMaturity;
+        if (maturityChanged && !graduating) {
             maturityInput.disabled = true;
             try {
-                initialMaturity = await api.saveSharedItemMaturity(record.id, maturityInput.valueAsNumber, planId);
+                // A plan's own item has to be in the saved plan before its maturity can be stored.
+                const inPlan = state.cart.items.has(record.id) || state.cart.lockedItems.has(record.id);
+                if (isCustomMaturityItem && storedMaturity === null && inPlan) await api.saveSessionToAirtable();
+                storedMaturity = initialMaturity = await api.saveSharedItemMaturity(maturityId, newMaturity, state.session.id || planId);
+                maturityTouched = false;
                 sharedMaturitySaved = true;
-                refreshItemDraftPaper(record.id, initialMaturity);
-                setModalMaturityReadout(maturityReadout, initialMaturity);
-                setModalConfidenceTier(initialMaturity);
+                refreshItemDraftPaper(maturityId, initialMaturity);
                 if (otherDetailsUnchanged && !optionsChanged) {
                     if (saveBtn.isConnected) disableItemEditMode(record, nameEl, descEl);
-                    ui.showToast('Shared maturity saved.');
+                    ui.showToast('Maturity saved.', 5000, 'success');
                     return;
                 }
             } catch (error) {
                 maturityHint.textContent = error.message;
+                ui.showToast(error.message, 6000, 'error');
                 saveBtn.disabled = false;
                 saveBtn.textContent = '💾 Save Changes';
                 return;
@@ -4793,15 +4826,21 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             }
             if (!saveBtn.isConnected) return;
         }
+        if (savesVersion && !graduating && otherDetailsUnchanged && !optionsChanged) {
+            disableItemEditMode(record, nameEl, descEl);
+            ui.showToast('No changes to save.');
+            return;
+        }
 
         try {
-            if (optionsChanged && otherDetailsUnchanged) {
+            // Options alone stay in the plan, unless the editor is publishing this item.
+            if (optionsChanged && otherDetailsUnchanged && !graduating && !(savesVersion && api.userHasPublishPermission())) {
                 applyOptionsEdit();
                 triggerSave();
                 syncPlanStateAcrossViews('modal', 'itemUpdated', { recordId: record.id, itemName: newName });
                 disableItemEditMode(record, nameEl, descEl);
                 await refreshDetail();
-                ui.showToast(sharedMaturitySaved ? 'Options updated and shared maturity saved.' : 'Options updated.');
+                ui.showToast(sharedMaturitySaved ? 'Options and maturity saved.' : 'Options updated.');
                 return;
             }
 
@@ -4890,6 +4929,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 log('Modal', `Solutions marked stale due to description/name change for: ${record.id}`);
             }
 
+            // This edit replaces the older copy the plan was keeping (see _planCopyFields).
+            for (const target of [record, getRecordById(record.id)]) {
+                if (target) target._planCopyFields = undefined;
+            }
+
             // Update the record in state.records.all
             const recordIndex = state.records.all.findIndex(r => r.id === record.id);
             if (recordIndex !== -1) {
@@ -4939,7 +4983,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             }
             // Store catalog items take the new status from their saved version
             // (below), so it only changes once that version is the current one.
-            const statusSavesAsVersion = canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated;
+            const statusSavesAsVersion = savesVersion;
             const applyAvailabilityStatus = () => {
                 const targets = new Set([record, getRecordById(record.id), window._solutionRecords?.get(record.id)]);
                 for (const target of targets) {
@@ -5014,14 +5058,10 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             // their version to the one the catalog shows; everyone else's goes to
             // the store for review. Plan-local AI / manual items are untouched by
             // this and keep saving exactly as before.
-            if (canEditCatalogFromPage() && isCatalogEditTarget(record) && state.session?.user?.isAuthenticated) {
+            const contentChanged = !otherDetailsUnchanged || optionsChanged;
+            if (savesVersion && contentChanged) {
                 const editorIsPublisher = api.userHasPublishPermission();
-                const makeCurrent = editorIsPublisher && confirm(
-                    'Show this edited version in the store catalog from now on?\n\n' +
-                    'OK: everyone browsing the store sees your edits.\n' +
-                    'Cancel: your edits are kept as a saved version only, and the catalog keeps showing the current one.\n\n' +
-                    'Plans that already hold this item keep the version they were added with.'
-                );
+                const makeCurrent = editorIsPublisher && showChanges;
                 // A version is a full snapshot of what the edit form shows, so
                 // switching to it later restores every detail, not just the name.
                 const catalogOptions = optionsChanged ? newOptions : (record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] || '');
@@ -5059,11 +5099,11 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
 
                 if (ui && typeof ui.showToast === 'function') {
                     if (!variationResult) {
-                        ui.showToast('Saved to your plan, but the store catalog could not be updated. Please try again.', 6000, 'error');
+                        ui.showToast('Saved to your plan, but the store could not be updated. Please try again.', 6000, 'error');
                     } else if (!editorIsPublisher) {
                         ui.showToast('Your version was sent to the store for review.', 5000, 'success');
                     } else if (makeCurrent) {
-                        ui.showToast('Saved. The store catalog now shows this version.', 5000, 'success');
+                        if (!graduating) ui.showToast(inCatalog ? 'Saved. The store catalog now shows this version.' : 'Saved. Everyone now sees this version of the idea.', 5000, 'success');
                     } else {
                         ui.showToast('Saved as a version only. The store catalog still shows the current version; open Edit Item → Versions to switch.', 7000, 'info');
                     }
@@ -5075,9 +5115,25 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 if (editVersionsSection?.isConnected) renderItemVariations(editVersionsSection, record);
             }
 
+            // Graduate the idea: the store catalog gets it exactly as it was just saved.
+            if (graduating) {
+                const result = await setRecordCatalogMembership(record, true);
+                if (result.ok) {
+                    const catalogId = `public-${result.row.id}`;
+                    let maturity = 100;
+                    if (newMaturity >= CATALOG_READY_MATURITY && newMaturity < 100) {
+                        maturity = await api.saveSharedItemMaturity(catalogId, newMaturity).catch(() => 100);
+                    }
+                    refreshItemDraftPaper(catalogId, maturity);
+                    ui.showToast(`“${newName}” is now in the store catalog.`, 5000, 'success');
+                } else {
+                    ui.showToast(`Your changes were saved, but the item was not added to the catalog. ${result.error || ''} Please try again.`.replace(/\s+/g, ' '), 7000, 'error');
+                }
+            }
+
             // Catalog edits only save from the live site; say so instead of
             // letting a preview-site save look like it reached the catalog.
-            else if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
+            if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
                 ui.showToast?.('Saved to your plan only. Store catalog edits save on the live site.', 6000, 'info');
             }
 
@@ -5183,7 +5239,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
                 window.itemImagesCache.set(record.id, { images: [...savedUrls, ...extraUrls], currentIndex: 0 });
             }
 
-            if ((optionsChanged || extraDetailsChanged || photosChanged) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+            if ((optionsChanged || extraDetailsChanged || photosChanged || graduating) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
                 await refreshDetail();
             }
 
@@ -5193,7 +5249,7 @@ function enableItemEditMode(record, nameEl, descEl, maturityReadout, refreshDeta
             console.error('Failed to save item changes:', error);
             saveBtn.disabled = false;
             saveBtn.textContent = '💾 Save Changes';
-            alert(sharedMaturitySaved ? 'Shared maturity was saved, but the other changes could not be saved. Please try again.'
+            alert(sharedMaturitySaved ? 'Maturity was saved, but the other changes could not be saved. Please try again.'
                 : 'Failed to save changes. Please try again.');
         }
     });
@@ -7128,86 +7184,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
     }
 
-    // Display confidence styling for AI-parsed items, AI solutions, and manually added items
     const isAIRecord = record?.id?.startsWith('ai-child-') || record?.id?.startsWith('ai-search-') || record?.id?.startsWith('ai-presentation-') || record?.isAI === true;
-    const isSolutionRecord = record?.isSolution === true || record?.id?.startsWith('solution-');
-    const isManualRecord = record?.isManual === true ||
-                           record?.id?.startsWith('manual-add-') ||
-                           record?.id?.startsWith('manual-presentation-');
-    const needsConfidenceStyling = isAIRecord || isSolutionRecord || isManualRecord;
-
-    console.log('[DEBUG Modal] showDetailModal called:', {
-        recordId: record?.id,
-        isAIRecord,
-        isSolutionRecord,
-        isManualRecord,
-        needsConfidenceStyling,
-        fields_aiConfidence: record?.fields?.['_aiConfidence'],
-        record_aiConfidence: record?._aiConfidence,
-        record_isAI: record?.isAI
-    });
-
-    const existingConfidenceBadge = document.querySelector('.ai-confidence-badge');
-    if (existingConfidenceBadge) existingConfidenceBadge.remove();
-
-    // Also remove any existing confidence text indicator
-    const existingConfidenceText = document.querySelector('.ai-confidence-text');
-    if (existingConfidenceText) existingConfidenceText.remove();
-
-    // Get the modal container to apply confidence styling to the entire modal
-    const modalContainer = document.getElementById('detail-modal-overlay');
-
-    // Remove previous confidence classes from modal
-    if (modalContainer) {
-        modalContainer.classList.remove('modal-confidence-pencil', 'modal-confidence-pen', 'modal-confidence-typed', 'modal-confidence-premium');
-    }
-
-    if (needsConfidenceStyling) {
-        // Resolve numeric confidence from multiple sources:
-        // 1. Research data (post-dig) takes priority
-        // 2. AI confidence fields for AI items
-        // 3. Solution string confidence mapped to numeric for solutions
-        // 4. Default 0.5 for manually added items (pen/approximated tier)
-        // Maturity and AI accuracy are one value (shared/hand-set value first, then the AI estimate)
-        const knownMaturity = getKnownItemMaturity(record);
-        const confidence = knownMaturity == null ? null : knownMaturity / 100;
-        console.log('[DEBUG Modal] Record confidence:', { confidence, type: typeof confidence, isAIRecord, isSolutionRecord, isManualRecord });
-
-        // Determine confidence style tier
-        let confidenceStyle, confidenceTooltip;
-
-        if (confidence === null || confidence === undefined) {
-            confidenceStyle = 'pencil';
-            confidenceTooltip = 'Draft information - please verify all details';
-        } else if (confidence < 0.5) {
-            confidenceStyle = 'pencil';
-            confidenceTooltip = `~${Math.round(confidence * 100)}% confident - Sketchy draft, please verify details`;
-        } else if (confidence < 0.75) {
-            confidenceStyle = 'pen';
-            confidenceTooltip = isManualRecord
-                ? `~${Math.round(confidence * 100)}% - Manually added, approximated details`
-                : `~${Math.round(confidence * 100)}% confident - Handwritten quality, some details may need verification`;
-        } else if (confidence < 0.95) {
-            confidenceStyle = 'typed';
-            confidenceTooltip = `${Math.round(confidence * 100)}% confident - Typed quality, reliable information`;
-        } else {
-            confidenceStyle = 'premium';
-            confidenceTooltip = `${Math.round(confidence * 100)}% confident - Premium verified information`;
-        }
-
-        console.log('[DEBUG Modal] Applying confidence style to modal:', { confidenceStyle });
-
-        // Apply confidence class to the entire modal — this drives visual styling
-        // of the title, description, and background (no explicit text label needed)
-        if (modalContainer) {
-            modalContainer.classList.add(`modal-confidence-${confidenceStyle}`);
-        }
-
-        // Set tooltip on the item name so users can hover to see confidence info
-        if (modalItemName) {
-            modalItemName.title = confidenceTooltip;
-        }
-    }
 
     // Display solution badge for AI-generated solution items
     const existingSolutionBadge = document.querySelector('.solution-type-badge');
@@ -7217,21 +7194,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         const solutionBadge = document.createElement('div');
         solutionBadge.className = 'solution-type-badge';
 
-        // Use confidence from solution data
-        const confidence = record.solutionData.confidence;
-        const confidenceColors = {
-            high: '#28a745',
-            medium: '#ffc107',
-            low: '#6c757d'
-        };
-        const bgColor = confidenceColors[confidence] || confidenceColors.medium;
+        solutionBadge.textContent = 'AI Solution';
+        solutionBadge.title = 'Suggested by AI for your concept';
 
-        solutionBadge.innerHTML = `<span class="solution-badge-dot" style="background: ${bgColor};"></span> AI Solution`;
-        solutionBadge.title = `${confidence ? confidence.charAt(0).toUpperCase() + confidence.slice(1) : 'Medium'} confidence - This is an AI-suggested solution for your concept`;
-
-        // Insert badge after the item name (or after AI badge if present)
-        const insertAfter = document.querySelector('.ai-confidence-badge') || modalItemName;
-        insertAfter.parentNode.insertBefore(solutionBadge, insertAfter.nextSibling);
+        modalItemName.after(solutionBadge);
     }
 
     // --- SEO: Update page title, meta description, schema markup, OG tags, etc. ---
@@ -8634,43 +8600,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const hasResearchData = isResearchableItem && record._researchData?.confidence != null;
 
     if (isResearchableItem) {
-        if (hasResearchData) {
-            // Show accuracy badge for already-researched solutions
-            const confidenceScore = getKnownItemMaturity(record) ?? Math.round(record._researchData.confidence * 100);
-            const confidenceLevel = confidenceScore >= 80 ? 'high' : confidenceScore >= 50 ? 'medium' : 'low';
-            const confidenceColors = { high: '#28a745', medium: '#ffc107', low: '#6c757d' };
-
-            const accuracyBadge = document.createElement('span');
-            accuracyBadge.className = 'modal-accuracy-badge card-action-btn';
-            accuracyBadge.style.cssText = `
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                background: ${confidenceColors[confidenceLevel]}20;
-                color: ${confidenceColors[confidenceLevel]};
-                padding: 4px 10px;
-                border-radius: 12px;
-                font-size: 0.85em;
-                margin-right: 10px;
-                border: 1px solid ${confidenceColors[confidenceLevel]}40;
-                cursor: help;
-            `;
-            accuracyBadge.innerHTML = `<span style="font-size: 0.9em;">&#x2714;</span> <span data-accuracy-item-id="${escapeHtml(record.planSourceId || record.id)}">${confidenceScore}%</span> Accuracy`;
-            accuracyBadge.title = record._researchData.confidenceNotes || 'Based on AI research';
-            modalHeaderActions.appendChild(accuracyBadge);
-
-            // Initialize Tippy tooltip if available
-            if (window.tippy) {
-                tippy(accuracyBadge, {
-                    content: `AI research accuracy: ${confidenceScore}%<br><em>${record._researchData.confidenceNotes || 'Based on AI research'}</em>`,
-                    allowHTML: true,
-                    placement: 'bottom',
-                    arrow: true
-                });
-            }
-
-            log('Modal', `Showing accuracy badge for researched item: ${record.id} (${confidenceScore}%)`);
-        } else {
+        // Researched items need no badge here: the estimate is the starting point of
+        // the maturity slider in Edit Item.
+        if (!hasResearchData) {
             // Show "Dig Info" button for unresearched AI/solution items
             const digInfoBtn = document.createElement('button');
             digInfoBtn.className = 'card-action-btn modal-dig-info-btn dig-solution-btn';
@@ -8859,23 +8791,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Categorization UI (Categories & Tags) is now only accessible from Edit Mode
     // See the Categories & Tags section in enableItemEditMode()
 
-    const maturityItemId = record.planSourceId || record.id;
-    let maturityReadout;
-    if (/^(?:rec[A-Za-z0-9]{10,20}|public-[1-9]\d{0,9}|(?:manual|ai|solution)-[\w-]{1,140})$/.test(maturityItemId)) {
-        maturityReadout = document.createElement('p');
-        maturityReadout.className = 'modal-shared-maturity';
-        maturityReadout.dataset.maturityItemId = maturityItemId;
-        // Maturity is the item's accuracy: show the AI estimate until a shared value loads
-        const estimatedMaturity = getKnownItemMaturity(record);
-        setModalMaturityReadout(maturityReadout, estimatedMaturity);
-        modalItemDescription.after(maturityReadout);
-        api.getSharedItemMaturity(maturityItemId).then(maturity => {
-            if (maturity !== null && maturityReadout.isConnected) {
-                setModalMaturityReadout(maturityReadout, maturity);
-                setModalConfidenceTier(maturity);
-            }
-        }).catch(() => {});
-    }
+    renderModalIdeaLabel(record, modalItemName);
 
     // Add Edit Item button for manual/custom items, AI discovery items, and AI-generated solutions
     const isManuallyEditableItem = record.isManual === true ||
@@ -8924,7 +8840,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 // Enter edit mode
                 editItemBtn.innerHTML = '❌ Cancel Edit';
                 editItemBtn.classList.add('editing');
-                enableItemEditMode(record, modalItemName, modalItemDescription, maturityReadout,
+                enableItemEditMode(record, modalItemName, modalItemDescription,
                     () => showDetailModal(record, startPhotoIndex, fromGroup, draft));
             } else {
                 // Exit edit mode without saving
@@ -10042,7 +9958,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         showItemFooter(true);
         // Hide notes container for events - not needed for published event viewing
         modalNotesContainer.style.display = isEvent ? 'none' : 'block';
-        modalItemNote.value = itemState.note;
+        modalItemNote.value = itemState.note || '';
         // Notes is a collapsible accordion, collapsed by default each open.
         setupModalAccordion('modal-notes-container', 'modal-notes-toggle');
 

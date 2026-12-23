@@ -22,6 +22,7 @@ import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
+import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
 import { blockIfCannotManagePlan } from '../utils/planAccess.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { applyDiscount } from '../utils/packageInstances.mjs';
@@ -293,7 +294,8 @@ async function createLockedInItemElement(record, itemInfo) {
             // === DIG INFO DEBUG START ===
             console.log('[DIG-INFO DEBUG] Rendering accuracy badge for researched item:', record.id);
             // === DIG INFO DEBUG END ===
-            solutionBadgeHtml = `
+            // (a store catalog item is finished, so it carries no estimate).
+            if (!isInStoreCatalog(record)) solutionBadgeHtml = `
                 <span class="solution-accuracy-badge"
                       style="display: inline-flex; align-items: center; gap: 4px; background: ${confidenceColors[confidenceLevel]}20; color: ${confidenceColors[confidenceLevel]}; padding: 2px 6px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; border: 1px solid ${confidenceColors[confidenceLevel]}40;"
                       data-tippy-content="AI research accuracy: ${confidenceScore}%<br><em>${record._researchData.confidenceNotes || 'Based on AI research'}</em>">

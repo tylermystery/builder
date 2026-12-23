@@ -1128,7 +1128,9 @@ function buildSessionData() {
                 }
                 customRecordsToSave[itemId] = {
                     id: customRecord.id,
-                    fields: customRecord.fields,
+                    // An item that joined the catalog shows its published version;
+                    // the plan keeps its own copy until someone edits it.
+                    fields: customRecord._planCopyFields || customRecord.fields,
                     _categorization: isLocalManualItem(customRecord) ? customRecord._categorization : undefined,
                     planSourceId: customRecord.planSourceId,
                     isAI: itemId.startsWith('ai-'),
@@ -7240,7 +7242,8 @@ export async function publishPublicItem(payload) {
             return null;
         }
         const data = await response.json();
-        return data.item || null;
+        // Publishing an edited idea saves those edits as its newest version.
+        return data.item ? { ...data.item, ...(data.variation ? { newVersion: data.variation } : {}) } : null;
     } catch (error) {
         console.error('[API] publishPublicItem error:', error);
         return null;

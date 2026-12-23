@@ -37,6 +37,32 @@ export function getAiAccuracy(record) {
     return null;
 }
 
+// At this point an idea is finished enough to become a store catalog item.
+export const CATALOG_READY_MATURITY = 90;
+
+// Store catalog items: everything curated in Airtable, and every idea a publisher
+// has added to the store's catalog.
+export function isInStoreCatalog(record) {
+    const id = String(record?.planSourceId || record?.id || '');
+    return /^rec[A-Za-z0-9]{10,20}$/.test(id) || record?.catalogStatus === 'published';
+}
+
+// What an item's maturity is until somebody sets it: catalog items are finished
+// (100%), ideas start from their AI estimate, and null means nothing is known.
+export function getDefaultMaturity(record) {
+    return isInStoreCatalog(record) ? 100 : getAiAccuracy(record);
+}
+
+// The id an item's shared maturity is stored under. An idea that has joined the
+// catalog uses its catalog identity, so a value from its draft days no longer applies.
+export function maturityItemId(record) {
+    if (!record) return null;
+    if (record.catalogStatus === 'published' && record.publicItemId != null && !record.planSourceId) {
+        return `public-${record.publicItemId}`;
+    }
+    return record.planSourceId || record.id || null;
+}
+
 export function resolveItemMaturity(shared, aiAccuracy, automatic = null) {
     return shared ?? aiAccuracy ?? automatic;
 }

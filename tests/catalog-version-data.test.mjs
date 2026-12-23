@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyVersionData, restoreVersionFields, sanitizeVersionData, snapshotVersionFields } from '../utils/catalogVersionData.mjs';
+import { applyVersionData, restoreVersionFields, sanitizeVersionData, snapshotVersionFields, versionDiffers, versionFromRecord } from '../utils/catalogVersionData.mjs';
 import { publishedCatalogItems } from '../netlify/functions/utils/published-catalog.mjs';
 
 const edit = {
@@ -77,4 +77,15 @@ test('versions carry a known availability status and drop anything else', () => 
     assert.equal(fields.Status, 'Coming Soon', 'a version without a status leaves it alone');
     restoreVersionFields(fields, snapshot);
     assert.deepEqual(fields, { Name: 'Cake', Status: 'Available' });
+});
+
+test('an edited copy of an item is told apart from an unchanged one', () => {
+    const version = fields => versionFromRecord({ fields: { Name: 'Class', Description: 'One\nTwo', Price: 20, Status: 'Available', ...fields } });
+    const shown = version({});
+    assert.equal(versionDiffers(version({ Description: 'One\r\nTwo ', Price: '20.00', Status: 'Public Idea', 'Pricing Type': 'Flat Rate' }), shown), false);
+    assert.equal(versionDiffers(versionFromRecord({ fields: { Name: 'Class' } }), shown), false, 'missing details are not edits');
+    for (const change of [{ Name: 'Class 2' }, { Description: 'New' }, { Price: 25 }, { Options: '[Size]\nBig' }, { Categories: ['Art'] },
+        { Duration: '2 hours' }, { Status: 'Sold Out' }, { 'Pricing Type': 'per guest' }, { _customImages: [{ url: 'https://x.test/a.png' }] }]) {
+        assert.equal(versionDiffers(version(change), shown), true, JSON.stringify(change));
+    }
 });

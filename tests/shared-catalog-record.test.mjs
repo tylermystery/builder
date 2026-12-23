@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRecordBody, recordHash, recordIsLive, planAdditiveMerge, normName } from '../netlify/functions/utils/shared-catalog-core.mjs';
+import { buildRecordBody, recordHash, recordIsLive, planAdditiveMerge, normName, publisherStamp } from '../netlify/functions/utils/shared-catalog-core.mjs';
 import seeds from '../netlify/functions/utils/shared-catalog-seed.mjs';
 
 const item = (over = {}) => ({ id: 3, storeId: 'recStore', source: 'custom', catalogItemId: null, name: 'Makerspace Build Out',
@@ -61,4 +61,14 @@ test('recovered items are complete, unique and published', () => {
     const refs = new Set(s.variations.map(v => v.ref));
     if (s.item.currentVariationRef) assert.ok(refs.has(s.item.currentVariationRef));
   }
+});
+
+test('the copy a publisher changed last is the newer one, even with the same publish date', () => {
+  const original = buildRecordBody('recStore', item({ currentVariationId: null }), []);
+  const edited = buildRecordBody('recStore', item(), vars);
+  assert.ok(publisherStamp(edited) > publisherStamp(original));
+  // A version nobody made current does not count, and choosing an older one again does.
+  assert.equal(publisherStamp(buildRecordBody('recStore', item({ currentVariationId: null }), vars)), publisherStamp(original));
+  const chosenAgain = buildRecordBody('recStore', item(), vars.map(v => ({ ...v, reviewedAt: new Date('2026-12-20T00:00:00Z') })));
+  assert.ok(publisherStamp(chosenAgain) > publisherStamp(edited));
 });

@@ -12633,141 +12633,6 @@ details.ucp-tasks-group[open] > summary::after {
     border: 1px solid #d4af37;
 }
 
-/* Pencil style modal - Gray pencil on ruled notebook paper */
-#detail-modal-overlay.modal-confidence-pencil {
-    font-family: 'Caveat', cursive;
-}
-
-#detail-modal-overlay.modal-confidence-pencil .modal-content {
-    background:
-        /* Blue ruled lines like notebook paper */
-        repeating-linear-gradient(
-            transparent,
-            transparent 27px,
-            rgba(180, 200, 230, 0.2) 27px,
-            rgba(180, 200, 230, 0.2) 28px
-        ),
-        /* Red margin line */
-        linear-gradient(
-            90deg,
-            transparent 58px,
-            rgba(220, 120, 120, 0.15) 58px,
-            rgba(220, 120, 120, 0.15) 59px,
-            transparent 59px
-        ),
-        /* Warm paper base */
-        #f7f4ec;
-}
-
-#detail-modal-overlay.modal-confidence-pencil #modal-item-name,
-#detail-modal-overlay.modal-confidence-pencil h2,
-#detail-modal-overlay.modal-confidence-pencil h3 {
-    font-family: 'Caveat', cursive !important;
-    font-size: 1.6em !important;
-    letter-spacing: 0.5px;
-    color: var(--store-muted, #8a8a8a) !important;
-    opacity: 0.82;
-}
-
-#detail-modal-overlay.modal-confidence-pencil #modal-item-description,
-#detail-modal-overlay.modal-confidence-pencil .modal-sidebar-column p {
-    font-family: 'Caveat', cursive !important;
-    font-size: 1.2em !important;
-    line-height: 1.5;
-    color: var(--store-muted, #999) !important;
-    opacity: 0.78;
-}
-
-#detail-modal-overlay.modal-confidence-pencil #modal-item-price {
-    font-family: 'Caveat', cursive !important;
-    font-size: 1.4em !important;
-    color: var(--store-muted, #999) !important;
-    opacity: 0.78;
-}
-
-/* Pencil modal images - faded sketch look */
-#detail-modal-overlay.modal-confidence-pencil .modal-main-column img,
-#detail-modal-overlay.modal-confidence-pencil #modal-main-image img,
-#detail-modal-overlay.modal-confidence-pencil .image-collage img {
-    filter: grayscale(50%) brightness(0.95) contrast(0.85);
-    opacity: 0.75;
-}
-
-/* Pen modal images - slightly more vivid than pencil */
-#detail-modal-overlay.modal-confidence-pen .modal-main-column img,
-#detail-modal-overlay.modal-confidence-pen #modal-main-image img,
-#detail-modal-overlay.modal-confidence-pen .image-collage img {
-    filter: grayscale(15%) brightness(0.98);
-    opacity: 0.9;
-}
-
-/* Pen style modal - Ink-written, cleaner than pencil */
-#detail-modal-overlay.modal-confidence-pen {
-    font-family: 'Dancing Script', cursive;
-}
-
-#detail-modal-overlay.modal-confidence-pen #modal-item-name,
-#detail-modal-overlay.modal-confidence-pen h2,
-#detail-modal-overlay.modal-confidence-pen h3 {
-    font-family: 'Dancing Script', cursive !important;
-    font-size: 1.5em !important;
-    color: var(--store-ink, #2c3e50) !important;
-}
-
-#detail-modal-overlay.modal-confidence-pen #modal-item-description,
-#detail-modal-overlay.modal-confidence-pen .modal-sidebar-column p {
-    font-family: 'Dancing Script', cursive !important;
-    font-size: 1.15em !important;
-    line-height: 1.5;
-    color: #3d566e !important;
-}
-
-#detail-modal-overlay.modal-confidence-pen #modal-item-price {
-    font-family: 'Dancing Script', cursive !important;
-    font-size: 1.3em !important;
-    color: #27ae60 !important;
-}
-
-/* Typed style modal - Clean, professional, fully legible */
-#detail-modal-overlay.modal-confidence-typed {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-#detail-modal-overlay.modal-confidence-typed #modal-item-name,
-#detail-modal-overlay.modal-confidence-typed h2,
-#detail-modal-overlay.modal-confidence-typed h3 {
-    font-family: inherit;
-    color: var(--store-ink, #222) !important;
-    font-weight: 600;
-}
-
-#detail-modal-overlay.modal-confidence-typed #modal-item-description,
-#detail-modal-overlay.modal-confidence-typed .modal-sidebar-column p {
-    color: var(--store-ink, #333) !important;
-}
-
-/* Premium style modal - Elegant typography */
-#detail-modal-overlay.modal-confidence-premium {
-    font-family: 'Playfair Display', serif;
-}
-
-#detail-modal-overlay.modal-confidence-premium .modal-content {
-    border-left: 3px solid #d4af37;
-}
-
-#detail-modal-overlay.modal-confidence-premium #modal-item-name,
-#detail-modal-overlay.modal-confidence-premium h2,
-#detail-modal-overlay.modal-confidence-premium h3 {
-    font-family: 'Playfair Display', serif !important;
-    font-weight: 600;
-    color: var(--store-ink, #2c2c2c) !important;
-}
-
-#detail-modal-overlay.modal-confidence-premium #modal-item-price {
-    font-family: 'Playfair Display', serif !important;
-    color: #9a7b4f !important;
-}
-
 /* =====================================================
    ITINERARY BOARD ITEM CONFIDENCE STYLING
    Applies confidence-based visual styling to itinerary
@@ -13258,19 +13123,58 @@ details.ucp-tasks-group[open] > summary::after {
     accent-color: #2980b9;
 }
 
-.item-edit-maturity small,
-.modal-shared-maturity {
+.item-edit-maturity small {
     color: var(--store-muted, #666);
     font-size: 0.85em;
 }
 
-.modal-shared-maturity {
-    margin: 6px 0 12px;
-    font-weight: 600;
+.item-edit-maturity-scale {
+    display: flex;
+    justify-content: space-between;
+    margin: -4px 0 6px;
+    color: var(--store-muted, #666);
+    font-size: 0.78em;
 }
 
-.item-edit-desc-container ~ .modal-shared-maturity {
-    display: none;
+.item-edit-publish {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--store-line, #d9dee3);
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.item-edit-maturity .item-edit-publish input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    min-height: 0;
+    margin: 1px 0 0;
+}
+
+.item-edit-publish small {
+    display: block;
+    margin-top: 2px;
+}
+
+.modal-idea-label {
+    align-self: center;
+    flex: none;
+    padding: 2px 9px;
+    border: 1px solid var(--store-line, #cfd6dd);
+    border-radius: 999px;
+    color: var(--store-muted, #5f6b76);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    cursor: help;
+}
+
+.variation-plan-copy .variation-actions {
+    margin-top: 8px;
 }
 
 .item-edit-desc-input {

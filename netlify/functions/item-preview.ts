@@ -1,7 +1,8 @@
 import { Buffer } from "node:buffer";
 import { and, eq, or } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { publicItems } from "../../db/schema.js";
+import { itemVariations, publicItems } from "../../db/schema.js";
+import { applyVersionData } from "../../utils/catalogVersionData.mjs";
 
 type PreviewItem = {
   id: string;
@@ -217,14 +218,25 @@ async function fetchPublicItem(itemId: string): Promise<PreviewItem | null> {
 
   const data = row.data && typeof row.data === "object" ? row.data as Record<string, unknown> : {};
   const fields = data.fields && typeof data.fields === "object"
-    ? data.fields as Record<string, unknown>
+    ? { ...data.fields as Record<string, unknown> }
     : {};
-  const imageUrl = await resolveImage(fields, row.imageUrl);
+  // Share the version the catalog shows, not the idea as it was first added.
+  const [version] = row.currentVariationId == null ? [] : await db
+    .select()
+    .from(itemVariations)
+    .where(and(
+      eq(itemVariations.id, row.currentVariationId),
+      eq(itemVariations.status, "approved"),
+      eq(itemVariations.hidden, false),
+    ))
+    .limit(1);
+  if (version) applyVersionData(fields, version.data);
+  const imageUrl = await resolveImage(fields, version?.imageUrl || row.imageUrl);
   return {
     id: `public-${row.id}`,
-    name: row.name || String(fields.Name || "WTFun item"),
-    description: row.description || String(fields.Description || DEFAULT_DESCRIPTION),
-    price: Number.parseFloat(String(row.price || fields.Price || 0)) || 0,
+    name: version?.name || row.name || String(fields.Name || "WTFun item"),
+    description: version?.description || row.description || String(fields.Description || DEFAULT_DESCRIPTION),
+    price: Number.parseFloat(String(version?.price ?? (row.price || fields.Price || 0))) || 0,
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),

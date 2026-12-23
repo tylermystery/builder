@@ -4,6 +4,11 @@ This document outlines the technical architecture of the interactive event catal
 ## Published Store Catalog
 
 `/api/public-catalog` manages the public community layer on the live site. Other hosted releases and previews read its guest `view=published` feed through their own function. This feed keeps the same public item and approved version IDs, omits community-only records and private review details, and does not forward visitor credentials. Live catalog mutations require the live hostname and the existing store permissions. Local Netlify Dev can still test mutations against its local database. Releases built before this routing was added need an update to use the shared feed.
+
+**Which version is shown.** An idea is copied into the community layer when it is first added to a plan, before it is edited. Publishing it (`/publish`) compares the item the publisher sends with that copy and saves any difference as its newest approved, current version, so the catalog shows what the publisher saw. A listing already in the catalog is changed only through versions. When copies of a listing meet (a release's database, the shared record in Blobs), the one a publisher decided on last wins (`publisherStamp` in `netlify/functions/utils/shared-catalog-core.mjs`). In the browser, a plan's own copy of a published idea shows the published version; the plan's copy is kept in `_planCopyFields`, still saved with the plan, and offered to publishers under Versions.
+
+**Maturity.** Store catalog items count as 100% until someone sets a value; ideas start from their AI estimate (`utils/itemMaturity.mjs`). In Edit Item, reaching 90% ticks "Add to the store catalog" for publishers. Visitors see only an "Idea" label.
+
 The application is built on a modular architecture to ensure maintainability and scalability. Each JavaScript file has a distinct responsibility, separating concerns like data management, API communication, user interaction, and UI rendering.
 
 ## Core Modules

@@ -77,6 +77,17 @@ export function buildRecordBody(storeId, item, variations = [], comments = [], r
     };
 }
 
+/**
+ * When a publisher last decided what this item shows: when it was published or
+ * reviewed, or when its current version was saved or chosen. The copy with the
+ * later time is the one every release should show.
+ */
+export function publisherStamp(record) {
+    const current = (record?.variations || []).find(v => v.ref === record.item?.currentVariationRef);
+    return [record?.item?.publishedAt, record?.item?.reviewedAt, current?.reviewedAt, current?.createdAt]
+        .map(iso).filter(Boolean).sort().at(-1) || '';
+}
+
 function stable(value) {
     if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
     if (value && typeof value === 'object') {
