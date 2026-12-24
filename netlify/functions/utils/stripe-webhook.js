@@ -2,18 +2,15 @@ const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
 const { paymentTotal, preserveManualPayments } = require('../../../utils/paymentHistory.mjs');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
-const sgMail = require('@sendgrid/mail');
-const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./email-config');
 const { recordPromotionRedemption } = require('./promotions-redeem');
 const {
   recordCrowdfundContribution,
   markCrowdfundContributionFailed,
   markCrowdfundContributionRefunded,
 } = require('./crowdfund-contributions');
-const checkoutEmails = require('./checkout-emails');
+const { describePayment, sendPaymentReceipt } = require('./payment-receipts');
 
-const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, STRIPE_WEBHOOK_SECRET, SITE_URL, URL } = process.env;
-sgMail.setApiKey(SENDGRID_API_KEY);
+const { AIRTABLE_PAT, BASE_ID, STRIPE_WEBHOOK_SECRET, SITE_URL, URL } = process.env;
 
 const SESSIONS_TABLE = 'Sessions';
 const STORES_TABLE = 'Stores';
@@ -59,122 +56,6 @@ async function updateSessionPayment(sessionId, paymentHistory, extraFields = {})
     if (!response.ok) throw new Error(`Failed to update session ${sessionId}: ${response.status}`);
     return response.json();
   });
-}
-
-function buildReceiptEmail(session, payment, store, baseUrl) {
-  const sessionName = session.fields.Name || 'Your Booking';
-  const storeName = store?.fields?.Name || SENDER_NAME;
-  const contactEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
-  const senderName = store?.fields?.SenderName || storeName;
-  const planUrl = `${baseUrl}/?session=${session.id}`;
-
-  const amountStr = `$${(payment.amount || 0).toFixed(2)}`;
-  const dateStr = new Date(payment.date).toLocaleDateString('en-US', {
-    year: 'numeric', month: 'long', day: 'numeric',
-  });
-
-  const isProcessing = payment.status === 'processing';
-  const processingNote = isProcessing
-    ? `<div style="padding: 12px 16px; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 4px; margin: 16px 0; font-size: 14px; color: #856404;">Your bank transfer is processing — funds typically clear in 3–5 business days. We'll update your booking when it's confirmed.</div>`
-    : '';
-
-  const feeStr = payment.processingFee ? `$${payment.processingFee.toFixed(2)}` : null;
-  const baseAmountStr = payment.baseAmount ? `$${payment.baseAmount.toFixed(2)}` : null;
-
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 0;">
-      <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 28px 32px; border-radius: 12px 12px 0 0; text-align: center;">
-        <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 2px; color: rgba(255,255,255,0.8); margin-bottom: 10px;">Payment Receipt</div>
-        <div style="font-size: 28px; font-weight: 800; color: white; line-height: 1.2;">${storeName}</div>
-      </div>
-      <div style="padding: 28px 32px; background: white; border: 1px solid #eee; border-top: none;">
-        <p style="color: #555; font-size: 16px; line-height: 1.6; margin: 0 0 20px;">Thank you for your payment to <strong>${storeName}</strong>!</p>
-
-        <div style="background: #f8f9fb; border-radius: 10px; padding: 20px; margin-bottom: 20px;">
-          <div style="font-size: 14px; color: #888; margin-bottom: 4px;">Booking</div>
-          <div style="font-size: 16px; font-weight: 600; color: #333; margin-bottom: 16px;">${sessionName}</div>
-
-          <div style="font-size: 14px; color: #888; margin-bottom: 4px;">Date</div>
-          <div style="font-size: 15px; color: #333; margin-bottom: 16px;">${dateStr}</div>
-
-          <div style="font-size: 14px; color: #888; margin-bottom: 4px;">Method</div>
-          <div style="font-size: 15px; color: #333; margin-bottom: 16px;">${payment.method || 'Card'}</div>
-
-          ${baseAmountStr && feeStr ? `
-          <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #eee; font-size: 14px; color: #555;">
-            <span>Subtotal</span><span>${baseAmountStr}</span>
-          </div>
-          <div style="display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; color: #555;">
-            <span>Processing fee</span><span>${feeStr}</span>
-          </div>
-          ` : ''}
-
-          <div style="display: flex; justify-content: space-between; padding: 12px 0; border-top: 2px solid #ddd; margin-top: 4px; font-size: 18px; font-weight: 700; color: #28a745;">
-            <span>Amount Paid</span><span>${amountStr}</span>
-          </div>
-        </div>
-
-        ${processingNote}
-
-        <div style="text-align: center; margin: 24px 0;">
-          <a href="${planUrl}" style="display: inline-block; padding: 12px 28px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px;">View Your Plan</a>
-        </div>
-
-        <p style="color: #888; font-size: 13px; line-height: 1.6; margin: 20px 0 0; text-align: center;">
-          Need help with your order? Contact us at
-          <a href="mailto:${contactEmail}" style="color: #667eea;">${contactEmail}</a>
-        </p>
-      </div>
-      <div style="padding: 16px 32px; background: #f8f9fb; border: 1px solid #eee; border-top: none; border-radius: 0 0 12px 12px; text-align: center;">
-        <span style="font-size: 12px; color: #aaa;">${storeName} · Powered by WhatTheFun</span>
-      </div>
-    </div>
-  `;
-
-  return {
-    subject: `${storeName}: Payment Receipt — ${sessionName}`,
-    html,
-    from: buildFrom(senderName, contactEmail),
-  };
-}
-
-function buildMerchantNotificationEmail(session, payment, store, baseUrl) {
-  const sessionName = session.fields.Name || 'A Booking';
-  const storeName = store?.fields?.Name || SENDER_NAME;
-  const contactEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
-  const amountStr = `$${(payment.amount || 0).toFixed(2)}`;
-  const customerEmail = payment.customerEmail || 'Unknown';
-  const customerDisplay = payment.customerName ? `${payment.customerName} (${customerEmail})` : customerEmail;
-  const dashboardUrl = store?.fields?.OwnerDashboardID
-    ? `${baseUrl}/store-dashboard.html?id=${encodeURIComponent(store.fields.OwnerDashboardID)}`
-    : baseUrl;
-
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto;">
-      <div style="background: #28a745; padding: 20px 28px; border-radius: 10px 10px 0 0; text-align: center;">
-        <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 2px; color: rgba(255,255,255,0.85); margin-bottom: 6px;">New Payment Received</div>
-        <div style="font-size: 22px; font-weight: 800; color: white; line-height: 1.2;">${storeName}</div>
-      </div>
-      <div style="padding: 24px 28px; background: white; border: 1px solid #eee; border-top: none; border-radius: 0 0 10px 10px;">
-        <p style="font-size: 16px; color: #333; margin: 0 0 16px;">A payment of <strong>${amountStr}</strong> was received for <strong>${sessionName}</strong>.</p>
-        <div style="background: #f8f9fb; padding: 14px; border-radius: 8px; font-size: 14px; color: #555; margin-bottom: 16px;">
-          <div><strong>Customer:</strong> ${customerDisplay}</div>
-          <div><strong>Method:</strong> ${payment.method || 'Card'}</div>
-          <div><strong>Status:</strong> ${payment.status === 'processing' ? 'Processing (ACH)' : 'Succeeded'}</div>
-        </div>
-        <div style="text-align: center;">
-          <a href="${dashboardUrl}" style="display: inline-block; padding: 10px 24px; background: #28a745; color: white; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;">View Dashboard</a>
-        </div>
-      </div>
-    </div>
-  `;
-
-  return {
-    subject: `💰 ${storeName} — Payment received: ${amountStr} for ${sessionName}`,
-    html,
-    to: contactEmail,
-    from: buildFrom(storeName, contactEmail),
-  };
 }
 
 exports.handleStripeWebhook = async (request) => {
@@ -272,42 +153,11 @@ async function handlePaymentIntentUpdate(paymentIntent, status) {
 
   const existingIdx = paymentHistory.findIndex(p => p.paymentIntentId === paymentIntent.id);
 
-  const baseAmountCents = parseInt(paymentIntent.metadata?.baseAmountInCents || '0', 10);
-  const feeCents = parseInt(paymentIntent.metadata?.processingFeeInCents || '0', 10);
-  const amount = paymentIntent.amount / 100;
-
-  const methodType = paymentIntent.payment_method_types?.[0] || 'card';
-  const methodLabel = methodType === 'us_bank_account' ? 'ACH Bank Transfer'
-    : methodType === 'cashapp' ? 'Cash App'
-    : 'Card';
-
-  const latestCharge = paymentIntent.latest_charge && typeof paymentIntent.latest_charge === 'object'
-    ? paymentIntent.latest_charge
-    : null;
-  const paymentMethod = paymentIntent.payment_method && typeof paymentIntent.payment_method === 'object'
-    ? paymentIntent.payment_method
-    : null;
-  const customerEmail = paymentIntent.metadata?.customerEmail
-    || paymentIntent.receipt_email
-    || latestCharge?.billing_details?.email
-    || paymentMethod?.billing_details?.email
-    || null;
-  const customerName = paymentIntent.metadata?.customerName
-    || latestCharge?.billing_details?.name
-    || paymentMethod?.billing_details?.name
-    || null;
-
+  const details = describePayment(paymentIntent, status);
   const paymentEntry = {
-    paymentIntentId: paymentIntent.id,
-    amount,
-    baseAmount: baseAmountCents > 0 ? baseAmountCents / 100 : null,
-    processingFee: feeCents > 0 ? feeCents / 100 : null,
+    ...details,
     date: new Date().toISOString(),
-    note: `${methodLabel} on ${new Date().toLocaleDateString()}${status === 'processing' ? ' (processing)' : ''}`,
-    method: methodLabel,
-    status,
-    customerEmail,
-    customerName,
+    note: `${details.method} on ${new Date().toLocaleDateString()}${status === 'processing' ? ' (processing)' : ''}`,
   };
 
   if (existingIdx >= 0) {
@@ -358,69 +208,11 @@ async function handlePaymentIntentUpdate(paymentIntent, status) {
     storeName: store?.fields?.Name || null,
   });
 
-  if (status === 'succeeded' || status === 'processing') {
-    const emailDetails = await checkoutEmails.loadCheckoutEmailDetails(session);
-    const storedPaymentIndex = paymentHistory.findIndex(p => p.paymentIntentId === paymentIntent.id);
-    const storedPayment = storedPaymentIndex >= 0 ? paymentHistory[storedPaymentIndex] : paymentEntry;
-    const customerReceiptStatusKey = status === 'processing' ? 'customerProcessingReceiptSentAt' : 'customerReceiptSentAt';
-    const merchantReceiptStatusKey = status === 'processing' ? 'merchantProcessingReceiptSentAt' : 'merchantReceiptSentAt';
-    const emailErrors = [];
-    let emailStatusChanged = false;
-
-    if (customerEmail && !storedPayment[customerReceiptStatusKey]) {
-      try {
-        const receipt = checkoutEmails.buildReceiptEmail(session, paymentEntry, store, baseUrl, emailDetails);
-        await sgMail.send({
-          to: customerEmail,
-          from: receipt.from,
-          subject: receipt.subject,
-          html: receipt.html,
-        });
-        storedPayment[customerReceiptStatusKey] = new Date().toISOString();
-        emailStatusChanged = true;
-        console.log(`[stripe-webhook] Sent receipt email to ${customerEmail}`);
-      } catch (emailErr) {
-        console.error(`[stripe-webhook] Failed to send receipt email:`, emailErr.message);
-        emailErrors.push(`customer receipt: ${emailErr.message}`);
-      }
-    } else if (!customerEmail) {
-      console.warn(`[stripe-webhook] No customer receipt address was available for intent ${paymentIntent.id}.`);
-    }
-
-    const merchantEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
-    if (merchantEmail && !storedPayment[merchantReceiptStatusKey]) {
-      try {
-        const notification = checkoutEmails.buildMerchantNotificationEmail(session, paymentEntry, store, baseUrl, emailDetails);
-        await sgMail.send({
-          to: notification.to,
-          from: notification.from,
-          subject: notification.subject,
-          html: notification.html,
-        });
-        storedPayment[merchantReceiptStatusKey] = new Date().toISOString();
-        emailStatusChanged = true;
-        console.log(`[stripe-webhook] Sent merchant notification to ${merchantEmail}`);
-      } catch (emailErr) {
-        console.error(`[stripe-webhook] Failed to send merchant notification:`, emailErr.message);
-        emailErrors.push(`merchant receipt: ${emailErr.message}`);
-      }
-    } else {
-      if (!merchantEmail) {
-        console.warn(`[stripe-webhook] No merchant receipt address was available for session ${session.id}.`);
-      }
-    }
-
-    if (emailStatusChanged && storedPaymentIndex >= 0) {
-      paymentHistory[storedPaymentIndex] = storedPayment;
-      await updateSessionPayment(session.id, paymentHistory, {
-        'StripePaymentIntentId': paymentIntent.id,
-      });
-    }
-
-    if (emailErrors.length > 0) {
-      throw new Error(`Receipt delivery failed (${emailErrors.join('; ')})`);
-    }
-  }
+  const { error } = await sendPaymentReceipt({
+    stripe, paymentIntentId: paymentIntent.id, status, session, payment: paymentEntry, store, baseUrl,
+  });
+  // A failed response makes Stripe retry; a receipt already sent is not repeated.
+  if (error) throw new Error(`Receipt delivery failed (${error})`);
 }
 
 async function handlePaymentIntentFailed(paymentIntent) {

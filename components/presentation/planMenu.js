@@ -12,6 +12,7 @@ import { state } from '../../state.js';
 import { showToast } from '../../ui.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 import { preparePlanOptionsMenu } from '../sidebar.js';
+import { planText } from '../../utils/planWording.js';
 
 const BTN_ID = 'presentation-plan-menu-btn';
 const MENU_ID = 'presentation-plan-menu';
@@ -150,8 +151,8 @@ export function init() {
     menuBtn.type = 'button';
     menuBtn.id = BTN_ID;
     menuBtn.className = 'presentation-plan-menu-btn';
-    menuBtn.title = 'Plan Options';
-    menuBtn.setAttribute('aria-label', 'Plan options');
+    menuBtn.title = planText('{Plan} Options');
+    menuBtn.setAttribute('aria-label', planText('{Plan} options'));
     menuBtn.setAttribute('aria-haspopup', 'menu');
     menuBtn.setAttribute('aria-expanded', 'false');
     menuBtn.setAttribute('aria-controls', MENU_ID);
@@ -162,7 +163,7 @@ export function init() {
     menuEl.id = MENU_ID;
     menuEl.className = 'hamburger-dropdown plan-menu-dropdown presentation-plan-menu';
     menuEl.setAttribute('role', 'menu');
-    menuEl.setAttribute('aria-label', 'Plan options');
+    menuEl.setAttribute('aria-label', planText('{Plan} options'));
     menuEl.hidden = true;
     document.body.appendChild(menuEl);
 

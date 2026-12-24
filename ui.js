@@ -4,6 +4,7 @@ import { orderByStatusGroup } from './utils/storeStatusState.js';
 import { state } from './state.js';
 import { CONSTANTS } from './config.js';
 import { log } from './utils/debug.js';
+import { applyPlanWording } from './utils/planWording.js';
 import { createInteractiveCard, updateCardIcon } from './components/card.js';
 // --- THIS LINE IS MODIFIED (renderItineraryHeader and renderItinerary removed) ---
 import { setupItineraryEventListeners, showItineraryModal, hideItineraryModal } from './components/itinerary.js';
@@ -964,17 +965,14 @@ export function updateHeader() {
     document.title = eventName || (shopName ? `${shopName} WTFun` : 'WTFun');
     const eventNameInput = document.getElementById('header-event-name');
     if (eventNameInput) {
-        eventNameInput.value = eventName || 'Enter Plan Name';
+        eventNameInput.value = eventName;
     }
     const goalsInput = document.getElementById('header-goals');
     if (goalsInput) goalsInput.value = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS) || '';
 }
 
 export function applyCartLabels(labels) {
-    const cartNameEl = document.getElementById('header-event-name');
-    if (cartNameEl && labels.cartNamePlaceholder) {
-        cartNameEl.value = labels.cartNamePlaceholder;
-    }
+    applyPlanWording();
 
     const notesLabelEl = document.querySelector('label[for=\"header-goals\"]');
     if (notesLabelEl && labels.notesLabel) {
@@ -986,11 +984,6 @@ export function applyCartLabels(labels) {
         dateLabelEl.textContent = labels.dateLabel;
     }
     
-    const planTitleEl = document.getElementById('itinerary-btn');
-    if (planTitleEl && labels.planTitle) {
-        planTitleEl.textContent = labels.planTitle;
-    }
-
     const reserveButtonEl = document.getElementById('checkout-btn');
     if (reserveButtonEl && labels.reserveButtonText) {
         reserveButtonEl.textContent = labels.reserveButtonText;
@@ -1229,6 +1222,8 @@ export function showShopSwitcher() {
     });
 }
 
+let toastTimer = null;
+
 export function showToast(message, duration = 5000, variant = 'success') {
     const toast = document.getElementById('toast-notification');
     if (toast) {
@@ -1241,7 +1236,8 @@ export function showToast(message, duration = 5000, variant = 'success') {
         toast.setAttribute('role', variant === 'error' ? 'alert' : 'status');
         toast.setAttribute('aria-live', variant === 'error' ? 'assertive' : 'polite');
         toast.classList.add('show');
-        setTimeout(() => {
+        clearTimeout(toastTimer); // an earlier message must not cut this one short
+        toastTimer = setTimeout(() => {
             toast.classList.remove('show');
         }, duration);
     }

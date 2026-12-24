@@ -2,6 +2,7 @@
 // The same control is on plan tiles, in the conversations panel and in the detail view.
 // People who can only view the plan see the status as a plain label.
 import { state, getRecordById } from '../../state.js';
+import { planText } from '../../utils/planWording.js';
 import { isPlanReadOnly } from '../../utils/planAccess.js';
 import { PLAN_ITEM_STATUSES, getPlanItemStatus, isAdditionalInstance } from '../../utils/planItemStatus.js';
 import { collabIdeaStageActions, collabStageOf, COLLAB_STAGE_LABELS, isPublicIdeaRecord } from '../publicCatalog.js';
@@ -76,14 +77,14 @@ function buildSections(id, place, part) {
         })) });
         const entries = [];
         if (state.session?.id && state.session.user?.id) {
-            entries.push({ icon: '↪', text: 'Move to another plan', run: async () => {
+            entries.push({ icon: '↪', text: planText('Move to another {plan}'), run: async () => {
                 const record = getRecordById(id);
                 const { showMoveItemDialog } = await import('../moveItemDialog.js');
                 if (await showMoveItemDialog(id) && place === 'detail') (await import('../modal.js')).refreshModalInPlanState(record);
             } });
         }
         // The detail view keeps Remove in its "…" menu.
-        if (place !== 'detail') entries.push({ icon: '✕', text: 'Remove from plan', danger: true, run: () => removePlanItem(id) });
+        if (place !== 'detail') entries.push({ icon: '✕', text: planText('Remove from {plan}'), danger: true, run: () => removePlanItem(id) });
         if (entries.length) sections.push({ label: '', entries });
     }
     const steps = stageActions(id);

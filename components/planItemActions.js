@@ -2,6 +2,7 @@
 // Used by the status dropdown (tiles, conversations panel, detail view), the detail view's
 // "…" menu, its "Quantity is 0" prompt and the action menu, so all of them do the same things.
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
+import { planText } from '../utils/planWording.js';
 import { blockIfReadOnly } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { applyPlanItemRemoval, applyPlanItemStatus, getPlanItemStatus, isAdditionalInstance } from '../utils/planItemStatus.js';
@@ -11,7 +12,7 @@ import { packageOfItem } from './packages/packageActions.js';
 const VERBS = { idea: 'move an item to ideas', confirmed: 'confirm an item', done: 'mark an item done', archived: 'archive an item' };
 const RESULTS = {
     idea: name => [`"${name}" moved to Ideas`, 'info'],
-    confirmed: name => [`"${name}" confirmed in plan`, 'success'],
+    confirmed: name => [`"${name}" confirmed in ${planText('{plan}')}`, 'success'],
     done: name => [`"${name}" marked done`, 'success'],
     archived: name => [`"${name}" archived`, 'info']
 };
@@ -95,7 +96,7 @@ export async function setPlanItemStatus(recordId, status, { add = false } = {}) 
     const record = getRecordById(recordId);
     const current = getPlanItemStatus(state, recordId);
     const say = (message) => { effects.ui.showToast(message, 3000, 'info'); return false; };
-    if (!current && !(add && status === 'confirmed')) return say('This item isn’t in the plan');
+    if (!current && !(add && status === 'confirmed')) return say(planText('This item isn’t in the {plan}'));
     if (current === status) return say(`Item is ${ALREADY[status]}`);
     if (status === 'idea' && packageOfItem(recordId)) return say(packageBlock(recordId));
     if (status === 'idea' && isAdditionalInstance(recordId, record)) return say('An additional instance can’t be moved to Ideas');
@@ -120,7 +121,7 @@ export async function removePlanItem(recordId, { confirmed = false } = {}) {
     }
     let record = getRecordById(recordId);
     const name = record?.fields?.Name || 'Item';
-    if (!confirmed && !window.confirm(`Are you sure you want to remove "${name}" from the plan?`)) return false;
+    if (!confirmed && !window.confirm(`Are you sure you want to remove "${name}" from the ${planText('{plan}')}?`)) return false;
     const effects = await loadEffects();
     await ensureGuestNameConfirmed({ action: 'remove an item' });
     if (blockIfReadOnly('remove an item') || !getPlanItemStatus(state, recordId)) return false;
@@ -131,7 +132,7 @@ export async function removePlanItem(recordId, { confirmed = false } = {}) {
         state.records.all = state.records.all.filter(r => r.id !== recordId);
         invalidateRecordsIndex();
     }
-    await finish(effects, recordId, record, { moved: wasConfirmed ? 'unconfirmed' : null, removed: true, toast: [`"${name}" removed from plan`, 'info'] });
-    log('PlanItem', `${recordId} removed from plan`);
+    await finish(effects, recordId, record, { moved: wasConfirmed ? 'unconfirmed' : null, removed: true, toast: [`"${name}" removed from ${planText('{plan}')}`, 'info'] });
+    log('PlanItem', `${recordId} removed from ${planText('{plan}')}`);
     return true;
 }

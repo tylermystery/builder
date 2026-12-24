@@ -1,5 +1,6 @@
 // Adding, breaking apart and removing new instances of packages in the open plan.
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../../state.js';
+import { planText } from '../../utils/planWording.js';
 import { requestPlanPackages } from '../../utils/planPackagesApi.js';
 import { listPackageInstances, packageKey, PACKAGE_KEY_PREFIX } from '../../utils/packageInstances.mjs';
 import { getPlanLineTotal } from '../../utils/planPackageTotals.mjs';
@@ -160,7 +161,7 @@ export async function removePackageInstance(id) {
     invalidateRecordsIndex();
     dropPackageActivity(id);
     const ui = await refreshPlan('itemRemoved', instance.name);
-    ui.showToast(`“${instance.name}” removed from plan`, 3000, 'info');
+    ui.showToast(`“${instance.name}” removed from ${planText('{plan}')}`, 3000, 'info');
     return true;
 }
 

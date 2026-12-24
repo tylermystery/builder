@@ -14,6 +14,7 @@
 // panels, and keeps keyboard focus inside. Reading and toggling reactions goes
 // through the thing's collab adapter (see collabControl.js).
 import { state } from '../../state.js';
+import { planHtml, planText } from '../../utils/planWording.js';
 import { isPlanReadOnly } from '../../utils/planAccess.js';
 import { taskStatusLabel } from './taskCard.js';
 import { COLLAB_REACTIONS, allReactionGroups, listReactors, summarizeReactions } from '../../utils/collabSummary.js';
@@ -24,7 +25,7 @@ import {
 
 const MAX_PEOPLE = 60;
 const FIRST_THREADS = 5;
-const SCOPE_LABELS = { plan: '👥 This plan', community: '🌐 Community' };
+const SCOPE_LABELS = { plan: '👥 This {plan}', community: '🌐 Community' };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -143,13 +144,13 @@ export function openReactionsSheet(firstKind, firstId, { showAll = false } = {})
         if (!scopes.includes(scope)) scope = scopes[0] || null;
         $('.reactions-sheet-scopes').hidden = scopes.length < 2;
         setButtons($('.reactions-sheet-scopes'), scopes.length < 2 ? '' : scopes
-            .map(x => `<button type="button" data-scope="${x}" aria-pressed="${x === scope}">${SCOPE_LABELS[x] || esc(x)}</button>`).join(''), 'scope');
+            .map(x => `<button type="button" data-scope="${x}" aria-pressed="${x === scope}">${SCOPE_LABELS[x] ? planHtml(SCOPE_LABELS[x]) : esc(x)}</button>`).join(''), 'scope');
 
         const reacted = mine();
         $('.reactions-sheet-quick').hidden = !scope;
         if (!scope) {
             $('.reactions-sheet-all').hidden = true;
-            status.textContent = isPlanReadOnly() ? 'You can view this plan’s reactions but not add to them.' : 'Sign in to react.';
+            status.textContent = isPlanReadOnly() ? planText('You can view this {plan}’s reactions but not add to them.') : 'Sign in to react.';
         }
         dialog.querySelectorAll('.collab-react-btn').forEach(b => {
             const emoji = b.dataset.emoji;

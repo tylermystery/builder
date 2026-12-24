@@ -124,7 +124,7 @@ exports.handler = async (event, context) => {
             const createUserRes = await fetch(createUserUrl, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ records: [{ fields: { [EMAIL_FIELD]: email, [NAME_FIELD]: name } }] })
+                body: JSON.stringify({ records: [{ fields: { [EMAIL_FIELD]: email, [NAME_FIELD]: name, NotificationFrequency: 'Real-Time' } }] })
             });
             if (!createUserRes.ok) {
                 const errorText = await createUserRes.text();

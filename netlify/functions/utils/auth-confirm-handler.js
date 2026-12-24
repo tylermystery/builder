@@ -274,7 +274,7 @@ exports.handler = async (event) => {
             const createUserRes = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ records: [{ fields: { Email: Email, Name: Email.split('@')[0] } }] })
+                body: JSON.stringify({ records: [{ fields: { Email: Email, Name: Email.split('@')[0], NotificationFrequency: 'Real-Time' } }] })
             });
             const newUserData = await createUserRes.json();
             userRecord = newUserData.records[0];

@@ -1,6 +1,7 @@
 // The parts packages share wherever they appear: the activity line, the included-items
 // carousel, the read-only plan, and the detail view for packages in a plan.
 import { state, getRecordById } from '../../state.js';
+import { planText } from '../../utils/planWording.js';
 import { fetchImagesForRecord } from '../../api.js';
 import { applyCloudinaryFitTransform } from '../../utils/imageOptimizer.js';
 
@@ -137,8 +138,8 @@ export function showPackageDetail({ pack, price, priceNote, title, open, actions
 
     const draw = view => {
         contents.replaceChildren();
-        if (view.unavailable) return contents.append(element('p', 'The original plan could not be loaded.'));
-        if (view.private) return contents.append(element('p', 'This is a private package. Only collaborators on the original plan can see what’s inside.'));
+        if (view.unavailable) return contents.append(element('p', planText('The original {plan} could not be loaded.')));
+        if (view.private) return contents.append(element('p', planText('This is a private package. Only collaborators on the original {plan} can see what’s inside.')));
         contents.append(includedCarousel(view.items, view.packages, open));
         if (view.description) contents.append(element('p', view.description, 'package-detail-description'));
         if (view.full) contents.append(fullPlanSections(view.full));

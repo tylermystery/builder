@@ -1,6 +1,6 @@
 /**
  * Search Modal
- * Presentation search, results, quick add, dig-into refinement, and manual add.
+ * Presentation search, results, quick add, and manual add.
  * Extracted from presentation.js — Phase 2 modularization.
  */
 
@@ -10,7 +10,7 @@ import { element, packageItemImage } from '../packages/packageView.js';
 import { requestPlanPackages } from '../../utils/planPackagesApi.js';
 import { state, setState, getRecordById, invalidateRecordsIndex } from '../../state.js';
 import * as api from '../../api.js';
-import { CONSTANTS, getModalZIndex } from '../../config.js';
+import { getModalZIndex } from '../../config.js';
 import { updateUrl, getRecordPrice, parseOptions, flattenOptionGroups } from '../../utils.js';
 import { log } from '../../utils/debug.js';
 import { showDetailModal } from '../modal.js';
@@ -20,7 +20,7 @@ import { triggerSave } from '../../events.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
 import { showToast, updateCardIcon } from '../../ui.js';
 import { publishItemToPublicLayer, saveGeneratedImageToPublicLayer } from '../publicCatalog.js';
-import { adoptResearchAccuracy, getKnownItemMaturity } from '../itemDraftPaper.js';
+import { getKnownItemMaturity } from '../itemDraftPaper.js';
 import { refreshWtfFavorites } from '../wtfPlansPanel.js';
 import { ensureGuestNameConfirmed } from '../guestNamePrompt.js';
 
@@ -1205,7 +1205,7 @@ async function createPresentationResultCard(record, isAI = false) {
             badgeTitle = `Image from: ${imageSource}`;
         } else {
             badgeText = 'AI Approx';
-            badgeTitle = 'AI-approximated image - click Dig Into for better results';
+            badgeTitle = 'AI-approximated image';
         }
 
         aiImageSourceHtml = `
@@ -1229,30 +1229,20 @@ async function createPresentationResultCard(record, isAI = false) {
         console.log('[DEBUG Presentation] Confidence tier for', record.id, ':', confidenceIndicatorClass, '- expressed via card styling');
     }
 
-    // Build dig button or accuracy badge HTML for AI items
-    let digButtonHtml = '';
+    // Build the accuracy badge for researched AI items
+    let accuracyBadgeHtml = '';
     if (isAI) {
         if (hasBeenResearched) {
             // Show accuracy badge for researched items
             const accuracyPercent = getKnownItemMaturity({ ...record, isAI: true }) ?? Math.round(record._researchData.confidence * 100);
             const accuracyLevel = accuracyPercent >= 80 ? 'high' : accuracyPercent >= 50 ? 'medium' : 'low';
-            digButtonHtml = `
+            accuracyBadgeHtml = `
                 <span class="presentation-accuracy-badge ${accuracyLevel}" title="Research accuracy: ${accuracyPercent}%">
                     ✓ <span data-accuracy-item-id="${String(record.planSourceId || record.id).replace(/[&<>"']/g, '')}">${accuracyPercent}%</span>
                 </span>
             `;
             console.log('[DEBUG Presentation] Built accuracy badge for researched item', record.id);
-        } else {
-            // Show dig button for unresearched AI items
-            digButtonHtml = `
-                <button class="presentation-dig-btn" data-record-id="${record.id}" title="Research this item to improve accuracy">
-                    <span class="dig-icon">🔍</span> Dig Into
-                </button>
-            `;
-            console.log('[DEBUG Presentation] Built dig button for AI item', record.id);
         }
-    } else {
-        console.log('[DEBUG Presentation] NOT building dig button for', record.id, '- isAI:', isAI);
     }
 
     card.innerHTML = `
@@ -1272,12 +1262,12 @@ async function createPresentationResultCard(record, isAI = false) {
                 ${isInPlan ? '✓ Added' : '+ Quick Add'}
             </button>
         </div>
-        ${digButtonHtml}
+        ${accuracyBadgeHtml}
     `;
 
     // Click on card (not button) opens detail modal
     card.addEventListener('click', (e) => {
-        if (e.target.closest('.presentation-quick-add-btn') || e.target.closest('.presentation-dig-btn')) return;
+        if (e.target.closest('.presentation-quick-add-btn')) return;
         handleCardClick(record, isAI);
     });
 
@@ -1287,15 +1277,6 @@ async function createPresentationResultCard(record, isAI = false) {
         e.stopPropagation();
         handleQuickAdd(record, quickAddBtn, isAI);
     });
-
-    // Dig Into button handler for AI items
-    const digBtn = card.querySelector('.presentation-dig-btn');
-    if (digBtn) {
-        digBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            await handleDigInto(record, digBtn, card);
-        });
-    }
 
     return card;
 }
@@ -1394,319 +1375,6 @@ async function handleQuickAdd(record, button, isAI) {
         log('Presentation', `Error adding item: ${error.message}`);
         button.disabled = false;
         button.textContent = '+ Quick Add';
-    }
-}
-
-/**
- * Handles "Dig Into" button click for AI items to research and improve accuracy
- */
-async function handleDigInto(record, button, card) {
-    log('Presentation', `Digging into AI item: ${record.fields.Name}`);
-
-    // Update button to show loading state
-    const originalContent = button.innerHTML;
-    button.innerHTML = '<span class="dig-icon">⏳</span> Researching...';
-    button.classList.add('researching');
-    button.disabled = true;
-
-    try {
-        // Prepare the solution data for research
-        const solutionData = {
-            name: record.fields.Name || 'Unknown Item',
-            description: record.fields.Description || '',
-            category: record.fields.Category || '',
-            price: record.fields.Price || null
-        };
-
-        // Call the API to research the item
-        const result = await api.digSolutionDetails({
-            fields: solutionData,
-            id: record.id
-        });
-
-        if (!result.success) {
-            throw new Error(result.error || 'Failed to research item');
-        }
-
-        const research = result.research;
-        log('Presentation', `Successfully researched ${record.fields.Name} with confidence ${research.confidence}`);
-
-        // Update the record with research data
-        record._researchData = research;
-        record._aiConfidence = research.confidence;
-        // The latest Dig Info estimate becomes the item's maturity
-        await adoptResearchAccuracy(record, research.confidence, state.session.id);
-
-        // Update fields with researched information
-        if (research.name) record.fields.Name = research.name;
-        if (research.description) record.fields.Description = research.description;
-        if (research.price?.estimate) record.fields.Price = research.price.estimate;
-        if (research.price?.pricingType) record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = research.price.pricingType;
-
-        // Add location details
-        if (research.location?.serviceArea) {
-            record.fields['Location Details'] = research.location.serviceArea;
-            if (research.location.type) {
-                record.fields['Location Details'] += ` (${research.location.type} service)`;
-            }
-        }
-
-        // Add rankings
-        if (research.rankings) {
-            const rankingsData = {
-                profileSource: 'ai_presentation_research',
-                Fun: research.rankings.Fun || 0,
-                Social: research.rankings.Social || 0,
-                Active: research.rankings.Active || 0,
-                Creative: research.rankings.Creative || 0,
-                Learning: research.rankings.Learning || 0,
-                Relaxing: research.rankings.Relaxing || 0,
-                Tags: research.imageKeywords || []
-            };
-            record.fields.Rankings = JSON.stringify(rankingsData);
-        }
-
-        // Add media tags for image searching
-        if (research.imageKeywords && research.imageKeywords.length > 0) {
-            record.fields['Media Tags'] = research.imageKeywords.join(' ');
-        }
-
-        // Update the record in state if present
-        const stateIndex = state.records.all.findIndex(r => r.id === record.id);
-        if (stateIndex !== -1) {
-            state.records.all[stateIndex] = record;
-        }
-
-        // ============================================================
-        // REFRESH IMAGE: Use improved keywords from research to find a better image
-        // ============================================================
-        const imageContainer = card.querySelector('.presentation-result-card-image');
-        if (imageContainer) {
-            console.log('[DEBUG Presentation] Refreshing image after dig research for:', record.id);
-
-            // Clear the image cache for this record so we get fresh results
-            // Note: api.fetchImagesForRecord uses an internal cache, so we need to re-fetch
-            try {
-                // Update record confidence so the placeholder reflects new confidence level
-                record._aiConfidence = research.confidence;
-                record.fields._aiConfidence = research.confidence;
-
-                // Fetch new image with updated keywords/confidence
-                const { imageUrls, status } = await api.fetchImagesForRecord(record, state.records.all, new Map());
-
-                if (imageUrls && imageUrls.length > 0) {
-                    const newImageUrl = imageUrls[0];
-                    imageContainer.style.backgroundImage = `url('${newImageUrl}')`;
-
-                    // Update or add the image source indicator
-                    let sourceIndicator = imageContainer.querySelector('.ai-image-source');
-                    if (!sourceIndicator) {
-                        sourceIndicator = document.createElement('span');
-                        sourceIndicator.className = 'ai-image-source';
-                        imageContainer.appendChild(sourceIndicator);
-                    }
-
-                    // Update source indicator based on where image came from
-                    const isAIGenerated = status === 'ai_generated' || status === 'mixed_ai_custom';
-                    const isPolished = status !== 'ai_approximation' && status !== 'placeholder' && !isAIGenerated;
-                    sourceIndicator.className = `ai-image-source ${isPolished ? 'polished' : 'approximation'}`;
-
-                    if (isAIGenerated) {
-                        sourceIndicator.textContent = 'AI Generated';
-                        sourceIndicator.title = 'This image was automatically generated by AI based on the item details';
-                    } else if (isPolished) {
-                        sourceIndicator.textContent = 'Verified';
-                        sourceIndicator.title = `Image from: ${status}`;
-                    } else {
-                        sourceIndicator.textContent = 'AI Approx';
-                        sourceIndicator.title = 'AI-approximated image - click Dig Into for better results';
-                    }
-
-                    console.log('[DEBUG Presentation] Image refreshed after dig:', {
-                        recordId: record.id,
-                        imageSource: status,
-                        isPolished
-                    });
-
-                    // If still just a placeholder after research, trigger AI image generation
-                    if ((status === 'ai_approximation' || status === 'placeholder' || status === 'using_placeholder') &&
-                        !window._aiImageGenerationAttempted?.has(record.id) &&
-                        !window._aiImageGenerationInProgress?.has(record.id)) {
-                        console.log('[AI IMAGE AUTO-GEN DIG] Generating AI image after dig research for:', record.fields?.Name);
-                        if (!window._aiImageGenerationInProgress) window._aiImageGenerationInProgress = new Set();
-                        window._aiImageGenerationInProgress.add(record.id);
-
-                        try {
-                            const digGenPayload = {
-                                name: record.fields?.Name || 'Unnamed Item',
-                                description: record.fields?.Description || '',
-                                category: record.fields?.Category || '',
-                                serviceType: record.fields?.ServiceType || record.fields?.['Service Type'] || '',
-                                tags: record.fields?.['Media Tags'] || '',
-                                itemId: record.id,
-                                sessionId: state.session?.id || 'unsaved'
-                            };
-
-                            console.log('[AI IMAGE AUTO-GEN DIG] Payload:', JSON.stringify(digGenPayload));
-                            const _digStart = Date.now();
-
-                            const digAiResp = await fetch('/.netlify/functions/generate-ai-image', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(digGenPayload)
-                            });
-                            const _digElapsed = Date.now() - _digStart;
-                            console.log('[AI IMAGE AUTO-GEN DIG] Response in', _digElapsed, 'ms, status:', digAiResp.status);
-
-                            if (digAiResp.ok) {
-                                const digAiResult = await digAiResp.json();
-                                console.log('[AI IMAGE AUTO-GEN DIG] Result:', JSON.stringify({
-                                    success: digAiResult.success,
-                                    hasImageUrl: !!digAiResult.imageUrl,
-                                    _aiProvider: digAiResult._aiProvider,
-                                }));
-                                if (digAiResult.success && digAiResult.imageUrl) {
-                                    const digAiImg = { url: digAiResult.imageUrl, isAIGenerated: true, prompt: digAiResult.prompt };
-                                    record.fields._customImages = [digAiImg];
-                                    record.fields._hasAIGeneratedImage = true;
-                                    const digStateRec = getRecordById(record.id);
-                                    if (digStateRec) {
-                                        digStateRec.fields._customImages = [digAiImg];
-                                        digStateRec.fields._hasAIGeneratedImage = true;
-                                    }
-                                    triggerSave();
-                                    saveGeneratedImageToPublicLayer(record);
-
-                                    imageContainer.style.backgroundImage = `url('${digAiResult.imageUrl}')`;
-                                    if (sourceIndicator) {
-                                        sourceIndicator.textContent = 'AI Generated';
-                                        sourceIndicator.title = 'This image was automatically generated by AI based on the item details';
-                                        sourceIndicator.className = 'ai-image-source approximation';
-                                    }
-                                    console.log('[AI IMAGE AUTO-GEN DIG] SUCCESS:', digAiResult.imageUrl);
-                                } else {
-                                    console.warn('[AI IMAGE AUTO-GEN DIG] Response OK but no imageUrl:', JSON.stringify(digAiResult));
-                                    window._aiImageGenerationAttempted?.add(record.id);
-                                }
-                            } else {
-                                const errBody = await digAiResp.text();
-                                console.warn('[AI IMAGE AUTO-GEN DIG] FAILED status:', digAiResp.status, 'body:', errBody.substring(0, 500));
-                                window._aiImageGenerationAttempted?.add(record.id);
-                            }
-                        } catch (digGenErr) {
-                            window._aiImageGenerationAttempted?.add(record.id);
-                            console.warn('[AI IMAGE AUTO-GEN DIG] EXCEPTION:', digGenErr.message);
-                            console.warn('[AI IMAGE AUTO-GEN DIG] Stack:', digGenErr.stack);
-                        } finally {
-                            window._aiImageGenerationInProgress?.delete(record.id);
-                        }
-                    }
-                }
-            } catch (imgError) {
-                console.warn('[DEBUG Presentation] Failed to refresh image after dig:', imgError);
-            }
-        }
-
-        // Determine new confidence class
-        const newConfidence = research.confidence;
-        let newConfidenceClass = '';
-        let newConfidenceIndicatorClass = '';
-        let newConfidenceLabel = '';
-
-        if (newConfidence < 0.5) {
-            newConfidenceClass = 'confidence-pencil';
-            newConfidenceIndicatorClass = 'pencil';
-            newConfidenceLabel = `~${Math.round(newConfidence * 100)}%`;
-        } else if (newConfidence < 0.75) {
-            newConfidenceClass = 'confidence-pen';
-            newConfidenceIndicatorClass = 'pen';
-            newConfidenceLabel = `~${Math.round(newConfidence * 100)}%`;
-        } else if (newConfidence < 0.95) {
-            newConfidenceClass = 'confidence-typed';
-            newConfidenceIndicatorClass = 'typed';
-            newConfidenceLabel = `${Math.round(newConfidence * 100)}%`;
-        } else {
-            newConfidenceClass = 'confidence-premium';
-            newConfidenceIndicatorClass = 'premium';
-            newConfidenceLabel = `${Math.round(newConfidence * 100)}%`;
-        }
-
-        // Remove old confidence classes and add new one
-        card.classList.remove('confidence-pencil', 'confidence-pen', 'confidence-typed', 'confidence-premium');
-        card.classList.add(newConfidenceClass);
-
-        // Update confidence style text element
-        const confidenceStyleText = card.querySelector('.confidence-style-text');
-        if (confidenceStyleText) {
-            // Generate new style text
-            let newStyleText;
-            if (newConfidenceIndicatorClass === 'pencil') {
-                newStyleText = `Pencil (~${Math.round(newConfidence * 100)}%)`;
-            } else if (newConfidenceIndicatorClass === 'pen') {
-                newStyleText = `Pen (~${Math.round(newConfidence * 100)}%)`;
-            } else if (newConfidenceIndicatorClass === 'typed') {
-                newStyleText = `Typed (${Math.round(newConfidence * 100)}%)`;
-            } else {
-                newStyleText = `Premium (${Math.round(newConfidence * 100)}%)`;
-            }
-
-            confidenceStyleText.className = `confidence-style-text confidence-style-${newConfidenceIndicatorClass}`;
-            confidenceStyleText.title = `Confidence level: ${newConfidenceLabel}`;
-            confidenceStyleText.textContent = newStyleText;
-            console.log('[DEBUG Presentation] Updated confidence style text after dig:', newStyleText);
-        }
-
-        // Legacy: Update confidence indicator if still present
-        const confidenceIndicator = card.querySelector('.confidence-indicator');
-        if (confidenceIndicator) {
-            confidenceIndicator.className = `confidence-indicator ${newConfidenceIndicatorClass}`;
-            confidenceIndicator.title = `Confidence: ${newConfidenceLabel}`;
-            confidenceIndicator.innerHTML = `
-                ${newConfidenceIndicatorClass === 'pencil' ? '✏️' : newConfidenceIndicatorClass === 'pen' ? '🖊️' : newConfidenceIndicatorClass === 'typed' ? '⌨️' : '✨'}
-                ${newConfidenceLabel}
-            `;
-        }
-
-        // Update the name in the card if it changed
-        const nameEl = card.querySelector('.presentation-result-card-name');
-        if (nameEl && research.name) {
-            nameEl.textContent = research.name;
-        }
-
-        // Update the price in the card if it changed
-        const priceEl = card.querySelector('.presentation-result-card-price');
-        if (priceEl && research.price?.estimate) {
-            priceEl.textContent = `$${research.price.estimate.toFixed(2)} (Est.)`;
-        }
-
-        // Replace dig button with accuracy badge
-        const accuracyPercent = Math.round(newConfidence * 100);
-        const accuracyLevel = accuracyPercent >= 80 ? 'high' : accuracyPercent >= 50 ? 'medium' : 'low';
-        button.outerHTML = `
-            <span class="presentation-accuracy-badge ${accuracyLevel}" title="Research accuracy: ${accuracyPercent}%">
-                ✓ ${accuracyPercent}%
-            </span>
-        `;
-
-        // Show success toast
-        showToast(`Research complete! Accuracy: ${accuracyPercent}%`);
-
-        // Trigger save to persist the research data
-        triggerSave();
-
-        log('Presentation', `Dig Into complete for ${record.fields.Name}, new confidence: ${newConfidence}`);
-
-    } catch (error) {
-        console.error('Error researching AI item:', error);
-        log('Presentation', `Error digging into item: ${error.message}`);
-
-        // Restore button
-        button.innerHTML = originalContent;
-        button.classList.remove('researching');
-        button.disabled = false;
-
-        // Show error toast
-        showToast('Failed to research item. Try again.');
     }
 }
 

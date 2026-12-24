@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] card.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { loadCatalogPackage, packageRecords } from './packages/packageActions.js';
+import { planHtml, planText } from '../utils/planWording.js';
 import { activityText } from './packages/packageView.js';
 import { collabSupHTML } from './collab/collabControl.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
@@ -248,16 +249,16 @@ export function updateCardButtonText(recordId, isLocked) {
     
     cardButtons.forEach(btn => {
         if (btn) {
-            btn.textContent = isLocked ? 'Update Plan' : 'Add to Plan';
+            btn.textContent = planText(isLocked ? 'Update {Plan}' : 'Add to {Plan}');
             btn.disabled = isLocked;
-            btn.dataset.tooltip = isLocked ? 'Update plan with changes' : 'Add to plan';
+            btn.dataset.tooltip = planText(isLocked ? 'Update {plan} with changes' : 'Add to {plan}');
         }
     });
     
     const modalOverlay = document.getElementById('detail-modal-overlay');
     if (modalButton && modalOverlay?.dataset.recordId === recordId) {
-        modalButton.textContent = isLocked ? 'Done' : 'Add to Plan';
-        modalButton.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
+        modalButton.textContent = isLocked ? 'Done' : planText('Add to {Plan}');
+        modalButton.dataset.tooltip = isLocked ? 'Changes are already saved' : planText('Add to {plan}');
     }
 }
 
@@ -654,7 +655,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
                     <div class="package-savings-wrapper">${savingsHTML}</div>
                 </div>
                 ${tiersHTML}
-                <button class="card-action-btn add-package-btn" data-record-id="${record.id}" ${packageAvailable ? '' : 'disabled'}>Add to Plan</button>
+                <button class="card-action-btn add-package-btn" data-record-id="${record.id}" ${packageAvailable ? '' : 'disabled'}>${planHtml('Add to {Plan}')}</button>
             </div>
         `;
 
@@ -768,7 +769,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     // misleading. Instead, surface a "See options" button that opens the detail
     // modal so the customer can make their selection. Single-price items keep the
     // inline quantity stepper and add-to-plan button.
-    const addToPlanBtnHTML = `<button class="card-action-btn add-to-plan-btn" ${isLocked ? 'disabled' : ''}>${isLocked ? 'Update Plan' : 'Add to Plan'}</button>`;
+    const addToPlanBtnHTML = `<button class="card-action-btn add-to-plan-btn" ${isLocked ? 'disabled' : ''}>${planHtml(isLocked ? 'Update {Plan}' : 'Add to {Plan}')}</button>`;
     const actionsHTML = hasPriceRange
         ? `<button class="card-action-btn see-options-btn">See options</button>`
         : `${quantitySelectorHTML}${addToPlanBtnHTML}`;

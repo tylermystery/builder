@@ -6,6 +6,7 @@ import { getTempRsvps, setTempRsvps } from './utils.js';
 import * as api from './api.js';
 import { showToast } from './ui.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
+import { planText } from './utils/planWording.js';
 import { readAccounts, rememberAccount, rememberTokenAccount, signOutAccount, removeAccount } from './utils/signInAccounts.js';
 
 import fractalEffect from './components/effects/fractal.js';
@@ -24,10 +25,8 @@ const signoutBtn = document.getElementById('signout-btn');
 const profileNameEl = document.getElementById('profile-name');
 const profileEmailEl = document.getElementById('profile-email');
 const userProfileButton = document.getElementById('user-profile-button');
-const userPrefsForm = document.getElementById('user-prefs-form');
-const profilePhoneInput = document.getElementById('profile-phone');
 const profileNotificationsSelect = document.getElementById('profile-notifications');
-const prefsMessage = document.getElementById('prefs-message');
+const accountMessage = document.getElementById('account-message');
 
 // --- List of available background effects ---
 const effects = [
@@ -225,13 +224,6 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
         console.warn('[LOGIN-ASSOC] Top-level plan creation failed (non-blocking):', err.message);
     });
 
-    // Explicitly hide the biometric setup prompt since the user just logged in successfully
-    // This prevents it from flashing briefly if the userLoggedIn event triggers showBiometricSetupPromptIfNeeded
-    const biometricSetupPrompt = document.getElementById('biometric-setup-prompt');
-    if (biometricSetupPrompt) {
-        biometricSetupPrompt.style.display = 'none';
-    }
-
     hideUserModal();
     console.log(`[LOGIN-ASSOC] ========== _handleSuccessfulLogin END ==========`);
 }
@@ -250,23 +242,19 @@ export function showUserModal(options = {}) {
     const effectControlsContainer = document.getElementById('effect-controls-container');
 
     renderAccountLists();
+    userModalOverlay.setAttribute('aria-labelledby', user.isAuthenticated ? 'account-title' : 'user-modal-title');
     const backToAccount = document.getElementById('signin-back-to-account');
     if (backToAccount) backToAccount.hidden = true;
 
     if (user.isAuthenticated) {
-        profileNameEl.textContent = user.name;
-        profileEmailEl.textContent = user.email;
-        profilePhoneInput.value = user.phoneNumber || '';
-        profileNotificationsSelect.value = user.notificationFrequency || 'None';
-        prefsMessage.textContent = '';
+        renderProfileHeader();
+        closeNameEditor();
+        showAccountMessage('');
+        document.getElementById('account-switcher').open = false;
         signinView.style.display = 'none';
         profileView.style.display = 'block';
-
-        // Ensure biometric setup prompt is hidden (it lives in signin-view but could be left visible)
-        const biometricSetupPrompt = document.getElementById('biometric-setup-prompt');
-        if (biometricSetupPrompt) biometricSetupPrompt.style.display = 'none';
-
-        const adminProfileBtn = document.getElementById('admin-bulk-profile-btn');
+        updateBiometricManagementUI();
+        loadProfile();
 
         // Surface the Store Dashboard link for the store the user is currently
         // viewing whenever they have publish permission for it — not only for the
@@ -290,34 +278,16 @@ export function showUserModal(options = {}) {
 
         if (dashboardHref) {
             ownerDashboardLink.href = dashboardHref;
-            ownerDashboardLink.style.display = 'block';
+            ownerDashboardLink.style.display = 'flex';
         } else {
             ownerDashboardLink.style.display = 'none';
         }
 
-        // Groups discovery: link to the active store's groups directory. Shown
-        // to any signed-in user for whatever store they're currently viewing;
-        // the directory itself decides what's visible (public groups for
-        // everyone, plus create/manage tools for that store's publishers).
-        const groupsLink = document.getElementById('groups-link');
-        if (groupsLink) {
-            const shopId = state.ui.activeShopId
-                || localStorage.getItem('lastVisitedShopId')
-                || '';
-            if (shopId) {
-                groupsLink.href = `/groups.html?storeId=${encodeURIComponent(shopId)}`;
-                groupsLink.style.display = 'block';
-            } else {
-                groupsLink.style.display = 'none';
-            }
-        }
     } else {
         signinEmailInput.value = localStorage.getItem('lastSignInEmail') || '';
         signinView.style.display = 'block';
         profileView.style.display = 'none';
         ownerDashboardLink.style.display = 'none';
-        const groupsLinkHide = document.getElementById('groups-link');
-        if (groupsLinkHide) groupsLinkHide.style.display = 'none';
 
         // Refresh biometric section visibility when showing signin view
         // This ensures passkey login option appears if user has created one
@@ -365,17 +335,16 @@ export function showUserModal(options = {}) {
 
     userModalOverlay.classList.add('active');
     userModalOverlay.style.display = 'flex';
+    userModalOverlay.querySelector('.account-modal')?.focus?.();
     document.body.classList.add('modal-open');
 }
 
 function hideUserModal() {
     userModalOverlay.classList.remove('active');
-    setTimeout(() => { userModalOverlay.style.display = 'none'; }, 300);
+    setTimeout(() => {
+        if (!userModalOverlay.classList.contains('active')) userModalOverlay.style.display = 'none';
+    }, 300);
     document.body.classList.remove('modal-open');
-
-    // Reset biometric setup prompt when closing modal to prevent stale state
-    const biometricSetupPrompt = document.getElementById('biometric-setup-prompt');
-    if (biometricSetupPrompt) biometricSetupPrompt.style.display = 'none';
 }
 
 async function handleSignIn(e) {
@@ -590,6 +559,7 @@ function showCodeForm(pending) {
     if (!codeForm || !signinForm) return;
     codeForm.hidden = !pending;
     signinForm.hidden = !!pending;
+    signinView.classList.toggle('is-code-step', !!pending);
     if (!pending) return;
     const intro = document.getElementById('signin-code-intro');
     if (intro) intro.textContent = `Enter the 6-digit code we emailed to ${pending.email}, or open the link in that email.`;
@@ -602,7 +572,7 @@ function showCodeForm(pending) {
 
 // ---- Accounts on this device ----------------------------------------------
 
-function accountRow(account, { onPick, onRemove, current = false }) {
+function accountRow(account, { onPick, onRemove }) {
     const li = document.createElement('li');
     li.className = 'account-row';
     const pick = document.createElement('button');
@@ -623,13 +593,12 @@ function accountRow(account, { onPick, onRemove, current = false }) {
     text.append(name, email);
     const status = document.createElement('span');
     status.className = `account-state${account.token ? '' : ' is-signed-out'}`;
-    status.textContent = current ? 'Current' : account.token ? 'Signed in' : 'Signed out';
+    status.textContent = account.token ? 'Signed in' : 'Signed out';
     pick.append(avatar, text, status);
-    pick.setAttribute('aria-label', `${current ? 'Current account' : account.token ? 'Switch to' : 'Sign in as'} ${account.name || account.email} (${account.email})`);
-    if (current) pick.disabled = true;
-    else pick.addEventListener('click', () => onPick(account));
+    pick.setAttribute('aria-label', `${account.token ? 'Switch to' : 'Sign in as'} ${account.name || account.email} (${account.email})`);
+    pick.addEventListener('click', () => onPick(account));
     li.append(pick);
-    if (onRemove && !current) {
+    if (onRemove) {
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'account-remove';
@@ -657,7 +626,7 @@ function pickSignedOutAccount(account) {
     signinForm.hidden = false;
     signinEmailInput.focus();
     const biometricVisible = document.getElementById('biometric-auth-section')?.style.display === 'block';
-    showSigninMessage(`Send a sign-in code to ${account.email}${biometricVisible ? ', or use biometric sign-in below' : ''}.`, 'info');
+    showSigninMessage(`Send a sign-in code to ${account.email}${biometricVisible ? ', or use the passkey button' : ''}.`, 'info');
 }
 
 function renderAccountLists() {
@@ -683,8 +652,7 @@ function renderAccountLists() {
     const switcher = document.getElementById('account-switcher');
     const switcherList = document.getElementById('account-switcher-list');
     if (switcher && switcherList) {
-        switcherList.replaceChildren(...accounts.map(account => accountRow(account, {
-            current: account.id === currentId,
+        switcherList.replaceChildren(...accounts.filter(a => a.id !== currentId).map(account => accountRow(account, {
             onPick: account.token ? switchToAccount : startAddAccount,
             onRemove: forget,
         })));
@@ -694,6 +662,7 @@ function renderAccountLists() {
 // Shows the sign-in view while staying signed in; a successful sign-in to a
 // different account then switches to it (see _handleSuccessfulLogin).
 function startAddAccount(account = null) {
+    userModalOverlay.setAttribute('aria-labelledby', 'user-modal-title');
     signinView.style.display = 'block';
     profileView.style.display = 'none';
     const back = document.getElementById('signin-back-to-account');
@@ -912,52 +881,131 @@ async function handleResendSms() {
     }
 }
 
-async function handleUpdateUserPrefs(e) {
-    e.preventDefault();
-    prefsMessage.textContent = 'Saving...';
-    prefsMessage.style.color = '#333';
+// ---- My account: name and email updates ------------------------------------
 
-    const token = localStorage.getItem('jwt');
-    if (!token) {
-        prefsMessage.textContent = 'Authentication error. Please sign out and in again.';
-        prefsMessage.style.color = '#dc3545';
-        return;
+function showAccountMessage(text, kind = 'success') {
+    accountMessage.textContent = text;
+    accountMessage.style.color = kind === 'error' ? 'var(--store-bad, #b02a37)' : '#1e7e34';
+}
+
+function renderProfileHeader() {
+    const { name, email } = state.session.user;
+    const shownName = name || email || '';
+    profileNameEl.textContent = shownName;
+    profileEmailEl.textContent = email || '';
+    document.getElementById('profile-avatar').textContent = shownName.charAt(0).toUpperCase();
+}
+
+// `frequency` is null for someone who has never chosen: updates are off, and the
+// row asks them to pick.
+function renderEmailUpdates(frequency) {
+    const unset = frequency === null;
+    profileNotificationsSelect.value = frequency || '';
+    profileNotificationsSelect.disabled = false;
+    document.getElementById('email-updates-row').classList.toggle('needs-choice', unset);
+    document.getElementById('email-updates-hint').textContent = unset
+        ? planText('Off for now. Want to hear about chat and changes on your {plans}?')
+        : planText('Chat and changes on your {plans}');
+}
+
+async function requestProfile(changes) {
+    const userId = state.session.user.id;
+    const response = await fetch(`/api/update-user-prefs${changes ? '' : '?action=get-profile'}`, {
+        method: changes ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
+        ...(changes && { body: JSON.stringify({ action: 'update-prefs', ...changes }) })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) throw new Error('Please sign out and sign in again.');
+    if (!response.ok || !data.user) throw new Error(data.error || 'Something went wrong. Please try again.');
+    // Signed out or switched accounts while waiting: this answer is not for them.
+    if (state.session.user.id !== userId) return null;
+    applyProfile(data);
+    return data.user;
+}
+
+function applyProfile({ user, token }) {
+    const current = state.session.user;
+    const renamed = user.name && user.name !== current.name;
+    setState({ session: { ...state.session, user: { ...current, ...user } } });
+    // The sign-in token carries the name, so it is replaced along with it.
+    if (token) {
+        localStorage.setItem('jwt', token);
+        rememberAccount({ id: current.id, email: current.email, name: user.name, token });
     }
+    if (!renamed) return;
+    if (state.session.userProfiles?.has?.(current.id)) state.session.userProfiles.set(current.id, user.name);
+    renderProfileHeader();
+    updateUserProfileIcon();
+    document.dispatchEvent(new CustomEvent('userProfileChanged'));
+}
 
-    const frequency = profileNotificationsSelect.value;
-    const phone = profilePhoneInput.value; // Get phone value
-
+// The saved settings aren't kept in the browser, so they are read each time the
+// window opens. Until then the choice is locked rather than showing a guess.
+async function loadProfile() {
+    renderEmailUpdates(state.session.user.notificationFrequency);
+    profileNotificationsSelect.disabled = true;
     try {
-        const response = await fetch('/api/update-user-prefs', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}` // Send JWT token
-            },
-            // Send 'action' and prefs data
-            body: JSON.stringify({ 
-                action: 'update-prefs', // Specify the action
-                phone: phone, 
-                frequency: frequency 
-            }),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to save preferences.');
-        }
-        
-        setState({
-            session: {
-                ...state.session,
-                user: { ...state.session.user, ...data.user }
-            }
-        });
-        prefsMessage.textContent = data.message;
-        prefsMessage.style.color = '#28a745';
+        const user = await requestProfile();
+        if (user) renderEmailUpdates(user.notificationFrequency);
     } catch (error) {
-        prefsMessage.textContent = error.message;
-        prefsMessage.style.color = '#dc3545';
+        console.error('[Auth] Could not load the account settings:', error.message);
+        showAccountMessage('We couldn’t load your email setting. Close this window and try again.', 'error');
     }
+}
+
+async function saveEmailUpdates() {
+    const previous = state.session.user.notificationFrequency ?? null;
+    profileNotificationsSelect.disabled = true;
+    showAccountMessage('Saving…');
+    try {
+        const user = await requestProfile({ frequency: profileNotificationsSelect.value });
+        if (!user) return;
+        renderEmailUpdates(user.notificationFrequency);
+        showAccountMessage('Email updates saved.');
+    } catch (error) {
+        renderEmailUpdates(previous);
+        showAccountMessage(error.message, 'error');
+    }
+    profileNotificationsSelect.focus();
+}
+
+function openNameEditor() {
+    const input = document.getElementById('edit-name-input');
+    input.value = state.session.user.name || '';
+    document.getElementById('profile-name-row').hidden = true;
+    document.getElementById('edit-name-form').hidden = false;
+    showAccountMessage('');
+    input.focus();
+    input.select();
+}
+
+function closeNameEditor() {
+    document.getElementById('profile-name-row').hidden = false;
+    document.getElementById('edit-name-form').hidden = true;
+}
+
+async function saveName(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('[type="submit"]');
+    const name = document.getElementById('edit-name-input').value.trim();
+    if (!name) { showAccountMessage('Please enter a name.', 'error'); return; }
+    if (name !== state.session.user.name) {
+        button.disabled = true;
+        showAccountMessage('Saving…');
+        try {
+            if (!await requestProfile({ name })) return;
+            showAccountMessage('Name saved.');
+        } catch (error) {
+            showAccountMessage(error.message, 'error');
+            return;
+        } finally {
+            button.disabled = false;
+        }
+    }
+    closeNameEditor();
+    document.getElementById('edit-name-btn').focus();
 }
 
 export function handleSignOut() {
@@ -1066,7 +1114,24 @@ export function setupAuthEventListeners() {
     userModalCloseBtn.addEventListener('click', hideUserModal);
     signinForm.addEventListener('submit', handleSignIn);
     signoutBtn.addEventListener('click', handleSignOut);
-    userPrefsForm.addEventListener('submit', handleUpdateUserPrefs);
+    profileNotificationsSelect.addEventListener('change', saveEmailUpdates);
+    document.getElementById('edit-name-btn')?.addEventListener('click', openNameEditor);
+    document.getElementById('edit-name-form')?.addEventListener('submit', saveName);
+    const cancelNameEdit = () => {
+        closeNameEditor();
+        showAccountMessage('');
+        document.getElementById('edit-name-btn').focus();
+    };
+    document.getElementById('edit-name-cancel')?.addEventListener('click', cancelNameEdit);
+    // The background panel opens beside the page, so get out of its way.
+    document.getElementById('bg-settings-trigger')?.addEventListener('click', hideUserModal);
+    userModalOverlay.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        const nameForm = document.getElementById('edit-name-form');
+        if (nameForm.contains(event.target)) cancelNameEdit();
+        else hideUserModal();
+    });
     userModalOverlay.addEventListener('click', (e) => {
         if (e.target === userModalOverlay) {
             hideUserModal();
@@ -1218,16 +1283,25 @@ function setGoogleButtonBusy(busy) {
     if (label) label.textContent = busy ? 'Connecting to Google…' : 'Continue with Google';
 }
 
+// "or" separates the one-tap options from the email form when any are showing.
+function updateSigninDivider() {
+    const divider = document.getElementById('signin-divider');
+    const email = document.getElementById('email-auth-section');
+    if (!divider || !email) return;
+    const google = document.getElementById('google-sso-btn');
+    const passkey = document.getElementById('biometric-auth-section');
+    const passkeyFirst = passkey?.style.display === 'block' && passkey.nextElementSibling === divider;
+    divider.hidden = !(passkeyFirst || (google && google.style.display !== 'none'));
+}
+
 function setupGoogleSignIn() {
     const btn = document.getElementById('google-sso-btn');
-    const divider = btn?.previousElementSibling?.classList.contains('sso-divider') ? btn.previousElementSibling : null;
 
     // Google sign-in is paused until the site has its own Google app (the popup
     // currently names Netlify instead of whatthefun.wtf). Flip to true to show it again.
     const GOOGLE_SIGN_IN_ENABLED = false;
     if (!GOOGLE_SIGN_IN_ENABLED) {
         if (btn) btn.style.display = 'none';
-        if (divider) divider.style.display = 'none';
     }
 
     // Show the button only when Google is switched on in Identity for this site.
@@ -1236,7 +1310,7 @@ function setupGoogleSignIn() {
         .then(settings => {
             const enabled = !!settings?.external?.google;
             if (btn) btn.style.display = enabled ? '' : 'none';
-            if (divider) divider.style.display = enabled ? '' : 'none';
+            updateSigninDivider();
         })
         .catch(() => { /* Identity unreachable: keep Google hidden; email sign-in still works */ });
 
@@ -1449,22 +1523,20 @@ async function registerPasskey(email) {
     console.log('[WebAuthn] Registering passkey for email:', email);
     console.log('[WebAuthn] Browser/Platform:', navigator.userAgent);
 
-    const biometricMessage = document.getElementById('biometric-message');
-    const signinMessage = document.getElementById('signin-message');
-    const messageEl = biometricMessage || signinMessage;
+    const messageEl = accountMessage;
 
     try {
         // Get registration options from server
         if (messageEl) {
-            messageEl.textContent = 'Setting up biometric login...';
+            messageEl.textContent = 'Setting up…';
             messageEl.style.color = '#333';
         }
 
         console.log('[WebAuthn] Requesting registration options from server...');
         const optionsRes = await fetch('/api/auth-webauthn-register-options', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
+            body: '{}'
         });
 
         console.log('[WebAuthn] Server response status:', optionsRes.status);
@@ -1531,7 +1603,7 @@ async function registerPasskey(email) {
         console.log('[WebAuthn] Sending credential to server for verification...');
         const verifyRes = await fetch('/api/auth-webauthn-register-verify', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
             body: JSON.stringify({ credential: credentialForServer, userId })
         });
 
@@ -1549,11 +1621,7 @@ async function registerPasskey(email) {
         // Mark that this email has a passkey
         markPasskeySetup(email);
 
-        // Update UI
-        if (messageEl) {
-            messageEl.textContent = 'Biometric login enabled!';
-            messageEl.style.color = '#28a745';
-        }
+        showToast(`${passkeyName()} is set up. Use it next time you sign in.`);
 
         // Log the user in with the returned credentials
         await _handleSuccessfulLogin(result);
@@ -1569,15 +1637,15 @@ async function registerPasskey(email) {
 
         if (messageEl) {
             if (error.name === 'NotAllowedError') {
-                messageEl.textContent = 'Biometric setup was cancelled. You can try again later.';
+                messageEl.textContent = 'Setup was cancelled. You can try again any time.';
             } else if (error.name === 'InvalidStateError') {
                 // This device already has a passkey for this account.
                 markPasskeySetup(email);
-                messageEl.textContent = 'Biometric login is already set up on this device.';
+                messageEl.textContent = `${passkeyName()} is already set up on this device.`;
                 messageEl.style.color = '#28a745';
                 return true;
             } else {
-                messageEl.textContent = error.message || 'Failed to set up biometric login.';
+                messageEl.textContent = error.message || 'We couldn’t set that up. Please try again.';
             }
             messageEl.style.color = '#dc3545';
         }
@@ -1708,11 +1776,11 @@ async function authenticateWithPasskey(email = null) {
 
         if (messageEl) {
             if (error.message === 'NO_PASSKEY') {
-                messageEl.textContent = 'No biometric login found. Please sign in with email first, then set up biometric login.';
+                messageEl.textContent = `${passkeyName()} isn’t set up yet. Sign in with your email, then turn it on in your account.`;
             } else if (error.name === 'NotAllowedError') {
-                messageEl.textContent = 'No passkey was used. If you haven’t set up biometric login on this site yet, sign in with email first, then turn it on in My Account.';
+                messageEl.textContent = `${passkeyName()} wasn’t used. If you haven’t set it up yet, sign in with your email, then turn it on in your account.`;
             } else {
-                messageEl.textContent = error.message || 'Biometric authentication failed.';
+                messageEl.textContent = error.message || 'That didn’t work. Please try again or use your email.';
             }
             messageEl.style.color = '#dc3545';
         }
@@ -1736,205 +1804,67 @@ function getDeviceName() {
 // Refresh biometric section visibility - called when opening the signin modal
 // This ensures the passkey login option appears after a user has created a passkey
 async function refreshBiometricSectionVisibility() {
-    const biometricSection = document.getElementById('biometric-auth-section');
-    const biometricBtnText = document.getElementById('biometric-btn-text');
-
-    if (!biometricSection) return;
+    const section = document.getElementById('biometric-auth-section');
+    const divider = document.getElementById('signin-divider');
+    const email = document.getElementById('email-auth-section');
+    if (!section || !divider || !email) return;
 
     const offer = await shouldOfferPasskeySignIn();
-    console.log('[WebAuthn] Refreshing biometric section - offer passkey sign-in:', offer);
+    // First choice where a passkey was set up in this browser. Elsewhere it may still
+    // exist (synced from another device), so it stays available below the email form.
+    const known = hasAnyStoredPasskey();
+    if (known) divider.before(section);
+    else email.after(section);
+    const label = document.getElementById('biometric-btn-text');
+    if (label) label.textContent = known ? `Sign in with ${passkeyName({ inSentence: true })}` : `Already set up ${passkeyName({ inSentence: true })}? Use it`;
+    section.style.display = offer ? 'block' : 'none';
+    updateSigninDivider();
+}
 
-    if (offer) {
-        biometricSection.style.display = 'block';
-
-        // Update button text based on device if not already set
-        if (biometricBtnText && biometricBtnText.textContent === 'Sign In with Biometrics') {
-            const ua = navigator.userAgent;
-            if (/iPhone|iPad/.test(ua)) {
-                biometricBtnText.textContent = 'Sign In with Face ID / Touch ID';
-            } else if (/Android/.test(ua)) {
-                biometricBtnText.textContent = 'Sign In with Fingerprint';
-            } else if (/Mac/.test(ua)) {
-                biometricBtnText.textContent = 'Sign In with Touch ID';
-            } else if (/Windows/.test(ua)) {
-                biometricBtnText.textContent = 'Sign In with Windows Hello';
-            }
-        }
-    } else {
-        biometricSection.style.display = 'none';
-    }
+// What this device calls its passkey unlock.
+function passkeyName({ inSentence = false } = {}) {
+    const ua = navigator.userAgent;
+    if (/iPhone|iPad/.test(ua)) return 'Face ID or Touch ID';
+    if (/Android/.test(ua)) return inSentence ? 'your fingerprint' : 'Fingerprint sign-in';
+    if (/Mac/.test(ua)) return 'Touch ID';
+    if (/Windows/.test(ua)) return 'Windows Hello';
+    return inSentence ? 'a passkey' : 'Passkey sign-in';
 }
 
 // Initialize biometric UI elements
 async function initializeBiometricAuth() {
-    console.log('[WebAuthn] ========== BIOMETRIC UI INITIALIZATION ==========');
+    if (!isWebAuthnAvailable() || !await isPlatformAuthenticatorAvailable()) return;
 
-    const biometricSection = document.getElementById('biometric-auth-section');
-    const biometricLoginBtn = document.getElementById('biometric-login-btn');
-    const biometricBtnText = document.getElementById('biometric-btn-text');
-    const biometricSetupPrompt = document.getElementById('biometric-setup-prompt');
-    const setupBiometricBtn = document.getElementById('setup-biometric-btn');
-    const skipBiometricSetup = document.getElementById('skip-biometric-setup');
-    const biometricManagement = document.getElementById('biometric-management-section');
-    const addPasskeyBtn = document.getElementById('add-passkey-btn');
-
-    // Check if WebAuthn is available
-    const webauthnAvailable = isWebAuthnAvailable();
-    const platformAvailable = await isPlatformAuthenticatorAvailable();
-
-    console.log('[WebAuthn] WebAuthn available:', webauthnAvailable);
-    console.log('[WebAuthn] Platform authenticator available:', platformAvailable);
-
-    if (!webauthnAvailable || !platformAvailable) {
-        console.log('[WebAuthn] Biometric auth not available on this device');
-        // Keep biometric section hidden
-        return;
-    }
-
-    // Check if ANY passkey is stored (for returning users who should see biometric option at app load)
-    const anyPasskeyStored = hasAnyStoredPasskey();
-    const lastEmail = localStorage.getItem('lastSignInEmail');
-    const hasPasskeyForLastEmail = lastEmail && hasStoredPasskey(lastEmail);
-
-    console.log('[WebAuthn] Any passkey stored:', anyPasskeyStored);
-    console.log('[WebAuthn] Last email:', lastEmail || '(none)');
-    console.log('[WebAuthn] Has passkey for last email:', hasPasskeyForLastEmail);
-
-    // Set appropriate button text based on device
-    if (biometricBtnText) {
-        const ua = navigator.userAgent;
-        if (/iPhone|iPad/.test(ua)) {
-            biometricBtnText.textContent = 'Sign In with Face ID / Touch ID';
-        } else if (/Android/.test(ua)) {
-            biometricBtnText.textContent = 'Sign In with Fingerprint';
-        } else if (/Mac/.test(ua)) {
-            biometricBtnText.textContent = 'Sign In with Touch ID';
-        } else if (/Windows/.test(ua)) {
-            biometricBtnText.textContent = 'Sign In with Windows Hello';
-        }
-    }
-
-    // Show the biometric login button on the live site, or wherever a passkey
-    // was set up in this browser.
-    if (biometricSection && (anyPasskeyStored || isLiveSite())) {
-        biometricSection.style.display = 'block';
-        console.log('[WebAuthn] Showing biometric login option for returning user');
-    }
-
-    // Handle biometric login button click
-    if (biometricLoginBtn) {
-        biometricLoginBtn.addEventListener('click', async () => {
-            console.log('[WebAuthn] Biometric login button clicked');
-            // Use email if available, otherwise use discoverable credentials (null email)
-            const email = localStorage.getItem('lastSignInEmail');
-            const emailHasPasskey = email && hasStoredPasskey(email);
-            // If the last email has a passkey, use it; otherwise use discoverable credentials
-            await authenticateWithPasskey(emailHasPasskey ? email : null);
-        });
-    }
-
-    // Handle setup biometric button click (after first login)
-    if (setupBiometricBtn) {
-        setupBiometricBtn.addEventListener('click', async () => {
-            console.log('[WebAuthn] Setup biometric button clicked');
-            const email = state.session.user.email;
-            if (email) {
-                await registerPasskey(email);
-                if (biometricSetupPrompt) {
-                    biometricSetupPrompt.style.display = 'none';
-                }
-            }
-        });
-    }
-
-    // Handle skip button
-    if (skipBiometricSetup) {
-        skipBiometricSetup.addEventListener('click', () => {
-            console.log('[WebAuthn] User skipped biometric setup');
-            if (biometricSetupPrompt) {
-                biometricSetupPrompt.style.display = 'none';
-            }
-            localStorage.setItem('biometricSetupSkipped', 'true');
-        });
-    }
-
-    // Handle add passkey button in profile
-    if (addPasskeyBtn) {
-        addPasskeyBtn.addEventListener('click', async () => {
-            console.log('[WebAuthn] Add passkey button clicked');
-            const email = state.session.user.email;
-            if (email) {
-                await registerPasskey(email);
-            }
-        });
-    }
-
-    // Show biometric management in profile if available
-    if (biometricManagement) {
-        biometricManagement.style.display = 'block';
-    }
-
-    console.log('[WebAuthn] ========== BIOMETRIC UI INITIALIZATION COMPLETE ==========');
-}
-
-// Show biometric setup prompt after successful login (if not already set up)
-function showBiometricSetupPromptIfNeeded() {
-    const biometricSetupPrompt = document.getElementById('biometric-setup-prompt');
-    const email = state.session.user.email;
-
-    if (!biometricSetupPrompt || !email) return;
-
-    // Check conditions
-    const hasPasskey = hasStoredPasskey(email);
-    const anyPasskey = hasAnyStoredPasskey();
-    const skipped = localStorage.getItem('biometricSetupSkipped') === 'true';
-
-    // If user already has a passkey (for this email or any email), hide the prompt
-    if (hasPasskey || anyPasskey || skipped) {
-        biometricSetupPrompt.style.display = 'none';
-        return;
-    }
-
-    isPlatformAuthenticatorAvailable().then(available => {
-        if (available && !hasPasskey && !skipped) {
-            console.log('[WebAuthn] Showing biometric setup prompt');
-            biometricSetupPrompt.style.display = 'block';
-        } else {
-            biometricSetupPrompt.style.display = 'none';
-        }
+    document.getElementById('biometric-login-btn')?.addEventListener('click', async () => {
+        // Use the last email's passkey if it has one, otherwise let the device offer its own.
+        const email = localStorage.getItem('lastSignInEmail');
+        await authenticateWithPasskey(email && hasStoredPasskey(email) ? email : null);
     });
+
+    const addPasskeyBtn = document.getElementById('add-passkey-btn');
+    addPasskeyBtn?.addEventListener('click', async () => {
+        const { email } = state.session.user;
+        if (!email) return;
+        addPasskeyBtn.disabled = true;
+        await registerPasskey(email);
+        addPasskeyBtn.disabled = false;
+        updateBiometricManagementUI();
+    });
+
+    refreshBiometricSectionVisibility();
+    updateBiometricManagementUI();
 }
 
 // Update biometric management UI when user is authenticated
 function updateBiometricManagementUI() {
-    const biometricManagement = document.getElementById('biometric-management-section');
-    const biometricStatus = document.getElementById('biometric-status');
-    const biometricStatusText = document.getElementById('biometric-status-text');
-
-    if (!biometricManagement) return;
-
+    const row = document.getElementById('biometric-management-section');
+    if (!row) return;
     isPlatformAuthenticatorAvailable().then(available => {
-        if (!available) {
-            biometricManagement.style.display = 'none';
-            return;
-        }
-
-        biometricManagement.style.display = 'block';
-
-        const email = state.session.user.email;
-        const hasPasskey = email && hasStoredPasskey(email);
-
-        if (biometricStatus && biometricStatusText) {
-            if (hasPasskey) {
-                biometricStatus.style.background = '#e8f5e9';
-                biometricStatusText.style.color = '#2e7d32';
-                biometricStatusText.textContent = 'Biometric login is enabled';
-            } else {
-                biometricStatus.style.background = '#fff3e0';
-                biometricStatusText.style.color = '#e65100';
-                biometricStatusText.textContent = 'Biometric login not set up yet';
-            }
-        }
+        row.style.display = available ? 'flex' : 'none';
+        const hasPasskey = hasStoredPasskey(state.session.user.email || '');
+        document.getElementById('biometric-row-label').textContent = passkeyName();
+        document.getElementById('biometric-status-text').textContent = hasPasskey ? 'On for this device' : 'Sign in without a code';
+        document.getElementById('add-passkey-btn').hidden = hasPasskey;
     });
 }
 
@@ -1943,7 +1873,6 @@ export {
     initializeBiometricAuth,
     registerPasskey,
     authenticateWithPasskey,
-    showBiometricSetupPromptIfNeeded,
     updateBiometricManagementUI,
     isPlatformAuthenticatorAvailable
 };

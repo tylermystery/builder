@@ -6,6 +6,7 @@ import { state, setState } from '../state.js';
 import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast, showEventPlanNotification } from '../ui.js';
+import { planHtml, planText } from '../utils/planWording.js';
 import { broadcastItemAdded } from '../utils/realtimeUpdates.js';
 
 // Track long-press state
@@ -232,7 +233,7 @@ function renderProjectList(projects, recordId, record) {
             <div class="project-selector-empty">
                 <p>No projects found.</p>
                 <p style="font-size: 0.9em; margin-top: 8px;">
-                    Start a new plan to add items to it.
+                    ${planHtml('Start a new {plan} to add items to it.')}
                 </p>
             </div>
         `;
@@ -246,7 +247,7 @@ function renderProjectList(projects, recordId, record) {
     // Add "Current Project" option at top if we have one
     if (currentSessionId) {
         const currentProject = projects.find(p => p.id === currentSessionId);
-        const currentName = currentProject?.fields?.Name || 'Current Plan';
+        const currentName = currentProject?.fields?.Name || planText('Current {Plan}');
 
         html += `
             <div class="project-selector-item active" data-project-id="${currentSessionId}">
@@ -304,12 +305,12 @@ async function addItemToProject(recordId, record, projectId) {
 
     if (isSameProject) {
         // Add to current project - trigger the normal add flow
-        showToast(`Adding "${itemName}" to current plan...`, 2000);
+        showToast(`Adding "${itemName}" to ${planText('current {plan}')}...`, 2000);
 
         // Fire the existing add-to-plan logic by simulating a click
         // Or directly manipulate the cart
         if (state.cart.lockedItems.has(recordId)) {
-            showToast(`"${itemName}" is already in your plan`, 3000);
+            showToast(`"${itemName}" is already in your ${planText('{plan}')}`, 3000);
             return;
         }
 
@@ -336,7 +337,7 @@ async function addItemToProject(recordId, record, projectId) {
         // Broadcast the addition
         broadcastItemAdded(recordId, itemName);
 
-        showEventPlanNotification(`Added "${itemName}" to your plan`);
+        showEventPlanNotification(`Added "${itemName}" to ${planText('your {plan}')}`);
     } else {
         // Add to different project - need to save via API
         showToast(`Adding "${itemName}" to project...`, 2000);

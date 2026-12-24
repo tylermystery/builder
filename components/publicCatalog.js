@@ -22,6 +22,7 @@
  */
 
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
+import { planHtml, planText } from '../utils/planWording.js';
 import * as api from '../api.js';
 import { EMOJI_REACTIONS, computeDemocraticAverage } from '../config.js';
 import { showUserModal } from '../auth.js';
@@ -1460,13 +1461,13 @@ export function renderAggregatedCommunityFeed(container, records, onOpenItem) {
 
     const intro = document.createElement('div');
     intro.className = 'ucp-global-intro';
-    intro.textContent = 'Community reactions & comments across this plan’s items. Open an item to join in.';
+    intro.textContent = planText('Community reactions & comments across this {plan}’s items. Open an item to join in.');
     container.appendChild(intro);
 
     if (entries.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-global-empty';
-        empty.innerHTML = '<span class="ucp-empty-icon">🌐</span><div>No community activity on this plan’s items yet.</div>';
+        empty.innerHTML = '<span class="ucp-empty-icon">🌐</span><div>' + planHtml('No community activity on this {plan}’s items yet.') + '</div>';
         container.appendChild(empty);
         return;
     }
@@ -1815,7 +1816,7 @@ function buildPlanCopyBar(ctx) {
     wrap.className = 'variation-item-review variation-plan-copy';
     const price = copy.price ? ` · ${Number.isFinite(Number(copy.price)) ? `$${copy.price}` : copy.price}` : '';
     wrap.innerHTML = `
-        <div class="variation-item-review-text"><strong>This plan has a different copy of this item.</strong> Everyone sees the published version. If the plan's copy is the one you meant to publish, you can publish it now.</div>
+        <div class="variation-item-review-text"><strong>${planHtml('This {plan} has a different copy of this item.')}</strong> Everyone sees the published version. If the ${planHtml('{plan}')}'s copy is the one you meant to publish, you can publish it now.</div>
         <div class="variation-name">${escapeHtml((copy.name || 'Untitled') + price)}</div>
         ${copy.description ? `<div class="variation-description">${escapeHtml(copy.description)}</div>` : ''}
         <div class="variation-actions"></div>
@@ -1823,7 +1824,7 @@ function buildPlanCopyBar(ctx) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'variation-action-btn variation-approve-btn';
-    btn.textContent = "Publish this plan's copy";
+    btn.textContent = planText("Publish this {plan}'s copy");
     btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         btn.disabled = true;
@@ -2064,7 +2065,7 @@ function buildVariationCard(ctx, variation, index) {
 
     const chips = [];
     if (isCurrent) chips.push('<span class="variation-chip is-current-chip">In the catalog</span>');
-    if (isPlanned) chips.push('<span class="variation-chip is-planned-chip">In your plan</span>');
+    if (isPlanned) chips.push('<span class="variation-chip is-planned-chip">' + planHtml('In your {plan}') + '</span>');
     if (status === 'pending') chips.push('<span class="variation-chip is-pending-chip">Awaiting review</span>');
     if (status === 'rejected') chips.push('<span class="variation-chip is-rejected-chip">Not accepted</span>');
 
@@ -2170,7 +2171,7 @@ function buildVariationActions(ctx, variation, flags) {
         addButton('✅ Approve', 'variation-approve-btn', async () => {
             const makeCurrent = confirm(
                 'Approve this version.\n\nPress OK to also make it the version the catalog shows. ' +
-                'Plans that already added this item keep the version they have.'
+                planText('{Plans} that already added this item keep the version they have.')
             );
             const result = await api.reviewPublicVariation(variation.id, 'approve', { makeCurrent });
             if (!result) return notify(ctx, 'Could not approve that version.', 'error');
@@ -2205,11 +2206,11 @@ function buildVariationActions(ctx, variation, flags) {
     }
 
     if (inPlan && !flags.isPlanned) {
-        addButton('📋 Use this version in my plan', 'variation-plan-btn', async () => {
+        addButton(planText('📋 Use this version in my {plan}'), 'variation-plan-btn', async () => {
             if (!setPlanVariation(record.id, variation ? variation.id : null)) return;
             if (typeof window.triggerSave === 'function') window.triggerSave();
             refreshAfterVariationChange(ctx);
-            notify(ctx, 'Your plan now uses this version.', 'success');
+            notify(ctx, planText('Your {plan} now uses this version.'), 'success');
         });
     }
 
@@ -2361,7 +2362,7 @@ function buildSuggestVersionBlock(ctx) {
         submit.disabled = true;
         const makeCurrent = canReview && confirm(
             'Save this version.\n\nPress OK to also make it the version the catalog shows. ' +
-            'Plans that already added this item keep the version they have.'
+            planText('{Plans} that already added this item keep the version they have.')
         );
         const result = await recordEditAsVariation(record, {
             name: nameInput.value.trim() || record.fields?.Name,

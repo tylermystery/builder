@@ -62,7 +62,7 @@ exports.handler = async (event) => {
             const createUserRes = await fetch(createUserUrl, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ records: [{ fields: { [EMAIL_FIELD]: Email, [NAME_FIELD]: Email.split('@')[0] } }] })
+                body: JSON.stringify({ records: [{ fields: { [EMAIL_FIELD]: Email, [NAME_FIELD]: Email.split('@')[0], NotificationFrequency: 'Real-Time' } }] })
             });
              if (!createUserRes.ok) throw new Error('Failed to create user in Airtable.');
             const newUserData = await createUserRes.json();

@@ -29,6 +29,7 @@ import { applyDiscount } from '../utils/packageInstances.mjs';
 import { forgetCatalogPackage, getPackageInstances } from './packages/packageActions.js';
 import { activityText, element, formatCents } from './packages/packageView.js';
 import { showPublishPackageDialog } from './packages/publishPackageDialog.js';
+import { applyPlanWording, planHtml, planText } from '../utils/planWording.js';
 import { getPlanPackages, openInstance } from './presentation/planPackages.js';
 
 
@@ -61,7 +62,7 @@ async function createFavoriteCardElement(record, itemInfo, imageCache) {
     `;
     itemCard.innerHTML = `
         <div class="card-actions">
-            <button class="action-btn add-to-plan-btn" title="Add to Plan">+</button>
+            <button class="action-btn add-to-plan-btn" title="${planHtml('Add to {Plan}')}">+</button>
             <button class="action-btn remove-btn" title="Remove">×</button>
         </div>
         <div class="favorite-item-overlay"
@@ -89,17 +90,6 @@ async function createFavoriteCardElement(record, itemInfo, imageCache) {
 async function createLockedInItemElement(record, itemInfo) {
     const fields = record.fields;
 
-    // === DIG INFO DEBUG START ===
-    console.log('[DIG-INFO DEBUG] createLockedInItemElement called for:', {
-        recordId: record.id,
-        recordName: fields?.Name,
-        isSolutionFlag: record.isSolution,
-        startsWithSolution: record.id.startsWith('solution-'),
-        hasResearchData: !!record._researchData,
-        researchConfidence: record._researchData?.confidence,
-        recordKeys: Object.keys(record)
-    });
-    // === DIG INFO DEBUG END ===
 
     // Determine if this is a custom/AI-generated item (affects price display and image sourcing)
     const isCustomItem = record.id.startsWith('custom-') ||
@@ -119,23 +109,6 @@ async function createLockedInItemElement(record, itemInfo) {
                      record.id.startsWith('ai-search-');
     const isResearchableItem = isSolutionItem || isManualItem || isAIItem;
 
-    // === DIG INFO DEBUG START ===
-    console.log('[DIG-INFO DEBUG] Solution item check:', {
-        recordId: record.id,
-        isSolutionItem: isSolutionItem,
-        isManualItem: isManualItem,
-        isAIItem: isAIItem,
-        isResearchableItem: isResearchableItem,
-        checkResult1_startsWithSolution: record.id.startsWith('solution-'),
-        checkResult2_isSolutionTrue: record.isSolution === true,
-        checkResult3_startsWithManualAdd: record.id.startsWith('manual-add-'),
-        checkResult4_startsWithManualPresentation: record.id.startsWith('manual-presentation-'),
-        checkResult5_isManualTrue: record.isManual === true,
-        checkResult6_startsWithAiChild: record.id.startsWith('ai-child-'),
-        checkResult7_startsWithAiPresentation: record.id.startsWith('ai-presentation-'),
-        checkResult8_startsWithAiSearch: record.id.startsWith('ai-search-')
-    });
-    // === DIG INFO DEBUG END ===
 
     // Fetch images for all items (including AI-parsed and custom items)
     // The fetchImagesForRecord function now handles multi-tier image sourcing
@@ -257,7 +230,7 @@ async function createLockedInItemElement(record, itemInfo) {
     if (airtableMin > 1) {
         if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
             // Off-site at minimum: show asterisk with tooltip
-            quantityDisplay += ` <span class="min-qty-warning" data-tippy-content="Minimum of ${effectiveMin} required for off-site events.<br><strong>Host at Union Machine Works to waive.</strong>">*</span>`;
+            quantityDisplay += ` <span class="min-qty-warning" data-tippy-content="Minimum of ${effectiveMin} required for off-site bookings.<br><strong>Host at Union Machine Works to waive.</strong>">*</span>`;
         } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
             // On-site below minimum: show check mark with tooltip
             quantityDisplay += ` <span class="umw-benefit-indicator" data-tippy-content="Below standard minimum of ${airtableMin}<br><strong>Allowed due to Union Machine Works venue</strong>" style="color: var(--store-good, #28a745); font-weight: bold; cursor: help; margin-left: 2px;">✓</span>`;
@@ -270,30 +243,12 @@ async function createLockedInItemElement(record, itemInfo) {
     const confidenceLevel = confidenceScore >= 80 ? 'high' : confidenceScore >= 50 ? 'medium' : 'low';
     const confidenceColors = { high: '#28a745', medium: '#ffc107', low: '#6c757d' };
 
-    // === DIG INFO DEBUG START ===
-    console.log('[DIG-INFO DEBUG] Research data check:', {
-        recordId: record.id,
-        isSolutionItem: isSolutionItem,
-        isManualItem: isManualItem,
-        isResearchableItem: isResearchableItem,
-        hasResearchData: hasResearchData,
-        confidenceRaw: record._researchData?.confidence,
-        confidenceScore: confidenceScore,
-        confidenceLevel: confidenceLevel
-    });
-    // === DIG INFO DEBUG END ===
 
-    // Build the AI solution indicator and dig button for researchable items (solutions and manual items)
+    // Build the research accuracy badge for researched items (solutions and manual items)
     let solutionBadgeHtml = '';
     if (isResearchableItem) {
-        // === DIG INFO DEBUG START ===
-        console.log('[DIG-INFO DEBUG] Entering isResearchableItem block, hasResearchData:', hasResearchData);
-        // === DIG INFO DEBUG END ===
         if (hasResearchData) {
             // Show accuracy score badge for researched items
-            // === DIG INFO DEBUG START ===
-            console.log('[DIG-INFO DEBUG] Rendering accuracy badge for researched item:', record.id);
-            // === DIG INFO DEBUG END ===
             // (a store catalog item is finished, so it carries no estimate).
             if (!isInStoreCatalog(record)) solutionBadgeHtml = `
                 <span class="solution-accuracy-badge"
@@ -301,29 +256,7 @@ async function createLockedInItemElement(record, itemInfo) {
                       data-tippy-content="AI research accuracy: ${confidenceScore}%<br><em>${record._researchData.confidenceNotes || 'Based on AI research'}</em>">
                     <span style="font-size: 0.9em;">&#x2714;</span> <span data-accuracy-item-id="${escapeHtml(record.planSourceId || record.id)}">${confidenceScore}%</span>
                 </span>`;
-        } else {
-            // Show dig/research button for unresearched items
-            // === DIG INFO DEBUG START ===
-            console.log('[DIG-INFO DEBUG] Rendering Dig Info button for unresearched item:', record.id);
-            // === DIG INFO DEBUG END ===
-            solutionBadgeHtml = `
-                <button class="dig-solution-btn"
-                        data-record-id="${record.id}"
-                        style="display: inline-flex; align-items: center; gap: 3px; background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%); color: white; border: none; padding: 2px 8px; border-radius: 10px; font-size: 0.7em; margin-left: 6px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
-                        data-tippy-content="Click to research this item and get detailed information with accuracy score">
-                    <span style="font-size: 1em;">&#x1F50D;</span> Dig Info
-                </button>`;
         }
-        // === DIG INFO DEBUG START ===
-        console.log('[DIG-INFO DEBUG] solutionBadgeHtml generated:',
-            'recordId=' + record.id +
-            ', htmlLength=' + solutionBadgeHtml.length +
-            ', htmlPreview="' + solutionBadgeHtml.substring(0, 150).replace(/\n/g, ' ').replace(/\s+/g, ' ') + '..."');
-        // === DIG INFO DEBUG END ===
-    } else {
-        // === DIG INFO DEBUG START ===
-        console.log('[DIG-INFO DEBUG] NOT a researchable item, no badge will be shown:', record.id);
-        // === DIG INFO DEBUG END ===
     }
 
     // Build a compact schedule line (date / time / duration) for the plan panel
@@ -340,17 +273,10 @@ async function createLockedInItemElement(record, itemInfo) {
             ${itemInfo.itemDate && record.fields[CONSTANTS.FIELD_NAMES.ICAL_URL] ? `<p class="locked-item-availability is-pending" data-avail-line>Checking availability…</p>` : ''}
         </div>
         <div class="locked-item-actions">
-            ${itemInfo.packageInstance ? "" : `<button class="demote-locked-item-btn" title="Remove from Plan">Unsave</button>`}
+            ${itemInfo.packageInstance ? "" : `<button class="demote-locked-item-btn" title="Move back to Ideas">Move to Ideas</button>`}
         </div>
     `;
 
-    // === DIG INFO DEBUG START ===
-    console.log('[DIG-INFO DEBUG] After setting innerHTML:',
-        'recordId=' + record.id +
-        ', htmlContainsDigBtn=' + itemElement.innerHTML.includes('dig-solution-btn') +
-        ', htmlContainsDigText=' + itemElement.innerHTML.includes('Dig Info') +
-        ', itemNameElementText=' + (itemElement.querySelector('.locked-item-name')?.innerHTML?.substring(0, 150) || 'null'));
-    // === DIG INFO DEBUG END ===
 
     // Initialize Tippy tooltip for the warning asterisk if present
     const warningSpan = itemElement.querySelector('.min-qty-warning');
@@ -385,27 +311,6 @@ async function createLockedInItemElement(record, itemInfo) {
         });
     }
 
-    // Initialize Tippy tooltip for the dig solution button if present
-    const digBtn = itemElement.querySelector('.dig-solution-btn');
-    // === DIG INFO DEBUG START ===
-    console.log('[DIG-INFO DEBUG] Dig button query result:',
-        'recordId=' + record.id +
-        ', digBtnFound=' + (!!digBtn) +
-        ', digBtnOuterHTML=' + (digBtn ? digBtn.outerHTML.substring(0, 100) : 'null') +
-        ', tippyAvailable=' + (!!window.tippy));
-    // === DIG INFO DEBUG END ===
-    if (digBtn && window.tippy) {
-        tippy(digBtn, {
-            content: digBtn.dataset.tippyContent,
-            allowHTML: true,
-            placement: 'top',
-            arrow: true
-        });
-        // === DIG INFO DEBUG START ===
-        console.log('[DIG-INFO DEBUG] Tippy initialized for dig button:', record.id);
-        // === DIG INFO DEBUG END ===
-    }
-
     // Initialize Tippy tooltip for the accuracy badge if present
     const accuracyBadge = itemElement.querySelector('.solution-accuracy-badge');
     if (accuracyBadge && window.tippy) {
@@ -434,9 +339,6 @@ async function createLockedInItemElement(record, itemInfo) {
         });
     }
 
-    // === DIG INFO DEBUG START ===
-    console.log('[DIG-INFO DEBUG] createLockedInItemElement COMPLETE for:', record.id);
-    // === DIG INFO DEBUG END ===
 
     applyItemDraftPaper(itemElement.querySelector('.locked-item-details'), record);
     return itemElement;
@@ -521,7 +423,7 @@ function updateTotalPlanScoreDisplay(score) {
              container.prepend(scoreEl);
         }
         // --- THIS IS THE CHANGE ---\
-        scoreEl.innerHTML = `Overall Score: ${score.toFixed(0)} Points<span class='beta-tag-subtle'>Beta</span>`;
+        scoreEl.innerHTML = `Overall Score: ${score.toFixed(0)} Points`;
         // --- END THE CHANGE ---\
     } else if (scoreEl) {
         // If score is 0 and element exists, remove it or hide it
@@ -662,7 +564,7 @@ export function initializeShareMenu() {
         </div><div class="manual-payments-dialog-body"></div>`;
         document.body.append(dialog);
         const manager = mountManualPayments(dialog.querySelector('.manual-payments-dialog-body'), {
-            sessionId, storeId,
+            sessionId, storeId, planWord: planText('{plan}'),
             onChange: async id => {
                 if (state.session.id !== id) return;
                 try {
@@ -671,7 +573,7 @@ export function initializeShareMenu() {
                         updatePresentationHeaderTotal();
                     }
                 } catch {
-                    if (state.session.id === id) throw new Error('Payment saved. Reload the plan to refresh its balance and receipts.');
+                    if (state.session.id === id) throw new Error(planText('Payment saved. Reload the {plan} to refresh its balance and receipts.'));
                 }
             },
         });
@@ -1300,7 +1202,7 @@ async function handlePublishEvent() {
         console.log('[PUBLISH DEBUG - Sidebar] Raw date type:', typeof rawDate);
 
         const eventData = {
-            Name: state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || 'Untitled Event',
+            Name: state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || planText('Untitled {Plan}'),
             Date: rawDate,
             Goals: state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS),
             GuestCount: state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GUEST_COUNT),
@@ -1332,25 +1234,25 @@ async function handlePublishEvent() {
         const result = await api.publishSessionAsEvent(state.session.id, eventData);
 
         log('Sidebar', 'Event published/updated successfully:', result);
-        alert('Event published successfully! It will now appear in the catalog.');
+        alert('Published successfully! It will now appear in the catalog.');
 
         // Reload to show updated RSVP stats
         await updateSessionPublishingControls();
 
     } catch (error) {
         console.error('Error publishing event:', error);
-        alert(`Failed to publish event: ${error.message}`);
+        alert(`Failed to publish: ${error.message}`);
 
         // Re-enable the button
         const publishBtn = document.getElementById('publish-event-btn');
         const updateBtn = document.getElementById('update-published-event-btn');
         if (publishBtn) {
             publishBtn.disabled = false;
-            publishBtn.textContent = '🌐 Publish as Public Event';
+            publishBtn.textContent = '🌐 Publish Publicly';
         }
         if (updateBtn) {
             updateBtn.disabled = false;
-            updateBtn.textContent = '🔄 Update Published Event';
+            updateBtn.textContent = planText('🔄 Update Published {Plan}');
         }
     }
 }
@@ -1360,7 +1262,7 @@ async function handlePublishEvent() {
  */
 async function handlePublishPackage() {
     if (!await api.saveSessionToAirtable() || !state.session.id) {
-        ui.showToast('Save the plan before publishing it as a package.', 3500, 'error');
+        ui.showToast(planText('Save the {plan} before publishing it as a package.'), 3500, 'error');
         return;
     }
     const planId = state.session.id;
@@ -1477,11 +1379,11 @@ function updatePlanManageMenu() {
         archiveBtn.style.display = isMember ? '' : 'none';
         const label = archiveBtn.querySelector('.plan-menu-label');
         const icon = archiveBtn.querySelector('.menu-item-icon');
-        if (label) label.textContent = state.session.archived ? 'Restore Plan' : 'Archive Plan';
+        if (label) label.textContent = planText(state.session.archived ? 'Restore {Plan}' : 'Archive {Plan}');
         if (icon) icon.innerHTML = state.session.archived ? '&#9851;' : '&#128451;';
-        archiveBtn.title = state.session.archived
-            ? 'Bring this plan back into everyone\'s plan lists'
-            : 'Hide this plan from everyone\'s plan lists (you can restore it later)';
+        archiveBtn.title = planText(state.session.archived
+            ? 'Bring this {plan} back into everyone\'s lists'
+            : 'Hide this {plan} from everyone\'s lists (you can restore it later)');
     }
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
     if (linkPackageBtn) linkPackageBtn.style.display = signedIn ? '' : 'none';
@@ -1518,12 +1420,12 @@ async function handleArchivePlan() {
     log('Sidebar', 'Archive Plan clicked');
 
     if (!state.session.user.isAuthenticated) {
-        alert('Please sign in to archive plans.');
+        alert(planText('Please sign in to archive {plans}.'));
         return;
     }
 
     if (!state.session.id) {
-        alert('Save this plan first to archive it.');
+        alert(planText('Save this {plan} first to archive it.'));
         return;
     }
 
@@ -1531,8 +1433,8 @@ async function handleArchivePlan() {
 
     if (!restoring) {
         const confirmed = await showConfirmDialog(
-            'Archive Plan?',
-            'This plan will be hidden from everyone\'s plan lists. The link keeps working, and you can restore it anytime from My Plans → Archived.',
+            planText('Archive {Plan}?'),
+            planText('This {plan} will be hidden from everyone\'s lists. The link keeps working, and you can restore it anytime from My {Plans} → Archived.'),
             'Archive',
             false
         );
@@ -1550,14 +1452,14 @@ async function handleArchivePlan() {
         }));
         if (!restoring) {
             // Leave the archived plan for a blank start (nothing is listed until it's used).
-            ui.showToast('Plan archived. Find it under My Plans → Archived.', 1500, 'success');
+            ui.showToast(planText('{Plan} archived. Find it under My {Plans} → Archived.'), 1500, 'success');
             setTimeout(() => { window.location.href = storeRootUrl(); }, 1200);
             return;
         }
-        ui.showToast('Plan restored. It\'s back in your plan lists.', 4000, 'success');
+        ui.showToast(planText('{Plan} restored. It\'s back in your lists.'), 4000, 'success');
     } catch (error) {
         console.error('Error archiving plan:', error);
-        alert(restoring ? 'Failed to restore plan. Please try again.' : 'Failed to archive plan. Please try again.');
+        alert(planText(restoring ? 'Failed to restore {plan}. Please try again.' : 'Failed to archive {plan}. Please try again.'));
     }
 }
 
@@ -1568,24 +1470,24 @@ async function handleDeletePlan() {
     log('Sidebar', 'Delete Plan clicked');
 
     if (!state.session.user.isAuthenticated) {
-        alert('Please sign in to delete plans.');
+        alert(planText('Please sign in to delete {plans}.'));
         return;
     }
 
     if (!state.session.id) {
-        alert('No saved plan to delete.');
+        alert(planText('No saved {plan} to delete.'));
         return;
     }
 
-    if (!isCurrentUserPlanCreator() || blockIfCannotManagePlan('delete this plan')) {
-        alert('Only the person who created this plan can delete it. You can leave it instead.');
+    if (!isCurrentUserPlanCreator() || blockIfCannotManagePlan(planText('delete this {plan}'))) {
+        alert(planText('Only the person who created this {plan} can delete it. You can leave it instead.'));
         return;
     }
 
     const hasOthers = (state.session.loadedCollaborators || []).some(id => id && id !== state.session.user.id);
     const confirmed = await showConfirmDialog(
-        'Permanently Delete Plan?',
-        `This permanently deletes this plan and everything in it${hasOthers ? ' for every collaborator' : ''}, then takes you to a fresh start. This can't be undone. To just hide it, archive it instead.`,
+        planText('Permanently Delete {Plan}?'),
+        planText(`This permanently deletes this {plan} and everything in it${hasOthers ? ' for every collaborator' : ''}, then takes you to a fresh start. This can't be undone. To just hide it, archive it instead.`),
         'Delete Permanently',
         true
     );
@@ -1607,7 +1509,7 @@ async function handleDeletePlan() {
         window.location.href = storeRootUrl();
     } catch (error) {
         console.error('Error deleting plan:', error);
-        alert('Failed to delete plan. Please try again.');
+        alert(planText('Failed to delete {plan}. Please try again.'));
     }
 }
 
@@ -1620,15 +1522,15 @@ async function handleLeavePlan() {
 
     const user = state.session.user;
     if (!user.isAuthenticated || !user.id) {
-        alert('Please sign in to manage your plans.');
+        alert(planText('Please sign in to manage your {plans}.'));
         return;
     }
     if (!state.session.id) return;
 
     const confirmed = await showConfirmDialog(
-        'Leave this plan?',
-        'The plan will be removed from your plan lists and you\'ll stop being a collaborator. It isn\'t deleted for anyone else, and you can rejoin anytime by opening its link.',
-        'Leave Plan',
+        planText('Leave this {plan}?'),
+        planText('This {plan} will be removed from your lists and you\'ll stop being a collaborator. It isn\'t deleted for anyone else, and you can rejoin anytime by opening its link.'),
+        planText('Leave {Plan}'),
         true
     );
     if (!confirmed) return;
@@ -1646,7 +1548,7 @@ async function handleLeavePlan() {
         window.location.href = storeRootUrl();
     } catch (error) {
         console.error('Error leaving plan:', error);
-        alert('Failed to leave plan. Please try again.');
+        alert(planText('Failed to leave {plan}. Please try again.'));
     }
 }
 
@@ -1775,48 +1677,18 @@ export async function updateEventPlanSection() {
             const fragment = document.createDocumentFragment();
             const packageLists = createPackageGroups(fragment);
 
-            // === DIG INFO DEBUG START ===
-            console.log('[DIG-INFO DEBUG] ========== RENDERING LOCKED ITEMS ==========');
-            console.log('[DIG-INFO DEBUG] Total locked items:', state.cart.lockedItems.size);
-            console.log('[DIG-INFO DEBUG] Locked item IDs:', [...state.cart.lockedItems.keys()]);
-            console.log('[DIG-INFO DEBUG] window._solutionRecords exists:', !!window._solutionRecords);
-            console.log('[DIG-INFO DEBUG] window._solutionRecords size:', window._solutionRecords?.size || 0);
-            if (window._solutionRecords) {
-                console.log('[DIG-INFO DEBUG] Solution records keys:', [...window._solutionRecords.keys()]);
-            }
-            // === DIG INFO DEBUG END ===
 
             for (const [recordId, itemInfo] of state.cart.lockedItems.entries()) {
-                // === DIG INFO DEBUG START ===
-                console.log('[DIG-INFO DEBUG] Processing locked item:', recordId);
-                // === DIG INFO DEBUG END ===
 
                 // Find the record in state.records.all or state.records.archive (for ghost items)
                 let record = getRecordById(recordId);
-                // === DIG INFO DEBUG START ===
-                console.log('[DIG-INFO DEBUG] Found in state.records.all:', !!record);
-                // === DIG INFO DEBUG END ===
                 if (!record) {
                     record = state.records.archive.find(r => r.id === recordId);
-                    // === DIG INFO DEBUG START ===
-                    console.log('[DIG-INFO DEBUG] Found in state.records.archive:', !!record);
-                    // === DIG INFO DEBUG END ===
                 }
 
                 // Check solution records registry for AI-generated solution items
                 if (!record && recordId.startsWith('solution-') && window._solutionRecords) {
                     record = window._solutionRecords.get(recordId);
-                    // === DIG INFO DEBUG START ===
-                    console.log('[DIG-INFO DEBUG] Found in window._solutionRecords:', !!record);
-                    if (record) {
-                        console.log('[DIG-INFO DEBUG] Solution record details:', {
-                            id: record.id,
-                            isSolution: record.isSolution,
-                            hasFields: !!record.fields,
-                            fieldKeys: record.fields ? Object.keys(record.fields) : []
-                        });
-                    }
-                    // === DIG INFO DEBUG END ===
                     if (record) {
                         log('Sidebar', `Found solution record in registry: ${recordId}`);
                     }
@@ -1833,9 +1705,6 @@ export async function updateEventPlanSection() {
                     (packageLists.get(itemInfo.packageInstance?.id) || fragment).append(itemElement);
                 } else {
                     log('Sidebar', `Could not render item ${recordId}, not found in state.records.all or archive.`);
-                    // === DIG INFO DEBUG START ===
-                    console.log('[DIG-INFO DEBUG] FAILED to find record:', recordId);
-                    // === DIG INFO DEBUG END ===
                 }
             }
 
@@ -1889,7 +1758,7 @@ async function handleInvite() {
     statusEl.textContent = "";
 
     try {
-        if (!await api.saveSessionToAirtable()) throw new Error('Please save the plan before sharing it.');
+        if (!await api.saveSessionToAirtable()) throw new Error(planText('Please save the {plan} before sharing it.'));
         const inviterName = state.session.user?.name || "A friend";
         const sessionName = state.eventDetails?.combined?.get?.('eventName') || state.eventDetails?.combined?.get?.('Event Name') || '';
 
@@ -2013,6 +1882,16 @@ export function verifyNoDuplicateItems() {
     }
 }
 
+// The arrows only show when there are more ideas than fit.
+let ideasResizeObserver = null;
+function watchIdeasOverflow(carousel) {
+    const update = () => carousel.parentElement?.classList.toggle('has-overflow', carousel.scrollWidth > carousel.clientWidth + 1);
+    update();
+    if (ideasResizeObserver || typeof ResizeObserver === 'undefined') return;
+    ideasResizeObserver = new ResizeObserver(update);
+    ideasResizeObserver.observe(carousel);
+}
+
 export async function updateIdeasCarousel() { 
     log('Sidebar', `Updating ideas carousel with ${state.cart.items.size} items.`);
     const ideasSection = document.getElementById('favorites-section');
@@ -2044,9 +1923,11 @@ export async function updateIdeasCarousel() {
     } else {
          console.warn("ui.observeLazyImages not found during carousel update.");
     }
+    watchIdeasOverflow(ideasCarousel);
 }
 
 export function updateHeader() {
+    applyPlanWording();
     console.log('[DEBUG updateHeader] ========== HEADER UPDATE DEBUG ==========');
     console.log('[DEBUG updateHeader] state.eventDetails.combined contents:', Object.fromEntries(state.eventDetails.combined));
     console.log('[DEBUG updateHeader] CONSTANTS.DETAIL_TYPES.EVENT_NAME:', CONSTANTS.DETAIL_TYPES.EVENT_NAME);
@@ -2108,10 +1989,10 @@ export function updateEventHealthScore() {
     let scoreText = '🟠 Good Start!';
     let scoreColor = '#fd7e14';
     if (covered === 0) { // Nothing covered yet
-        scoreText = 'Start Your Plan!';
+        scoreText = planHtml('Start Your {Plan}!');
         scoreColor = '#6c757d'; // Neutral gray
     } else if (covered === totalPillars) { // Every pillar represented
-        scoreText = '✅ Well-Rounded Event!';
+        scoreText = '✅ Well-Rounded!';
         scoreColor = '#28a745';
     } else if (ratio >= 0.75) {
         scoreText = '🟠 Good Start!';
@@ -2125,7 +2006,7 @@ export function updateEventHealthScore() {
     }
 
     // --- THIS IS THE FIX (Removed \") ---
-    html += `<h5 style="margin: 0 0 5px 0; text-align: center; color: ${scoreColor};">Plan Health: ${scoreText} <span class='beta-tag-subtle'>Beta</span></h5>`;
+    html += `<h5 style="margin: 0 0 5px 0; text-align: center; color: ${scoreColor};">${planHtml('{Plan} Health')}: ${scoreText}</h5>`;
     // --- END THE FIX ---
 
     // 2. The "Suggestions"
@@ -2201,6 +2082,9 @@ export function updateTotalCost() {
     const totalDue = subtotal - amountReceived;
     
     subtotalCostEl.textContent = `$${subtotal.toFixed(2)}`;
+    // Only worth a line of its own when something has been taken off it.
+    const subtotalRow = document.querySelector('.subtotal-row');
+    if (subtotalRow) subtotalRow.style.display = Math.abs(subtotal - totalDue) < 0.005 ? 'none' : '';
     totalCostEl.textContent = `$${totalDue.toFixed(2)}`;
     
     if (typeof backgroundEngine.updateColors === 'function') {
@@ -2294,7 +2178,7 @@ export function displayReservedStatus() {
     
     if (statusMessageEl) {
         // --- THIS IS THE FIX (Removed \\\" ) ---
-        statusMessageEl.innerHTML = '<span style="color: var(--store-good, #28a745); font-weight: bold; font-size: 1.2em; text-align: center; display: block; margin-bottom: 10px;">✅ Event Reserved</span>';
+        statusMessageEl.innerHTML = '<span style="color: var(--store-good, #28a745); font-weight: bold; font-size: 1.2em; text-align: center; display: block; margin-bottom: 10px;">✅ Reserved</span>';
     }
     if (checkoutBtn) {
         // Change text and ensure it's visible

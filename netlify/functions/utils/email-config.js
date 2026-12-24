@@ -9,12 +9,26 @@ const AUTH_FROM = {
   email: process.env.AUTH_EMAIL_FROM || process.env.SENDGRID_FROM_EMAIL || 'info@whatthefun.wtf'
 };
 
-function buildFrom(storeName, email) {
+// Mail always goes out from the platform's verified address, under the store's
+// name. SendGrid rejects unverified senders, so a store's own address belongs in
+// replyTo, never here.
+function buildFrom(storeName) {
   const name = storeName ? `${storeName} on WhatTheFun` : SENDER_NAME;
-  return { name, email: email || SENDER_EMAIL };
+  return { name, email: SENDER_EMAIL };
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validEmail(value) {
+  const email = typeof value === 'string' ? value.trim() : '';
+  return EMAIL_PATTERN.test(email) ? email : '';
+}
+
+// Where a store's order emails go: its "Order notification email" (Airtable
+// ContactEmail), or the platform's address when that is unset or invalid.
+function orderNotificationEmail(store) {
+  return validEmail(store?.fields?.ContactEmail) || SENDER_EMAIL;
+}
 
 // The store's default chat email: its default collaborator for plan
 // notifications, set on the store dashboard (Store Details json →
@@ -25,8 +39,7 @@ function readDefaultChatEmail(fields = {}) {
     try { details = JSON.parse(details); } catch { details = null; }
   }
   const email = details && typeof details === 'object' ? details.notifications?.defaultChatEmail : '';
-  const value = typeof email === 'string' ? email.trim() : '';
-  return EMAIL_PATTERN.test(value) ? value : '';
+  return validEmail(email);
 }
 
 // Store name and default chat email in one lookup. Never throws.
@@ -51,4 +64,4 @@ async function fetchStoreName(storeId) {
   return (await fetchStoreEmailSettings(storeId)).name;
 }
 
-module.exports = { SENDER_EMAIL, SENDER_NAME, DEFAULT_FROM, AUTH_FROM, buildFrom, fetchStoreName, fetchStoreEmailSettings, readDefaultChatEmail };
+module.exports = { SENDER_EMAIL, SENDER_NAME, DEFAULT_FROM, AUTH_FROM, buildFrom, validEmail, orderNotificationEmail, fetchStoreName, fetchStoreEmailSettings, readDefaultChatEmail };

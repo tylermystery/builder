@@ -102,10 +102,10 @@ export const STORE_FIELDS = [
         help: 'The store’s categories. Pick any category or tag your items use, or add a new one. Added names become categories items can be put in.' },
 
     // Plan wording (CartLabels JSON)
-    { key: 'CartLabels.cartNamePlaceholder', field: 'CartLabels', path: ['cartNamePlaceholder'], section: 'labels', label: 'Plan name placeholder', type: 'text', max: 120 },
     { key: 'CartLabels.notesLabel', field: 'CartLabels', path: ['notesLabel'], section: 'labels', label: 'Notes label', type: 'text', max: 120 },
     { key: 'CartLabels.dateLabel', field: 'CartLabels', path: ['dateLabel'], section: 'labels', label: 'Date label', type: 'text', max: 120 },
-    { key: 'CartLabels.planTitle', field: 'CartLabels', path: ['planTitle'], section: 'labels', label: 'Plan button text', type: 'text', max: 120 },
+    { key: 'CartLabels.planTitle', field: 'CartLabels', path: ['planTitle'], section: 'labels', label: 'Plan button text', type: 'text', max: 120,
+        help: 'What this shop calls a plan, such as “Trip” or “Cart”. Used in the plan panel, on catalog tiles, in item details and at checkout, as in “Add to Trip”.' },
     { key: 'CartLabels.reserveButtonText', field: 'CartLabels', path: ['reserveButtonText'], section: 'labels', label: 'Reserve button text', type: 'text', max: 120 },
 
     // Checkout
@@ -124,7 +124,7 @@ export const STORE_FIELDS = [
         help: 'Acts as the store’s default collaborator: gets plan chat, ideas, joins, RSVPs and task updates whenever no collaborator on the plan would get a real-time email. When set, it also replaces the WhatTheFun admin copy of this store’s chat messages.' },
 
     // Business info (Store Details json → businessInfo)
-    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Receives new-order and payment notifications.' },
+    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Included with the shopper on one group email whenever someone checks out, pays or saves their cart, so shoppers can see this address. If left blank, WhatTheFun’s address is used.' },
     ...[
         ['companyName', 'Company name'], ['legalName', 'Legal name'], ['websiteUrl', 'Website', 'url'], ['taxId', 'Tax ID'],
     ].map(([key, label, type = 'text']) => ({ key: `businessInfo.${key}`, field: 'Store Details json', path: ['businessInfo', key], section: 'business', label, type, max: 300 })),

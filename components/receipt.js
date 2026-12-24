@@ -1,4 +1,5 @@
 import { state } from '../state.js';
+import { planHtml, planText } from '../utils/planWording.js';
 import { CONSTANTS } from '../config.js';
 import { getRecordPrice, getEffectiveMinQuantity, parseOptions, flattenOptionGroups, renderRichText, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
@@ -35,7 +36,7 @@ export function showReceiptModal(paymentIndex) {
         minute: '2-digit'
     });
     
-    const eventName = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || 'Untitled Event';
+    const eventName = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || planText('Untitled {Plan}');
     const storeId = state.session.storeId || state.ui.activeShopId;
     const store = state.stores.all.find(store => store.id === storeId);
     const termsContent = renderRichText(store?.fields?.TermsAndConditions?.replace(/\\n/g, '\n'));
@@ -78,7 +79,7 @@ export function showReceiptModal(paymentIndex) {
         if (airtableMin > 1) {
             if (!isUmwInPlan && quantity === effectiveMin) {
                 // Off-site at minimum
-                edgeCaseNote = '<br><small style="color: #fd7e14; font-style: italic;">* At minimum headcount for off-site event</small>';
+                edgeCaseNote = '<br><small style="color: #fd7e14; font-style: italic;">* At minimum headcount for off-site booking</small>';
             } else if (isUmwInPlan && quantity < airtableMin) {
                 // On-site below standard minimum
                 edgeCaseNote = '<br><small style="color: #28a745; font-style: italic;">✓ Below standard minimum (Union Machine Works venue)</small>';
@@ -364,7 +365,7 @@ export function showReceiptModal(paymentIndex) {
         
         <div class="receipt-info">
             <div class="receipt-info-row">
-                <span class="label">Event:</span>
+                <span class="label">${planHtml('{Plan}')}:</span>
                 <span class="value">${eventName}</span>
             </div>
             <div class="receipt-info-row">
@@ -378,7 +379,7 @@ export function showReceiptModal(paymentIndex) {
         </div>
         
         <div class="receipt-items">
-            <h2>Plan Items</h2>
+            <h2>${planHtml('{Plan} Items')}</h2>
             <table class="receipt-table">
                 <thead>
                     <tr>
@@ -396,7 +397,7 @@ export function showReceiptModal(paymentIndex) {
         
         <div class="receipt-totals">
             <div class="receipt-total-row">
-                <span class="label">Plan Subtotal:</span>
+                <span class="label">Subtotal:</span>
                 <span class="value">$${itemsSubtotal.toFixed(2)}</span>
             </div>
             ${previousPaymentsTotal > 0 ? `

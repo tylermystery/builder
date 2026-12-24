@@ -738,6 +738,7 @@ export function setupPresentationEventListeners() {
     // Listen for user login/logout events
     document.addEventListener('userLoggedIn', () => headerSummary.handlePresentationUserLogin());
     document.addEventListener('userLoggedOut', () => headerSummary.updatePresentationAccountButton());
+    document.addEventListener('userProfileChanged', () => headerSummary.updatePresentationAccountButton());
     document.addEventListener('sessionReady', () => {
         if (!modal.classList.contains('active')) return;
         headerSummary.updatePresentationHeaderTotal();

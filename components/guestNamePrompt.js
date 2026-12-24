@@ -3,6 +3,7 @@
 // while allowing zero-barrier viewing with auto-generated names.
 
 import { state } from '../state.js';
+import { planHtml } from '../utils/planWording.js';
 
 let activePromptPromise = null;
 
@@ -233,7 +234,7 @@ export function ensureGuestNameConfirmed(options = {}) {
             <div class="guest-name-content">
                 <div class="guest-name-header">
                     <span class="guest-name-avatar">👋</span>
-                    <h3 class="guest-name-title">Join the plan</h3>
+                    <h3 class="guest-name-title">${planHtml('Join the {plan}')}</h3>
                 </div>
                 <p class="guest-name-subtitle">
                     You're collaborating as <strong>${escapeHtml(fallbackName)}</strong>. What's your name?

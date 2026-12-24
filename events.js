@@ -2,7 +2,6 @@
 console.log('[MODULE DEBUG] events.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
-import { adoptResearchAccuracy } from './components/itemDraftPaper.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { getStoreCategoryNames, storeSearchPlaceholderFor } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
@@ -11,7 +10,7 @@ import * as api from './api.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
-import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration } from './utils.js';
+import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
@@ -26,6 +25,7 @@ import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdate
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
 import { blockIfReadOnly } from './utils/planAccess.js';
+import { planHtml, planText } from './utils/planWording.js';
 import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
 import { addPackageInstance, packageOfItem } from './components/packages/packageActions.js';
@@ -69,7 +69,7 @@ export function handleUmwAddition() {
     }
 
     if (adjustedItems.length > 0) {
-        ui.showEventPlanNotification(`Headcounts reduced to quantity requested per Union Machine Works inclusion in plan.`);
+        ui.showEventPlanNotification(planText('Headcounts reduced to quantity requested per Union Machine Works inclusion in {plan}.'));
         // Update UI
         ui.updateEventPlanSection();
         ui.updateTotalCost();
@@ -239,7 +239,7 @@ export function updateSaveShareButton() {
             saveShareBtn.textContent = '🔗 Copy Link';
             const hasContent = state.cart.items.size > 0 || state.cart.lockedItems.size > 0 || state.eventDetails.combined.size > 0;
             saveShareBtn.disabled = !hasContent;
-            saveShareBtn.dataset.tooltip = !hasContent ? 'Add items or details to enable sharing' : 'Copy a shareable link to this plan';
+            saveShareBtn.dataset.tooltip = !hasContent ? 'Add items or details to enable sharing' : planText('Copy a shareable link to this {plan}');
             break;
     }
 }
@@ -446,18 +446,19 @@ async function handlePaymentFormSubmit(event) {
             return;
         }
 
+        // The receipt is built from the saved session, so persist the
+        // latest cart quantities, RSVP labels, and item schedule before charging.
+        // A new cart also gets its id here, which links the payment to it below.
+        try { await api.saveSessionToAirtable(); }
+        catch (e) { console.warn('[CHECKOUT] pre-payment session save skipped:', e.message); }
+
         // Persist receipt recipients on the PaymentIntent before charging. The
-        // webhook uses these fields to email both the purchaser and the store, so
+        // server uses these fields to email both the purchaser and the store, so
         // do not accept payment until the receipt details are synchronized.
         const receiptDetailsSynced = await ui.syncCheckoutCustomerDetails(customerName, customerEmail);
         if (!receiptDetailsSynced) {
             throw new Error('We could not prepare your emailed receipt. Please check your connection and try again.');
         }
-
-        // The webhook builds the receipt from the saved session, so persist the
-        // latest cart quantities, RSVP labels, and item schedule before charging.
-        try { await api.saveSessionToAirtable(); }
-        catch (e) { console.warn('[CHECKOUT] pre-payment session save skipped:', e.message); }
 
         // Build return_url preserving the session param so the app reloads correctly after redirect
         const returnUrl = new URL(window.location.href);
@@ -577,6 +578,7 @@ async function handlePaymentFormSubmit(event) {
             });
 
             const amountPaid = paymentIntent.amount / 100;
+            const receiptRequest = api.requestPaymentReceipt(paymentIntent.id);
 
             // --- Community Fund chip-in ---
             // The Stripe webhook records the contribution in the crowdfund meter
@@ -603,7 +605,8 @@ async function handlePaymentFormSubmit(event) {
             const newPayment = {
                 amount: amountPaid,
                 date: new Date().toISOString(),
-                note: paymentNote
+                note: paymentNote,
+                paymentIntentId: paymentIntent.id
             };
             const updatedPaymentHistory = [...state.session.user.paymentHistory, newPayment];
 
@@ -643,7 +646,12 @@ async function handlePaymentFormSubmit(event) {
 
                 const receiptNote = document.createElement('small');
                 receiptNote.style.cssText = 'display: block; margin-top: 8px; font-size: 0.7em; opacity: 0.85;';
-                receiptNote.textContent = `A receipt will be emailed to ${customerEmail}.`;
+                receiptNote.textContent = `Emailing your receipt to ${customerEmail}…`;
+                receiptRequest.then(({ customerEmailed }) => {
+                    receiptNote.textContent = customerEmailed
+                        ? `We emailed your receipt to ${customerEmail}.`
+                        : "Your payment went through, but we couldn't email your receipt.";
+                });
                 successMsg.appendChild(receiptNote);
                 successMsg.style.display = 'block';
             }
@@ -656,7 +664,7 @@ async function handlePaymentFormSubmit(event) {
             if (acctCheckbox && acctCheckbox.checked && !state.session.user.isAuthenticated && customerEmail) {
                 try {
                     await startEmailSignIn(customerEmail);
-                    ui.showToast(`Check ${customerEmail} for a link to finish saving your plan and RSVPs.`);
+                    ui.showToast(`Check ${customerEmail} for a link to finish saving your ${planText('{plan}')} and RSVPs.`);
                 } catch (err) {
                     log('Events', `Checkout account sign-in failed: ${err.message}`);
                 }
@@ -749,13 +757,13 @@ async function registerPlanEventsForCheckout(customerEmail, opts = {}) {
 
     // If a guest opted in, create an account / sign in so the plan and these
     // RSVPs are saved to it (mirrors the paid checkout path). Skipped when the
-    // caller delivers the sign-in link inside the confirmation email instead, so
-    // the guest never receives two separate emails.
+    // caller's confirmation request sends the sign-in link itself, so the guest
+    // never receives two of them.
     const acctCheckbox = document.getElementById('checkout-create-account');
     if (!suppressSignInEmail && acctCheckbox && acctCheckbox.checked && !isAuthed && customerEmail) {
         try {
             await startEmailSignIn(customerEmail);
-            ui.showToast(`Check ${customerEmail} for a link to finish saving your plan and RSVPs.`);
+            ui.showToast(`Check ${customerEmail} for a link to finish saving your ${planText('{plan}')} and RSVPs.`);
         } catch (err) {
             log('Events', `Checkout account sign-in failed: ${err.message}`);
         }
@@ -799,7 +807,7 @@ async function handleP2PCheckoutClick(event) {
                 const acct = document.getElementById('checkout-create-account');
                 const creatingAccount = acct && acct.checked && !state.session.user.isAuthenticated;
                 if (count > 0 && !creatingAccount) {
-                    ui.showToast(`You're registered for ${count === 1 ? 'the event' : `${count} events`} in your plan.`);
+                    ui.showToast(`You're registered for ${count === 1 ? 'the event' : `${count} events`} in your ${planText('{plan}')}.`);
                 }
             })
             .catch(err => log('Events', `P2P registration error: ${err.message}`));
@@ -828,8 +836,8 @@ async function handleFreeRegistration(submitBtn, buttonText, spinner) {
     if (spinner) spinner.style.display = 'inline';
 
     try {
-        // For a guest, set up the sign-in channel first so the confirmation email
-        // can carry a working sign-in link (instead of a separate magic-link email).
+        // For a guest, set up the sign-in channel first so the server can email
+        // a working sign-in link alongside the confirmation.
         const signInChannelId = setupGuestSignInChannel();
         const count = await registerPlanEventsForCheckout(customerEmail, { suppressSignInEmail: true });
         await api.saveSessionToAirtable();
@@ -865,7 +873,7 @@ async function handleFreeRegistration(submitBtn, buttonText, spinner) {
         if (successMsg) {
             const heading = count > 0 ? "You're registered!" : 'All set!';
             const sub = count > 0
-                ? `You're on the list for ${count === 1 ? 'this event' : `${count} events`} in your plan.`
+                ? `You're on the list for ${count === 1 ? 'this event' : `${count} events`} in your ${planText('{plan}')}.`
                 : 'Your details have been saved.';
             successMsg.innerHTML = `
                 <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
@@ -900,7 +908,7 @@ function getCheckoutAmountDue() {
 }
 
 /**
- * Sends the checkout confirmation emails (purchaser + store owner) via the
+ * Sends the checkout confirmation, one group email to purchaser and store, via the
  * send-checkout-confirmation function. Non-fatal: a failure here is logged and
  * surfaced to the console but does not block the registration that already
  * happened. Requires a persisted session id so the server can resolve the plan.
@@ -930,11 +938,10 @@ async function sendCheckoutConfirmation({ customerEmail, customerName, amountDue
 
 /**
  * For an un-signed-in guest, mint a magic-link channel id and start listening on
- * it in THIS tab, so a sign-in link embedded in the checkout confirmation email
+ * it in THIS tab, so the sign-in link emailed alongside the checkout confirmation
  * signs them in here when clicked. Returns the channel id to hand to
- * sendCheckoutConfirmation (or null for signed-in users / on failure). This
- * replaces the separate magic-link email — one email now carries both the
- * quote/receipt and the sign-in link.
+ * sendCheckoutConfirmation (or null for signed-in users / on failure). The
+ * confirmation is shared with the store, so the server sends the link separately.
  */
 function setupGuestSignInChannel() {
     if (state.session.user.isAuthenticated) return null;
@@ -965,7 +972,7 @@ async function handleSavePlanForLater() {
     console.log('[SAVE-PLAN] Clicked.', { customerName, customerEmail, sessionId: state.session.id });
 
     if (!customerName || !customerEmail) {
-        ui.showToast('Please enter your name and email to save your plan.');
+        ui.showToast(planText('Please enter your name and email to save your {plan}.'));
         const emptyEl = !customerName
             ? document.getElementById('customer-name')
             : document.getElementById('customer-email');
@@ -988,8 +995,8 @@ async function handleSavePlanForLater() {
         }
 
         // Register for the plan's events (honors the "create an account" checkbox).
-        // The sign-in link rides along in the confirmation email below, so suppress
-        // the separate magic-link email here.
+        // The confirmation request below also sends the sign-in link, so suppress
+        // the magic-link email here.
         const signInChannelId = setupGuestSignInChannel();
         const count = await registerPlanEventsForCheckout(customerEmail, { suppressSignInEmail: true });
         await api.saveSessionToAirtable();
@@ -1006,19 +1013,22 @@ async function handleSavePlanForLater() {
         if (paymentForm) paymentForm.style.display = 'none';
         const summaryDetails = document.getElementById('checkout-summary-details');
         if (summaryDetails) summaryDetails.style.display = 'none';
+        const savedNote = result.customerEmailed
+            ? `We emailed <strong>${escapeHtml(customerEmail)}</strong> a link to open your ${planHtml('{plan}')} and pay whenever you're ready.`
+            : planHtml("We couldn't send the confirmation email, but your {plan} is saved. Keep this page's link to open it and pay later.");
         const successMsg = document.getElementById('payment-success-message');
         if (successMsg) {
             successMsg.innerHTML = `
-                <div style="font-size: 64px; margin-bottom: 20px;">📧</div>
-                <h3 style="color: #28a745; margin-bottom: 15px;">Plan saved!</h3>
-                <p style="color: #6c757d;">We emailed <strong>${customerEmail}</strong> a link to open your plan and pay whenever you're ready.</p>`;
+                <div style="font-size: 64px; margin-bottom: 20px;">${result.customerEmailed ? '📧' : '✅'}</div>
+                <h3 style="color: #28a745; margin-bottom: 15px;">${planHtml('{Plan} saved!')}</h3>
+                <p style="color: #6c757d;">${savedNote}</p>`;
             successMsg.style.display = 'block';
         }
-        ui.showToast(`Check ${customerEmail} for a link to open your plan and pay.`);
+        if (result.customerEmailed) ui.showToast(`Check ${customerEmail} for a link to open your ${planText('{plan}')} and pay.`);
         setTimeout(() => { ui.hideCheckoutModal(); }, 4000);
     } catch (err) {
         console.error('[SAVE-PLAN] Error:', err);
-        ui.showToast(err.message || 'Could not save your plan. Please try again.');
+        ui.showToast(err.message || planText('Could not save your {plan}. Please try again.'));
         if (btn) btn.disabled = false;
         if (buttonText) buttonText.style.display = 'inline';
         if (spinner) spinner.style.display = 'none';
@@ -1471,7 +1481,7 @@ async function handleProactiveAISearch(searchTerm, imageCache) {
 function attachAddToPlanHandler(card, record, searchTerm, imageCache) {
     const addToPlanBtn = card.querySelector('.add-to-plan-btn');
     if (addToPlanBtn) {
-        addToPlanBtn.textContent = 'Add to Plan';
+        addToPlanBtn.textContent = planText('Add to {Plan}');
         addToPlanBtn.disabled = false;
 
         const newBtn = addToPlanBtn.cloneNode(true);
@@ -1504,7 +1514,7 @@ function attachAddToPlanHandler(card, record, searchTerm, imageCache) {
             // so others can discover and react to it (signed-in users only).
             publishItemToPublicLayer(record, 'ai');
 
-            newBtn.textContent = 'Update Plan';
+            newBtn.textContent = planText('Update {Plan}');
             newBtn.disabled = true;
         });
     }
@@ -1525,10 +1535,10 @@ function createManualAddOption(searchTerm) {
             <span class="manual-add-title">Can't find what you're looking for?</span>
         </div>
         <div class="manual-add-content">
-            <p class="manual-add-description">Add a custom item to your plan:</p>
+            <p class="manual-add-description">${planHtml('Add a custom item to your {plan}:')}</p>
             <div class="manual-add-form">
                 <input type="text" class="manual-add-name-input" value="${searchTerm.replace(/"/g, '&quot;')}" placeholder="Item name">
-                <button class="manual-add-btn">Add to Plan</button>
+                <button class="manual-add-btn">${planHtml('Add to {Plan}')}</button>
             </div>
         </div>
     `;
@@ -1733,7 +1743,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         rightSidebar.classList.toggle('collapsed', !isOpen);
         document.body.classList.toggle('mobile-plan-open', isOpen);
         mobileViewPlanBtn.setAttribute('aria-expanded', String(isOpen));
-        mobileViewPlanBtn.textContent = isOpen ? 'Close Plan' : 'View Plan';
+        mobileViewPlanBtn.dataset.planText = isOpen ? 'Close {Plan}' : 'View {Plan}';
+        mobileViewPlanBtn.textContent = planText(mobileViewPlanBtn.dataset.planText);
     };
 
     const interactivePlanControlSelector = 'button, input, textarea, select, a, [contenteditable="true"]';
@@ -2714,7 +2725,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             // Show loading state
             openToEditBtn.disabled = true;
             const originalText = openToEditBtn.textContent;
-            openToEditBtn.textContent = 'Creating Plan...';
+            openToEditBtn.textContent = planText('Creating {Plan}...');
 
             try {
                 // Create a new session from this event
@@ -2768,7 +2779,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         
         else if (saveShareBtn) {
             if (!state.session.id) {
-                ui.showToast('Please save the plan before sharing it.');
+                ui.showToast(planText('Please save the {plan} before sharing it.'));
                 return;
             }
             const shareUrl = buildPlanShareUrl(window.location.origin, state.session.id, 'plan');
@@ -2916,7 +2927,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             updateUrl({ view: 'present' });
             ui.showPresentationView(listType);
         } else if (carouselNav) {
-            const carousel = document.getElementById('ideas-carousel'); 
+            const carousel = document.getElementById('favorites-carousel');
             if (carousel) {
                 const scrollAmount = 300;
                 const direction = carouselNav.classList.contains('right') ? 1 : -1;
@@ -3209,7 +3220,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 quantityToSave = effectiveMin;
                 // Only show notification if UMW is NOT in the plan (off-site event)
                 if (!isUmwInPlanNow && airtableMin > 1) {
-                    ui.showEventPlanNotification(`Quantity adjusted to minimum (${effectiveMin}) for off-site event.`);
+                    ui.showEventPlanNotification(`Quantity adjusted to minimum (${effectiveMin}) for off-site booking.`);
                 } else if (isUmwInPlanNow && airtableMin > 1) {
                     // UMW is in plan, show different message
                     ui.showEventPlanNotification(`Headcount permitted below minimum as on-site at Union Machine Works.`);
@@ -3225,7 +3236,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             }
             state.cart.lockedItems.set(recordId, itemInfo);
             state.cart.items.delete(recordId);
-            if (instanceDraft) ui.showToast('Added another instance to your plan.');
+            if (instanceDraft) ui.showToast(planText('Added another instance to your {plan}.'));
 
             console.log('[DEBUG Events] Successfully added item to lockedItems:', {
                 recordId,
@@ -3317,137 +3328,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             syncPlanState('catalog', 'itemRemoved', { recordId, itemName: record?.fields?.Name || 'Item' });
 
             triggerSave();
-        } else if (e.target.closest('.dig-solution-btn')) {
-            // Handle "Dig Info" button for AI solution items - research and fill in details
-            e.stopPropagation();
-            const digBtn = e.target.closest('.dig-solution-btn');
-            const recordId = digBtn.dataset.recordId;
-
-            if (!recordId) {
-                log('Events', 'Dig button clicked but no record ID found');
-                return;
-            }
-
-            log('Events', `Digging for details on solution: ${recordId}`);
-
-            // Find the solution record in the registry
-            let solutionRecord = null;
-            if (recordId.startsWith('solution-') && window._solutionRecords) {
-                solutionRecord = window._solutionRecords.get(recordId);
-            }
-
-            if (!solutionRecord) {
-                log('Events', `Solution record ${recordId} not found in registry`);
-                ui.showToast('Could not find solution record');
-                return;
-            }
-
-            // Update button to show loading state
-            const originalContent = digBtn.innerHTML;
-            digBtn.innerHTML = '<span style="font-size: 1em;">&#x23F3;</span> Researching...';
-            digBtn.disabled = true;
-            digBtn.style.opacity = '0.7';
-
-            try {
-                // Call the API to research the solution
-                const result = await api.digSolutionDetails(solutionRecord);
-
-                if (!result.success) {
-                    throw new Error(result.error || 'Failed to research solution');
-                }
-
-                const research = result.research;
-                log('Events', `Successfully researched solution ${recordId} with confidence ${research.confidence}`);
-
-                // Update the solution record with research data
-                solutionRecord._researchData = research;
-
-                // Update fields with researched information
-                if (research.name) solutionRecord.fields.Name = research.name;
-                if (research.description) solutionRecord.fields.Description = research.description;
-                if (research.price?.estimate) solutionRecord.fields.Price = research.price.estimate;
-                if (research.price?.pricingType) solutionRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = research.price.pricingType;
-
-                // Add location details
-                if (research.location?.serviceArea) {
-                    solutionRecord.fields['Location Details'] = research.location.serviceArea;
-                    if (research.location.type) {
-                        solutionRecord.fields['Location Details'] += ` (${research.location.type} service)`;
-                    }
-                }
-
-                // Add availability/lead time info to Additional Information
-                let additionalInfo = '';
-                if (research.availability?.leadTime) {
-                    additionalInfo += `Booking: ${research.availability.leadTime}`;
-                }
-                if (research.availability?.hours) {
-                    additionalInfo += additionalInfo ? '\n\n' : '';
-                    additionalInfo += `Hours: ${research.availability.hours}`;
-                }
-                if (research.goodToKnow) {
-                    additionalInfo += additionalInfo ? '\n\n' : '';
-                    additionalInfo += `Good to Know: ${research.goodToKnow}`;
-                }
-                if (additionalInfo) {
-                    solutionRecord.fields['Additional Information'] = additionalInfo;
-                }
-
-                // Add rankings/profile data
-                if (research.rankings) {
-                    const rankingsData = {
-                        profileSource: 'ai_solution_research',
-                        Fun: research.rankings.Fun || 0,
-                        Social: research.rankings.Social || 0,
-                        Active: research.rankings.Active || 0,
-                        Creative: research.rankings.Creative || 0,
-                        Learning: research.rankings.Learning || 0,
-                        Relaxing: research.rankings.Relaxing || 0,
-                        Tags: research.imageKeywords || []
-                    };
-                    solutionRecord.fields.Rankings = JSON.stringify(rankingsData);
-                }
-
-                // Add media tags for image searching
-                if (research.imageKeywords && research.imageKeywords.length > 0) {
-                    solutionRecord.fields['Media Tags'] = research.imageKeywords.join(' ');
-                }
-
-                // Store confidence score on the record
-                solutionRecord._aiConfidence = research.confidence;
-                // The latest Dig Info estimate becomes the item's maturity
-                await adoptResearchAccuracy(solutionRecord, research.confidence, state.session.id);
-
-                // Update the registry with the enriched record
-                window._solutionRecords.set(recordId, solutionRecord);
-
-                // Also update in state.records.all if present
-                const stateIndex = state.records.all.findIndex(r => r.id === recordId);
-                if (stateIndex !== -1) {
-                    state.records.all[stateIndex] = solutionRecord;
-                }
-
-                // Refresh the sidebar to show the accuracy badge
-                await ui.updateEventPlanSection();
-
-                // Show success toast with accuracy score
-                const accuracyPercent = Math.round(research.confidence * 100);
-                ui.showToast(`Research complete! Accuracy: ${accuracyPercent}%`);
-
-                addEnergy(); // Visual feedback
-
-                // Save the session to persist the research data
-                triggerSave();
-
-            } catch (error) {
-                console.error('Error researching solution:', error);
-                ui.showToast('Failed to research solution. Try again.');
-
-                // Restore button
-                digBtn.innerHTML = originalContent;
-                digBtn.disabled = false;
-                digBtn.style.opacity = '1';
-            }
         } else if (removeIdeaBtn && e.target === removeIdeaBtn) {
             e.stopPropagation();
             const recordId = ideaItem.dataset.recordId;
@@ -3534,7 +3414,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 console.log('[EVENTS DEBUG] Opening detail modal for:', record.fields?.Name, record.id);
                 ui.showDetailModal(record);
             }
-        } else if (lockedItemCard && !e.target.closest('.demote-locked-item-btn, .edit-btn, .dig-solution-btn')) {
+        } else if (lockedItemCard && !e.target.closest('.demote-locked-item-btn, .edit-btn')) {
             const recordId = lockedItemCard.dataset.recordId;
             console.log('[EVENTS DEBUG] Locked item card clicked, recordId:', recordId);
             let record = state.records.all.find(r => r.id === recordId);
@@ -3917,12 +3797,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             const planDuration = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DURATION);
 
             if (!planDate) {
-                showApplyToItemsMsg('Set an event date first.');
+                showApplyToItemsMsg('Set a date first.');
                 return;
             }
             const itemCount = state.cart.lockedItems.size;
             if (itemCount === 0) {
-                showApplyToItemsMsg('No items in the plan yet.');
+                showApplyToItemsMsg(planText('No items in the {plan} yet.'));
                 return;
             }
             if (!window.confirm(`Apply this date/time to all ${itemCount} item${itemCount === 1 ? '' : 's'}? This replaces dates already set on individual items.`)) {

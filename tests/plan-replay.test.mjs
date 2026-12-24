@@ -154,6 +154,66 @@ test('attributes a signed-in collaborator’s plan save and chat to the same jou
     assert.equal(entries[1].after.fields.Content, 'See you!');
 });
 
+test('a collaborator can save a plan while viewing it in another shop, without changing who owns it', async (context) => {
+    const [creatorId, actorId, strangerId] = ['recCreator1111111', 'recWriter11111111', 'recStranger111111'];
+    const [homeShop, otherShop] = ['recHomeShop111111', 'recOtherShop11111'];
+    const previousSecret = process.env.JWT_SECRET;
+    const signingKey = randomBytes(32).toString('hex');
+    process.env.JWT_SECRET = signingKey;
+    context.after(() => {
+        if (previousSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = previousSecret;
+    });
+    const content = (createdBy, note, extra) => JSON.stringify({ planActivity: { createdBy }, note, ...extra });
+    let plan;
+    const reset = (createdBy = creatorId) => { plan = { id: planId, fields: { Name: 'Picnic', Stores: [homeShop],
+        Collaborators: [creatorId, actorId], 'Items with Variations': content(createdBy, 'old') } }; };
+    const query = async sql => ({ rows: sql.startsWith('SELECT 1 FROM plan_replay_events') ? [{}] : [] });
+    const pool = { connect: async () => ({ query, release() {} }), query };
+    context.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url.includes('/Collaborator_Permissions?')) return Response.json({ records: [] });
+        if (options.method === 'PATCH') plan = { ...plan, fields: { ...plan.fields, ...JSON.parse(options.body).fields } };
+        return Response.json(plan);
+    });
+    let count = 0;
+    const save = (userId, fields) => handlePlanWrite(new Request('https://example.test/api/plan-write', {
+        method: 'PATCH', headers: userId ? { Authorization: `Bearer ${jwt.sign({ userId }, signingKey, { algorithm: 'HS256' })}` } : {},
+        body: JSON.stringify({ table: 'Sessions', record: planId, operationId: `877caea7-011c-4412-affa-7e38f675d9${10 + count++}`, data: { fields } })
+    }), pool);
+    const full = (overrides = {}) => ({ Name: 'Lunch', Stores: [otherShop], Collaborators: [creatorId, actorId],
+        'Items with Variations': content(creatorId, 'new'), ...overrides });
+
+    reset();
+    assert.equal((await save(actorId, full({ Collaborators: [creatorId, actorId, strangerId] }))).status, 200);
+    assert.equal(plan.fields.Name, 'Lunch');
+    assert.equal(JSON.parse(plan.fields['Items with Variations']).note, 'new');
+    assert.deepEqual(plan.fields.Stores, [homeShop]);
+    assert.deepEqual(plan.fields.Collaborators, [creatorId, actorId]);
+
+    reset(null);
+    assert.equal((await save(actorId, full())).status, 200);
+    assert.equal(JSON.parse(plan.fields['Items with Variations']).planActivity.createdBy, null);
+
+    reset();
+    const refused = [
+        [actorId, { Stores: [otherShop] }],
+        [actorId, full({ Collaborators: [actorId], 'Items with Variations': content(creatorId, 'new', { leftCollaborators: [creatorId] }) })],
+        [actorId, full({ 'Items with Variations': content(actorId, 'new') })],
+        [strangerId, full()],
+        [null, full()]
+    ];
+    for (const [userId, fields] of refused) assert.equal((await save(userId, fields)).status, 403);
+    assert.equal(plan.fields.Name, 'Picnic');
+
+    const leaving = { Collaborators: [creatorId], 'Items with Variations': content(creatorId, 'old', { leftCollaborators: [actorId] }) };
+    assert.equal((await save(actorId, leaving)).status, 200);
+    assert.deepEqual(plan.fields.Collaborators, [creatorId]);
+
+    reset();
+    assert.equal((await save(creatorId, full())).status, 200);
+    assert.deepEqual(plan.fields.Stores, [otherShop]);
+});
+
 test('reports a database connection failure as JSON without calling Airtable', async (context) => {
     const fetch = context.mock.method(globalThis, 'fetch');
     const warn = context.mock.method(console, 'warn', () => {});

@@ -41,7 +41,7 @@ export async function requestPayments(method, payload) {
     return data;
 }
 
-export function mountManualPayments(container, { sessionId, storeId, onChange } = {}) {
+export function mountManualPayments(container, { sessionId, storeId, onChange, planWord = 'plan' } = {}) {
     container.innerHTML = `
         <div class="manual-payments">
             ${sessionId ? '' : `<form class="manual-payments-session"><label>Session / Booking ID
@@ -74,7 +74,7 @@ export function mountManualPayments(container, { sessionId, storeId, onChange } 
             <section class="manual-payments-history" hidden>
                 <div class="manual-payments-heading"><h4>Manual payment history</h4><output></output></div>
                 <ul></ul>
-                <p data-empty>No manual payments recorded for this plan yet.</p>
+                <p data-empty>No manual payments recorded yet.</p>
             </section>
         </div>`;
 
@@ -159,7 +159,7 @@ export function mountManualPayments(container, { sessionId, storeId, onChange } 
                 const actions = document.createElement('div');
                 actions.className = 'manual-payments-actions';
                 for (const [label, handler] of [['Edit', () => edit(payment)], ['Void', () => {
-                    if (window.confirm(`Void this ${money.format(payment.amount)} payment? It stays in history but no longer counts toward the plan balance. This does not issue a refund.`)) {
+                    if (window.confirm(`Void this ${money.format(payment.amount)} payment? It stays in history but no longer counts toward the ${planWord} balance. This does not issue a refund.`)) {
                         save('DELETE', { paymentId: payment.id, version: payment.version });
                     }
                 }]]) {
@@ -236,7 +236,7 @@ export function mountManualPayments(container, { sessionId, storeId, onChange } 
         if (editing) {
             if (!editing.paymentDate && values.paymentDate === localDate(new Date(editing.date))) delete values.paymentDate;
             save('PATCH', { ...values, paymentId: editing.id, version: editing.version });
-        } else if (window.confirm(`Record ${money.format(amount)} by ${labels[values.method]}? New plan total: ${money.format(total + amount)} received.`)) {
+        } else if (window.confirm(`Record ${money.format(amount)} by ${labels[values.method]}? New ${planWord} total: ${money.format(total + amount)} received.`)) {
             save('POST', { ...values, sendReceipt: fields.sendReceipt.checked, customerEmail: fields.customerEmail.value.trim(), customerName: fields.customerName.value.trim() });
         }
     });

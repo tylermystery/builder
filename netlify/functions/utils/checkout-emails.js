@@ -4,7 +4,7 @@
 // receipts, manually recorded payment receipts, free registrations, and saved
 // plans where no payment has been taken yet.
 
-const { SENDER_NAME, SENDER_EMAIL, buildFrom } = require('./email-config');
+const { SENDER_NAME, buildFrom, validEmail, orderNotificationEmail } = require('./email-config');
 const fetch = require('node-fetch');
 
 const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
@@ -328,7 +328,7 @@ function buildItemizedHtml(items) {
  * @param {object} [options] { unpaid:boolean, amountDue:number }
  */
 function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
-  const { unpaid = false, amountDue = payment.amount || 0, signInUrl = null } = options;
+  const { unpaid = false, amountDue = payment.amount || 0, showCustomer = false } = options;
   const sessionData = options.sessionData || parseSessionData(session);
   const planContext = getPlanContext(session, sessionData);
   const checkoutItems = getCheckoutItems(sessionData, options.itemRecords || []);
@@ -336,7 +336,7 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
   const itemizedHtml = options.snapshotHtml ? '' : buildItemizedHtml(checkoutItems);
   const sessionName = session.fields.Name || 'Your Booking';
   const storeName = store?.fields?.Name || SENDER_NAME;
-  const contactEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
+  const contactEmail = orderNotificationEmail(store);
   const senderName = store?.fields?.SenderName || storeName;
   const planUrl = `${baseUrl}/?session=${session.id}`;
 
@@ -364,17 +364,6 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
   const feeStr = payment.processingFee ? money(payment.processingFee) : null;
   const baseAmountStr = payment.baseAmount ? money(payment.baseAmount) : null;
 
-  // For a guest who isn't signed in, offer a one-click sign-in so this plan and
-  // their RSVPs are saved to an account. Clicking signs them in on the tab they
-  // started checkout from.
-  const signInBlock = signInUrl ? `
-        <div style="margin: 4px 0 8px; padding: 16px; background: #f4f6ff; border: 1px solid #dfe3ff; border-radius: 10px; text-align: center;">
-          <div style="font-size: 14px; color: #444; margin-bottom: 10px;">Want to keep this plan and manage it later?</div>
-          <a href="${signInUrl}" style="display: inline-block; padding: 10px 24px; background: #ffffff; border: 1px solid #667eea; color: #667eea; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 14px;">🔑 Sign in to save &amp; manage your plan</a>
-          <div style="font-size: 12px; color: #999; margin-top: 8px;">Open this from the tab you started checkout in. Link expires in 15 minutes.</div>
-        </div>
-  ` : '';
-
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 0;">
       <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 28px 32px; border-radius: 12px 12px 0 0; text-align: center;">
@@ -390,6 +379,9 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
 
           <div style="font-size: 14px; color: #888; margin-bottom: 4px;">Booking</div>
           <div style="font-size: 16px; font-weight: 600; color: #333; margin-bottom: 16px;">${sessionName}</div>
+
+          ${showCustomer ? `<div style="font-size: 14px; color: #888; margin-bottom: 4px;">Customer</div>
+          <div style="font-size: 15px; color: #333; margin-bottom: 16px;">${escapeHtml(payment.customerName ? `${payment.customerName} (${payment.customerEmail})` : payment.customerEmail)}</div>` : ''}
 
           <div style="font-size: 14px; color: #888; margin-bottom: 4px;">Receipt Date</div>
           <div style="font-size: 15px; color: #333; margin-bottom: 16px;">${dateStr}</div>
@@ -417,8 +409,6 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
           <a href="${planUrl}" style="display: inline-block; padding: 12px 28px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px;">${ctaLabel}</a>
         </div>
 
-        ${signInBlock}
-
         <p style="color: #888; font-size: 13px; line-height: 1.6; margin: 20px 0 0; text-align: center;">
           Need help with your order? Contact us at
           <a href="mailto:${contactEmail}" style="color: #667eea;">${contactEmail}</a>
@@ -433,7 +423,8 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
   return {
     subject: unpaid ? `${storeName}: Your plan is saved — ${sessionName}` : `${storeName}: Payment Receipt — ${sessionName}`,
     html,
-    from: buildFrom(senderName, contactEmail),
+    from: buildFrom(senderName),
+    replyTo: contactEmail,
   };
 }
 
@@ -454,7 +445,7 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl, option
   const itemizedHtml = options.snapshotHtml ? '' : buildItemizedHtml(checkoutItems);
   const sessionName = session.fields.Name || 'A Booking';
   const storeName = store?.fields?.Name || SENDER_NAME;
-  const contactEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
+  const contactEmail = orderNotificationEmail(store);
   const shownAmount = unpaid ? amountDue : (payment.amount || 0);
   const amountStr = money(shownAmount || 0);
   const customerEmail = payment.customerEmail || 'Unknown';
@@ -479,7 +470,7 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl, option
       <div style="padding: 24px 28px; background: white; border: 1px solid #eee; border-top: none; border-radius: 0 0 10px 10px;">
         <p style="font-size: 16px; color: #333; margin: 0 0 16px;">${bodyLine}</p>
         <div style="background: #f8f9fb; padding: 14px; border-radius: 8px; font-size: 14px; color: #555; margin-bottom: 16px;">
-          <div><strong>Customer:</strong> ${customerName}</div>
+          <div><strong>Customer:</strong> ${escapeHtml(customerName)}</div>
           <div><strong>Amount ${unpaid ? 'due' : 'paid'}:</strong> ${amountStr}</div>
           <div><strong>Method:</strong> ${payment.method || 'Card'}</div>
           <div><strong>Status:</strong> ${statusLine}</div>
@@ -501,8 +492,43 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl, option
       : `💰 ${storeName} — Payment received: ${amountStr} for ${sessionName}`,
     html,
     to: contactEmail,
-    from: buildFrom(storeName, contactEmail),
+    from: buildFrom(storeName),
+    // Replying to an order notification reaches the customer.
+    ...(validEmail(payment.customerEmail) ? { replyTo: validEmail(payment.customerEmail) } : {}),
   };
 }
 
-module.exports = { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails, parseSessionData, getPlanContext, getCheckoutItems, escapeHtml };
+/**
+ * The confirmation as one group email: the purchaser and the store are both in
+ * "To", and a reply reaches both. Everyone sees the same content, so nothing
+ * private to one side (sign-in links, the store's dashboard link) belongs here.
+ * Without a usable purchaser address, the store alone gets its notification.
+ */
+function buildGroupConfirmationEmail(session, payment, store, baseUrl, options = {}) {
+  const customerEmail = validEmail(payment.customerEmail);
+  if (!customerEmail) return buildMerchantNotificationEmail(session, payment, store, baseUrl, options);
+  const storeEmail = orderNotificationEmail(store);
+  // SendGrid rejects a message that lists the same address twice.
+  const everyone = storeEmail.toLowerCase() === customerEmail.toLowerCase() ? [customerEmail] : [customerEmail, storeEmail];
+  const { from, subject, html } = buildReceiptEmail(session, { ...payment, customerEmail }, store, baseUrl, { ...options, showCustomer: true });
+  return { to: everyone, replyToList: everyone.map(email => ({ email })), from, subject, html };
+}
+
+/** A guest's sign-in link. It signs in whoever holds it, so it goes to the guest alone. */
+function buildGuestSignInEmail(customerEmail, store, signInUrl) {
+  const storeName = store?.fields?.Name || SENDER_NAME;
+  return {
+    to: customerEmail,
+    from: buildFrom(storeName),
+    subject: `${storeName}: Your sign-in link`,
+    text: `Sign in to save and manage what you set up with ${storeName}: ${signInUrl}\n\nOpen this while the tab you checked out in is still open. The link expires in 15 minutes and is just for you, so please don't share it.`,
+    html: `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 28px 32px; border: 1px solid #eee; border-radius: 12px; text-align: center;">
+      <p style="font-size: 16px; color: #444; margin: 0 0 16px;">Sign in to save and manage what you set up with <strong>${escapeHtml(storeName)}</strong>.</p>
+      <a href="${signInUrl}" style="display: inline-block; padding: 12px 28px; background: #667eea; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px;">Sign in</a>
+      <p style="font-size: 13px; color: #888; margin: 16px 0 0;">Open this while the tab you checked out in is still open. The link expires in 15 minutes and is just for you, so please don't share it.</p>
+    </div>`,
+  };
+}
+
+module.exports = { buildGroupConfirmationEmail, buildGuestSignInEmail, buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails, parseSessionData, getPlanContext, getCheckoutItems, escapeHtml };
