@@ -2,6 +2,7 @@
 // It is the same wherever a task shows up: under the chat (or reply) it was made from,
 // and in the Tasks view. The status is also the control that changes it.
 import { state } from '../../state.js';
+import { planHtml, planText } from '../../utils/planWording.js';
 import * as api from '../../api.js';
 import { showToast } from '../../ui.js';
 import { isPlanReadOnly } from '../../utils/planAccess.js';
@@ -44,7 +45,7 @@ function dueParts(task) {
 
 function lineHTML(taskId) {
     const task = taskById(taskId);
-    if (!task) return '<button type="button" class="task-line-name" title="This task isn’t available in this plan">☑ <span>Task</span></button>';
+    if (!task) return `<button type="button" class="task-line-name" title="${planHtml('This task isn’t available in this {plan}')}">☑ <span>Task</span></button>`;
     const name = task.fields?.Name || 'Untitled task';
     const { id: status, label } = statusOf(task);
     const busy = saving.has(taskId);
@@ -85,7 +86,7 @@ export function refreshTaskLines(taskId = null) {
 /** Open the task window; `replies` goes to its replies, and `write` to the box for a new one. */
 export async function openTask(taskId, { replies = false, write = false } = {}) {
     const task = taskById(taskId);
-    if (!task) { showToast('This task is no longer in this plan or has not loaded yet.', 3000); return; }
+    if (!task) { showToast(planText('This task is no longer in this {plan} or has not loaded yet.'), 3000); return; }
     const openNow = document.querySelector('#task-modal-overlay.active');
     if (openNow?.dataset.taskId !== taskId) (await import('../taskManager.js')).showTaskModal(task, state.session.id);
     if (!replies) return;
@@ -97,7 +98,7 @@ export async function setTaskStatus(taskId, status) {
     const task = taskById(taskId);
     const before = statusOf(task).id;
     if (!task || before === status || saving.has(taskId)) return null;
-    if (!canChangeTasks()) { showToast('You have view-only access to this plan’s tasks.', 3000); return null; }
+    if (!canChangeTasks()) { showToast(planText('You have view-only access to this {plan}’s tasks.'), 3000); return null; }
     if ((before === 'archived' || status === 'archived') && !state.session.user?.isAuthenticated) {
         showToast('Sign in to archive or restore tasks.', 3000);
         return null;

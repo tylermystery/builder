@@ -1,4 +1,5 @@
 import * as api from '../api.js';
+import { planHtml, planText } from '../utils/planWording.js';
 import { showToast } from '../ui.js';
 import { state, getRecordById } from '../state.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
@@ -22,24 +23,24 @@ export async function showMoveItemDialog(itemId, trigger = document.activeElemen
     dialog.id = 'move-item-dialog';
     dialog.className = 'link-plan-dialog move-item-dialog';
     dialog.setAttribute('aria-labelledby', 'move-item-title');
-    dialog.innerHTML = `
+    dialog.innerHTML = planHtml(`
         <p class="plan-packages-kicker">Move item</p>
-        <h2 id="move-item-title">Move to another plan</h2>
+        <h2 id="move-item-title">Move to another {plan}</h2>
         <p class="link-plan-description"></p>
         <p>All of its chats and tasks go with it, including resolved and done ones. It keeps its place, locked in or idea, and its reactions.</p>
         <form>
-            <label for="move-item-destination">Destination plan</label>
-            <select id="move-item-destination" required disabled><option value="">Loading your plans…</option></select>
+            <label for="move-item-destination">Destination {plan}</label>
+            <select id="move-item-destination" required disabled><option value="">Loading your {plans}…</option></select>
             <div class="move-item-summary" role="status" aria-live="polite"></div>
             <p class="link-plan-status" role="alert"></p>
             <div class="link-plan-actions">
                 <button type="button" data-close autofocus>Cancel</button>
                 <button type="button" data-retry hidden>Retry</button>
-                <a data-open-destination hidden>Open that plan</a>
+                <a data-open-destination hidden>Open that {plan}</a>
                 <button type="submit" disabled>Move item</button>
             </div>
-        </form>`;
-    dialog.querySelector('.link-plan-description').textContent = `Move “${itemName}” out of this plan.`;
+        </form>`);
+    dialog.querySelector('.link-plan-description').textContent = `Move “${itemName}” out of this ${planText('{plan}')}.`;
     const form = dialog.querySelector('form');
     const select = form.querySelector('select');
     const summary = form.querySelector('.move-item-summary');
@@ -68,8 +69,8 @@ export async function showMoveItemDialog(itemId, trigger = document.activeElemen
         const lines = [];
         const what = [data.chats ? plural(data.chats, 'chat') : '', data.tasks ? plural(data.tasks, 'task') : ''].filter(Boolean);
         lines.push(what.length ? `Moves ${what.join(' and ')} along with the item.` : 'This item has no chats or tasks yet. Only the item moves.');
-        if (data.alreadyInDestination) lines.push('That plan already has this item, so the two are combined.');
-        if (data.invite.length) lines.push(`Invites ${listNames(data.invite)} to that plan so their tasks stay assigned.`);
+        if (data.alreadyInDestination) lines.push(planText('That {plan} already has this item, so the two are combined.'));
+        if (data.invite.length) lines.push(`Invites ${listNames(data.invite)} to that ${planText('{plan}')} so their tasks stay assigned.`);
         if (data.unassign.length) lines.push(`Unassigns ${listNames(data.unassign)}: no email is on file to send an invitation.`);
         summary.replaceChildren(...lines.map(text => Object.assign(document.createElement('p'), { textContent: text })));
     }
@@ -77,21 +78,21 @@ export async function showMoveItemDialog(itemId, trigger = document.activeElemen
     async function loadPlans() {
         retry.hidden = true;
         select.disabled = true;
-        select.replaceChildren(new Option('Loading your plans…', ''));
+        select.replaceChildren(new Option(planText('Loading your {plans}…'), ''));
         status.textContent = '';
         try {
             const plans = await api.fetchTaskMoveDestinations(sourcePlanId);
             if (!plans.length) {
-                select.replaceChildren(new Option('No other plans', ''));
-                status.textContent = 'You don’t have edit access to any other plan.';
+                select.replaceChildren(new Option(planText('No other {plans}'), ''));
+                status.textContent = planText('You don’t have edit access to any other {plan}.');
                 return;
             }
-            select.replaceChildren(new Option('Choose a plan', ''), ...plans.map(plan => new Option(plan.name, plan.id)));
+            select.replaceChildren(new Option('Choose a destination', ''), ...plans.map(plan => new Option(plan.name, plan.id)));
             select.disabled = false;
             select.focus();
         } catch (error) {
-            select.replaceChildren(new Option('No plans loaded', ''));
-            status.textContent = error.message || 'Unable to load your plans.';
+            select.replaceChildren(new Option(planText('No {plans} loaded'), ''));
+            status.textContent = error.message || planText('Unable to load your {plans}.');
             retry.hidden = false;
         }
     }
@@ -123,7 +124,7 @@ export async function showMoveItemDialog(itemId, trigger = document.activeElemen
         event.preventDefault();
         if (!preview || moving || moved) return;
         const destinationId = select.value;
-        const destinationName = select.selectedOptions[0]?.textContent || 'the other plan';
+        const destinationName = select.selectedOptions[0]?.textContent || planText('the other {plan}');
         moving = close.disabled = submit.disabled = select.disabled = true;
         status.textContent = 'Moving…';
         try {

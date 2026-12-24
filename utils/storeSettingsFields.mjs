@@ -105,7 +105,7 @@ export const STORE_FIELDS = [
     { key: 'CartLabels.notesLabel', field: 'CartLabels', path: ['notesLabel'], section: 'labels', label: 'Notes label', type: 'text', max: 120 },
     { key: 'CartLabels.dateLabel', field: 'CartLabels', path: ['dateLabel'], section: 'labels', label: 'Date label', type: 'text', max: 120 },
     { key: 'CartLabels.planTitle', field: 'CartLabels', path: ['planTitle'], section: 'labels', label: 'Plan button text', type: 'text', max: 120,
-        help: 'What this shop calls a plan, such as “Trip” or “Cart”. The plan panel uses it everywhere, including “Enter Trip Name”.' },
+        help: 'What this shop calls a plan, such as “Trip” or “Cart”. Used in the plan panel, on catalog tiles, in item details and at checkout, as in “Add to Trip”.' },
     { key: 'CartLabels.reserveButtonText', field: 'CartLabels', path: ['reserveButtonText'], section: 'labels', label: 'Reserve button text', type: 'text', max: 120 },
 
     // Checkout

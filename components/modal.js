@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] modal.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { storeEnabledFilters } from '../utils/storeSettingsFields.mjs';
+import { planHtml, planText } from '../utils/planWording.js';
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
 import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
 import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
@@ -1160,7 +1161,7 @@ function updateP2PPaymentLinks(amount) {
         const appConfig = getPaymentAppConfig(appKey);
         const handle = deserializeHandle(handleRaw);
 
-        const itemName = currentCheckoutScope?.itemName || 'Plan Checkout';
+        const itemName = currentCheckoutScope?.itemName || planText('{Plan} Checkout');
         const url = appConfig.getUrl(handle, amount, itemName);
         if (url) {
             btn.href = url;
@@ -2344,7 +2345,7 @@ export function renderSentimentChip(chip, recordId, scope) {
     if (!chip) return;
     const s = getScopeSentiment(recordId, scope);
     const icon = scope === 'global' ? '🌐' : '👥';
-    const label = scope === 'global' ? 'Global item' : 'This plan';
+    const label = scope === 'global' ? 'Global item' : planText('This {plan}');
 
     chip.style.display = 'inline-flex';
     chip.classList.add('clickable');
@@ -2451,7 +2452,7 @@ function openItemSentimentPopup(anchorEl, recordId, scope) {
 
     const head = document.createElement('div');
     head.className = 'sentiment-popup-head';
-    head.textContent = scope === 'global' ? '🌐 Global item' : '👥 This plan';
+    head.textContent = scope === 'global' ? '🌐 Global item' : planText('👥 This {plan}');
     popup.appendChild(head);
 
     // Summary — only when this scope already has reactions.
@@ -2565,11 +2566,11 @@ function refreshInPlanReactButton(recordId) {
     if (planS.has) {
         btn.innerHTML = `👥 ${planS.summaryEmoji}${planS.total > 1 ? ` ${planS.total}` : ''}`;
         const sign = planS.democraticAverage >= 0 ? '+' : '';
-        btn.title = `Plan sentiment ${planS.summaryEmoji} ${scoreToAdjective(planS.democraticAverage)} (${sign}${planS.democraticAverage.toFixed(1)}) · ${planS.total} reaction${planS.total !== 1 ? 's' : ''} — tap to weigh in`;
+        btn.title = `${planText('{Plan} sentiment')} ${planS.summaryEmoji} ${scoreToAdjective(planS.democraticAverage)} (${sign}${planS.democraticAverage.toFixed(1)}) · ${planS.total} reaction${planS.total !== 1 ? 's' : ''} — tap to weigh in`;
         btn.classList.add('has-reactions');
     } else {
         btn.innerHTML = '👥 React';
-        btn.title = 'Plan sentiment — no reactions yet, tap to react';
+        btn.title = planText('{Plan} sentiment — no reactions yet, tap to react');
         btn.classList.remove('has-reactions');
     }
 }
@@ -2600,7 +2601,7 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         const draft = document.createElement('div');
         draft.id = 'modal-in-plan-summary';
         draft.className = 'modal-in-plan-summary in-plan-draft';
-        draft.innerHTML = '<div class="in-plan-title" tabindex="-1">New plan instance</div><div class="in-plan-details">Choose options and a quantity, then add this as a separate entry.</div>';
+        draft.innerHTML = '<div class="in-plan-title" tabindex="-1">Add another instance</div><div class="in-plan-details">Choose options and a quantity, then add this as a separate entry.</div>';
         container.prepend(draft);
         return;
     }
@@ -2626,7 +2627,7 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
     block.innerHTML = `
         <div class="in-plan-head">
             <span class="in-plan-check">✓</span>
-            <span class="in-plan-title">${itemState?.packageInstance ? `In “${escapeHtml(itemState.packageInstance.name)}”` : `In your plan${record.planSourceId ? ' · Additional instance' : ''}`}</span>
+            <span class="in-plan-title">${itemState?.packageInstance ? `In “${escapeHtml(itemState.packageInstance.name)}”` : `${planHtml('In your {plan}')}${record.planSourceId ? ' · Additional instance' : ''}`}</span>
             ${planStatusHTML(record.id, 'detail')}
         </div>
     `;
@@ -2651,10 +2652,10 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
             itemsHtml += '<button type="button" class="in-plan-menu-btn" data-pay="modal-rapid-pay-btn">Rapid Pay</button>'
                 + '<button type="button" class="in-plan-menu-btn" data-pay="modal-chip-in-btn">Chip In</button>';
         }
-        if (!packaged) itemsHtml += '<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">Remove from Plan</button>';
+        if (!packaged) itemsHtml += `<button type="button" class="in-plan-menu-btn in-plan-menu-remove danger">${planHtml('Remove from {Plan}')}</button>`;
 
         menu.innerHTML = `
-            <summary aria-label="More plan item actions" title="More plan item actions">&hellip;</summary>
+            <summary aria-label="More item actions" title="More item actions">&hellip;</summary>
             <div class="in-plan-menu-dropdown">
                 ${itemsHtml}
             </div>
@@ -2763,7 +2764,7 @@ function showFooterPrice(record, { quantity, selections, fallbackIndex = 0 }) {
     const { unit, discount, fixed } = itemUnitPrice(record, hasSelections ? selections : fallbackIndex);
     if (typeof unit !== 'number' || Number.isNaN(unit)) return renderFooterPrice({ total: null });
     let lines = fixed
-        ? [{ label: 'Price in this plan', amount: unit, base: true }]
+        ? [{ label: planText('Price in this {plan}'), amount: unit, base: true }]
         : priceBreakdown(getRecordPrice(record), parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]), hasSelections ? selections : {}).lines;
     if (!fixed && discount > 0) {
         const before = lines.reduce((sum, line) => sum + line.amount, 0);
@@ -2824,8 +2825,8 @@ export function refreshModalInPlanState(record) {
     const addToPlanBtn = document.getElementById('modal-add-to-plan-btn');
     if (addToPlanBtn) {
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = isLocked ? 'Done' : 'Add to Plan';
-        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
+        addToPlanBtn.textContent = isLocked ? 'Done' : planText('Add to {Plan}');
+        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : planText('Add to {plan}');
         addToPlanBtn.disabled = false;
     }
 
@@ -2896,7 +2897,7 @@ function buildPlanReactionsCard(recordId, startExpanded) {
         }
         summaryText = parts.join(' · ');
     } else {
-        summaryText = 'React & comment within this plan';
+        summaryText = planHtml('React & comment within this {plan}');
     }
 
     // Accordion header
@@ -2906,7 +2907,7 @@ function buildPlanReactionsCard(recordId, startExpanded) {
     header.innerHTML = `
         <span class="modal-rsb-accordion-chevron">${startExpanded ? '▾' : '▸'}</span>
         <span class="modal-rsb-accordion-summary">${summaryText}</span>
-        <span class="plan-reactions-tag">👥 This Plan</span>
+        <span class="plan-reactions-tag">${planHtml('👥 This {Plan}')}</span>
     `;
 
     // Accordion body
@@ -5099,7 +5100,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
 
                 if (ui && typeof ui.showToast === 'function') {
                     if (!variationResult) {
-                        ui.showToast('Saved to your plan, but the store could not be updated. Please try again.', 6000, 'error');
+                        ui.showToast(planText('Saved to your {plan}, but the store could not be updated. Please try again.'), 6000, 'error');
                     } else if (!editorIsPublisher) {
                         ui.showToast('Your version was sent to the store for review.', 5000, 'success');
                     } else if (makeCurrent) {
@@ -5134,7 +5135,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             // Catalog edits only save from the live site; say so instead of
             // letting a preview-site save look like it reached the catalog.
             if (!canEditCatalogFromPage() && isCatalogEditTarget(record) && api.userHasPublishPermission()) {
-                ui.showToast?.('Saved to your plan only. Store catalog edits save on the live site.', 6000, 'info');
+                ui.showToast?.(planText('Saved to your {plan} only. Store catalog edits save on the live site.'), 6000, 'info');
             }
 
             // Show or hide the 📅 button on catalog cards to match the new calendar,
@@ -5304,7 +5305,7 @@ async function handleItemDelete(record, btn) {
     const name = record.fields?.Name || 'this item';
     const confirmMsg = isPublicIdea
         ? `Delete the public idea "${name}"? This removes it for everyone — including its reactions and comments — and cannot be undone.`
-        : `Delete "${name}"? This removes it from your plan and cannot be undone.`;
+        : `Delete "${name}"? This removes it from your ${planText('{plan}')} and cannot be undone.`;
     if (!window.confirm(confirmMsg)) return;
 
     const restoreBtn = () => {
@@ -6688,8 +6689,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     if (addToPlanBtn) {
         // Show Add to Plan / Done button for all items including free ones
         addToPlanBtn.style.display = '';
-        addToPlanBtn.textContent = draft ? 'Add another to plan' : (isLocked ? 'Done' : 'Add to Plan');
-        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : 'Add to plan';
+        addToPlanBtn.textContent = draft ? planText('Add another to {plan}') : (isLocked ? 'Done' : planText('Add to {Plan}'));
+        addToPlanBtn.dataset.tooltip = isLocked ? 'Changes are already saved' : planText('Add to {plan}');
     }
 
     // When the item is already in the plan, surface what specifically was added
@@ -7545,7 +7546,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             sessionComponentsSection.className = 'session-components-section';
             sessionComponentsSection.style.cssText = 'margin: 20px 0; padding: 15px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 8px;';
 
-            const sectionHeader = '<h4 style="margin-top: 0; color: var(--store-ink, #495057);">📋 Plan Components</h4>';
+            const sectionHeader = `<h4 style="margin-top: 0; color: var(--store-ink, #495057);">📋 ${planHtml('{Plan} Components')}</h4>`;
             sessionComponentsSection.innerHTML = sectionHeader;
 
             // Create scrollable carousel container for component cards
@@ -7594,7 +7595,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 const editPlanBtn = document.createElement('button');
                 editPlanBtn.className = 'edit-plan-btn';
                 editPlanBtn.style.cssText = 'margin: 15px 0 0 0; padding: 10px 20px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
-                editPlanBtn.textContent = '✏️ Edit Plan';
+                editPlanBtn.textContent = planText('✏️ Edit {Plan}');
                 editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = 'var(--store-primary-strong, #0056b3)';
                 editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = 'var(--store-primary, #007bff)';
                 editPlanBtn.addEventListener('click', () => {
@@ -7636,7 +7637,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const editPlanBtn = document.createElement('button');
                     editPlanBtn.className = 'edit-plan-btn';
                     editPlanBtn.style.cssText = 'padding: 10px 20px; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1em; transition: background-color 0.2s;';
-                    editPlanBtn.textContent = '✏️ Edit Plan';
+                    editPlanBtn.textContent = planText('✏️ Edit {Plan}');
                     editPlanBtn.onmouseover = () => editPlanBtn.style.backgroundColor = 'var(--store-primary-strong, #0056b3)';
                     editPlanBtn.onmouseout = () => editPlanBtn.style.backgroundColor = 'var(--store-primary, #007bff)';
                     editPlanBtn.addEventListener('click', () => {
@@ -10090,8 +10091,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                             <p class="zero-quantity-message">Quantity is 0. What would you like to do with this item?</p>
                             <div class="zero-quantity-actions">
                                 <button type="button" class="zero-qty-btn zero-qty-downgrade">Move to Ideas</button>
-                                <button type="button" class="zero-qty-btn zero-qty-remove">Remove from Plan</button>
-                                <button type="button" class="zero-qty-btn zero-qty-cancel">Keep in Plan (Qty ${effectiveMin || 1})</button>
+                                <button type="button" class="zero-qty-btn zero-qty-remove">${planHtml('Remove from {Plan}')}</button>
+                                <button type="button" class="zero-qty-btn zero-qty-cancel">${planHtml('Keep in {Plan}')} (Qty ${effectiveMin || 1})</button>
                             </div>
                         `;
                         existingPrompt.querySelector('.zero-qty-downgrade').addEventListener('click', (ev) => {
@@ -10112,7 +10113,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         modalActionsContainer.appendChild(existingPrompt);
                     }
                     if (addToPlanBtn) {
-                        addToPlanBtn.textContent = 'Remove from Plan...';
+                        addToPlanBtn.textContent = planText('Remove from {Plan}...');
                         addToPlanBtn.dataset.tooltip = 'Choose how to remove this item';
                     }
                 } else {
@@ -10609,7 +10610,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const durationMin = getModalEffectiveDuration();
 
                     const itemCount = state.cart.lockedItems.size;
-                    if (!window.confirm(`Apply this date/time to the plan${itemCount ? ` and all ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}? This replaces the plan date and any dates set on individual items.`)) {
+                    if (!window.confirm(`Apply this date/time to the ${planText('{plan}')}${itemCount ? ` and all ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}? This replaces the ${planText('{plan}')} date and any dates set on individual items.`)) {
                         return;
                     }
 
@@ -10663,7 +10664,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     if (typeof ui.updateEventPlanSection === 'function') ui.updateEventPlanSection();
                     syncPlanStateAcrossViews('modal', 'itemUpdated', { appliedToPlanAndItems: true });
                     updateModalItemAvailability();
-                    showApplyAllMsg(`Applied to the plan${itemCount ? ` and all ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}.`);
+                    showApplyAllMsg(`Applied to the ${planText('{plan}')}${itemCount ? ` and all ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}.`);
                 };
             }
 
@@ -10824,7 +10825,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Update Add to Plan button for packages
         if (addToPlanBtn) {
             const packageAlreadyAdded = getPackageInstances().some(pack => pack.packageId === record.id);
-            addToPlanBtn.textContent = packageAlreadyAdded ? 'Add another instance' : 'Add to Plan';
+            addToPlanBtn.textContent = packageAlreadyAdded ? 'Add another instance' : planText('Add to {Plan}');
             addToPlanBtn.dataset.tooltip = 'Adds your own copy of this package, with its items kept together';
             addToPlanBtn.disabled = !packageView.available;
             addToPlanBtn.classList.add('add-package-btn');
@@ -11995,7 +11996,7 @@ function buildCheckoutPlanContextElement() {
         contextEl.appendChild(row);
     };
 
-    addRow('Plan', planName);
+    addRow(planText('{Plan}'), planName);
     addRow('Goals', goals);
     addRow('Date & Time', schedule);
     return contextEl;
@@ -12077,7 +12078,7 @@ export async function promoteIdeaToPlan(recordId) {
     }
 
     triggerSave();
-    ui.showToast(`"${record.fields?.Name || 'Item'}" added to plan`, 'success');
+    ui.showToast(`"${record.fields?.Name || 'Item'}" added to ${planText('{plan}')}`, 'success');
 }
 
 export function renderCheckoutPlanItems(summaryDetailsEl) {
@@ -12100,7 +12101,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         emptyLi.className = 'checkout-no-confirmed-items';
         emptyLi.innerHTML = `
             <div class="summary-item-details" style="color: var(--store-muted, #64748b); font-style: italic; padding: 6px 0;">
-                No items confirmed yet. Check an idea below to add it to your plan.
+                No items confirmed yet. Check an idea below to add it to your ${planHtml('{plan}')}.
             </div>
             <span class="summary-item-price">$0.00</span>
         `;
@@ -12194,13 +12195,13 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
             <button type="button" class="checkout-ideas-toggle" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="checkout-ideas-body">
                 <span class="checkout-ideas-toggle-title">
                     <span class="checkout-ideas-bulb">💡</span>
-                    <span>Plan Ideas (${ideaEntries.length})</span>
+                    <span>${planHtml('{Plan} Ideas')} (${ideaEntries.length})</span>
                     <span class="checkout-ideas-not-in-total">Not in total</span>
                 </span>
                 <span class="checkout-ideas-chevron">${isExpanded ? '▴' : '▾'}</span>
             </button>
             <div class="checkout-ideas-body" id="checkout-ideas-body" style="display: ${isExpanded ? 'block' : 'none'};">
-                <p class="checkout-ideas-hint">Select checkbox to add an idea to your plan, or tap an item to view options.</p>
+                <p class="checkout-ideas-hint">Select checkbox to add an idea to your ${planHtml('{plan}')}, or tap an item to view options.</p>
                 <ul class="checkout-summary-list checkout-ideas-list"></ul>
             </div>
         `;
@@ -12258,7 +12259,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
 
             ideaItem.innerHTML = `
                 <div class="checkout-idea-checkbox-wrapper">
-                    <input type="checkbox" class="checkout-idea-checkbox" data-record-id="${recordId}" aria-label="Add ${escapeHtml(record.fields.Name)} to plan" title="Check to add this idea to your plan">
+                    <input type="checkbox" class="checkout-idea-checkbox" data-record-id="${recordId}" aria-label="Add ${escapeHtml(record.fields.Name)} to ${planHtml('{plan}')}" title="${planHtml('Check to add this idea to your {plan}')}">
                 </div>
                 <div class="summary-item-details">
                     <span class="summary-item-name">
@@ -12660,7 +12661,7 @@ export async function showCheckoutModal(shopSettings, scope = null) {
 
     if (hasP2POptions) {
         // Render P2P buttons
-        const p2pItemName = scope && scope.mode === 'item' ? (scope.itemName || 'Item') : 'Plan Checkout';
+        const p2pItemName = scope && scope.mode === 'item' ? (scope.itemName || 'Item') : planText('{Plan} Checkout');
         renderCheckoutP2POptions(storePaymentOptions, finalTotal, p2pItemName);
         // Show the payment method toggle
         if (paymentMethodToggle) paymentMethodToggle.style.display = 'block';

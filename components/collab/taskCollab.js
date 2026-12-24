@@ -2,6 +2,7 @@
 // the same replies. A task that wasn't gets its own thread the first time someone
 // reacts or replies, so there is always one place where they are kept.
 import { state } from '../../state.js';
+import { planText } from '../../utils/planWording.js';
 import * as api from '../../api.js';
 import { createTaskRoot, isTaskRoot } from '../../utils/taskDiscussion.js';
 import { getTaskInProject } from '../../utils/projectTasks.js';
@@ -25,7 +26,7 @@ export function registerTaskCollab(getUser) {
         },
         sources: (id) => {
             const root = rootId(id);
-            return root ? message().sources(root) : [{ scope: 'plan', label: 'in this plan', icon: '👥', map: new Map() }];
+            return root ? message().sources(root) : [{ scope: 'plan', label: planText('in this {plan}'), icon: '👥', map: new Map() }];
         },
         scopes: (id) => (taskById(id) && getUser()?.id && !isPlanReadOnly() ? ['plan'] : []),
         mine: (id) => { const root = rootId(id); return root ? message().mine(root) : new Set(); },

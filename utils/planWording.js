@@ -1,11 +1,11 @@
 // What this shop calls a plan. Shops set it as "Plan button text" in their settings
-// (e.g. "Trip" or "Cart"); the plan panel uses that word everywhere it would say "Plan".
+// (e.g. "Trip" or "Cart"); shoppers see that word wherever the app would say "Plan".
 import { state } from '../state.js';
 
 const DEFAULT_WORD = 'Plan';
 
 function planWord() {
-    const shop = state.stores.all.find(store => store.id === state.ui.activeShopId);
+    const shop = state.stores?.all?.find(store => store.id === state.ui?.activeShopId);
     try {
         const word = JSON.parse(shop?.fields?.CartLabels || '{}')?.planTitle;
         return (typeof word === 'string' && word.trim()) || DEFAULT_WORD;

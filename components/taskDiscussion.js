@@ -1,4 +1,5 @@
 import { EMOJI_REACTIONS } from '../config.js';
+import { planText } from '../utils/planWording.js';
 import { state } from '../state.js';
 import * as api from '../api.js';
 import { createTaskRoot, getTaskDiscussion, messageReactions, taskMessageText } from '../utils/taskDiscussion.js';
@@ -116,7 +117,7 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
             }
             list.appendChild(article);
         }
-        status.textContent = !getUser()?.id ? 'Sign in to reply or react.' : canWrite() ? '' : 'You can view this plan but not reply or react.';
+        status.textContent = !getUser()?.id ? 'Sign in to reply or react.' : canWrite() ? '' : planText('You can view this {plan} but not reply or react.');
         updateDisabled();
     }
     function addReactions(parent, record) {

@@ -12,6 +12,7 @@
 // Each kind of thing registers an adapter; the UI is the same for all of them.
 // Storage stays where it is today (plan data, chat messages, community database).
 import { state, getRecordById, getAggregateReactions } from '../../state.js';
+import { planText } from '../../utils/planWording.js';
 import * as api from '../../api.js';
 import { showToast } from '../../ui.js';
 import { isPlanReadOnly } from '../../utils/planAccess.js';
@@ -296,7 +297,7 @@ registerCollabKind('item', {
         const record = getRecordById(id);
         const out = [];
         const planMap = getAggregateReactions(id);
-        if (inPlan(id) || planMap.size > 0) out.push({ scope: 'plan', label: 'in this plan', icon: '👥', map: planMap });
+        if (inPlan(id) || planMap.size > 0) out.push({ scope: 'plan', label: planText('in this {plan}'), icon: '👥', map: planMap });
         if (record) out.push({ scope: 'community', label: 'community', icon: '🌐', map: communityUserMapForRecord(record) });
         return out;
     },

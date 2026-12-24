@@ -25,7 +25,7 @@ import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdate
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
 import { blockIfReadOnly } from './utils/planAccess.js';
-import { planText } from './utils/planWording.js';
+import { planHtml, planText } from './utils/planWording.js';
 import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
 import { addPackageInstance, packageOfItem } from './components/packages/packageActions.js';
@@ -656,7 +656,7 @@ async function handlePaymentFormSubmit(event) {
             if (acctCheckbox && acctCheckbox.checked && !state.session.user.isAuthenticated && customerEmail) {
                 try {
                     await startEmailSignIn(customerEmail);
-                    ui.showToast(`Check ${customerEmail} for a link to finish saving your plan and RSVPs.`);
+                    ui.showToast(`Check ${customerEmail} for a link to finish saving your ${planText('{plan}')} and RSVPs.`);
                 } catch (err) {
                     log('Events', `Checkout account sign-in failed: ${err.message}`);
                 }
@@ -755,7 +755,7 @@ async function registerPlanEventsForCheckout(customerEmail, opts = {}) {
     if (!suppressSignInEmail && acctCheckbox && acctCheckbox.checked && !isAuthed && customerEmail) {
         try {
             await startEmailSignIn(customerEmail);
-            ui.showToast(`Check ${customerEmail} for a link to finish saving your plan and RSVPs.`);
+            ui.showToast(`Check ${customerEmail} for a link to finish saving your ${planText('{plan}')} and RSVPs.`);
         } catch (err) {
             log('Events', `Checkout account sign-in failed: ${err.message}`);
         }
@@ -799,7 +799,7 @@ async function handleP2PCheckoutClick(event) {
                 const acct = document.getElementById('checkout-create-account');
                 const creatingAccount = acct && acct.checked && !state.session.user.isAuthenticated;
                 if (count > 0 && !creatingAccount) {
-                    ui.showToast(`You're registered for ${count === 1 ? 'the event' : `${count} events`} in your plan.`);
+                    ui.showToast(`You're registered for ${count === 1 ? 'the event' : `${count} events`} in your ${planText('{plan}')}.`);
                 }
             })
             .catch(err => log('Events', `P2P registration error: ${err.message}`));
@@ -865,7 +865,7 @@ async function handleFreeRegistration(submitBtn, buttonText, spinner) {
         if (successMsg) {
             const heading = count > 0 ? "You're registered!" : 'All set!';
             const sub = count > 0
-                ? `You're on the list for ${count === 1 ? 'this event' : `${count} events`} in your plan.`
+                ? `You're on the list for ${count === 1 ? 'this event' : `${count} events`} in your ${planText('{plan}')}.`
                 : 'Your details have been saved.';
             successMsg.innerHTML = `
                 <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
@@ -965,7 +965,7 @@ async function handleSavePlanForLater() {
     console.log('[SAVE-PLAN] Clicked.', { customerName, customerEmail, sessionId: state.session.id });
 
     if (!customerName || !customerEmail) {
-        ui.showToast('Please enter your name and email to save your plan.');
+        ui.showToast(planText('Please enter your name and email to save your {plan}.'));
         const emptyEl = !customerName
             ? document.getElementById('customer-name')
             : document.getElementById('customer-email');
@@ -1010,15 +1010,15 @@ async function handleSavePlanForLater() {
         if (successMsg) {
             successMsg.innerHTML = `
                 <div style="font-size: 64px; margin-bottom: 20px;">📧</div>
-                <h3 style="color: #28a745; margin-bottom: 15px;">Plan saved!</h3>
-                <p style="color: #6c757d;">We emailed <strong>${customerEmail}</strong> a link to open your plan and pay whenever you're ready.</p>`;
+                <h3 style="color: #28a745; margin-bottom: 15px;">${planHtml('{Plan} saved!')}</h3>
+                <p style="color: #6c757d;">We emailed <strong>${customerEmail}</strong> a link to open your ${planHtml('{plan}')} and pay whenever you're ready.</p>`;
             successMsg.style.display = 'block';
         }
-        ui.showToast(`Check ${customerEmail} for a link to open your plan and pay.`);
+        ui.showToast(`Check ${customerEmail} for a link to open your ${planText('{plan}')} and pay.`);
         setTimeout(() => { ui.hideCheckoutModal(); }, 4000);
     } catch (err) {
         console.error('[SAVE-PLAN] Error:', err);
-        ui.showToast(err.message || 'Could not save your plan. Please try again.');
+        ui.showToast(err.message || planText('Could not save your {plan}. Please try again.'));
         if (btn) btn.disabled = false;
         if (buttonText) buttonText.style.display = 'inline';
         if (spinner) spinner.style.display = 'none';
@@ -1471,7 +1471,7 @@ async function handleProactiveAISearch(searchTerm, imageCache) {
 function attachAddToPlanHandler(card, record, searchTerm, imageCache) {
     const addToPlanBtn = card.querySelector('.add-to-plan-btn');
     if (addToPlanBtn) {
-        addToPlanBtn.textContent = 'Add to Plan';
+        addToPlanBtn.textContent = planText('Add to {Plan}');
         addToPlanBtn.disabled = false;
 
         const newBtn = addToPlanBtn.cloneNode(true);
@@ -1504,7 +1504,7 @@ function attachAddToPlanHandler(card, record, searchTerm, imageCache) {
             // so others can discover and react to it (signed-in users only).
             publishItemToPublicLayer(record, 'ai');
 
-            newBtn.textContent = 'Update Plan';
+            newBtn.textContent = planText('Update {Plan}');
             newBtn.disabled = true;
         });
     }
@@ -1525,10 +1525,10 @@ function createManualAddOption(searchTerm) {
             <span class="manual-add-title">Can't find what you're looking for?</span>
         </div>
         <div class="manual-add-content">
-            <p class="manual-add-description">Add a custom item to your plan:</p>
+            <p class="manual-add-description">${planHtml('Add a custom item to your {plan}:')}</p>
             <div class="manual-add-form">
                 <input type="text" class="manual-add-name-input" value="${searchTerm.replace(/"/g, '&quot;')}" placeholder="Item name">
-                <button class="manual-add-btn">Add to Plan</button>
+                <button class="manual-add-btn">${planHtml('Add to {Plan}')}</button>
             </div>
         </div>
     `;
@@ -2715,7 +2715,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             // Show loading state
             openToEditBtn.disabled = true;
             const originalText = openToEditBtn.textContent;
-            openToEditBtn.textContent = 'Creating Plan...';
+            openToEditBtn.textContent = planText('Creating {Plan}...');
 
             try {
                 // Create a new session from this event
@@ -2769,7 +2769,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         
         else if (saveShareBtn) {
             if (!state.session.id) {
-                ui.showToast('Please save the plan before sharing it.');
+                ui.showToast(planText('Please save the {plan} before sharing it.'));
                 return;
             }
             const shareUrl = buildPlanShareUrl(window.location.origin, state.session.id, 'plan');
@@ -3226,7 +3226,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             }
             state.cart.lockedItems.set(recordId, itemInfo);
             state.cart.items.delete(recordId);
-            if (instanceDraft) ui.showToast('Added another instance to your plan.');
+            if (instanceDraft) ui.showToast(planText('Added another instance to your {plan}.'));
 
             console.log('[DEBUG Events] Successfully added item to lockedItems:', {
                 recordId,
