@@ -3,7 +3,7 @@
 // plan all come from Stripe.
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
-const { describePayment, sendPaymentReceipts } = require('./payment-receipts');
+const { describePayment, sendPaymentReceipt } = require('./payment-receipts');
 
 const respond = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -34,7 +34,7 @@ exports.handleSendPaymentReceipt = async request => {
     const storeId = session.fields.Stores?.[0];
     const store = storeId ? await airtableRecord('Stores', storeId) : null;
 
-    const { customerEmailed, storeEmailed } = await sendPaymentReceipts({
+    const { customerEmailed, storeEmailed } = await sendPaymentReceipt({
       stripe, paymentIntentId, status, session, store,
       payment: { ...describePayment(paymentIntent, status), date: new Date(paymentIntent.created * 1000).toISOString() },
       baseUrl: process.env.SITE_URL || process.env.URL || 'https://whatthefun.wtf',

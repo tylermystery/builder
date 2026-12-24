@@ -757,8 +757,8 @@ async function registerPlanEventsForCheckout(customerEmail, opts = {}) {
 
     // If a guest opted in, create an account / sign in so the plan and these
     // RSVPs are saved to it (mirrors the paid checkout path). Skipped when the
-    // caller delivers the sign-in link inside the confirmation email instead, so
-    // the guest never receives two separate emails.
+    // caller's confirmation request sends the sign-in link itself, so the guest
+    // never receives two of them.
     const acctCheckbox = document.getElementById('checkout-create-account');
     if (!suppressSignInEmail && acctCheckbox && acctCheckbox.checked && !isAuthed && customerEmail) {
         try {
@@ -836,8 +836,8 @@ async function handleFreeRegistration(submitBtn, buttonText, spinner) {
     if (spinner) spinner.style.display = 'inline';
 
     try {
-        // For a guest, set up the sign-in channel first so the confirmation email
-        // can carry a working sign-in link (instead of a separate magic-link email).
+        // For a guest, set up the sign-in channel first so the server can email
+        // a working sign-in link alongside the confirmation.
         const signInChannelId = setupGuestSignInChannel();
         const count = await registerPlanEventsForCheckout(customerEmail, { suppressSignInEmail: true });
         await api.saveSessionToAirtable();
@@ -908,7 +908,7 @@ function getCheckoutAmountDue() {
 }
 
 /**
- * Sends the checkout confirmation emails (purchaser + store owner) via the
+ * Sends the checkout confirmation, one group email to purchaser and store, via the
  * send-checkout-confirmation function. Non-fatal: a failure here is logged and
  * surfaced to the console but does not block the registration that already
  * happened. Requires a persisted session id so the server can resolve the plan.
@@ -938,11 +938,10 @@ async function sendCheckoutConfirmation({ customerEmail, customerName, amountDue
 
 /**
  * For an un-signed-in guest, mint a magic-link channel id and start listening on
- * it in THIS tab, so a sign-in link embedded in the checkout confirmation email
+ * it in THIS tab, so the sign-in link emailed alongside the checkout confirmation
  * signs them in here when clicked. Returns the channel id to hand to
- * sendCheckoutConfirmation (or null for signed-in users / on failure). This
- * replaces the separate magic-link email — one email now carries both the
- * quote/receipt and the sign-in link.
+ * sendCheckoutConfirmation (or null for signed-in users / on failure). The
+ * confirmation is shared with the store, so the server sends the link separately.
  */
 function setupGuestSignInChannel() {
     if (state.session.user.isAuthenticated) return null;
@@ -996,8 +995,8 @@ async function handleSavePlanForLater() {
         }
 
         // Register for the plan's events (honors the "create an account" checkbox).
-        // The sign-in link rides along in the confirmation email below, so suppress
-        // the separate magic-link email here.
+        // The confirmation request below also sends the sign-in link, so suppress
+        // the magic-link email here.
         const signInChannelId = setupGuestSignInChannel();
         const count = await registerPlanEventsForCheckout(customerEmail, { suppressSignInEmail: true });
         await api.saveSessionToAirtable();

@@ -1,10 +1,11 @@
-// Emails for a completed online payment: a receipt to the purchaser and a
-// notification to the store. Both the checkout page (send-payment-receipt) and
-// the Stripe webhook call this, so each email is marked as sent on the
-// PaymentIntent itself, under a lock, and goes out only once.
+// The receipt for a completed online payment: one group email to the purchaser and
+// the store. Both the checkout page (send-payment-receipt) and the Stripe webhook
+// call this, so it is marked as sent on the PaymentIntent itself, under a lock, and
+// goes out only once.
 const sgMail = require('@sendgrid/mail');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
-const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
+const { buildGroupConfirmationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
+const { validEmail } = require('./email-config');
 
 const { SENDGRID_API_KEY } = process.env;
 if (SENDGRID_API_KEY) sgMail.setApiKey(SENDGRID_API_KEY);
@@ -34,42 +35,31 @@ function describePayment(paymentIntent, status) {
 }
 
 /**
- * Sends whichever of the two emails has not gone out yet for this payment status.
- * @returns {Promise<{customerEmailed: boolean, storeEmailed: boolean, errors: string[]}>}
+ * Sends the receipt unless it already went out for this payment status.
+ * @returns {Promise<{customerEmailed: boolean, storeEmailed: boolean, error?: string}>}
  */
-async function sendPaymentReceipts({ stripe, paymentIntentId, status, session, payment, store, baseUrl }) {
+async function sendPaymentReceipt({ stripe, paymentIntentId, status, session, payment, store, baseUrl }) {
   const emailDetails = await loadCheckoutEmailDetails(session);
-  const suffix = status === 'processing' ? 'ProcessingReceiptSentAt' : 'ReceiptSentAt';
+  const key = status === 'processing' ? 'processingReceiptSentAt' : 'receiptSentAt';
 
   return withPaymentLedgerLock(`receipt:${paymentIntentId}`, async () => {
     const { metadata = {} } = await stripe.paymentIntents.retrieve(paymentIntentId);
-    const errors = [];
-
-    const sendOnce = async (who, message) => {
-      const key = `${who}${suffix}`;
-      if (metadata[key]) return true;
+    if (!metadata[key]) {
       try {
-        await sgMail.send(message());
+        await sgMail.send(buildGroupConfirmationEmail(session, payment, store, baseUrl, emailDetails));
       } catch (error) {
         const detail = error.response?.body ? JSON.stringify(error.response.body) : error.message;
-        console.error(`[payment-receipts] ${who} email failed for ${paymentIntentId}:`, detail);
-        errors.push(`${who} receipt: ${error.message}`);
-        return false;
+        console.error(`[payment-receipts] Receipt failed for ${paymentIntentId}:`, detail);
+        return { customerEmailed: false, storeEmailed: false, error: error.message };
       }
       try {
         await stripe.paymentIntents.update(paymentIntentId, { metadata: { [key]: new Date().toISOString() } });
       } catch (error) {
-        console.error(`[payment-receipts] Could not mark the ${who} email as sent for ${paymentIntentId}:`, error.message);
+        console.error(`[payment-receipts] Could not mark the receipt as sent for ${paymentIntentId}:`, error.message);
       }
-      return true;
-    };
-
-    const customerEmailed = payment.customerEmail
-      ? await sendOnce('customer', () => ({ to: payment.customerEmail, ...buildReceiptEmail(session, payment, store, baseUrl, emailDetails) }))
-      : false;
-    const storeEmailed = await sendOnce('merchant', () => buildMerchantNotificationEmail(session, payment, store, baseUrl, emailDetails));
-    return { customerEmailed, storeEmailed, errors };
+    }
+    return { customerEmailed: !!validEmail(payment.customerEmail), storeEmailed: true };
   });
 }
 
-module.exports = { describePayment, sendPaymentReceipts };
+module.exports = { describePayment, sendPaymentReceipt };

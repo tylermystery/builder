@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { loadPlanSnapshot, buildSnapshotEmailParts } = require('../netlify/functions/utils/plan-snapshot-email');
+const emailConfig = require('../netlify/functions/utils/email-config');
 const { buildReceiptEmail, buildMerchantNotificationEmail, getCheckoutItems } = require('../netlify/functions/utils/checkout-emails');
 
 test('checkout summaries price edited and cleared plan options rather than catalog options', () => {
@@ -153,7 +154,7 @@ function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite
     require: name => {
       if (name === 'node-fetch') return f.fetcher;
       if (name === '@sendgrid/mail') return { setApiKey() {}, send: sendMail || (async message => { sent.push(message); }) };
-      if (name === local('email-config')) return { buildFrom: () => ({ name: 'Store', email: 'store@example.test' }), fetchStoreName: async () => 'Store', fetchStoreEmailSettings: async () => ({ name: 'Store', defaultChatEmail }), orderNotificationEmail: require('../netlify/functions/utils/email-config').orderNotificationEmail, SENDER_EMAIL: 'admin@example.test' };
+      if (name === local('email-config')) return { buildFrom: () => ({ name: 'Store', email: 'store@example.test' }), fetchStoreName: async () => 'Store', fetchStoreEmailSettings: async () => ({ name: 'Store', defaultChatEmail }), orderNotificationEmail: emailConfig.orderNotificationEmail, validEmail: emailConfig.validEmail, SENDER_EMAIL: 'admin@example.test' };
       if (name === local('plan-snapshot-email')) return { loadPlanSnapshot: input => loadPlanSnapshot(input, options(f)), buildSnapshotEmailParts, ...overrides };
       if (name === local('checkout-emails')) return { ...require('../netlify/functions/utils/checkout-emails'), loadCheckoutEmailDetails: async () => ({ sessionData: f.data, itemRecords: [f.record] }) };
       if (isInvite && name === './invite-tokens') return require('../netlify/functions/utils/invite-tokens');
@@ -317,42 +318,44 @@ test('saved-plan receipt formatting accepts the snapshot without changing paid r
 });
 
 
-test('saved-plan confirmation sends the same snapshot to the purchaser and merchant without changing pay/sign-in controls', async () => {
-  const f = fixture(); const sent = [];
-  const result = await handler('send-checkout-confirmation', f, sent)({ sessionId: 'recPlan', customerEmail: 'customer@example.test', amountDue: 30, unpaid: true });
-  assert.equal(result.statusCode, 200);
-  assert.equal(sent.length, 2);
-  for (const message of sent) {
-    assert.ok(message.html.includes('Book equipment'));
-    assert.ok(message.text.includes('Confirm budget'));
-  }
-  assert.ok(sent[0].html.includes('Open Plan &amp; Pay'));
-  assert.ok(sent[0].text.includes('Amount due: $30.00'));
-});
-
-
-test('saved checkouts email the purchaser and the store, or the platform when the store has no notification email', async () => {
-  const { SENDER_EMAIL } = require('../netlify/functions/utils/email-config');
-  const body = { sessionId: 'recPlan', customerEmail: 'customer@example.test', amountDue: 30, unpaid: true };
-  for (const [ContactEmail, expected] of [['merchant@example.test', 'merchant@example.test'], [undefined, SENDER_EMAIL], ['not an email', SENDER_EMAIL]]) {
+test('a saved checkout sends one group email with the snapshot to the purchaser and the store, or the platform when none is set', async () => {
+  const { SENDER_EMAIL } = emailConfig;
+  const customer = 'customer@example.test';
+  for (const [ContactEmail, expected] of [['merchant@example.test', [customer, 'merchant@example.test']], [undefined, [customer, SENDER_EMAIL]], ['not an email', [customer, SENDER_EMAIL]], ['Customer@example.test', [customer]]]) {
     const f = fixture(); const sent = []; const normal = f.fetcher;
     f.fetcher = async url => new URL(url).pathname.endsWith('/recStore')
-      ? { ok: true, json: async () => ({ id: 'recStore', fields: { Name: 'Store', ContactEmail } }) } : normal(url);
-    const result = await handler('send-checkout-confirmation', f, sent)(body);
-    assert.deepEqual(sent.map(m => m.to), ['customer@example.test', expected]);
-    // Only the platform's address is a verified sender; replies go to the other party.
-    assert.deepEqual(sent.map(m => m.from.email), [SENDER_EMAIL, SENDER_EMAIL]);
-    assert.deepEqual(sent.map(m => m.replyTo), [expected, 'customer@example.test']);
+      ? { ok: true, json: async () => ({ id: 'recStore', fields: { Name: 'Store', ContactEmail, OwnerDashboardID: 'private-dashboard' } }) } : normal(url);
+    const result = await handler('send-checkout-confirmation', f, sent)({ sessionId: 'recPlan', customerEmail: customer, customerName: 'Pat', amountDue: 30, unpaid: true });
+    assert.equal(sent.length, 1);
+    const [message] = JSON.parse(JSON.stringify(sent));
+    assert.deepEqual(message.to, expected);
+    assert.deepEqual(message.replyToList.map(r => r.email), expected);
+    assert.equal(message.from.email, SENDER_EMAIL);
+    assert.ok(message.html.includes('Pat (customer@example.test)'));
+    assert.ok(message.html.includes('Book equipment'));
+    assert.ok(message.html.includes('Open Plan &amp; Pay'));
+    assert.ok(message.text.includes('Confirm budget'));
+    assert.ok(message.text.includes('Amount due: $30.00'));
+    assert.ok(!JSON.stringify(message).includes('private-dashboard'));
     assert.deepEqual(JSON.parse(result.body), { ok: true, customerEmailed: true, storeEmailed: true });
   }
 });
 
-test('one failed confirmation does not stop the other and is reported', async () => {
-  const f = fixture(); const sent = [];
-  const sendMail = async m => { if (m.to === 'customer@example.test') throw new Error('Rejected'); sent.push(m); };
-  const result = await handler('send-checkout-confirmation', f, sent, {}, { sendMail })({ sessionId: 'recPlan', customerEmail: 'customer@example.test' });
-  assert.deepEqual(sent.map(m => m.to), ['merchant@example.test']);
-  assert.deepEqual(JSON.parse(result.body), { ok: false, customerEmailed: false, storeEmailed: true });
+test('a guest’s sign-in link is emailed to the guest only, never on the group email', async () => {
+  const f = fixture(); const sent = []; const normal = f.fetcher;
+  f.fetcher = async (url, options) => url.includes('Magic%20Links') ? { ok: true, json: async () => ({}) } : normal(url, options);
+  await handler('send-checkout-confirmation', f, sent)({ sessionId: 'recPlan', customerEmail: 'customer@example.test', signInChannelId: 'channel' });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].to.length, 2);
+  assert.ok(!JSON.stringify(sent[0]).includes('auth-confirm'));
+  assert.equal(sent[1].to, 'customer@example.test');
+  assert.ok(sent[1].html.includes('auth-confirm?token='));
+});
+
+test('a failed confirmation is reported', async () => {
+  const f = fixture();
+  const result = await handler('send-checkout-confirmation', f, [], {}, { sendMail: async () => { throw new Error('Rejected'); } })({ sessionId: 'recPlan', customerEmail: 'customer@example.test' });
+  assert.deepEqual(JSON.parse(result.body), { ok: false, customerEmailed: false, storeEmailed: false });
 });
 
 

@@ -8,7 +8,7 @@ const {
   markCrowdfundContributionFailed,
   markCrowdfundContributionRefunded,
 } = require('./crowdfund-contributions');
-const { describePayment, sendPaymentReceipts } = require('./payment-receipts');
+const { describePayment, sendPaymentReceipt } = require('./payment-receipts');
 
 const { AIRTABLE_PAT, BASE_ID, STRIPE_WEBHOOK_SECRET, SITE_URL, URL } = process.env;
 
@@ -208,11 +208,11 @@ async function handlePaymentIntentUpdate(paymentIntent, status) {
     storeName: store?.fields?.Name || null,
   });
 
-  const { errors } = await sendPaymentReceipts({
+  const { error } = await sendPaymentReceipt({
     stripe, paymentIntentId: paymentIntent.id, status, session, payment: paymentEntry, store, baseUrl,
   });
-  // A failed response makes Stripe retry; emails already sent are not repeated.
-  if (errors.length > 0) throw new Error(`Receipt delivery failed (${errors.join('; ')})`);
+  // A failed response makes Stripe retry; a receipt already sent is not repeated.
+  if (error) throw new Error(`Receipt delivery failed (${error})`);
 }
 
 async function handlePaymentIntentFailed(paymentIntent) {

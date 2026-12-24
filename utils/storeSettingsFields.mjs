@@ -124,7 +124,7 @@ export const STORE_FIELDS = [
         help: 'Acts as the store’s default collaborator: gets plan chat, ideas, joins, RSVPs and task updates whenever no collaborator on the plan would get a real-time email. When set, it also replaces the WhatTheFun admin copy of this store’s chat messages.' },
 
     // Business info (Store Details json → businessInfo)
-    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Gets an email whenever someone checks out, pays or saves their cart. Shoppers’ receipts also list it as the contact and reply address. If left blank, these go to WhatTheFun.' },
+    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Included with the shopper on one group email whenever someone checks out, pays or saves their cart, so shoppers can see this address. If left blank, WhatTheFun’s address is used.' },
     ...[
         ['companyName', 'Company name'], ['legalName', 'Legal name'], ['websiteUrl', 'Website', 'url'], ['taxId', 'Tax ID'],
     ].map(([key, label, type = 'text']) => ({ key: `businessInfo.${key}`, field: 'Store Details json', path: ['businessInfo', key], section: 'business', label, type, max: 300 })),

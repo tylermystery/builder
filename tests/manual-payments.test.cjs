@@ -1,3 +1,4 @@
+const { SENDER_EMAIL } = require('../netlify/functions/utils/email-config');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const Module = require('node:module');
@@ -158,7 +159,8 @@ test('record a backdated payment, then edit and void it without resending receip
     assert.equal(created.data.newTotal, 110.5);
     const recorded = created.data.payments.at(-1);
     assert.equal(recorded.date, '2026-11-08T00:00:00.000Z');
-    assert.ok(emails.find(mail => mail.to === 'customer@example.test').html.includes('November 8, 2026'));
+    assert.deepEqual(emails.map(mail => mail.to), [['customer@example.test', SENDER_EMAIL]]);
+    assert.ok(emails[0].html.includes('November 8, 2026'));
     const emailCount = emails.length;
 
     const edited = await call('PATCH', { paymentId: recorded.id, version: recorded.version, amount: 18, method: 'direct-etransfer', paymentDate: '2026-11-09', note: 'Correction' });

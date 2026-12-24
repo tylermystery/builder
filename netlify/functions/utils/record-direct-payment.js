@@ -5,7 +5,8 @@ const { randomUUID } = require('node:crypto');
 const { paymentTotal } = require('../../../utils/paymentHistory.mjs');
 const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = require('./manual-payments');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
-const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
+const { orderNotificationEmail } = require('./email-config');
+const { buildGroupConfirmationEmail, buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL: NETLIFY_URL } = process.env;
 if (SENDGRID_API_KEY) sgMail.setApiKey(SENDGRID_API_KEY);
@@ -161,11 +162,11 @@ exports.handleDirectPayment = async (request, requestId) => {
       // online card payments use), so a manually-recorded payment produces an
       // identical, branded receipt.
 
-      // Collect every address that should receive the receipt: the customer's
-      // email entered at the dashboard (if any), plus any collaborator accounts
-      // already linked to the session — de-duplicated so nobody is emailed twice.
+      // The customer and the store share one group email (below). Collaborator
+      // accounts linked to the session each get their own copy, so their addresses
+      // stay private — de-duplicated so nobody is emailed twice.
       const recipients = new Map(); // lower-cased email -> display name
-      if (receiptPayment.customerEmail) recipients.set(receiptPayment.customerEmail.toLowerCase(), receiptPayment.customerName || '');
+      const grouped = new Set([receiptPayment.customerEmail, orderNotificationEmail(store)].map(email => email.toLowerCase()));
 
       const collaboratorIds = session.fields.Collaborators || [];
       if (collaboratorIds.length > 0) {
@@ -177,7 +178,7 @@ exports.handleDirectPayment = async (request, requestId) => {
             const { records: users } = await usersRes.json();
             for (const user of users) {
               const email = user.fields.Email;
-              if (email && !recipients.has(email.toLowerCase())) {
+              if (email && !grouped.has(email.toLowerCase())) {
                 recipients.set(email.toLowerCase(), user.fields.Name || '');
               }
             }
@@ -185,10 +186,6 @@ exports.handleDirectPayment = async (request, requestId) => {
         } catch (lookupErr) {
           console.error('[record-direct-payment] Could not load receipt recipients.');
         }
-      }
-
-      if (recipients.size === 0) {
-        console.warn('[record-direct-payment] Receipt requested but no recipient email available.');
       }
 
       for (const [email, name] of recipients) {
@@ -208,22 +205,17 @@ exports.handleDirectPayment = async (request, requestId) => {
     }
 
     try {
-      const notification = buildMerchantNotificationEmail(
+      // Without a requested receipt, only the store is notified.
+      const buildMessage = sendReceipt ? buildGroupConfirmationEmail : buildMerchantNotificationEmail;
+      await sgMail.send(buildMessage(
         session,
         receiptPayment,
         store,
         baseUrl,
         { unpaid: false, amountDue: amount, ...emailDetails }
-      );
-      await sgMail.send({
-        to: notification.to,
-        from: notification.from,
-        replyTo: notification.replyTo,
-        subject: notification.subject,
-        html: notification.html,
-      });
+      ));
     } catch (emailErr) {
-      console.error('[record-direct-payment] Could not send the merchant receipt.');
+      console.error('[record-direct-payment] Could not send the payment confirmation.');
     }
 
     return respond(200, result);

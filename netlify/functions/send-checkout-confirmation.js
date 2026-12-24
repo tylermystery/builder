@@ -1,17 +1,17 @@
 // FILE: netlify/functions/send-checkout-confirmation.js
-// Sends the two checkout confirmation emails (purchaser + store owner) WITHOUT
-// requiring a payment. Used by:
+// Sends the checkout confirmation, one group email to the purchaser and the store,
+// WITHOUT requiring a payment. Used by:
 //   1. the "Save plan for later" button in the checkout modal (unpaid:true), and
 //   2. the free ($0) registration checkout completion.
-// This is the no-payment equivalent of the emails the Stripe webhook sends after
+// This is the no-payment equivalent of the email send-payment-receipt sends after
 // a real charge. It is heavily logged so the email path can be diagnosed from the
 // function logs.
 
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const crypto = require('crypto');
-const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./utils/checkout-emails');
-const { orderNotificationEmail } = require('./utils/email-config');
+const { buildGroupConfirmationEmail, buildGuestSignInEmail, loadCheckoutEmailDetails } = require('./utils/checkout-emails');
+const { orderNotificationEmail, validEmail } = require('./utils/email-config');
 
 const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./utils/plan-snapshot-email');
 
@@ -21,8 +21,8 @@ sgMail.setApiKey(SENDGRID_API_KEY);
 const SESSIONS_TABLE = 'Sessions';
 const STORES_TABLE = 'Stores';
 
-// Mint a magic-link sign-in token bound to the browser tab's channel id, so the
-// checkout confirmation email can double as a sign-in link. Reuses the same
+// Mint a magic-link sign-in token bound to the browser tab's channel id, for the
+// sign-in email a guest gets alongside the confirmation. Reuses the same
 // "Magic Links" record / auth-confirm / Pusher flow as the standalone sign-in
 // email — clicking the link signs in the tab that started checkout. Returns the
 // auth-confirm URL, or null on any failure (sign-in is a bonus, never required).
@@ -126,53 +126,37 @@ exports.handler = async (event) => {
     const snapshot = unpaid ? buildSnapshotEmailParts(await loadPlanSnapshot(session, emailDetails)) : null;
     if (snapshot) emailDetails.snapshotHtml = snapshot.html;
 
-    // When a channel id is supplied (an un-signed-in guest), embed a sign-in link
-    // in the confirmation email so a single email carries the quote/receipt AND a
-    // way to sign in and keep the plan — no separate magic-link email needed.
-    const signInUrl = signInChannelId
-      ? await createSignInLink(customerEmail, signInChannelId, baseUrl)
-      : null;
-
-    let customerEmailed = false;
-    let storeEmailed = false;
-
-    // 1) Purchaser confirmation.
+    // One group email to the purchaser and the store.
+    const message = buildGroupConfirmationEmail(session, payment, store, baseUrl, { unpaid, amountDue, ...emailDetails });
+    if (snapshot) {
+      message.text = `Your plan is saved. No payment has been taken. Amount due: $${Number(amountDue).toFixed(2)}.\n\n${snapshot.text}\n\nOpen plan: ${baseUrl}/?session=${session.id}`;
+      if (snapshot.attachments) message.attachments = snapshot.attachments;
+    }
+    let sent = false;
     try {
-      const receipt = buildReceiptEmail(session, payment, store, baseUrl, { unpaid, amountDue, signInUrl, ...emailDetails });
-      await sgMail.send({
-        to: customerEmail, from: receipt.from, replyTo: receipt.replyTo, subject: receipt.subject, html: receipt.html,
-        ...(snapshot ? {
-          text: `Your plan is saved. No payment has been taken. Amount due: $${Number(amountDue).toFixed(2)}.\n\n${snapshot.text}\n\n${signInUrl ? `Sign in to save and manage your plan: ${signInUrl}\n\n` : ''}Open plan: ${baseUrl}/?session=${session.id}`,
-          ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
-        } : {})
-      });
-      customerEmailed = true;
-      console.log(`[send-checkout-confirmation] Purchaser email sent to ${customerEmail}.`);
+      await sgMail.send(message);
+      sent = true;
+      console.log('[send-checkout-confirmation] Confirmation sent.');
     } catch (emailErr) {
       const detail = emailErr.response?.body ? JSON.stringify(emailErr.response.body) : emailErr.message;
-      console.error(`[send-checkout-confirmation] Purchaser email FAILED for ${customerEmail}:`, detail);
+      console.error('[send-checkout-confirmation] Confirmation FAILED:', detail);
     }
 
-    // 2) Store-owner notification.
-    try {
-      const notification = buildMerchantNotificationEmail(session, payment, store, baseUrl, { unpaid, amountDue, ...emailDetails });
-      await sgMail.send({
-        to: notification.to, from: notification.from, replyTo: notification.replyTo, subject: notification.subject, html: notification.html,
-        ...(snapshot ? {
-          text: `${snapshot.text}\n\nOpen plan: ${baseUrl}/?session=${session.id}`,
-          ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
-        } : {})
-      });
-      storeEmailed = true;
-      console.log(`[send-checkout-confirmation] Merchant email sent to ${merchantEmail}.`);
-    } catch (emailErr) {
-      const detail = emailErr.response?.body ? JSON.stringify(emailErr.response.body) : emailErr.message;
-      console.error(`[send-checkout-confirmation] Merchant email FAILED for ${merchantEmail}:`, detail);
+    // A guest's sign-in link must never reach the store, so it is its own email.
+    // A bonus: failing here does not affect the confirmation.
+    const signInUrl = signInChannelId ? await createSignInLink(customerEmail, signInChannelId, baseUrl) : null;
+    if (signInUrl) {
+      try {
+        await sgMail.send(buildGuestSignInEmail(customerEmail, store, signInUrl));
+      } catch (emailErr) {
+        console.error('[send-checkout-confirmation] Sign-in email FAILED:', emailErr.message);
+      }
     }
 
+    const customerEmailed = sent && !!validEmail(customerEmail);
     return {
       statusCode: 200,
-      body: JSON.stringify({ ok: customerEmailed && storeEmailed, customerEmailed, storeEmailed }),
+      body: JSON.stringify({ ok: customerEmailed, customerEmailed, storeEmailed: sent }),
     };
   } catch (error) {
     console.error('[send-checkout-confirmation] Error:', error.message);
