@@ -5,7 +5,6 @@ const { randomUUID } = require('node:crypto');
 const { paymentTotal } = require('../../../utils/paymentHistory.mjs');
 const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = require('./manual-payments');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
-const { SENDER_EMAIL, SENDER_NAME, buildFrom } = require('./email-config');
 const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL: NETLIFY_URL } = process.env;
@@ -192,7 +191,6 @@ exports.handleDirectPayment = async (request, requestId) => {
         console.warn('[record-direct-payment] Receipt requested but no recipient email available.');
       }
 
-      const emailFrom = buildFrom(store.fields.Name || SENDER_NAME, store.fields.ContactEmail || SENDER_EMAIL);
       for (const [email, name] of recipients) {
         try {
           const receipt = buildReceiptEmail(
@@ -202,32 +200,30 @@ exports.handleDirectPayment = async (request, requestId) => {
             baseUrl,
             { unpaid: false, amountDue: amount, ...emailDetails }
           );
-          await sgMail.send({ to: email, from: receipt.from || emailFrom, subject: receipt.subject, html: receipt.html });
+          await sgMail.send({ to: email, from: receipt.from, replyTo: receipt.replyTo, subject: receipt.subject, html: receipt.html });
         } catch (emailErr) {
           console.error('[record-direct-payment] Could not send a customer receipt.');
         }
       }
     }
 
-    const merchantEmail = store.fields.ContactEmail || SENDER_EMAIL;
-    if (merchantEmail) {
-      try {
-        const notification = buildMerchantNotificationEmail(
-          session,
-          receiptPayment,
-          store,
-          baseUrl,
-          { unpaid: false, amountDue: amount, ...emailDetails }
-        );
-        await sgMail.send({
-          to: merchantEmail,
-          from: notification.from,
-          subject: notification.subject,
-          html: notification.html,
-        });
-      } catch (emailErr) {
-        console.error('[record-direct-payment] Could not send the merchant receipt.');
-      }
+    try {
+      const notification = buildMerchantNotificationEmail(
+        session,
+        receiptPayment,
+        store,
+        baseUrl,
+        { unpaid: false, amountDue: amount, ...emailDetails }
+      );
+      await sgMail.send({
+        to: notification.to,
+        from: notification.from,
+        replyTo: notification.replyTo,
+        subject: notification.subject,
+        html: notification.html,
+      });
+    } catch (emailErr) {
+      console.error('[record-direct-payment] Could not send the merchant receipt.');
     }
 
     return respond(200, result);

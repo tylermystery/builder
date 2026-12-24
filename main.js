@@ -265,6 +265,7 @@ async function handlePaymentRedirectReturn() {
         if (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing') {
             const isACHProcessing = paymentIntent.status === 'processing';
             const amountPaid = paymentIntent.amount / 100;
+            api.requestPaymentReceipt(paymentIntent.id);
 
             log('Main', isACHProcessing
                 ? `ACH payment redirect return - processing. Amount: $${amountPaid}`
@@ -292,7 +293,8 @@ async function handlePaymentRedirectReturn() {
             const newPayment = {
                 amount: amountPaid,
                 date: new Date().toISOString(),
-                note: paymentNote
+                note: paymentNote,
+                paymentIntentId: paymentIntent.id
             };
 
             const currentHistory = state.session.user.paymentHistory || [];

@@ -10,7 +10,7 @@ import * as api from './api.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
-import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration } from './utils.js';
+import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
@@ -446,18 +446,19 @@ async function handlePaymentFormSubmit(event) {
             return;
         }
 
+        // The receipt is built from the saved session, so persist the
+        // latest cart quantities, RSVP labels, and item schedule before charging.
+        // A new cart also gets its id here, which links the payment to it below.
+        try { await api.saveSessionToAirtable(); }
+        catch (e) { console.warn('[CHECKOUT] pre-payment session save skipped:', e.message); }
+
         // Persist receipt recipients on the PaymentIntent before charging. The
-        // webhook uses these fields to email both the purchaser and the store, so
+        // server uses these fields to email both the purchaser and the store, so
         // do not accept payment until the receipt details are synchronized.
         const receiptDetailsSynced = await ui.syncCheckoutCustomerDetails(customerName, customerEmail);
         if (!receiptDetailsSynced) {
             throw new Error('We could not prepare your emailed receipt. Please check your connection and try again.');
         }
-
-        // The webhook builds the receipt from the saved session, so persist the
-        // latest cart quantities, RSVP labels, and item schedule before charging.
-        try { await api.saveSessionToAirtable(); }
-        catch (e) { console.warn('[CHECKOUT] pre-payment session save skipped:', e.message); }
 
         // Build return_url preserving the session param so the app reloads correctly after redirect
         const returnUrl = new URL(window.location.href);
@@ -577,6 +578,7 @@ async function handlePaymentFormSubmit(event) {
             });
 
             const amountPaid = paymentIntent.amount / 100;
+            const receiptRequest = api.requestPaymentReceipt(paymentIntent.id);
 
             // --- Community Fund chip-in ---
             // The Stripe webhook records the contribution in the crowdfund meter
@@ -603,7 +605,8 @@ async function handlePaymentFormSubmit(event) {
             const newPayment = {
                 amount: amountPaid,
                 date: new Date().toISOString(),
-                note: paymentNote
+                note: paymentNote,
+                paymentIntentId: paymentIntent.id
             };
             const updatedPaymentHistory = [...state.session.user.paymentHistory, newPayment];
 
@@ -643,7 +646,12 @@ async function handlePaymentFormSubmit(event) {
 
                 const receiptNote = document.createElement('small');
                 receiptNote.style.cssText = 'display: block; margin-top: 8px; font-size: 0.7em; opacity: 0.85;';
-                receiptNote.textContent = `A receipt will be emailed to ${customerEmail}.`;
+                receiptNote.textContent = `Emailing your receipt to ${customerEmail}…`;
+                receiptRequest.then(({ customerEmailed }) => {
+                    receiptNote.textContent = customerEmailed
+                        ? `We emailed your receipt to ${customerEmail}.`
+                        : "Your payment went through, but we couldn't email your receipt.";
+                });
                 successMsg.appendChild(receiptNote);
                 successMsg.style.display = 'block';
             }
@@ -1006,15 +1014,18 @@ async function handleSavePlanForLater() {
         if (paymentForm) paymentForm.style.display = 'none';
         const summaryDetails = document.getElementById('checkout-summary-details');
         if (summaryDetails) summaryDetails.style.display = 'none';
+        const savedNote = result.customerEmailed
+            ? `We emailed <strong>${escapeHtml(customerEmail)}</strong> a link to open your ${planHtml('{plan}')} and pay whenever you're ready.`
+            : planHtml("We couldn't send the confirmation email, but your {plan} is saved. Keep this page's link to open it and pay later.");
         const successMsg = document.getElementById('payment-success-message');
         if (successMsg) {
             successMsg.innerHTML = `
-                <div style="font-size: 64px; margin-bottom: 20px;">📧</div>
+                <div style="font-size: 64px; margin-bottom: 20px;">${result.customerEmailed ? '📧' : '✅'}</div>
                 <h3 style="color: #28a745; margin-bottom: 15px;">${planHtml('{Plan} saved!')}</h3>
-                <p style="color: #6c757d;">We emailed <strong>${customerEmail}</strong> a link to open your ${planHtml('{plan}')} and pay whenever you're ready.</p>`;
+                <p style="color: #6c757d;">${savedNote}</p>`;
             successMsg.style.display = 'block';
         }
-        ui.showToast(`Check ${customerEmail} for a link to open your ${planText('{plan}')} and pay.`);
+        if (result.customerEmailed) ui.showToast(`Check ${customerEmail} for a link to open your ${planText('{plan}')} and pay.`);
         setTimeout(() => { ui.hideCheckoutModal(); }, 4000);
     } catch (err) {
         console.error('[SAVE-PLAN] Error:', err);

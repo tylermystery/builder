@@ -11,6 +11,7 @@ const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const crypto = require('crypto');
 const { buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./utils/checkout-emails');
+const { orderNotificationEmail } = require('./utils/email-config');
 
 const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./utils/plan-snapshot-email');
 
@@ -102,13 +103,14 @@ exports.handler = async (event) => {
     // "WhatTheFun" sender name / contact email.
     const storeId = session.fields.Stores?.[0];
     const store = storeId ? await getStoreRecord(storeId) : null;
-    const merchantEmail = store?.fields?.ContactEmail;
+    // The store's order notification email, or the platform's when none is set.
+    const merchantEmail = orderNotificationEmail(store);
     console.log('[send-checkout-confirmation] Resolved:', {
       sessionName: session.fields.Name,
       storeId: storeId || null,
       storeFound: !!store,
       storeName: store?.fields?.Name || null,
-      merchantEmail: merchantEmail || null,
+      merchantEmail,
     });
 
     const baseUrl = SITE_URL || URL || 'https://whatthefun.wtf';
@@ -131,52 +133,46 @@ exports.handler = async (event) => {
       ? await createSignInLink(customerEmail, signInChannelId, baseUrl)
       : null;
 
-    const sentTo = [];
-    const errors = [];
+    let customerEmailed = false;
+    let storeEmailed = false;
 
     // 1) Purchaser confirmation.
     try {
       const receipt = buildReceiptEmail(session, payment, store, baseUrl, { unpaid, amountDue, signInUrl, ...emailDetails });
       await sgMail.send({
-        to: customerEmail, from: receipt.from, subject: receipt.subject, html: receipt.html,
+        to: customerEmail, from: receipt.from, replyTo: receipt.replyTo, subject: receipt.subject, html: receipt.html,
         ...(snapshot ? {
           text: `Your plan is saved. No payment has been taken. Amount due: $${Number(amountDue).toFixed(2)}.\n\n${snapshot.text}\n\n${signInUrl ? `Sign in to save and manage your plan: ${signInUrl}\n\n` : ''}Open plan: ${baseUrl}/?session=${session.id}`,
           ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
         } : {})
       });
-      sentTo.push(customerEmail);
+      customerEmailed = true;
       console.log(`[send-checkout-confirmation] Purchaser email sent to ${customerEmail}.`);
     } catch (emailErr) {
       const detail = emailErr.response?.body ? JSON.stringify(emailErr.response.body) : emailErr.message;
       console.error(`[send-checkout-confirmation] Purchaser email FAILED for ${customerEmail}:`, detail);
-      errors.push({ to: customerEmail, error: emailErr.message });
     }
 
     // 2) Store-owner notification.
-    if (merchantEmail) {
-      try {
-        const notification = buildMerchantNotificationEmail(session, payment, store, baseUrl, { unpaid, amountDue, ...emailDetails });
-        await sgMail.send({
-          to: notification.to, from: notification.from, subject: notification.subject, html: notification.html,
-          ...(snapshot ? {
-            text: `${snapshot.text}\n\nOpen plan: ${baseUrl}/?session=${session.id}`,
-            ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
-          } : {})
-        });
-        sentTo.push(merchantEmail);
-        console.log(`[send-checkout-confirmation] Merchant email sent to ${merchantEmail}.`);
-      } catch (emailErr) {
-        const detail = emailErr.response?.body ? JSON.stringify(emailErr.response.body) : emailErr.message;
-        console.error(`[send-checkout-confirmation] Merchant email FAILED for ${merchantEmail}:`, detail);
-        errors.push({ to: merchantEmail, error: emailErr.message });
-      }
-    } else {
-      console.warn('[send-checkout-confirmation] No store ContactEmail on file — merchant notification skipped.');
+    try {
+      const notification = buildMerchantNotificationEmail(session, payment, store, baseUrl, { unpaid, amountDue, ...emailDetails });
+      await sgMail.send({
+        to: notification.to, from: notification.from, replyTo: notification.replyTo, subject: notification.subject, html: notification.html,
+        ...(snapshot ? {
+          text: `${snapshot.text}\n\nOpen plan: ${baseUrl}/?session=${session.id}`,
+          ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
+        } : {})
+      });
+      storeEmailed = true;
+      console.log(`[send-checkout-confirmation] Merchant email sent to ${merchantEmail}.`);
+    } catch (emailErr) {
+      const detail = emailErr.response?.body ? JSON.stringify(emailErr.response.body) : emailErr.message;
+      console.error(`[send-checkout-confirmation] Merchant email FAILED for ${merchantEmail}:`, detail);
     }
 
     return {
       statusCode: 200,
-      body: JSON.stringify({ ok: errors.length === 0, sentTo, errors }),
+      body: JSON.stringify({ ok: customerEmailed && storeEmailed, customerEmailed, storeEmailed }),
     };
   } catch (error) {
     console.error('[send-checkout-confirmation] Error:', error.message);

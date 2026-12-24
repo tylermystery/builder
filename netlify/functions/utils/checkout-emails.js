@@ -4,7 +4,7 @@
 // receipts, manually recorded payment receipts, free registrations, and saved
 // plans where no payment has been taken yet.
 
-const { SENDER_NAME, SENDER_EMAIL, buildFrom } = require('./email-config');
+const { SENDER_NAME, buildFrom, validEmail, orderNotificationEmail } = require('./email-config');
 const fetch = require('node-fetch');
 
 const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
@@ -336,7 +336,7 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
   const itemizedHtml = options.snapshotHtml ? '' : buildItemizedHtml(checkoutItems);
   const sessionName = session.fields.Name || 'Your Booking';
   const storeName = store?.fields?.Name || SENDER_NAME;
-  const contactEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
+  const contactEmail = orderNotificationEmail(store);
   const senderName = store?.fields?.SenderName || storeName;
   const planUrl = `${baseUrl}/?session=${session.id}`;
 
@@ -433,7 +433,8 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
   return {
     subject: unpaid ? `${storeName}: Your plan is saved — ${sessionName}` : `${storeName}: Payment Receipt — ${sessionName}`,
     html,
-    from: buildFrom(senderName, contactEmail),
+    from: buildFrom(senderName),
+    replyTo: contactEmail,
   };
 }
 
@@ -454,7 +455,7 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl, option
   const itemizedHtml = options.snapshotHtml ? '' : buildItemizedHtml(checkoutItems);
   const sessionName = session.fields.Name || 'A Booking';
   const storeName = store?.fields?.Name || SENDER_NAME;
-  const contactEmail = store?.fields?.ContactEmail || SENDER_EMAIL;
+  const contactEmail = orderNotificationEmail(store);
   const shownAmount = unpaid ? amountDue : (payment.amount || 0);
   const amountStr = money(shownAmount || 0);
   const customerEmail = payment.customerEmail || 'Unknown';
@@ -479,7 +480,7 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl, option
       <div style="padding: 24px 28px; background: white; border: 1px solid #eee; border-top: none; border-radius: 0 0 10px 10px;">
         <p style="font-size: 16px; color: #333; margin: 0 0 16px;">${bodyLine}</p>
         <div style="background: #f8f9fb; padding: 14px; border-radius: 8px; font-size: 14px; color: #555; margin-bottom: 16px;">
-          <div><strong>Customer:</strong> ${customerName}</div>
+          <div><strong>Customer:</strong> ${escapeHtml(customerName)}</div>
           <div><strong>Amount ${unpaid ? 'due' : 'paid'}:</strong> ${amountStr}</div>
           <div><strong>Method:</strong> ${payment.method || 'Card'}</div>
           <div><strong>Status:</strong> ${statusLine}</div>
@@ -501,7 +502,9 @@ function buildMerchantNotificationEmail(session, payment, store, baseUrl, option
       : `💰 ${storeName} — Payment received: ${amountStr} for ${sessionName}`,
     html,
     to: contactEmail,
-    from: buildFrom(storeName, contactEmail),
+    from: buildFrom(storeName),
+    // Replying to an order notification reaches the customer.
+    ...(validEmail(payment.customerEmail) ? { replyTo: validEmail(payment.customerEmail) } : {}),
   };
 }
 

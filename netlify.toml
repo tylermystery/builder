@@ -142,6 +142,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/send-payment-receipt"
+  to = "/.netlify/functions/send-payment-receipt"
+  status = 200
+
+[[redirects]]
   from = "/api/record-direct-payment"
   to = "/.netlify/functions/record-direct-payment"
   status = 200

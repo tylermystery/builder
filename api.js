@@ -926,6 +926,27 @@ export async function refreshSessionPayments(sessionId) {
     return true;
 }
 
+/**
+ * Asks the server to email the receipt for an accepted payment to the purchaser
+ * and the store. Never throws: the payment stands even if the email fails.
+ * @returns {Promise<{customerEmailed?: boolean, storeEmailed?: boolean}>}
+ */
+export async function requestPaymentReceipt(paymentIntentId) {
+    try {
+        const response = await fetch('/api/send-payment-receipt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ paymentIntentId }),
+            keepalive: true, // still sent if the shopper closes the page
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+    } catch (error) {
+        console.error('Could not request the payment receipt:', error.message);
+        return {};
+    }
+}
+
 export async function updatePaymentHistory(sessionId, paymentHistory) {
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
     log('API', `Updating payment history for session ${sessionId}`);
