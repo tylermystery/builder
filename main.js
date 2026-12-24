@@ -16,7 +16,7 @@ import { debounce, updateUrl, extractRecordIdFromPath, loadStripe, findStoreBySl
 import { initializeEventListeners, updateSaveShareButton, initializeChatEventListeners, openChatWidget, prepareChatPanel, triggerSave } from './events.js';
 import { initializeSessionChat, getCurrentUser } from './chat.js';
 import { setupCalendarEventListeners } from './components/calendarView.js';
-import { setupAuthEventListeners, updateUserProfileIcon, initializeBiometricAuth, showBiometricSetupPromptIfNeeded, updateBiometricManagementUI, showUserModal } from './auth.js';
+import { setupAuthEventListeners, updateUserProfileIcon, initializeBiometricAuth, updateBiometricManagementUI, showUserModal } from './auth.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
 import fluidEffect from './components/effects/fluid.js';
 import { applyStoreStyle, isStylePreview } from './components/storeStyle.js';
@@ -860,8 +860,6 @@ async function initialize() {
             initializeSessionChat();
          }
 
-         // Show biometric setup prompt if user hasn't set it up yet
-         showBiometricSetupPromptIfNeeded();
          updateBiometricManagementUI();
 
          // Fetch project hierarchy for the logged-in user

@@ -21490,9 +21490,61 @@ details.ucp-tasks-group[open] > summary::after {
 .confirm-dialog .btn-confirm.btn-primary:hover { background-color: var(--store-primary-strong, #0056b3); }
 .confirm-dialog .btn-confirm:disabled { opacity: 0.6; cursor: default; }
 
+/* Account window */
+.account-modal { max-width: 400px; outline: none; }
+.account-modal h3 { margin: 0 32px 6px 0; }
+.account-modal [hidden] { display: none !important; }
+.account-modal .visually-hidden { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.account-header { display: flex; align-items: center; gap: 14px; margin: 0 36px 16px 0; min-height: 48px; }
+.account-header .account-avatar { width: 48px; height: 48px; font-size: 1.25em; }
+.account-header .account-text { flex: 1; }
+.account-header-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.account-header-name .account-name { font-size: 1.15em; }
+.edit-name-form { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.edit-name-form .account-input { flex: 1 1 100%; padding: 8px 10px; }
+.account-rows { border-top: 1px solid var(--store-line, #e6e8ee); }
+.account-setting {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; box-sizing: border-box;
+    background: none; border: 0; border-bottom: 1px solid var(--store-line, #e6e8ee); color: var(--store-ink, #222); font: inherit; text-align: left; text-decoration: none;
+}
+button.account-setting, a.account-setting, summary.account-setting { cursor: pointer; }
+button.account-setting:hover, a.account-setting:hover, summary.account-setting:hover { color: var(--store-primary, #007bff); }
+.account-setting-text { flex: 1; min-width: 0; }
+.account-setting-text label, .account-setting-text > span { display: block; margin: 0; font: inherit; color: inherit; }
+.account-setting-text small { display: block; margin-top: 2px; font-size: 0.82em; line-height: 1.35; color: var(--store-muted, #666); }
+.account-setting select { flex: none; max-width: 50%; min-height: 40px; padding: 6px 8px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); }
+#email-updates-row.needs-choice select { border-color: var(--store-primary, #007bff); }
+.account-chevron { flex: none; color: var(--store-muted, #888); font-size: 1.3em; line-height: 1; transition: transform 0.15s; }
+.account-switcher summary { list-style: none; }
+.account-switcher summary::-webkit-details-marker { display: none; }
+.account-switcher[open] summary { border-bottom: 0; }
+.account-switcher[open] .account-chevron { transform: rotate(90deg); }
+.account-switcher[open] { padding-bottom: 10px; border-bottom: 1px solid var(--store-line, #e6e8ee); }
+.account-small-btn { flex: none; min-height: 40px; padding: 6px 14px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); cursor: pointer; }
+.account-small-btn.is-primary { background: var(--store-primary, #007bff); border-color: var(--store-primary, #007bff); color: #fff; }
+.account-small-btn:disabled, .account-primary-btn:disabled { opacity: 0.6; cursor: default; }
+.account-signout { display: block; margin: 12px 0 0; padding: 10px 0; background: none; border: 0; font: inherit; color: var(--store-muted, #666); cursor: pointer; }
+.account-signout:hover { color: var(--store-bad, #b02a37); text-decoration: underline; }
+.account-message { margin: 8px 0; font-size: 0.9em; line-height: 1.4; }
+.account-message:empty { display: none; }
+.account-modal :is(button, a, select, input, summary):focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: 2px; }
+
 /* Sign-in: account picker, switcher and email code entry */
+.signin-lead { margin: 0 0 18px; color: var(--store-muted, #666); }
+.account-input { width: 100%; box-sizing: border-box; padding: 11px 12px; font: inherit; border: 1px solid var(--store-line, #ccd); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); }
+#signin-form { display: flex; flex-direction: column; gap: 8px; }
+#signin-form label { font-weight: 600; font-size: 0.9em; }
+.account-primary-btn { width: 100%; min-height: 48px; padding: 12px; font: inherit; font-weight: 600; border: 0; border-radius: 8px; background: var(--store-primary, #007bff); color: #fff; cursor: pointer; }
+.account-primary-btn:hover:not(:disabled) { background: var(--store-primary-strong, #0056b3); }
+.account-modal .sso-btn { min-height: 48px; border-radius: 8px; }
+.account-modal .sso-divider { margin: 16px 0; }
+#email-auth-section + #biometric-auth-section { margin-top: 10px; }
+#email-auth-section + #biometric-auth-section .sso-btn { min-height: 0; padding: 6px; border: 0; background: none; font-size: 0.9em; color: var(--store-primary, #007bff); }
+#email-auth-section + #biometric-auth-section .sso-btn svg { display: none; }
+.signin-legal { margin: 18px 0 0; font-size: 0.78em; line-height: 1.5; color: var(--store-muted, #666); }
+.signin-legal a { color: inherit; }
+.is-code-step .signin-lead, .is-code-step #account-picker, .is-code-step #google-sso-btn, .is-code-step #biometric-auth-section, .is-code-step #signin-divider { display: none !important; }
 .account-picker { margin: 4px 0 16px; }
-.account-picker-title { margin: 0 0 8px; font-size: 0.95em; color: var(--store-ink, #333); }
 .account-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .account-row { display: flex; align-items: center; gap: 6px; }
 .account-choice {

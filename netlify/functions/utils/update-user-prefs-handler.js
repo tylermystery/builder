@@ -41,64 +41,53 @@ async function handleToggleLike(userId, itemId, desiredState) {
     return { success: true, liked };
 }
 
-// --- Helper: Update Prefs Logic ---
-async function handleUpdatePrefs(userId, phone, frequency) {
-     console.log(`[func-combo] handleUpdatePrefs: User ${userId} updating prefs. Freq: ${frequency}, Phone: ${phone}`);
-    console.log(`[func-combo] handleUpdatePrefs: Using BASE_ID: ${BASE_ID}`);
-    console.log(`[func-combo] handleUpdatePrefs: Using USERS_TABLE: ${USERS_TABLE}`);
-    const maskedPAT = AIRTABLE_PAT ? `${AIRTABLE_PAT.substring(0, 5)}...${AIRTABLE_PAT.substring(AIRTABLE_PAT.length - 5)}` : 'undefined/missing!';
-    console.log(`[func-combo] handleUpdatePrefs: Using AIRTABLE_PAT (masked): ${maskedPAT}`);
-     if (!AIRTABLE_PAT || !BASE_ID) console.error("[func-combo] CRITICAL: AIRTABLE_PAT or BASE_ID environment variable is missing!");
+// --- Account profile: name and email updates ---
+const FREQUENCIES = ['Real-Time', 'Digest', 'None'];
+const badRequest = message => Object.assign(new Error(message), { status: 400 });
 
-    const payload = {
-      records: [{
-        id: userId,
-        fields: {
-          'PhoneNumber': phone || null,
-          'NotificationFrequency': frequency,
-        }
-      }]
-    };
-    console.log('[func-combo] handleUpdatePrefs: Patch payload:', JSON.stringify(payload));
+function cleanName(value) {
+    const name = typeof value === 'string' ? value.replace(/[\p{C}\s]+/gu, ' ').trim() : '';
+    if (!name) throw badRequest('Please enter a name.');
+    if (name.length > 60) throw badRequest('Please use a name of 60 characters or fewer.');
+    if (/[<>]/.test(name)) throw badRequest('Names can’t include < or >.');
+    return name;
+}
 
-    const patchUrl = `https://api.airtable.com/v0/${BASE_ID}/${USERS_TABLE}`;
-    console.log(`[func-combo] handleUpdatePrefs: Patching user URL: ${patchUrl}`);
-
-    let response;
-    try {
-        response = await fetch(patchUrl, {
-          method: 'PATCH',
-          headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-    } catch (fetchError) {
-         console.error(`[func-combo] handleUpdatePrefs: Network error during patch user: ${fetchError.message}`);
-        throw new Error(`Network error patching user ${userId} preferences: ${fetchError.message}`);
-    }
-
+async function userRecord(userId, init = {}) {
+    const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${USERS_TABLE}/${encodeURIComponent(userId)}`, {
+        ...init,
+        headers: { Authorization: `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' }
+    });
     if (!response.ok) {
-      const errorStatus = response.status;
-      const errorData = await response.json();
-      console.error(`[func-combo] handleUpdatePrefs: Airtable patch user failed. Status: ${errorStatus}`, errorData);
-      const message = errorData?.error?.message || `Airtable API Error: ${response.statusText}`;
-      throw new Error(message);
+        console.error('[Account] User request failed', { method: init.method || 'GET', status: response.status });
+        throw new Error('Could not reach your account settings. Please try again.');
     }
+    return response.json();
+}
 
-    console.log(`[func-combo] handleUpdatePrefs: Successfully patched user ${userId}. Status: ${response.status}`);
-    const responseData = await response.json();
-    if (!responseData.records || responseData.records.length === 0) {
-        console.error('[func-combo] handleUpdatePrefs: Airtable PATCH response did not contain updated records:', responseData);
-        throw new Error('Failed to retrieve updated user preferences from Airtable response.');
-    }
-    const updatedUser = responseData.records[0];
-
+// notificationFrequency is null for someone who has never chosen, so the account
+// window can ask them. The sign-in token carries the name, so a token with an
+// outdated name is replaced (its expiry stays the same).
+function profileResult(record, claims) {
+    const name = record.fields?.Name || claims.name || '';
     return {
-        message: 'Preferences updated successfully.',
-        user: {
-            phoneNumber: updatedUser.fields?.PhoneNumber || '',
-            notificationFrequency: updatedUser.fields?.NotificationFrequency || 'None'
-        }
+        user: { name, notificationFrequency: record.fields?.NotificationFrequency || null },
+        ...(name !== claims.name && { token: jwt.sign({ ...claims, name }, JWT_SECRET) })
     };
+}
+
+// Changes only the settings that were sent.
+async function handleUpdatePrefs(claims, { name, frequency, phone }) {
+    const fields = {};
+    if (name !== undefined) fields.Name = cleanName(name);
+    if (frequency !== undefined) {
+        if (!FREQUENCIES.includes(frequency)) throw badRequest('Choose how often to get email updates.');
+        fields.NotificationFrequency = frequency;
+    }
+    if (typeof phone === 'string' && phone.trim()) fields.PhoneNumber = phone.trim();
+    if (!Object.keys(fields).length) throw badRequest('Nothing to save.');
+    const record = await userRecord(claims.userId, { method: 'PATCH', body: JSON.stringify({ fields }) });
+    return { message: 'Saved.', ...profileResult(record, claims) };
 }
 
 // --- NEW HELPER: Get User Data (Likes) ---
@@ -157,8 +146,10 @@ exports.handler = async (event) => {
   }
   const token = authHeader.split(' ')[1];
   let userId;
+  let claims;
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+    claims = decoded;
     userId = decoded.userId;
     if (!userId) throw new Error('Invalid token payload (missing userId).');
   } catch (error) {
@@ -203,11 +194,10 @@ exports.handler = async (event) => {
 
     } else if (action === 'update-prefs') {
       if (event.httpMethod !== 'POST') throw new Error('update-prefs action requires POST method.');
-      const { phone, frequency } = body;
-       if (!['Real-Time', 'Digest', 'None'].includes(frequency)) {
-          throw new Error(`Invalid frequency value: ${frequency}`);
-       }
-      result = await handleUpdatePrefs(userId, phone, frequency);
+      result = await handleUpdatePrefs(claims, body);
+
+    } else if (action === 'get-profile' && event.httpMethod === 'GET') {
+      result = profileResult(await userRecord(userId), claims);
 
     // --- MODIFICATION: Add new action handler ---
     } else if (action === 'get-user-data') {
@@ -225,7 +215,7 @@ exports.handler = async (event) => {
       statusCode: 200,
       headers: {
         'Content-Type': 'application/json',
-        ...(['manual-favorites', 'get-user-data', 'toggle-like'].includes(action) && { 'Cache-Control': 'private, no-store' })
+        ...(['manual-favorites', 'get-user-data', 'toggle-like', 'get-profile', 'update-prefs'].includes(action) && { 'Cache-Control': 'private, no-store' })
       },
       body: JSON.stringify(result)
     };
@@ -242,7 +232,7 @@ exports.handler = async (event) => {
     }
     console.error(`[func-combo] Handler Error processing action '${body?.action || event.queryStringParameters?.action || 'unknown'}':`, error);
     return {
-      statusCode: 500,
+      statusCode: error.status || 500,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ error: error.message || 'An internal server error occurred.' })
     };

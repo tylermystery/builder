@@ -4,6 +4,7 @@
 const fetch = require('node-fetch');
 const { verifyRegistration } = require('./utils/webauthn');
 const jwt = require('jsonwebtoken');
+const { signedInUserId } = require('./utils/signed-in-user');
 const crypto = require('crypto');
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
 
@@ -24,6 +25,10 @@ exports.handler = async (event) => {
 
         if (!credential || !userId) {
             return { statusCode: 400, body: JSON.stringify({ error: 'Credential and userId are required' }) };
+        }
+
+        if (signedInUserId(event) !== userId) {
+            return { statusCode: 401, body: JSON.stringify({ error: 'Please sign in again before setting this up.' }) };
         }
 
         console.log(`[webauthn-register-verify] Verifying registration for user: ${userId}`);

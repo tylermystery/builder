@@ -3,6 +3,7 @@
 
 const fetch = require('node-fetch');
 const crypto = require('crypto');
+const { signedInUserId } = require('./utils/signed-in-user');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
 
 const USERS_TABLE = 'Users';
@@ -18,13 +19,12 @@ exports.handler = async (event) => {
     }
 
     try {
-        const { email } = JSON.parse(event.body);
-
-        if (!email) {
-            return { statusCode: 400, body: JSON.stringify({ error: 'Email is required' }) };
+        // A passkey signs in to the account it is added to, so only that account's
+        // signed-in owner may add one. The account comes from the sign-in token.
+        const signedInId = signedInUserId(event);
+        if (!signedInId) {
+            return { statusCode: 401, body: JSON.stringify({ error: 'Please sign in again before setting this up.' }) };
         }
-
-        console.log(`[webauthn-register-options] Starting registration for email: ${email}`);
 
         // Determine the origin/RP ID from the request
         const origin = event.headers.origin || event.headers.referer || 'https://whatthefunfinder.netlify.app';
@@ -32,30 +32,10 @@ exports.handler = async (event) => {
 
         console.log(`[webauthn-register-options] Using RP ID: ${rpId}, Origin: ${origin}`);
 
-        // Find or create user in Airtable
-        const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=({Email}='${email}')`;
-        const userRes = await fetch(findUserUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
-        const userData = await userRes.json();
-
-        let userRecord;
-        if (userData.records && userData.records.length > 0) {
-            userRecord = userData.records[0];
-            console.log(`[webauthn-register-options] Found existing user: ${userRecord.id}`);
-        } else {
-            // Create new user
-            console.log(`[webauthn-register-options] Creating new user for email: ${email}`);
-            const createUserRes = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}`, {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ records: [{ fields: { Email: email, Name: email.split('@')[0] } }] })
-            });
-            if (!createUserRes.ok) {
-                throw new Error('Failed to create user');
-            }
-            const newUserData = await createUserRes.json();
-            userRecord = newUserData.records[0];
-            console.log(`[webauthn-register-options] Created new user: ${userRecord.id}`);
-        }
+        const userRes = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}/${signedInId}`, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
+        if (!userRes.ok) throw new Error('Could not load your account. Please try again.');
+        const userRecord = await userRes.json();
+        const email = userRecord.fields.Email;
 
         // Check for existing passkeys for this user (to exclude them)
         let existingCredentials = [];

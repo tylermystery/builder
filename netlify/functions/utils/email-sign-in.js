@@ -137,7 +137,7 @@ async function buildLoginPayload(email) {
     if (!userRecord) {
         const createRes = await airtable(encodeURIComponent(USERS_TABLE), {
             method: 'POST',
-            body: JSON.stringify({ records: [{ fields: { Email: email, Name: email.split('@')[0] } }] }),
+            body: JSON.stringify({ records: [{ fields: { Email: email, Name: email.split('@')[0], NotificationFrequency: 'Real-Time' } }] }),
         });
         if (!createRes.ok) throw new Error('Could not create the account.');
         userRecord = (await createRes.json()).records[0];
