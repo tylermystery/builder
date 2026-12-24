@@ -1137,8 +1137,22 @@ body.modal-open {
     right: 20px;
     z-index: 10000;
     max-width: 350px;
+    padding: 11px 18px;
+    border-radius: 8px;
+    background-color: #1e7e34;
+    color: #fff;
+    font-size: 0.9em;
+    font-weight: 500;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
     pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease, visibility 0.25s;
 }
+#toast-notification.show { opacity: 1; visibility: visible; }
+#toast-notification.toast-error { background-color: #b02a37; }
+#toast-notification.toast-warning { background-color: #ffc107; color: #333; }
+#toast-notification.toast-info { background-color: #1f2937; }
 
 @media (max-width: 768px) {
     #toast-notification {
@@ -1148,6 +1162,10 @@ body.modal-open {
         left: 12px;
         max-width: none;
         text-align: center;
+    }
+    /* Sit above the total and View/Close bar instead of on top of it. */
+    body:where(.mobile-bar-active:not(.presentation-active)) #toast-notification {
+        bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     }
 }
 
@@ -5959,20 +5977,20 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
             <div id="event-plan-panel">
                 <div class="event-plan-header-row">
                     <div class="event-name-group">
-                        <input type="text" id="header-event-name" value="Enter Plan Name" autocomplete="off">
+                        <input type="text" id="header-event-name" placeholder="Enter Plan Name" data-plan-placeholder="Enter {Plan} Name" aria-label="Plan name" data-plan-aria-label="{Plan} name" autocomplete="off">
                     </div>
                     <div id="share-menu-container">
-                        <button id="share-menu-btn" class="header-icon-btn" title="Plan Options" style="display: none;">
+                        <button id="share-menu-btn" class="header-icon-btn" title="Plan Options" data-plan-title="{Plan} Options" style="display: none;">
                             <span class="hamburger-icon">&#9776;</span>
                         </button>
                         <div id="share-menu-dropdown" class="hamburger-dropdown plan-menu-dropdown" style="display: none;">
                             <!-- Plans Section -->
-                            <div class="plan-menu-section-label">Plans</div>
-                            <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one">
-                                <span class="menu-item-icon">&#10133;</span> New Plan
+                            <div class="plan-menu-section-label" data-plan-text="{Plans}">Plans</div>
+                            <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
+                                <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
                             </button>
                             <button id="plan-see-sessions-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon">&#128203;</span> My Plans
+                                <span class="menu-item-icon">&#128203;</span> <span data-plan-text="My {Plans}">My Plans</span>
                             </button>
                             <hr class="hamburger-dropdown-divider">
                             <!-- Share & Collaborate Section -->
@@ -5990,10 +6008,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <!-- Publish Section (conditionally visible) -->
                             <div class="plan-menu-section-label publish-section-label" style="display: none;">Publish</div>
                             <button id="share-publish-btn" class="hamburger-dropdown-item publish-option" style="display: none;">
-                                <span class="menu-item-icon">&#127760;</span> Publish as Public Event
+                                <span class="menu-item-icon">&#127760;</span> Publish Publicly
                             </button>
                             <button id="share-update-published-btn" class="hamburger-dropdown-item update-published-option" style="display: none;">
-                                <span class="menu-item-icon">&#128260;</span> Update Published Event
+                                <span class="menu-item-icon">&#128260;</span> <span data-plan-text="Update Published {Plan}">Update Published Plan</span>
                             </button>
                             <button id="share-publish-package-btn" class="hamburger-dropdown-item publish-package-option" style="display: none;">
                                 <span class="menu-item-icon">&#128230;</span> Publish as Package
@@ -6005,7 +6023,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <!-- Archive Section -->
                             <div class="plan-menu-section-label">Manage</div>
                             <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
-                                <span class="menu-item-icon" aria-hidden="true">&#128279;</span> Add to another plan
+                                <span class="menu-item-icon" aria-hidden="true">&#128279;</span> <span data-plan-text="Add to another {plan}">Add to another plan</span>
                             </button>
                             <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
                                 <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
@@ -6014,10 +6032,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 <span class="menu-item-icon">&#128451;</span> <span class="plan-menu-label">Archive Plan</span>
                             </button>
                             <button id="plan-leave-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
-                                <span class="menu-item-icon">&#128682;</span> Leave Plan
+                                <span class="menu-item-icon">&#128682;</span> <span data-plan-text="Leave {Plan}">Leave Plan</span>
                             </button>
                             <button id="plan-delete-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
-                                <span class="menu-item-icon">&#128465;</span> Delete Plan
+                                <span class="menu-item-icon">&#128465;</span> <span data-plan-text="Delete {Plan}">Delete Plan</span>
                             </button>
                         </div>
                         <div id="invite-popup" class="invite-popup" style="display: none;">
@@ -6026,7 +6044,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 <span class="invite-popup-title">Invite Collaborator</span>
                                 <button id="invite-popup-close" class="invite-popup-close">&times;</button>
                             </div>
-                            <p class="invite-popup-desc">Share this plan with a friend. They'll sign in with this email to join.</p>
+                            <p class="invite-popup-desc" data-plan-text="Share this {plan} with a friend. They'll sign in with this email to join.">Share this plan with a friend. They'll sign in with this email to join.</p>
                             <div class="invite-popup-form">
                                 <input type="email" id="collab-email" placeholder="Friend's Email" class="invite-popup-input" autocomplete="email">
                                 <div class="invite-role-select-wrapper">
@@ -6048,7 +6066,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <input type="text" id="header-goals" placeholder="Enter goals or notes" autocomplete="off">
                 </div>
                 <div class="toolbar-group toolbar-group-datetime">
-                    <label for="event-date-picker">Event Date & Time</label>
+                    <label for="event-date-picker">Date</label>
                     <input type="text" id="event-date-picker" placeholder="Select date">
                     <div class="datetime-sub-fields">
                         <div class="time-inputs-row">
@@ -6085,8 +6103,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     </div>
                 </div>
                 <div class="sidebar-header-group">
-                    <button id="itinerary-btn">Event Plan</button>
-                    <button class="present-btn" data-list-type="locked" title="Present Event Plan">▶️</button>
+                    <button id="itinerary-btn" data-plan-text="{Plan}">Plan</button>
+                    <button class="present-btn" data-list-type="locked" title="Present Plan" data-plan-title="Present {Plan}">▶️</button>
                 </div>
 
                 <div id="event-plan-notification" style="display: none;"></div>
@@ -6094,17 +6112,18 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 <div id="cart-items-container">
                      <div class="empty-state empty-state-subtle">
                          <div class="empty-state-icon">📋</div>
-                         <div class="empty-state-title">Your plan is empty</div>
-                         <div class="empty-state-description">Browse the catalog and add items to start building your perfect event!</div>
+                         <div class="empty-state-title" data-plan-text="Your {plan} is empty">Your plan is empty</div>
+                         <div class="empty-state-description">Browse the catalog and add items to get started!</div>
                      </div>
                 </div>
                 <div id="event-health-score" style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee);">
-                    <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); text-align: center;">Add an item to see your Plan Health.</p>
+                    <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); text-align: center;" data-plan-text="Add an item to see your {Plan} Health.">Add an item to see your Plan Health.</p>
                 </div>
                 <div id="cart-footer">
                     <div id="payment-status-message"></div>
                     <div id="total-breakdown">
                         <div class="total-row subtotal-row">
+                            <span>Subtotal</span>
                             <span id="subtotal-cost">$0.00</span>
                         </div>
                         
@@ -7589,7 +7608,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
             <span id="mobile-bar-item-count">0 items</span>
             <span id="mobile-bar-total-cost">$0.00</span>
         </div>
-        <button id="mobile-view-plan-btn" aria-controls="right-sidebar" aria-expanded="false">View Plan</button>
+        <button id="mobile-view-plan-btn" aria-controls="right-sidebar" aria-expanded="false" data-plan-text="View {Plan}">View Plan</button>
     </div>
 
 <div id="calendar-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="calendar-modal-title">
@@ -7699,6 +7718,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/openConversations.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planMerge.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planAccess.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planWording.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planItemInstances.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planBlank.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planWriteFetch.js" fetchpriority="low">

@@ -1,6 +1,7 @@
 // The one place to publish a plan as a package, change how it is published, or unpublish it.
 import { requestPackagePublication } from '../../utils/planPackagesApi.js';
 import { element } from './packageView.js';
+import { planHtml, planText } from '../../utils/planWording.js';
 
 const choice = (name, value, title, hint) => `<label class="publish-choice"><input type="radio" name="${name}" value="${value}"><span><strong>${title}</strong><small>${hint}</small></span></label>`;
 
@@ -11,7 +12,7 @@ export async function showPublishPackageDialog({ planId, name, description }) {
     const dialog = element('dialog', '', 'link-plan-dialog publish-package-dialog');
     dialog.id = 'publish-package-dialog';
     dialog.setAttribute('aria-labelledby', 'publish-package-title');
-    dialog.innerHTML = `
+    dialog.innerHTML = planHtml(`
         <p class="plan-packages-kicker">Package</p>
         <h2 id="publish-package-title">Publish as a package</h2>
         <form>
@@ -22,13 +23,13 @@ export async function showPublishPackageDialog({ planId, name, description }) {
                 <textarea id="publish-package-description" name="description" rows="3" maxlength="5000"></textarea>
                 <div role="radiogroup" aria-labelledby="publish-audience-label">
                     <p id="publish-audience-label" class="publish-group-label">Who can find it</p>
-                    ${choice('audience', 'team', 'My team', 'The shop’s owners and members can link it to their plans.')}
-                    ${choice('audience', 'public', 'Public catalog', 'Anyone can see it and add their own copy to a plan.')}
+                    ${choice('audience', 'team', 'My team', 'The shop’s owners and members can link it to their {plans}.')}
+                    ${choice('audience', 'public', 'Public catalog', 'Anyone can see it and add their own copy.')}
                 </div>
                 <div role="radiogroup" aria-labelledby="publish-detail-label">
                     <p id="publish-detail-label" class="publish-group-label">What they can see</p>
                     ${choice('detail', 'totals', 'Items and totals', 'Item names, quantities, the total, and how many reactions and comments there are.')}
-                    ${choice('detail', 'full', 'Full plan', 'Also read-only notes, schedule, tasks, and comments with their authors’ names.')}
+                    ${choice('detail', 'full', 'Full {plan}', 'Also read-only notes, schedule, tasks, and comments with their authors’ names.')}
                 </div>
                 <label for="publish-package-discount">Discount for new copies (%)</label>
                 <input id="publish-package-discount" name="discount" type="number" min="0" max="100" step="0.01" inputmode="decimal">
@@ -40,7 +41,7 @@ export async function showPublishPackageDialog({ planId, name, description }) {
                 <button type="button" data-close>Cancel</button>
                 <button type="submit" disabled>Publish</button>
             </div>
-        </form>`;
+        </form>`);
     const form = dialog.querySelector('form');
     const fields = form.querySelector('fieldset');
     const status = form.querySelector('.link-plan-status');
@@ -79,7 +80,7 @@ export async function showPublishPackageDialog({ planId, name, description }) {
         if (unpublish.dataset.confirm !== 'true') {
             unpublish.dataset.confirm = 'true';
             unpublish.textContent = 'Confirm unpublish';
-            status.textContent = 'People will no longer find this package. Copies and links already in plans stay as they are.';
+            status.textContent = planText('People will no longer find this package. Copies and links already in {plans} stay as they are.');
             return;
         }
         void save('DELETE', undefined, 'Unpublishing…');

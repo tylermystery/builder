@@ -7988,7 +7988,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             ? 'This image was AI-generated based on item details. Upload your own photos to replace it.'
             : (isPolished
                 ? `Image source: ${imageSource}`
-                : 'This is an AI-approximated placeholder. Use "Dig Into" to find better images.');
+                : 'This is an AI-approximated placeholder.');
         modalMainImage.appendChild(aiImageSourceIndicator);
         console.log('[AI IMAGE DEBUG Modal] Appended AI image indicator to modalMainImage');
     } else {
@@ -8602,7 +8602,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     if (isResearchableItem) {
         // Researched items need no badge here: the estimate is the starting point of
         // the maturity slider in Edit Item.
-        if (!hasResearchData) {
+        // Anyone can open Edit Item on a plan's own items, so this checks for publish access.
+        if (!hasResearchData && api.userHasPublishPermission()) {
             // Show "Dig Info" button for unresearched AI/solution items
             const digInfoBtn = document.createElement('button');
             digInfoBtn.className = 'card-action-btn modal-dig-info-btn dig-solution-btn';

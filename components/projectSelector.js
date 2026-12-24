@@ -6,6 +6,7 @@ import { state, setState } from '../state.js';
 import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast, showEventPlanNotification } from '../ui.js';
+import { planText } from '../utils/planWording.js';
 import { broadcastItemAdded } from '../utils/realtimeUpdates.js';
 
 // Track long-press state
@@ -336,7 +337,7 @@ async function addItemToProject(recordId, record, projectId) {
         // Broadcast the addition
         broadcastItemAdded(recordId, itemName);
 
-        showEventPlanNotification(`Added "${itemName}" to your plan`);
+        showEventPlanNotification(`Added "${itemName}" to ${planText('your {plan}')}`);
     } else {
         // Add to different project - need to save via API
         showToast(`Adding "${itemName}" to project...`, 2000);

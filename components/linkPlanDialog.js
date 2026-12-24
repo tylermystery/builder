@@ -1,5 +1,6 @@
 import { requestPlanPackages } from '../utils/planPackagesApi.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
+import { planHtml, planText } from '../utils/planWording.js';
 
 export async function showLinkPlanDialog(sourceIds, trigger = document.activeElement) {
     const planIds = [...new Set(sourceIds.filter(Boolean))];
@@ -9,24 +10,24 @@ export async function showLinkPlanDialog(sourceIds, trigger = document.activeEle
     dialog.id = 'link-plan-dialog';
     dialog.className = 'link-plan-dialog';
     dialog.setAttribute('aria-labelledby', 'link-plan-title');
-    dialog.innerHTML = `
+    dialog.innerHTML = planHtml(`
         <p class="plan-packages-kicker">Linked packages</p>
-        <h2 id="link-plan-title">Add to another plan</h2>
+        <h2 id="link-plan-title">Add to another {plan}</h2>
         <p class="link-plan-description"></p>
-        <p>People who can view the destination see the linked plans’ names, balances, and reaction and comment counts. Only collaborators on a private plan see what’s inside it.</p>
+        <p>People who can view the destination see the linked {plans}’ names, balances, and reaction and comment counts. Only collaborators on a private {plan} see what’s inside it.</p>
         <form>
-            <label for="link-plan-destination">Destination plan</label>
-            <select id="link-plan-destination" required disabled><option value="">Loading your plans…</option></select>
+            <label for="link-plan-destination">Destination {plan}</label>
+            <select id="link-plan-destination" required disabled><option value="">Loading your {plans}…</option></select>
             <p class="link-plan-status" role="status"></p>
             <div class="link-plan-actions">
                 <button type="button" data-close autofocus>Cancel</button>
                 <button type="button" data-retry hidden>Retry</button>
-                <a data-open-parent hidden>Open destination plan</a>
-                <button type="submit" disabled>Link ${planIds.length === 1 ? 'plan' : 'plans'}</button>
+                <a data-open-parent hidden>Open destination {plan}</a>
+                <button type="submit" disabled>Link ${planIds.length === 1 ? '{plan}' : '{plans}'}</button>
             </div>
-        </form>`;
+        </form>`);
     const description = dialog.querySelector('.link-plan-description');
-    description.textContent = planIds.length === 1 ? 'Add this plan as a live package.' : `Add ${planIds.length} selected plans as live packages.`;
+    description.textContent = planText(planIds.length === 1 ? 'Add this {plan} as a live package.' : `Add ${planIds.length} selected {plans} as live packages.`);
     const form = dialog.querySelector('form');
     const select = form.querySelector('select');
     const status = form.querySelector('.link-plan-status');
@@ -55,17 +56,17 @@ export async function showLinkPlanDialog(sourceIds, trigger = document.activeEle
         planIds.forEach(id => params.append('sourcePlanId', id));
         retry.hidden = true;
         select.disabled = true;
-        select.replaceChildren(new Option('Loading your plans…', ''));
-        status.textContent = 'Finding eligible destination plans…';
+        select.replaceChildren(new Option(planText('Loading your {plans}…'), ''));
+        status.textContent = planText('Finding eligible destination {plans}…');
         try {
             const data = await requestPlanPackages(params, { signal: controller.signal });
             choices = new Map(data.choices.map(choice => [choice.id, choice]));
             if (!choices.size) {
-                select.replaceChildren(new Option('No eligible plans', ''));
-                status.textContent = 'None of your other plans can take this selection. It may already be linked there, contain that plan, or go over the package limit.';
+                select.replaceChildren(new Option(planText('No eligible {plans}'), ''));
+                status.textContent = planText('None of your other {plans} can take this selection. It may already be linked there, contain that {plan}, or go over the package limit.');
                 return;
             }
-            select.replaceChildren(new Option('Choose a plan', ''), ...[...choices.values()].map(choice => new Option(choice.name, choice.id)));
+            select.replaceChildren(new Option('Choose a destination', ''), ...[...choices.values()].map(choice => new Option(choice.name, choice.id)));
             select.disabled = false;
             status.textContent = '';
             select.focus();
@@ -82,7 +83,7 @@ export async function showLinkPlanDialog(sourceIds, trigger = document.activeEle
         const destination = choices.get(select.value);
         submit.disabled = !destination;
         const alreadyLinked = destination ? planIds.length - destination.toAdd : 0;
-        status.textContent = alreadyLinked ? `${alreadyLinked} already linked. Only the remaining plans are added.` : '';
+        status.textContent = alreadyLinked ? planText(`${alreadyLinked} already linked. Only the remaining {plans} are added.`) : '';
     });
     form.addEventListener('submit', async event => {
         event.preventDefault();

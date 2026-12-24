@@ -102,10 +102,10 @@ export const STORE_FIELDS = [
         help: 'The store’s categories. Pick any category or tag your items use, or add a new one. Added names become categories items can be put in.' },
 
     // Plan wording (CartLabels JSON)
-    { key: 'CartLabels.cartNamePlaceholder', field: 'CartLabels', path: ['cartNamePlaceholder'], section: 'labels', label: 'Plan name placeholder', type: 'text', max: 120 },
     { key: 'CartLabels.notesLabel', field: 'CartLabels', path: ['notesLabel'], section: 'labels', label: 'Notes label', type: 'text', max: 120 },
     { key: 'CartLabels.dateLabel', field: 'CartLabels', path: ['dateLabel'], section: 'labels', label: 'Date label', type: 'text', max: 120 },
-    { key: 'CartLabels.planTitle', field: 'CartLabels', path: ['planTitle'], section: 'labels', label: 'Plan button text', type: 'text', max: 120 },
+    { key: 'CartLabels.planTitle', field: 'CartLabels', path: ['planTitle'], section: 'labels', label: 'Plan button text', type: 'text', max: 120,
+        help: 'What this shop calls a plan, such as “Trip” or “Cart”. The plan panel uses it everywhere, including “Enter Trip Name”.' },
     { key: 'CartLabels.reserveButtonText', field: 'CartLabels', path: ['reserveButtonText'], section: 'labels', label: 'Reserve button text', type: 'text', max: 120 },
 
     // Checkout

@@ -2,7 +2,6 @@
 console.log('[MODULE DEBUG] events.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
-import { adoptResearchAccuracy } from './components/itemDraftPaper.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { getStoreCategoryNames, storeSearchPlaceholderFor } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
@@ -26,6 +25,7 @@ import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdate
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
 import { blockIfReadOnly } from './utils/planAccess.js';
+import { planText } from './utils/planWording.js';
 import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
 import { addPackageInstance, packageOfItem } from './components/packages/packageActions.js';
@@ -69,7 +69,7 @@ export function handleUmwAddition() {
     }
 
     if (adjustedItems.length > 0) {
-        ui.showEventPlanNotification(`Headcounts reduced to quantity requested per Union Machine Works inclusion in plan.`);
+        ui.showEventPlanNotification(planText('Headcounts reduced to quantity requested per Union Machine Works inclusion in {plan}.'));
         // Update UI
         ui.updateEventPlanSection();
         ui.updateTotalCost();
@@ -239,7 +239,7 @@ export function updateSaveShareButton() {
             saveShareBtn.textContent = '🔗 Copy Link';
             const hasContent = state.cart.items.size > 0 || state.cart.lockedItems.size > 0 || state.eventDetails.combined.size > 0;
             saveShareBtn.disabled = !hasContent;
-            saveShareBtn.dataset.tooltip = !hasContent ? 'Add items or details to enable sharing' : 'Copy a shareable link to this plan';
+            saveShareBtn.dataset.tooltip = !hasContent ? 'Add items or details to enable sharing' : planText('Copy a shareable link to this {plan}');
             break;
     }
 }
@@ -1733,7 +1733,8 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         rightSidebar.classList.toggle('collapsed', !isOpen);
         document.body.classList.toggle('mobile-plan-open', isOpen);
         mobileViewPlanBtn.setAttribute('aria-expanded', String(isOpen));
-        mobileViewPlanBtn.textContent = isOpen ? 'Close Plan' : 'View Plan';
+        mobileViewPlanBtn.dataset.planText = isOpen ? 'Close {Plan}' : 'View {Plan}';
+        mobileViewPlanBtn.textContent = planText(mobileViewPlanBtn.dataset.planText);
     };
 
     const interactivePlanControlSelector = 'button, input, textarea, select, a, [contenteditable="true"]';
@@ -2916,7 +2917,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             updateUrl({ view: 'present' });
             ui.showPresentationView(listType);
         } else if (carouselNav) {
-            const carousel = document.getElementById('ideas-carousel'); 
+            const carousel = document.getElementById('favorites-carousel');
             if (carousel) {
                 const scrollAmount = 300;
                 const direction = carouselNav.classList.contains('right') ? 1 : -1;
@@ -3209,7 +3210,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 quantityToSave = effectiveMin;
                 // Only show notification if UMW is NOT in the plan (off-site event)
                 if (!isUmwInPlanNow && airtableMin > 1) {
-                    ui.showEventPlanNotification(`Quantity adjusted to minimum (${effectiveMin}) for off-site event.`);
+                    ui.showEventPlanNotification(`Quantity adjusted to minimum (${effectiveMin}) for off-site booking.`);
                 } else if (isUmwInPlanNow && airtableMin > 1) {
                     // UMW is in plan, show different message
                     ui.showEventPlanNotification(`Headcount permitted below minimum as on-site at Union Machine Works.`);
@@ -3317,137 +3318,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             syncPlanState('catalog', 'itemRemoved', { recordId, itemName: record?.fields?.Name || 'Item' });
 
             triggerSave();
-        } else if (e.target.closest('.dig-solution-btn')) {
-            // Handle "Dig Info" button for AI solution items - research and fill in details
-            e.stopPropagation();
-            const digBtn = e.target.closest('.dig-solution-btn');
-            const recordId = digBtn.dataset.recordId;
-
-            if (!recordId) {
-                log('Events', 'Dig button clicked but no record ID found');
-                return;
-            }
-
-            log('Events', `Digging for details on solution: ${recordId}`);
-
-            // Find the solution record in the registry
-            let solutionRecord = null;
-            if (recordId.startsWith('solution-') && window._solutionRecords) {
-                solutionRecord = window._solutionRecords.get(recordId);
-            }
-
-            if (!solutionRecord) {
-                log('Events', `Solution record ${recordId} not found in registry`);
-                ui.showToast('Could not find solution record');
-                return;
-            }
-
-            // Update button to show loading state
-            const originalContent = digBtn.innerHTML;
-            digBtn.innerHTML = '<span style="font-size: 1em;">&#x23F3;</span> Researching...';
-            digBtn.disabled = true;
-            digBtn.style.opacity = '0.7';
-
-            try {
-                // Call the API to research the solution
-                const result = await api.digSolutionDetails(solutionRecord);
-
-                if (!result.success) {
-                    throw new Error(result.error || 'Failed to research solution');
-                }
-
-                const research = result.research;
-                log('Events', `Successfully researched solution ${recordId} with confidence ${research.confidence}`);
-
-                // Update the solution record with research data
-                solutionRecord._researchData = research;
-
-                // Update fields with researched information
-                if (research.name) solutionRecord.fields.Name = research.name;
-                if (research.description) solutionRecord.fields.Description = research.description;
-                if (research.price?.estimate) solutionRecord.fields.Price = research.price.estimate;
-                if (research.price?.pricingType) solutionRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = research.price.pricingType;
-
-                // Add location details
-                if (research.location?.serviceArea) {
-                    solutionRecord.fields['Location Details'] = research.location.serviceArea;
-                    if (research.location.type) {
-                        solutionRecord.fields['Location Details'] += ` (${research.location.type} service)`;
-                    }
-                }
-
-                // Add availability/lead time info to Additional Information
-                let additionalInfo = '';
-                if (research.availability?.leadTime) {
-                    additionalInfo += `Booking: ${research.availability.leadTime}`;
-                }
-                if (research.availability?.hours) {
-                    additionalInfo += additionalInfo ? '\n\n' : '';
-                    additionalInfo += `Hours: ${research.availability.hours}`;
-                }
-                if (research.goodToKnow) {
-                    additionalInfo += additionalInfo ? '\n\n' : '';
-                    additionalInfo += `Good to Know: ${research.goodToKnow}`;
-                }
-                if (additionalInfo) {
-                    solutionRecord.fields['Additional Information'] = additionalInfo;
-                }
-
-                // Add rankings/profile data
-                if (research.rankings) {
-                    const rankingsData = {
-                        profileSource: 'ai_solution_research',
-                        Fun: research.rankings.Fun || 0,
-                        Social: research.rankings.Social || 0,
-                        Active: research.rankings.Active || 0,
-                        Creative: research.rankings.Creative || 0,
-                        Learning: research.rankings.Learning || 0,
-                        Relaxing: research.rankings.Relaxing || 0,
-                        Tags: research.imageKeywords || []
-                    };
-                    solutionRecord.fields.Rankings = JSON.stringify(rankingsData);
-                }
-
-                // Add media tags for image searching
-                if (research.imageKeywords && research.imageKeywords.length > 0) {
-                    solutionRecord.fields['Media Tags'] = research.imageKeywords.join(' ');
-                }
-
-                // Store confidence score on the record
-                solutionRecord._aiConfidence = research.confidence;
-                // The latest Dig Info estimate becomes the item's maturity
-                await adoptResearchAccuracy(solutionRecord, research.confidence, state.session.id);
-
-                // Update the registry with the enriched record
-                window._solutionRecords.set(recordId, solutionRecord);
-
-                // Also update in state.records.all if present
-                const stateIndex = state.records.all.findIndex(r => r.id === recordId);
-                if (stateIndex !== -1) {
-                    state.records.all[stateIndex] = solutionRecord;
-                }
-
-                // Refresh the sidebar to show the accuracy badge
-                await ui.updateEventPlanSection();
-
-                // Show success toast with accuracy score
-                const accuracyPercent = Math.round(research.confidence * 100);
-                ui.showToast(`Research complete! Accuracy: ${accuracyPercent}%`);
-
-                addEnergy(); // Visual feedback
-
-                // Save the session to persist the research data
-                triggerSave();
-
-            } catch (error) {
-                console.error('Error researching solution:', error);
-                ui.showToast('Failed to research solution. Try again.');
-
-                // Restore button
-                digBtn.innerHTML = originalContent;
-                digBtn.disabled = false;
-                digBtn.style.opacity = '1';
-            }
         } else if (removeIdeaBtn && e.target === removeIdeaBtn) {
             e.stopPropagation();
             const recordId = ideaItem.dataset.recordId;
@@ -3534,7 +3404,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 console.log('[EVENTS DEBUG] Opening detail modal for:', record.fields?.Name, record.id);
                 ui.showDetailModal(record);
             }
-        } else if (lockedItemCard && !e.target.closest('.demote-locked-item-btn, .edit-btn, .dig-solution-btn')) {
+        } else if (lockedItemCard && !e.target.closest('.demote-locked-item-btn, .edit-btn')) {
             const recordId = lockedItemCard.dataset.recordId;
             console.log('[EVENTS DEBUG] Locked item card clicked, recordId:', recordId);
             let record = state.records.all.find(r => r.id === recordId);
@@ -3917,12 +3787,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             const planDuration = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DURATION);
 
             if (!planDate) {
-                showApplyToItemsMsg('Set an event date first.');
+                showApplyToItemsMsg('Set a date first.');
                 return;
             }
             const itemCount = state.cart.lockedItems.size;
             if (itemCount === 0) {
-                showApplyToItemsMsg('No items in the plan yet.');
+                showApplyToItemsMsg(planText('No items in the {plan} yet.'));
                 return;
             }
             if (!window.confirm(`Apply this date/time to all ${itemCount} item${itemCount === 1 ? '' : 's'}? This replaces dates already set on individual items.`)) {

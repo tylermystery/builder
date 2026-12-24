@@ -1101,6 +1101,26 @@
 }
 .carousel-nav.left { left: 0; }
 .carousel-nav.right { right: 0; }
+#favorites-carousel-wrapper:not(.has-overflow) .carousel-nav { display: none; }
+/* The idea's name sits along the bottom of its photo, clear of the buttons above. */
+.favorite-item { overflow: hidden; }
+.favorite-item-overlay {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 5px 7px;
+    background-color: rgba(17, 24, 39, 0.78);
+    color: #fff;
+}
+.favorite-item-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
 .favorite-item {
     position: relative;
     flex: 0 0 100px;
@@ -2032,11 +2052,24 @@
 }
 .locked-item-pricing {
     font-size: 0.85em !important;
+    white-space: normal !important;
 }
 .locked-item-actions {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 5px;
+}
+.demote-locked-item-btn {
+    width: 68px;
+    padding: 5px 6px;
+    background: var(--store-panel-2, #f0f0f0);
+    color: var(--store-ink, #333);
+    border: 1px solid var(--store-line, #ccc);
+    border-radius: 6px;
+    font-size: 0.8em;
+    line-height: 1.2;
+    cursor: pointer;
 }
 .locked-item-actions .edit-btn {
     font-size: 0.8em;
@@ -12489,44 +12522,6 @@ details.ucp-tasks-group[open] > summary::after {
 }
 
 /* Dig Into button for AI items */
-.presentation-dig-btn {
-    position: absolute;
-    bottom: 8px;
-    right: 8px;
-    padding: 4px 10px;
-    background: linear-gradient(135deg, var(--store-primary, #667eea) 0%, var(--store-secondary, #764ba2) 100%);
-    color: white;
-    border: none;
-    border-radius: 12px;
-    font-size: 0.7em;
-    font-weight: 600;
-    cursor: pointer;
-    z-index: 15;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    transition: transform 0.2s, box-shadow 0.2s;
-    opacity: 0;
-}
-
-.presentation-result-card:hover .presentation-dig-btn {
-    opacity: 1;
-}
-
-.presentation-dig-btn:hover {
-    transform: scale(1.05);
-    box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
-}
-
-.presentation-dig-btn.researching {
-    background: #95a5a6;
-    cursor: wait;
-}
-
-.presentation-dig-btn .dig-icon {
-    font-size: 1.1em;
-}
-
 /* Accuracy badge after research */
 .presentation-accuracy-badge {
     position: absolute;
