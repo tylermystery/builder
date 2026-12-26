@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Discover and plan amazing events and activities with WTFun. Browse curated experiences, book unique activities, and create unforgettable memories.">
+    <meta name="description" content="Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.">
     <meta name="theme-color" content="#007bff">
     <meta name="robots" content="index, follow">
     <meta name="author" content="WTFun">
     <meta name="keywords" content="event planning, activities, experiences, party planning, events, booking, entertainment">
-    <title>WTFun - Event Planning and Activity Discovery</title>
+    <title>WTFun | Local Experiences &amp; Creative Offerings That Bring People Together</title>
     <link rel="canonical" href="https://whatthefun.wtf/">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -16,31 +16,41 @@
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://whatthefun.wtf/">
-    <meta property="og:title" content="WTFun - Event Planning and Activity Discovery">
-    <meta property="og:description" content="Discover and plan amazing events and activities with WTFun. Browse curated experiences, book unique activities, and create unforgettable memories.">
+    <meta property="og:title" content="WTFun | Local Experiences &amp; Creative Offerings That Bring People Together">
+    <meta property="og:description" content="Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.">
     <meta property="og:image" content="https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/ww71meppejsewxsxr4x7.jpg">
     <meta property="og:site_name" content="WTFun">
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:url" content="https://whatthefun.wtf/">
-    <meta name="twitter:title" content="WTFun - Event Planning and Activity Discovery">
-    <meta name="twitter:description" content="Discover and plan amazing events and activities with WTFun. Browse curated experiences, book unique activities, and create unforgettable memories.">
+    <meta name="twitter:title" content="WTFun | Local Experiences &amp; Creative Offerings That Bring People Together">
+    <meta name="twitter:description" content="Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.">
     <meta name="twitter:image" content="https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/ww71meppejsewxsxr4x7.jpg">
 
     <!-- JSON-LD Structured Data for Organization -->
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "WTFun",
-        "url": "https://whatthefun.wtf/",
-        "description": "Discover and plan amazing events and activities with WTFun.",
-        "potentialAction": {
-            "@type": "SearchAction",
-            "target": "https://whatthefun.wtf/?search={search_term_string}",
-            "query-input": "required name=search_term_string"
-        }
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": "https://whatthefun.wtf/#organization",
+                "name": "WTFun",
+                "alternateName": ["WhatTheFun", "whatthefun.wtf"],
+                "url": "https://whatthefun.wtf/",
+                "logo": "https://whatthefun.wtf/favicon.svg",
+                "description": "Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun."
+            },
+            {
+                "@type": "WebSite",
+                "@id": "https://whatthefun.wtf/#website",
+                "name": "WTFun",
+                "alternateName": ["WhatTheFun", "whatthefun.wtf"],
+                "url": "https://whatthefun.wtf/",
+                "publisher": { "@id": "https://whatthefun.wtf/#organization" }
+            }
+        ]
     }
     </script>
 
@@ -5669,6 +5679,18 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/item-window.css">
     </head>
 <body>
+    <!-- Shown only without JavaScript, which is how many crawlers read the page.
+         On /item/ pages the seo-prerender edge function swaps in that item's details. -->
+    <noscript id="page-summary">
+        <h1>WTFun: local experiences and creative offerings that bring people together</h1>
+        <p>WTFun brings together local shops and service providers offering unique, fun experiences and creative offerings. Browse what they do, combine it into a shared plan, and invite your group to discuss and vote.</p>
+        <ul>
+            <li><a href="/site-index">See every shop and offering</a></li>
+            <li><a href="/shops/">Explore local businesses</a></li>
+            <li><a href="/start-a-plan.html">Start a plan</a></li>
+            <li><a href="/partner">List your business</a></li>
+        </ul>
+    </noscript>
     <!-- The canvas is now our one and only background element -->
     <div id="bg-placeholder" aria-hidden="true"></div>
     <canvas id="kaleidoscope-bg"></canvas>
@@ -7676,6 +7698,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/collab/communityComments.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/wtfPlansPanel.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/workspace.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/crawler.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/unifiedChatPanel.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/forumPanel.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/publicCatalog.js" fetchpriority="low">
