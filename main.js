@@ -37,6 +37,7 @@ import { loadWtfDirectory, storeStatus, isWtfPublisher } from './utils/wtfPlatfo
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOptimizer.js';
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
+import { isCrawler } from './utils/crawler.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -1321,6 +1322,8 @@ async function initialize() {
             const isDirectItemUrl = window.location.pathname.startsWith('/item/');
             if (isDirectItemUrl) {
                 log('Main', 'Direct item URL detected — skipping auto-session creation to keep share URL clean.');
+            } else if (isCrawler()) {
+                log('Main', 'Crawler detected — skipping auto-session creation so crawling leaves no blank plans.');
             } else if (isStylePreview()) {
                 log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
             } else if (api.isAirtableOnline()) {

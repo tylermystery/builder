@@ -146,7 +146,7 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
 
     // Generate canonical URL with AI tags for SEO
     const slug = generateSlug(record.fields.Name, record.id, tags);
-    const canonicalUrl = new URL(`${window.location.origin}/item/${slug}`);
+    const canonicalUrl = new URL(`/item/${slug}`, SITE_URL);
     if (!record.id?.startsWith('rec')) canonicalUrl.searchParams.set('openItem', record.id);
     setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: canonicalUrl.toString() });
 
@@ -191,6 +191,11 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
     }
 }
 
+// The one public address search engines should index, whichever domain is open.
+const SITE_URL = 'https://whatthefun.wtf';
+// The homepage description in index.html.
+const DEFAULT_DESCRIPTION = 'Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.';
+
 /**
  * Resets SEO meta tags to default values when modal is closed.
  */
@@ -199,12 +204,11 @@ function resetSeoMetadata() {
     const shopName = activeShop?.fields?.Name || '';
     const eventName = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || '';
     document.title = eventName || (shopName ? `${shopName} WTFun` : 'WTFun');
-    setMetaTag('meta[name="description"]', { name: 'description', content: 'Plan your perfect event with WTFun.' });
+    setMetaTag('meta[name="description"]', { name: 'description', content: DEFAULT_DESCRIPTION });
 
     // Remove item-specific meta tags
     const tagsToRemove = [
         'meta[name="keywords"]',
-        'link[rel="canonical"]',
         'meta[property="og:type"]',
         'meta[property="og:title"]',
         'meta[property="og:description"]',
@@ -228,6 +232,10 @@ function resetSeoMetadata() {
             tag.remove();
         }
     });
+
+    // Back on the main page: keep a canonical address so search engines index one
+    // homepage rather than every ?session= or ?shop= link to it.
+    setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: `${SITE_URL}/` });
 
     // Reset Open Graph site name
     setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: 'WTFun' });

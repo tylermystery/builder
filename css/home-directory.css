@@ -1,0 +1,46 @@
+/* The expandable list of every shop and offering at the bottom of the homepage. */
+#home-directory {
+    max-width: 1200px;
+    margin: 0 auto 20px;
+    padding: 0 20px;
+    font-size: 0.85rem;
+}
+#home-directory details {
+    background: rgba(255, 255, 255, 0.92);
+    color: #333;
+    border-radius: 10px;
+}
+#home-directory:not(:has(details[open])) {
+    width: fit-content;
+}
+#home-directory summary {
+    padding: 12px 18px;
+    cursor: pointer;
+    font-weight: 600;
+}
+#home-directory summary:focus-visible,
+#home-directory a:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+}
+#home-directory p,
+#home-directory section {
+    margin: 0;
+    padding: 0 18px 16px;
+}
+#home-directory h3 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+#home-directory ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+    gap: 6px 20px;
+}
+#home-directory a {
+    color: inherit;
+    overflow-wrap: anywhere;
+}

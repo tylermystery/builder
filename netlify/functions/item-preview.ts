@@ -184,6 +184,10 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
     `https://api.airtable.com/v0/${baseId}/tblUA4uuS8IYlhKpD/${encodeURIComponent(itemId)}`,
     { headers: { Authorization: `Bearer ${pat}` } },
   );
+  // Busy or down is not "missing": search engines drop pages reported as missing.
+  if (response.status === 429 || response.status >= 500) {
+    throw new Error(`Item lookup unavailable (${response.status})`);
+  }
   if (!response.ok) return null;
   const row = (await response.json()) as { id: string; fields?: Record<string, unknown> };
   const fields = row.fields || {};

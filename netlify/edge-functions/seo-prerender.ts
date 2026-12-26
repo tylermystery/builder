@@ -1,6 +1,7 @@
 import type { Context, Config } from "@netlify/edge-functions";
 
 const SITE_NAME = "WTFun";
+const SITE_URL = "https://whatthefun.wtf";
 const DEFAULT_IMAGE =
   "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/ww71meppejsewxsxr4x7.jpg";
 const DEFAULT_DESCRIPTION =
@@ -47,24 +48,27 @@ function extractItemId(url: URL): string | null {
   return generatedMatch?.[0] || null;
 }
 
-async function fetchPreviewItem(origin: string, itemId: string): Promise<PreviewItem | null> {
+// null means the item does not exist; "unavailable" means it could not be checked.
+async function fetchPreviewItem(origin: string, itemId: string): Promise<PreviewItem | null | "unavailable"> {
   try {
     const endpoint = new URL("/api/item-preview", origin);
     endpoint.searchParams.set("itemId", itemId);
     const response = await fetch(endpoint, {
       headers: { accept: "application/json" },
     });
-    if (!response.ok) return null;
+    if (response.status === 404) return null;
+    if (!response.ok) return "unavailable";
     const data = await response.json() as { item?: PreviewItem };
     return data.item || null;
   } catch (error) {
     console.error("[SEO Prerender] Preview API error:", error);
-    return null;
+    return "unavailable";
   }
 }
 
 function canonicalUrlFor(requestUrl: URL, itemId: string): string {
-  const canonical = new URL(requestUrl.pathname, requestUrl.origin);
+  // The same page also answers on the netlify.app address; only one should be indexed.
+  const canonical = new URL(requestUrl.pathname, SITE_URL);
   if (!/^rec[A-Za-z0-9]{14}$/.test(itemId)) {
     canonical.searchParams.set("openItem", itemId);
   }
@@ -152,6 +156,24 @@ function buildDynamicSocialCardUrl(
   return `${prefix}/upload/${transforms}/${publicPath}`;
 }
 
+// Events saved before anyone named them have nothing to show in search results.
+function isPlaceholder(item: PreviewItem): boolean {
+  return /^untitled\b/i.test(item.name.trim());
+}
+
+// The item in plain HTML, for crawlers that do not run the app's JavaScript.
+function generateSummary(item: PreviewItem): string {
+  return `<noscript id="page-summary">
+        <h1>${escapeHtml(item.name)}</h1>
+        ${item.imageUrl ? `<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" width="600">` : ""}
+        <p style="white-space:pre-line">${escapeHtml(item.description)}</p>
+        ${item.startDate ? `<p>Date: ${escapeHtml(item.startDate)}</p>` : ""}
+        ${item.price > 0 ? `<p>Price: from $${escapeHtml(item.price)}</p>` : ""}
+        ${item.categories.length ? `<p>Categories: ${escapeHtml(item.categories.join(", "))}</p>` : ""}
+        <p><a href="/site-index">See every shop and offering</a> · <a href="/shops/">Explore local businesses</a> · <a href="/">WTFun home</a></p>
+    </noscript>`;
+}
+
 function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
   const title = `${item.name} | ${SITE_NAME} Community Experience`;
   const cleanDesc = (item.description || DEFAULT_DESCRIPTION).replace(/\s+/g, " ").slice(0, 130);
@@ -185,7 +207,7 @@ function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
     <meta name="twitter:image" content="${escapeHtml(dynamicImage)}">
     <meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}">
 
-    <meta name="robots" content="index, follow">
+    <meta name="robots" content="${isPlaceholder(item) ? "noindex" : "index"}, follow">
     ${item.categories.length ? `<meta name="keywords" content="${escapeHtml(item.categories.join(", "))}">` : ""}
     <script type="application/ld+json">${generateStructuredData(item, canonicalUrl, dynamicImage)}</script>
   `;
@@ -238,6 +260,8 @@ function isCrawler(userAgent: string): boolean {
     "googlebot", "bingbot", "facebookexternalhit", "twitterbot", "linkedinbot",
     "whatsapp", "telegram", "discordbot", "slackbot", "skypeuripreview",
     "pinterest", "redditbot", "applebot", "embedly",
+    "gptbot", "oai-searchbot", "chatgpt-user", "claudebot", "claude-user", "claude-searchbot",
+    "perplexitybot", "perplexity-user", "duckduckbot", "ccbot", "amazonbot", "google-inspectiontool",
   ];
   const normalized = userAgent.toLowerCase();
   return crawlerPatterns.some((pattern) => normalized.includes(pattern));
@@ -255,6 +279,14 @@ export default async function handler(req: Request, context: Context): Promise<R
   ]);
   const contentType = response.headers.get("content-type") || "";
   if (!contentType.includes("text/html")) return response;
+  if (item === "unavailable") {
+    return isCrawler(req.headers.get("user-agent") || "")
+      ? new Response("Temporarily unavailable", {
+        status: 503,
+        headers: { "retry-after": "300", "cache-control": "no-store" },
+      })
+      : response;
+  }
   if (!item) {
     return isCrawler(req.headers.get("user-agent") || "")
       ? new Response("Not Found", { status: 404 })
@@ -265,7 +297,14 @@ export default async function handler(req: Request, context: Context): Promise<R
   const html = removeConflictingMetadata(await response.text());
   const modifiedHtml = html.replace(
     /<head([^>]*)>/i,
-    `<head$1>\n${generateMetaTags(item, canonicalUrl)}`,
+    (_match, attributes) => `<head${attributes}>\n${generateMetaTags(item, canonicalUrl)}`,
+  ).replace(
+    /<noscript id="page-summary">.*?<\/noscript>/s,
+    () => generateSummary(item),
+  ).replace(
+    // The full directory belongs to the homepage; item pages keep the link to it.
+    /<!-- home-directory:start -->.*?<!-- home-directory:end -->/s,
+    "",
   );
   const headers = new Headers(response.headers);
   headers.set("content-type", "text/html; charset=utf-8");
