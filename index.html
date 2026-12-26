@@ -5677,6 +5677,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/plan-packages.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
+    <link rel="stylesheet" href="/css/home-directory.css">
     </head>
 <body>
     <!-- Shown only without JavaScript, which is how many crawlers read the page.
@@ -7589,6 +7590,16 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <span class="footer-separator" aria-hidden="true">|</span>
         <a href="/shops/" class="footer-platform">Explore WTFun</a>
     </div>
+
+    <!-- Every shop and offering, filled in at build time by tools/home-directory.mjs.
+         A <footer>, so the presentation view hides it along with the other page chrome. -->
+    <footer id="home-directory">
+        <details>
+            <summary>All shops &amp; experiences on WTFun</summary>
+            <p>WTFun brings together local shops and service providers offering unique, fun experiences and creative offerings. <a href="/site-index">See the full index with descriptions</a></p>
+            <!-- home-directory:start --><!-- home-directory:end -->
+        </details>
+    </footer>
   
     <div id="shop-switcher-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shop-switcher-title">
         <div class="checkout-modal-content" style="max-width: 500px;">

@@ -301,6 +301,10 @@ export default async function handler(req: Request, context: Context): Promise<R
   ).replace(
     /<noscript id="page-summary">.*?<\/noscript>/s,
     () => generateSummary(item),
+  ).replace(
+    // The full directory belongs to the homepage; item pages keep the link to it.
+    /<!-- home-directory:start -->.*?<!-- home-directory:end -->/s,
+    "",
   );
   const headers = new Headers(response.headers);
   headers.set("content-type", "text/html; charset=utf-8");

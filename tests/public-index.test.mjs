@@ -5,6 +5,7 @@ import { groupByShop, isPlaceholderName, itemSlug, loadPublicIndex, plainText } 
 import { renderSitemap } from '../netlify/functions/sitemap.mjs';
 import { renderLlmsText, renderSiteIndex } from '../netlify/functions/site-index.mjs';
 import businessPage, { listBusinesses } from '../netlify/functions/business-pages.mjs';
+import { fillHomeDirectory } from '../tools/home-directory.mjs';
 import { isCrawler } from '../utils/crawler.js';
 
 const url = new URL('https://whatthefun.wtf/sitemap.xml');
@@ -92,4 +93,15 @@ test('crawlers are recognised and ordinary browsers are not', () => {
         'Mozilla/5.0 (Linux; Android 13; CUBOT X70) Chrome/130.0 Mobile Safari/537.36',
         '',
     ]) assert.ok(!isCrawler(ua), ua);
+});
+
+test('the homepage names every shop and item, and refuses to publish an empty list', async () => {
+    const index = await load();
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const once = fillHomeDirectory(page, index);
+    for (const entry of [...index.shops, ...index.items]) assert.ok(once.includes(`href="${entry.url.replace('https://whatthefun.wtf', '')}"`), entry.name);
+    assert.ok(once.includes('Pendants &lt;script&gt;'));
+    assert.equal(fillHomeDirectory(once, index), once);
+    assert.throws(() => fillHomeDirectory(page, { shops: [], items: [] }));
+    assert.throws(() => fillHomeDirectory('<body></body>', index));
 });

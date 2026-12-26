@@ -153,6 +153,23 @@ function generateAndWriteRedirects(shortcutItems, storeNames) {
     }
 }
 
+// --- Homepage Directory ---
+// Lists every public shop and item in index.html for crawlers. Never fails the build:
+// without data the homepage keeps its link to the full index.
+async function writeHomeDirectory() {
+    console.log('\n📇 Adding the shop directory to the homepage...');
+    try {
+        const { loadPublicIndex } = await import('./netlify/functions/utils/public-index.mjs');
+        const { fillHomeDirectory } = await import('./tools/home-directory.mjs');
+        // Not the live origin, so shop statuses are read from the live site's public feed.
+        const index = await loadPublicIndex(new URL('https://build.invalid/'));
+        fs.writeFileSync('index.html', fillHomeDirectory(fs.readFileSync('index.html', 'utf8'), index));
+        console.log(`✅ Listed ${index.shops.length} shops and ${index.items.length} items.`);
+    } catch (error) {
+        console.warn('⚠️ Homepage directory not updated:', error.message);
+    }
+}
+
 // --- Main Build Function ---
 async function buildSourceFile() {
     console.log('============================================================');
@@ -162,6 +179,7 @@ async function buildSourceFile() {
     const shortcutItems = await fetchShortcutsFromAirtable();
     const storeNames = await fetchStoreNames();
     generateAndWriteRedirects(shortcutItems, storeNames);
+    await writeHomeDirectory();
 
     console.log('\n✨ Build completed successfully! ✨');
 }
