@@ -1,4 +1,5 @@
 import { mountManualPayments } from './components/manualPayments.js';
+import { mountEmailPayments } from './components/emailPayments.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 
 const PROFILE_ENDPOINT = '/api/profile-item';
@@ -209,6 +210,9 @@ async function initializeDashboard() {
         const paymentSection = document.getElementById('direct-payment-section');
         mountManualPayments(paymentSection.querySelector('[data-manual-payments]'), { storeId: store.id });
         paymentSection.hidden = false;
+        const emailSection = document.getElementById('email-payments-section');
+        emailSection.hidden = false;
+        mountEmailPayments(emailSection.querySelector('[data-email-payments]'), { storeId: store.id });
 
     } catch (error) {
         document.body.innerHTML = `<h1>Error: ${error.message}</h1>`;

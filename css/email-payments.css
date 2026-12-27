@@ -1,0 +1,42 @@
+.email-payments { display: grid; gap: .75rem; font-size: .9rem; }
+.email-payments-body { display: grid; gap: 1rem; }
+.email-payments ul { list-style: none; padding: 0; margin: 0; }
+.email-payments-status { margin: 0; }
+.email-payments-status:empty { display: none; }
+.email-payments .is-error { color: #a71c32; }
+.email-payments small { display: block; color: #54566a; }
+.email-payments-notice { padding: .6rem .75rem; border: 1px solid #f0d78c; border-radius: 6px; background: #fff8e1; }
+.email-payments-notice code { overflow-wrap: anywhere; }
+.email-payments-connect,
+.email-payments-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-top: .6rem; }
+.email-payments-connect label,
+.email-payments-summary label { display: grid; gap: .25rem; font-weight: 600; }
+.email-payments input,
+.email-payments select { box-sizing: border-box; width: 100%; min-width: 0; padding: .5rem .6rem; border: 1px solid #bfc2d0; border-radius: 6px; background: #fff; color: #25253a; font: inherit; }
+.email-payments summary { cursor: pointer; color: #5a4fcf; }
+.email-payments details { margin-top: .5rem; }
+.email-payments-mailboxes li,
+.email-payments-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.email-payments-mailboxes li + li { margin-top: .6rem; }
+.email-payments-mailboxes .email-payments-actions { margin-top: 0; }
+.email-payments-mailboxes strong,
+.email-payments-heading strong { overflow-wrap: anywhere; }
+.email-payments-summary { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.5rem; padding-top: 1rem; border-top: 1px solid #dddfea; }
+.email-payments-summary dl { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin: 0; }
+.email-payments-summary dt { color: #54566a; font-size: .8rem; }
+.email-payments-summary dd { margin: 0; }
+.email-payments-summary dd strong { font-size: 1.05rem; }
+.email-payments-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.email-payments-tabs [aria-pressed="true"] { border-color: #4d409a; background: #eeebff; color: #372c7d; font-weight: 600; }
+.email-payments-card { padding: .9rem 0; border-top: 1px solid #ececf3; }
+.email-payments-card > p { margin: .3rem 0 0; }
+.email-payments-facts { color: #54566a; }
+.email-payments-badge { padding: .15rem .6rem; border-radius: 1rem; background: #eeedf4; color: #4d4862; font-size: .8rem; }
+.email-payments-badge.good { background: #dff3e4; color: #1d5b30; }
+.email-payments-badge.warn { background: #fdeecb; color: #6b4a00; }
+.email-payments-allocations { display: grid; gap: .5rem; margin-top: .6rem; }
+.email-payments-allocation { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) 7.5rem; gap: .5rem; }
+.email-payments-amount { display: flex; align-items: center; gap: .3rem; }
+.email-payments-plans { margin-top: .4rem !important; }
+@media (max-width: 40rem) { .email-payments-allocation { grid-template-columns: minmax(0, 1fr); } }
+.email-payments-card .email-payments-notice { margin-top: .5rem; }

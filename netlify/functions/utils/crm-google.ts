@@ -1,6 +1,10 @@
 import { decryptSecret } from "./crm-crypto.js";
 
 const GOOGLE_OAUTH = "https://oauth2.googleapis.com/token";
+// Google's short name for what went wrong, such as `invalid_client`. Never its full message, which can include account details.
+const googleReason = (value: unknown) =>
+  typeof value === "string" && /^[\w.-]{1,60}$/.test(value) ? value : undefined;
+
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 function googleConfig() {
@@ -18,11 +22,11 @@ export function googleRedirectUri(req?: Request) {
   throw new Error("Google CRM redirect URL is not configured");
 }
 
-export function googleAuthorizationUrl(state: string, req: Request) {
+export function googleAuthorizationUrl(state: string, req: Request, redirectUri = googleRedirectUri(req)) {
   const { clientId } = googleConfig();
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.searchParams.set("client_id", clientId);
-  url.searchParams.set("redirect_uri", googleRedirectUri(req));
+  url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("access_type", "offline");
   url.searchParams.set("prompt", "consent");
@@ -32,7 +36,7 @@ export function googleAuthorizationUrl(state: string, req: Request) {
   return url.toString();
 }
 
-export async function exchangeGoogleCode(code: string, req: Request) {
+export async function exchangeGoogleCode(code: string, req: Request, redirectUri = googleRedirectUri(req)) {
   const { clientId, clientSecret } = googleConfig();
   const response = await fetch(GOOGLE_OAUTH, {
     method: "POST",
@@ -41,11 +45,17 @@ export async function exchangeGoogleCode(code: string, req: Request) {
       code,
       client_id: clientId,
       client_secret: clientSecret,
-      redirect_uri: googleRedirectUri(req),
+      redirect_uri: redirectUri,
       grant_type: "authorization_code",
     }),
   });
-  if (!response.ok) throw new Error("Google authorization exchange failed");
+  if (!response.ok) {
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw Object.assign(new Error("Google authorization exchange failed"), {
+      status: response.status,
+      reason: googleReason(error),
+    });
+  }
   return (await response.json()) as {
     access_token: string;
     expires_in?: number;
@@ -66,7 +76,14 @@ export async function refreshGoogleAccessToken(refreshToken: string) {
       grant_type: "refresh_token",
     }),
   });
-  if (!response.ok) throw new Error("Google mailbox authorization expired");
+  if (!response.ok) {
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    // `reconnect` is only for access that was withdrawn or expired, not a passing Google error.
+    throw Object.assign(new Error("Google mailbox authorization expired"), {
+      status: response.status,
+      reconnect: error === "invalid_grant",
+    });
+  }
   const payload = (await response.json()) as { access_token: string; expires_in?: number };
   return payload.access_token;
 }
@@ -95,8 +112,12 @@ export async function gmailRequest<T>(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { errors?: Array<{ reason?: string }> };
+    } | null;
     const error = Object.assign(new Error(`Gmail request failed with status ${response.status}`), {
       status: response.status,
+      reason: googleReason(body?.error?.errors?.[0]?.reason),
     });
     throw error;
   }
