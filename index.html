@@ -6055,6 +6055,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
                                 <span class="menu-item-icon" aria-hidden="true">&#128279;</span> <span data-plan-text="Add to another {plan}">Add to another plan</span>
                             </button>
+                            <button type="button" id="plan-duplicate-btn" class="hamburger-dropdown-item" style="display: none;">
+                                <span class="menu-item-icon" aria-hidden="true">&#128209;</span> <span data-plan-text="Duplicate {Plan}">Duplicate Plan</span>
+                            </button>
                             <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
                                 <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
                             </button>
@@ -7771,6 +7774,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/collab/planStatusControl.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/collab/taskCard.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/collab/conversationList.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/duplicatePlanDialog.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/linkPlanDialog.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/detailModalLayout.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/taskCollaborators.js" fetchpriority="low">

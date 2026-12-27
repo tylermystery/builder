@@ -9,6 +9,10 @@ This document outlines the technical architecture of the interactive event catal
 
 **Maturity.** Store catalog items count as 100% until someone sets a value; ideas start from their AI estimate (`utils/itemMaturity.mjs`). In Edit Item, reaching 90% ticks "Add to the store catalog" for publishers. Visitors see only an "Idea" label.
 
+## Duplicating a Plan
+
+`/api/duplicate-plan` (`netlify/functions/duplicate-plan.mjs`) copies a plan for an owner or editor, who owns the copy. `utils/plan-duplicate-data.mjs` lists the saved plan data that is copied; anything not listed (chats, payments, invitations, live streams) starts fresh, so new plan content that should be copied must be added there. Viewers' roles are created before anyone is added, because a collaborator without a recorded role counts as an editor. Each request carries an `operationId`, so retrying never makes a second copy.
+
 The application is built on a modular architecture to ensure maintainability and scalability. Each JavaScript file has a distinct responsibility, separating concerns like data management, API communication, user interaction, and UI rendering.
 
 ## Core Modules
