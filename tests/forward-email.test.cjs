@@ -79,3 +79,14 @@ test('rejects other methods and malformed requests without sending', { timeout: 
   assert.equal((await handler({ ...event, body: null })).statusCode, 400);
   assert.equal(calls.length, 0);
 });
+
+test('replies follow the Reply-To header, without the platform address', async () => {
+  const from = 'Shop on WhatTheFun <info@whatthefun.wtf>';
+  await handler(await inboundEvent({ from, headers: 'Received: x\r\nReply-To: "Pat" <pat@example.com>,\r\n info@whatthefun.wtf\r\nSubject: y' }));
+  assert.deepEqual(calls[0].payload.reply_to, { email: 'pat@example.com' });
+  await handler(await inboundEvent({ from, headers: 'Reply-To: a@example.com, b@example.com\r\n' }));
+  assert.equal(calls[1].payload.reply_to, undefined);
+  assert.deepEqual(calls[1].payload.reply_to_list, [{ email: 'a@example.com' }, { email: 'b@example.com' }]);
+  await handler(await inboundEvent({ from: 'jane@example.com', headers: 'Subject: z\r\n' }));
+  assert.deepEqual(calls[2].payload.reply_to, { email: 'jane@example.com' });
+});

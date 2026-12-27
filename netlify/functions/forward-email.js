@@ -9,6 +9,20 @@ function extractEmail(from) {
   return /^[^\s@<>]+@[^\s@<>]+$/.test(email) ? email : '';
 }
 
+const PLATFORM_EMAIL = 'info@whatthefun.wtf';
+
+// Who a reply should reach: the message's own Reply-To when it has one (the
+// app's order emails are sent from the platform address but reply to the
+// customer), otherwise the sender. The platform address itself is skipped, so a
+// reply never just comes back to this inbox.
+function replyRecipients(fields) {
+  const headers = String(fields.headers || '').replace(/\r?\n[ \t]+/g, ' ');
+  const replyTo = headers.match(/^reply-to:(.*)$/im)?.[1] || '';
+  const found = replyTo.match(/[^\s@<>,;:"()]+@[^\s@<>,;:"()]+/g) || [];
+  const unique = [...new Set(found.map(email => email.toLowerCase()))].filter(email => email !== PLATFORM_EMAIL);
+  return unique.length ? unique : [extractEmail(fields.from) || 'noreply@whatthefun.wtf'];
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
@@ -41,6 +55,7 @@ exports.handler = async (event) => {
 
     bb.on('finish', async () => {
       try {
+        const replyTo = replyRecipients(fields).map((email) => ({ email }));
         const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
           method: 'POST',
           headers: {
@@ -49,8 +64,8 @@ exports.handler = async (event) => {
           },
           body: JSON.stringify({
             personalizations: [{ to: [{ email: process.env.FORWARD_TO_GMAIL }] }],
-            from: { email: 'info@whatthefun.wtf' },
-            reply_to: { email: extractEmail(fields.from) || 'noreply@whatthefun.wtf' },
+            from: { email: PLATFORM_EMAIL },
+            ...(replyTo.length > 1 ? { reply_to_list: replyTo } : { reply_to: replyTo[0] }),
             subject: fields.subject || '(No Subject)',
             content: [
               {

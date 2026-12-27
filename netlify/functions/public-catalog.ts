@@ -114,7 +114,7 @@ async function notifyAuthorOfStage(
   sg.setApiKey(SENDGRID_API_KEY);
   await sg.send({
     to: user.fields.Email,
-    from: { name: "WhatTheFun", email: "info@tylersmysterytours.com" },
+    from: { name: "WhatTheFun", email: "info@whatthefun.wtf" },
     subject: `Your collab idea “${row.name}” ${stage === "delivered" ? "was delivered" : `is ${stage === "catalog" ? "in the catalog" : stage}`}`,
     html: `<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:520px;margin:0 auto;padding:20px">
       <p>Hi ${user.fields.Name ? String(user.fields.Name).replace(/[<>&]/g, "") : "there"},</p>

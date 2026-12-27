@@ -10,10 +10,19 @@ const token = (email, userId = 'recUser1111111111') => `Bearer ${jwt.sign({ user
 
 function fakePool() {
     const statuses = new Map();
-    const publishers = new Set(['tyler@tylersmysterytours.com']);
+    const publishers = new Map([['tyler@tylersmysterytours.com', null]]);
     return {
         statuses,
+        publishers,
+        async connect() { return { query: this.query, release() {} }; },
         query: async (sql, params = []) => {
+            if (sql.includes('INSERT INTO wtf_publishers')) {
+                if (publishers.has(params[0])) return { rows: [] };
+                publishers.set(params[0], params[1]);
+                return { rows: [{ email: params[0] }] };
+            }
+            if (sql.includes('DELETE FROM wtf_publishers')) { publishers.delete(params[0]); return { rows: [] }; }
+            if (sql.includes('FROM wtf_publishers') && !params.length) return { rows: [...publishers].map(([email, added_by]) => ({ email, added_by })) };
             if (sql.includes('FROM wtf_publishers')) return { rows: publishers.has(params[0]) ? [{}] : [] };
             if (sql.includes('INSERT INTO store_statuses')) { statuses.set(params[0], params[1]); return { rows: [] }; }
             if (sql.includes('FROM store_statuses')) return { rows: [...statuses].filter(([, s]) => s !== 'active').map(([store_id, status]) => ({ store_id, status })) };
@@ -101,4 +110,35 @@ test('escalating an item creates a draft store owned by the publisher and links 
     assert.ok(writes.some(([sql, params]) => sql.startsWith('INSERT INTO store_statuses') && params[0] === newStore));
     assert.ok(writes.some(([sql, params]) => sql.startsWith('INSERT INTO store_item_links') && params[0] === 'public-7' && params[1] === newStore));
     assert.equal((await post(handler, { action: 'escalate', itemKey: 'manual-1', name: 'x' }, token('tyler@tylersmysterytours.com'))).status, 400);
+});
+
+test('publishers can list, add and remove publishers, but never themselves', async t => {
+    const { handler, pool } = setup(t);
+    const tyler = token('tyler@tylersmysterytours.com');
+    const list = auth => handler(new Request('http://localhost:8889/api/wtf-platform?view=publishers', { headers: auth ? { Authorization: auth } : {} }));
+    assert.equal((await list()).status, 401);
+    assert.equal((await list(token('new@example.test'))).status, 403);
+    assert.equal((await post(handler, { action: 'add-publisher', email: 'new@example.test' }, token('new@example.test'))).status, 403);
+
+    const added = await post(handler, { action: 'add-publisher', email: ' New@Example.test ' }, tyler);
+    assert.equal(added.status, 201);
+    assert.deepEqual((await added.json()).publishers.map(p => [p.email, p.addedBy, p.isYou]), [
+        ['tyler@tylersmysterytours.com', null, true], ['new@example.test', 'tyler@tylersmysterytours.com', false],
+    ]);
+    assert.equal((await post(handler, { action: 'add-publisher', email: 'new@example.test' }, tyler)).status, 409);
+    assert.equal((await post(handler, { action: 'add-publisher', email: 'nope' }, tyler)).status, 400);
+    assert.equal((await list(token('new@example.test'))).status, 200);
+
+    assert.equal((await post(handler, { action: 'remove-publisher', email: 'TYLER@tylersmysterytours.com' }, tyler)).status, 400);
+    assert.equal((await post(handler, { action: 'remove-publisher', email: 'ghost@example.test' }, tyler)).status, 404);
+    assert.equal((await post(handler, { action: 'remove-publisher', email: 'new@example.test' }, tyler)).status, 200);
+    assert.deepEqual([...pool.publishers.keys()], ['tyler@tylersmysterytours.com']);
+    assert.equal((await list(token('new@example.test'))).status, 403);
+});
+
+test('publishers cannot be changed from other releases', async t => {
+    const { handler, pool } = setup(t);
+    const res = await post(handler, { action: 'add-publisher', email: 'new@example.test' }, token('tyler@tylersmysterytours.com'), 'https://preview--example.netlify.app');
+    assert.equal(res.status, 403);
+    assert.equal(pool.publishers.size, 1);
 });
