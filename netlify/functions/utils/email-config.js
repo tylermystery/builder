@@ -1,4 +1,5 @@
 const fetch = require('node-fetch');
+const { brandSender } = require('./brands');
 
 // The platform's address: sends the app's email, and receives order and chat
 // email for stores that haven't set their own. Mail to it is forwarded by
@@ -14,8 +15,11 @@ const AUTH_FROM = {
 
 // Mail always goes out from the platform's verified address, under the store's
 // name. SendGrid rejects unverified senders, so a store's own address belongs in
-// replyTo, never here.
+// replyTo, never here. The exception is a brand whose own domain is verified
+// (utils/brands.js): its mail comes from that domain.
 function buildFrom(storeName) {
+  const own = brandSender(storeName);
+  if (own) return own;
   const name = storeName ? `${storeName} on WhatTheFun` : SENDER_NAME;
   return { name, email: SENDER_EMAIL };
 }

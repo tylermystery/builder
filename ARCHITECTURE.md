@@ -9,6 +9,10 @@ This document outlines the technical architecture of the interactive event catal
 
 **Maturity.** Store catalog items count as 100% until someone sets a value; ideas start from their AI estimate (`utils/itemMaturity.mjs`). In Edit Item, reaching 90% ticks "Add to the store catalog" for publishers. Visitors see only an "Idea" label.
 
+## Brand Domains
+
+A brand can have its own website domain on this project; its shop, plans and payments stay on `whatthefun.wtf` so plans can mix brands. `netlify/functions/utils/brands.js` lists the brands. `tools/build-brand-sites.mjs` (run by `build.js`) turns each brand's content in `tools/brand-sites/` into pages under `brands/<slug>/` and adds rules to `_redirects` that match only that brand's domain. `netlify/functions/brand-inquiry.mjs` emails contact form submissions to the brand. Deploy a brand before attaching its domain. Turn on `sender.verified` only once SendGrid has authenticated the brand's domain.
+
 ## Linked Plans
 
 Plans are stored in Airtable, which every release shares. Links between them are in `plan_package_links`, and releases and previews can each run on their own copy of the database. `netlify/functions/utils/shared-package-links.mjs` keeps a site-wide record of links and removals in Netlify Blobs and brings the current database in step before links are read and after they are added. Like other plan edits, linking or unlinking in a preview therefore changes the real plan. Code that reads or writes `plan_package_links` in a new place should call `sync` first, and `remove` before deleting a link.
