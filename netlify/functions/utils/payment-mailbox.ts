@@ -41,9 +41,17 @@ export function startConnection(req: Request, input: { storeId: string; actorId:
   );
 }
 
+/** What to tell the publisher when Google turns the connection down. */
+export function connectionProblem(reason?: string) {
+  if (reason === "invalid_client" || reason === "unauthorized_client") return "credentials";
+  if (reason === "accessNotConfigured" || reason === "SERVICE_DISABLED") return "gmail-off";
+  return reason === "invalid_grant" ? "expired" : "error";
+}
+
 export async function finishConnection(req: Request, pool: any) {
   const params = new URL(req.url).searchParams;
   let storeId = "";
+  let step = "check-request";
   const finish = (result: string) =>
     new Response(null, {
       status: 302,
@@ -60,13 +68,17 @@ export async function finishConnection(req: Request, pool: any) {
     storeId = state.storeId;
     const code = params.get("code");
     if (!code) return finish("cancelled");
+    step = "check-store";
     const store = await requestAirtable(`Stores/${storeId}`);
     if (!store?.fields?.PublishPermission?.includes(state.actorId)) return finish("error");
 
+    step = "exchange-code";
     const tokens = await exchangeGoogleCode(code, req, mailboxRedirectUri(req));
     if (!tokens.scope?.split(" ").includes(READ_SCOPE)) return finish("permission");
     if (!tokens.refresh_token) return finish("error");
+    step = "read-gmail";
     const { emailAddress } = await gmailProfile(tokens.access_token);
+    step = "save-mailbox";
     const { encrypted, iv, tag } = encryptSecret(tokens.refresh_token);
     await pool.query(
       `INSERT INTO payment_mailboxes (store_id, email, encrypted_refresh_token, token_iv, token_tag, time_zone, history_from, scan_from, connected_by)
@@ -78,8 +90,9 @@ export async function finishConnection(req: Request, pool: any) {
     );
     return finish("connected");
   } catch (error) {
-    console.error("[email-payments] Could not connect a mailbox.", { name: (error as Error).name });
-    return finish(storeId ? "error" : "expired");
+    const { status, reason } = error as { status?: number; reason?: string };
+    console.error("[email-payments] Could not connect a mailbox.", { step, name: (error as Error).name, status, reason });
+    return finish(storeId ? connectionProblem(reason) : "expired");
   }
 }
 

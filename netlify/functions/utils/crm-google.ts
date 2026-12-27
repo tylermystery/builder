@@ -1,6 +1,10 @@
 import { decryptSecret } from "./crm-crypto.js";
 
 const GOOGLE_OAUTH = "https://oauth2.googleapis.com/token";
+// Google's short name for what went wrong, such as `invalid_client`. Never its full message, which can include account details.
+const googleReason = (value: unknown) =>
+  typeof value === "string" && /^[\w.-]{1,60}$/.test(value) ? value : undefined;
+
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 function googleConfig() {
@@ -45,7 +49,13 @@ export async function exchangeGoogleCode(code: string, req: Request, redirectUri
       grant_type: "authorization_code",
     }),
   });
-  if (!response.ok) throw new Error("Google authorization exchange failed");
+  if (!response.ok) {
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw Object.assign(new Error("Google authorization exchange failed"), {
+      status: response.status,
+      reason: googleReason(error),
+    });
+  }
   return (await response.json()) as {
     access_token: string;
     expires_in?: number;
@@ -102,8 +112,12 @@ export async function gmailRequest<T>(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { errors?: Array<{ reason?: string }> };
+    } | null;
     const error = Object.assign(new Error(`Gmail request failed with status ${response.status}`), {
       status: response.status,
+      reason: googleReason(body?.error?.errors?.[0]?.reason),
     });
     throw error;
   }

@@ -12,6 +12,8 @@ const connectResults = {
     cancelled: ['Google sign-in was cancelled. No mailbox was connected.', true],
     permission: ['Google didn’t allow reading email. Connect again and tick the box to view your email messages.', true],
     expired: ['That Google sign-in expired. Connect the mailbox again.', true],
+    credentials: ['Google didn’t accept this site’s client ID and secret. Both must come from the same Google OAuth client, and the site must be redeployed after either changes.', true],
+    'gmail-off': ['The Gmail API is turned off in this site’s Google Cloud project. Turn it on, wait a few minutes, then connect again.', true],
     error: ['The mailbox could not be connected. Try again.', true],
 };
 
