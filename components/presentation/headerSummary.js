@@ -13,7 +13,7 @@ import { formatEventTimeRange } from '../../utils.js';
 import { getCurrentUser } from '../../chat.js';
 import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
-import { getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
+import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { setCurrentPlanBalance } from './planPackages.js';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 
@@ -153,9 +153,11 @@ export function updatePresentationHeaderTotal() {
     const totalDue = subtotal - amountReceived;
     setCurrentPlanBalance(state.session.id, complete ? remainingCents(subtotal, amountReceived) : null);
 
-    if (subtotal > 0) {
+    if (remainingCents(subtotal, amountReceived) < 0) {
+        totalEl.textContent = complete ? balanceText(totalDue) : '';
+    } else if (subtotal > 0) {
         if (amountReceived > 0) {
-            totalEl.textContent = `$${totalDue.toFixed(2)} due`;
+            totalEl.textContent = `${balanceText(totalDue)} due`;
         } else {
             totalEl.textContent = `$${subtotal.toFixed(2)}`;
         }

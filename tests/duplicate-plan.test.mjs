@@ -46,7 +46,7 @@ test('the copy keeps plan content and leaves the original’s activity behind', 
     assert.equal(hasPlanDates(copy), false);
 });
 
-function setup({ editorAccess = true, roles = [], failOn = () => false } = {}) {
+function setup({ editorAccess = true, roles = [], failOn = () => false, packageLinks } = {}) {
     const plan = { id: planId, fields: { Name: 'Old', Collaborators: [editor, me, viewer, gone, muted], Stores: [id(20)], Date: '2026-01-02',
         'Amount Received': 500, PaymentHistory: '[]', LinkedEvent: [id(21)], 'Items with Variations': JSON.stringify(saved()) } };
     const permissions = [{ fields: { ProjectId: [planId], UserId: [viewer], Role: 'Viewer' } }, ...roles];
@@ -86,7 +86,7 @@ function setup({ editorAccess = true, roles = [], failOn = () => false } = {}) {
     const handler = createDuplicatePlanHandler({ getPool: () => pool, load, authenticate: request => (request.headers.get('x-out') ? null : actor),
         readAccess: async () => ({ plan, owner: false, member: true, editor: editorAccess }),
         listPlanRecords: async table => (table === 'Tasks' ? tasks : permissions),
-        sendEmails: async details => { emails.push(details); return details.recipients.length; }, recordHistory: async () => {} });
+        sendEmails: async details => { emails.push(details); return details.recipients.length; }, recordHistory: async () => {}, packageLinks });
     const post = body => handler(new Request('https://example.test/api/duplicate-plan', { method: 'POST', body: JSON.stringify({ planId, operationId: randomUUID(), name: 'New', ...body }) }));
     const get = headers => handler(new Request(`https://example.test/api/duplicate-plan?planId=${planId}`, { headers }));
     return { post, get, writes, emails, links };
@@ -167,4 +167,15 @@ test('retrying never makes a second copy', async () => {
         fail = false;
         assert.equal((await plan.post({ operationId })).status, retry);
     }
+});
+
+test('links are brought up to date before a plan is copied, and the copy’s links are shared after', async () => {
+    const synced = [];
+    const { post, get, writes } = setup({ packageLinks: { sync: async () => { synced.push(writes.length); } } });
+    assert.equal((await get()).status, 200);
+    assert.deepEqual(synced, [0]);
+    assert.equal((await post({ share: true })).status, 200);
+    assert.equal(synced.length, 3);
+    assert.equal(synced[1], 0);
+    assert.ok(synced[2] > 0);
 });

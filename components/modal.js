@@ -1878,6 +1878,12 @@ async function updateCheckoutDisplay() {
         // Hide all payment form elements
         if (paymentForm) paymentForm.style.display = 'none';
 
+        const credit = amountReceived - finalTotal;
+        if (credit > 0.009) {
+            document.getElementById('deposit-label').textContent = 'Credit:';
+            document.getElementById('deposit-price').textContent = `$${credit.toFixed(2)}`;
+        }
+
         // Also hide the tip row
         if (tipRow) tipRow.style.display = 'none';
 

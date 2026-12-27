@@ -33,18 +33,18 @@ export function plainText(value, max = 220) {
     return `${text.slice(0, max).replace(/\s+\S*$/, '')}…`;
 }
 
-function itemTags(fields) {
+export function itemTags(fields) {
     try {
         const profile = JSON.parse(fields.AI_Profile || fields.Rankings || '{}');
         return profile?.Tags || profile?.SearchTerms || [];
     } catch { return []; }
 }
 
-async function availableItems() {
+export async function availableItems(extraFields = []) {
     const { AIRTABLE_PAT, BASE_ID } = process.env;
     if (!AIRTABLE_PAT || !BASE_ID) throw new Error('Catalog configuration unavailable');
     const params = new URLSearchParams({ filterByFormula: "OR({Status}='Available', {Status}='Featured')" });
-    for (const field of ['Name', 'Description', 'Status', 'AI_Profile', 'Rankings', 'Stores']) params.append('fields[]', field);
+    for (const field of ['Name', 'Description', 'Status', 'AI_Profile', 'Rankings', 'Stores', ...extraFields]) params.append('fields[]', field);
     const records = [];
     let offset;
     do {
@@ -61,7 +61,7 @@ async function availableItems() {
     return records;
 }
 
-export async function loadPublicIndex(url, { loadItems = availableItems, loadShops = listBusinesses, loadPublished = fetchPublishedCatalog } = {}) {
+export async function loadPublicIndex(url, { loadItems = () => availableItems(), loadShops = listBusinesses, loadPublished = fetchPublishedCatalog } = {}) {
     const [records, shops] = await Promise.all([loadItems(), loadShops(url)]);
     // One shop's published items being unavailable must not hide everything else.
     const published = await Promise.all(shops.map(shop => shop.id ? loadPublished(shop.id).catch(() => []) : []));

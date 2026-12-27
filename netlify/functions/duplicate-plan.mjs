@@ -11,6 +11,7 @@ import roster from './utils/plan-email-invites.mjs';
 import { airtable, listRecords } from './utils/task-plan-access.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
 import { canLinkPlans, readRecords } from './utils/plan-packages.mjs';
+import { sharedPackageLinks } from './utils/shared-package-links.mjs';
 import { uuid } from './utils/plan-replay.mjs';
 import { readHistoryAccess, withPlanHistory } from './plan-write.mjs';
 import { activeTasks, duplicatePlanData, duplicateTaskFields, hasPlanDates, planPeople } from './utils/plan-duplicate-data.mjs';
@@ -122,7 +123,7 @@ export async function sendCopyEmails({ copyId, name, storeId, actor, recipients 
 }
 
 export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool, authenticate = roster.getActor, readAccess = readHistoryAccess,
-    load = airtable, listPlanRecords = listForPlan, sendEmails = sendCopyEmails, recordHistory = withPlanHistory } = {}) {
+    load = airtable, listPlanRecords = listForPlan, sendEmails = sendCopyEmails, recordHistory = withPlanHistory, packageLinks = null } = {}) {
     async function notifyPeople(people, users, details) {
         const reachable = people.filter(person => users.get(person.id)?.Email);
         // People who turned email off in their account stay in control of that.
@@ -163,6 +164,7 @@ export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool,
             catch { return json(409, { error: 'This plan could not be read, so it was not duplicated.' }); }
             const people = planPeople(plan, data, permissions, actor.id);
             pool = getPool();
+            await packageLinks?.sync(pool); // links made in other releases
 
             if (listing) {
                 const [users, tasks, packages, invites] = await Promise.all([
@@ -237,6 +239,7 @@ export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool,
                 console.error('duplicate-plan packages failed:', error?.message || error);
                 return -1;
             });
+            await packageLinks?.sync(pool);
             if (skippedPackages) warnings.push(skippedPackages < 0 ? 'Linked packages could not be copied. Add them again from the new plan.'
                 : `${skippedPackages} linked package${skippedPackages === 1 ? ' was' : 's were'} left out because you can’t link ${skippedPackages === 1 ? 'it' : 'them'} yourself.`);
             await recordHistory(pool, copy, async () => {}).catch(error => console.error('duplicate-plan history failed:', error?.message || error));
@@ -257,5 +260,5 @@ export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool,
     };
 }
 
-export default createDuplicatePlanHandler();
+export default createDuplicatePlanHandler({ packageLinks: sharedPackageLinks });
 export const config = { path: '/api/duplicate-plan' };

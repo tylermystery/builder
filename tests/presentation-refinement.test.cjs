@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { packageDiscounts, applyDiscount } = require('../utils/packageInstances.mjs');
 const { activePaymentEntries } = require('../utils/paymentHistory.mjs');
-const { getPlanLineTotal, remainingCents } = require('../utils/planPackageTotals.mjs');
+const { balanceText, getPlanLineTotal, remainingCents } = require('../utils/planPackageTotals.mjs');
 
 function loadModule(path, globals) {
     const source = fs.readFileSync(path, 'utf8')
@@ -55,6 +55,7 @@ test('plan panel and presentation header price fractional quantities without rou
         getRecordPrice: () => 80,
         getPlanLineTotal,
         remainingCents,
+        balanceText,
         setCurrentPlanBalance: (id, cents) => { bundleBalance = { id, cents }; },
         backgroundEngine: {},
         activePaymentEntries,
@@ -86,6 +87,28 @@ test('plan panel and presentation header price fractional quantities without rou
         assert.equal(elements['presentation-header-total'].textContent, paid ? `${total} due` : subtotal);
         assert.deepEqual(bundleBalance, { id: 'recParentPlan', cents: Number(total.slice(1)) * 100 });
     }
+
+    state.cart.lockedItems.set('item', { quantity: 1 });
+    state.session.user.amountReceived = 130;
+    sidebar('updateTotalCost()');
+    header('updatePresentationHeaderTotal()');
+    assert.equal(elements['total-cost'].textContent, '$50.00 credit');
+    assert.equal(elements['presentation-header-total'].textContent, '$50.00 credit');
+    assert.deepEqual(bundleBalance, { id: 'recParentPlan', cents: -5000 });
+
+    // Until every item has loaded, a plan only looks overpaid.
+    globals.getRecordById = () => null;
+    const loading = [loadModule('components/sidebar.js', globals), loadModule('components/presentation/headerSummary.js', globals)];
+    loading[0]('updateTotalCost()');
+    loading[1]('updatePresentationHeaderTotal()');
+    assert.equal(elements['total-cost'].textContent, '—');
+    assert.equal(elements['presentation-header-total'].textContent, '');
+    assert.equal(bundleBalance.cents, null);
+
+    // Money on a plan with nothing in it yet is a credit too.
+    state.cart.lockedItems.clear();
+    header('updatePresentationHeaderTotal()');
+    assert.equal(elements['presentation-header-total'].textContent, '$130.00 credit');
 });
 
 test('presentation totals include linked balances without increasing the parent checkout amount', () => {
@@ -100,13 +123,19 @@ test('presentation totals include linked balances without increasing the parent 
     const bundleTotalSetter = packages('(node) => { total = node; }');
     bundleTotalSetter(total);
     const header = loadModule('components/presentation/headerSummary.js', {
-        state, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems), getRecordById: () => ({ fields: { Price: 60 } }), getPlanLineTotal, remainingCents,
+        state, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems), getRecordById: () => ({ fields: { Price: 60 } }), getPlanLineTotal, remainingCents, balanceText,
         setCurrentPlanBalance: packages('setCurrentPlanBalance'), document: { getElementById: () => checkout }
     });
 
     header('updatePresentationHeaderTotal()');
     assert.equal(total.hidden, false);
     assert.equal(total.textContent, 'Plan total: $87.50 due');
+    assert.equal(checkout.textContent, '$50.00 due');
+
+    packages('view.linkedDueCents = -3000; updateBalance()');
+    assert.equal(total.textContent, 'Plan total: $20.00 due');
+    packages('view.linkedDueCents = -8000; updateBalance()');
+    assert.equal(total.textContent, 'Plan total: $30.00 credit');
     assert.equal(checkout.textContent, '$50.00 due');
 
     packages('view.stale = true; updateBalance()');

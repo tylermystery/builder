@@ -3,6 +3,7 @@ import { and, eq, or } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { itemVariations, publicItems } from "../../db/schema.js";
 import { applyVersionData } from "../../utils/catalogVersionData.mjs";
+import { priceNumber } from "../../utils/itemPrice.mjs";
 
 type PreviewItem = {
   id: string;
@@ -196,7 +197,7 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
     id: row.id,
     name: String(fields.Name || "WTFun item"),
     description: String(fields.Description || DEFAULT_DESCRIPTION),
-    price: Number.parseFloat(String(fields.Price || 0)) || 0,
+    price: priceNumber(fields.Price),
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),
@@ -240,7 +241,7 @@ async function fetchPublicItem(itemId: string): Promise<PreviewItem | null> {
     id: `public-${row.id}`,
     name: version?.name || row.name || String(fields.Name || "WTFun item"),
     description: version?.description || row.description || String(fields.Description || DEFAULT_DESCRIPTION),
-    price: Number.parseFloat(String(version?.price ?? (row.price || fields.Price || 0))) || 0,
+    price: priceNumber(version?.price ?? (row.price || fields.Price)),
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),

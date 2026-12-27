@@ -4,6 +4,7 @@
 //   DELETE /api/package-publications?planId=   take it out of the catalog and the team's list
 import { getDatabase } from '@netlify/database';
 import { canEditPackages, isRecordId, ITEMS_TABLE, listRecords, requestAirtable, savedPlan, shopRole, UNPUBLISHED } from './utils/plan-packages.mjs';
+import { sharedPackageLinks } from './utils/shared-package-links.mjs';
 import { getActor } from './plan-packages.js';
 
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -39,7 +40,7 @@ async function findCatalogItem(planId, itemId, load) {
 
 const describe = row => row && { audience: row.audience, detail: row.detail, name: row.name, description: row.description, discount: Number(row.discount) || 0 };
 
-export function createPublicationsHandler({ getPool = () => getDatabase().pool, load = requestAirtable, write = writeAirtable, authenticate = getActor } = {}) {
+export function createPublicationsHandler({ getPool = () => getDatabase().pool, load = requestAirtable, write = writeAirtable, authenticate = getActor, packageLinks = null } = {}) {
     return async request => {
         const { method } = request;
         if (!['GET', 'POST', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed.' });
@@ -77,6 +78,7 @@ export function createPublicationsHandler({ getPool = () => getDatabase().pool, 
             if (error) return json(400, { error });
             if (settings.audience === 'public' && role !== 'owner') return json(403, { error: 'Only people who can publish for the shop can add packages to the catalog.' });
             const data = savedPlan(plan);
+            await packageLinks?.sync(pool); // links made in other releases
             const { rows: links } = await pool.query('SELECT 1 FROM plan_package_links WHERE parent_plan_id = $1 LIMIT 1', [planId]);
             if (!Object.keys(data.lockedInItems || {}).length && !links.length) return json(400, { error: 'Add items or packages to this plan before publishing it.' });
 
@@ -104,5 +106,5 @@ export function createPublicationsHandler({ getPool = () => getDatabase().pool, 
     };
 }
 
-export default createPublicationsHandler();
+export default createPublicationsHandler({ packageLinks: sharedPackageLinks });
 export const config = { path: '/api/package-publications' };

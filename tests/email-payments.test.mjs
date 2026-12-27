@@ -99,6 +99,12 @@ test('does not offer the same balance to two payments, or trust unverified ones'
     assert.equal((await suggest([forged], gordonPlans)).get(forged.id).likely, false);
 });
 
+test('a plan in credit is no better a match than one that is paid off', async () => {
+    const payment = paid('Gordon Kirkwood', 100, '2026-10-19');
+    const { likely, options } = (await suggest([payment], gordonPlans.slice(0, 2), { recGordonSep00001: -5000, recGordonOct00001: 180000 })).get(payment.id);
+    assert.deepEqual([likely, options.map(option => option.planId)], [false, ['recGordonOct00001', 'recGordonSep00001']]);
+});
+
 test('remembers whose plans a payer’s earlier payments went to', async () => {
     const before = paid('MRE RET LLC', 1186.69, '2026-10-21', { status: 'matched', allocations: [{ planId: 'recGordonOct00001', amountCents: 118669 }] });
     const next = paid('MRE RET LLC', 1186.69, '2026-11-21', { memo: 'Nov' });

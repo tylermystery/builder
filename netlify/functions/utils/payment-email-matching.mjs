@@ -150,7 +150,7 @@ export async function suggestPlans(payments, planList, loadDue) {
             const exact = Boolean(amount) && left === amount;
             const fits = left === null ? person > 1 : left > 0 && amount <= left;
             let score = person * 2 + (month ? 3 : memoMonth && plan.month ? -2 : 0);
-            if (left !== null && amount) score += exact ? 2 : left === 0 ? -3 : amount < left ? 0.5 : 0;
+            if (left !== null && amount) score += exact ? 2 : left <= 0 ? -3 : amount < left ? 0.5 : 0;
             return { plan, planId: id, score, due: left, strong: Boolean(amount) && fits && (person > 1 ? month || exact : month) };
         }).sort((first, second) => second.score - first.score || monthOrder(first.plan) - monthOrder(second.plan) || first.plan.name.localeCompare(second.plan.name));
 

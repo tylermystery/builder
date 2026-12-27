@@ -172,7 +172,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
     function allocationRow(options, amountCents, onChange) {
         const select = el('select', { ariaLabel: 'Plan' });
         const fill = list => select.replaceChildren(el('option', { value: '', textContent: 'Choose a plan…' }), ...list.map(option => el('option', {
-            value: option.planId, textContent: `${option.name}${Number.isInteger(option.dueCents) ? ` (${money(option.dueCents)} due)` : ''}`,
+            value: option.planId, textContent: `${option.name}${Number.isInteger(option.dueCents) ? ` (${option.dueCents < 0 ? `${money(-option.dueCents)} credit` : `${money(option.dueCents)} due`})` : ''}`,
         })));
         fill(options);
         const search = el('input', { type: 'search', placeholder: 'Search all plans', ariaLabel: 'Search all plans' });
