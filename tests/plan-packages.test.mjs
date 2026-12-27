@@ -115,6 +115,9 @@ test('stored links resolve the latest titles, contents and payments and flag una
     }, { 'Amount Received': 15 }));
     const updated = (await (await request({ actor: owner })).json()).packages[0];
     assert.deepEqual([updated.name, updated.items, updated.dueCents, updated.totalCents], ['Updated trip', [{ name: 'Canoe', quantity: 3 }], 7500, 9000]);
+    plans.set(child, plan(child, owner, { lockedInItems: { a: { quantity: 1, overridePrice: 10 } } }, { 'Amount Received': 35 }));
+    const overpaid = await (await request({ actor: owner })).json();
+    assert.deepEqual([overpaid.packages[0].dueCents, overpaid.linkedDueCents], [-2500, -2500]);
     plans.delete(child);
     const gone = await (await request()).json();
     assert.deepEqual(gone.packages[0], { id: link, unavailable: true, items: [], dueCents: null });
@@ -176,6 +179,11 @@ test('packages nest, loops are refused at any depth, and shared plans count once
     assert.equal(data.linkedDueCents, 9200); // 7700 + 1000 + the shared 500 once
     assert.deepEqual(data.packages.map(pack => [pack.reactions, pack.comments, pack.topEmojis[0]]), [[4, 2, '👍'], [4, 2, '👍']]);
     assert.deepEqual(data.packages[0].packages, [{ id: rows[2].id, name: nestedPlan, count: 1, dueCents: 500 }]);
+
+    // Credit on one plan comes off what the others owe, all the way up.
+    plans.get(nestedPlan).fields['Amount Received'] = 25;
+    const credited = await (await request({ actor: owner })).json();
+    assert.deepEqual([credited.packages.map(pack => pack.dueCents), credited.linkedDueCents], [[5700, -1000], 6700]);
 
     const inserts = () => operations.filter(sql => sql.includes('INSERT')).length;
     for (const [planId, target] of [[child, parent], [nestedPlan, parent], [nestedPlan, child]]) {

@@ -7,6 +7,7 @@ import { log } from './debug.js';
 import { CONSTANTS, computeDemocraticAverage, REACTION_SCORES } from '../config.js';
 import { getRecordPrice } from '../utils.js';
 import { openPlanDiscounts } from './planPackageDiscounts.js';
+import { balanceText } from './planPackageTotals.mjs';
 import { applyDiscount } from './packageInstances.mjs';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 
@@ -88,11 +89,15 @@ export function getPlanSummary() {
     // Calculate total cost
     let totalCost = 0;
     let subtotal = 0;
+    let complete = true; // every item's price is known
     const discountFor = openPlanDiscounts();
 
     state.cart.lockedItems.forEach((itemInfo, recordId) => {
         const record = getRecordById(recordId);
-        if (!record) return;
+        if (!record) {
+            complete = false;
+            return;
+        }
 
         // Get price - use getRecordPrice with selections/selectedOptionIndex to handle option price modifiers
         let unitPrice = itemInfo.overridePrice;
@@ -152,6 +157,7 @@ export function getPlanSummary() {
         totalItems: lockedItemsCount + ideasCount,
         subtotal,
         totalCost,
+        complete,
         amountReceived,
         eventDate,
         eventName,
@@ -283,8 +289,8 @@ export function updateMobileSummaryBar() {
     }
 
     if (totalCostEl) {
-        totalCostEl.textContent = `$${summary.totalCost.toFixed(2)}`;
-        debugLog(`Updated mobile total cost: $${summary.totalCost.toFixed(2)}`);
+        totalCostEl.textContent = balanceText(summary.totalCost, summary.complete);
+        debugLog(`Updated mobile total cost: ${totalCostEl.textContent}`);
     } else {
         debugLog('WARNING: mobile-bar-total-cost element not found');
     }

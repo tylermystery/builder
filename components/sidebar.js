@@ -26,6 +26,7 @@ import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
 import { blockIfCannotManagePlan } from '../utils/planAccess.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
+import { balanceText } from '../utils/planPackageTotals.mjs';
 import { applyDiscount } from '../utils/packageInstances.mjs';
 import { forgetCatalogPackage, getPackageInstances } from './packages/packageActions.js';
 import { activityText, element, formatCents } from './packages/packageView.js';
@@ -2072,10 +2073,14 @@ export function updateTotalCost() {
     if (!totalCostEl || !subtotalCostEl) return;
 
     let subtotal = 0;
+    let complete = true;
     const discountFor = openPlanDiscounts();
     state.cart.lockedItems.forEach((itemInfo, recordId) => {
         const record = getRecordById(recordId);
-        if (!record) return;
+        if (!record) {
+            complete = false;
+            return;
+        }
 
         // Use selections for price if available, otherwise fall back to selectedOptionIndex
         const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0)
@@ -2083,7 +2088,10 @@ export function updateTotalCost() {
             : itemInfo.selectedOptionIndex;
 
         let unitPrice = itemInfo.overridePrice ?? getRecordPrice(record, priceParam);
-        if (isNaN(unitPrice)) return;
+        if (isNaN(unitPrice)) {
+            complete = false;
+            return;
+        }
 
         unitPrice = applyDiscount(unitPrice, discountFor(itemInfo));
 
@@ -2098,7 +2106,7 @@ export function updateTotalCost() {
     // Only worth a line of its own when something has been taken off it.
     const subtotalRow = document.querySelector('.subtotal-row');
     if (subtotalRow) subtotalRow.style.display = Math.abs(subtotal - totalDue) < 0.005 ? 'none' : '';
-    totalCostEl.textContent = `$${totalDue.toFixed(2)}`;
+    totalCostEl.textContent = balanceText(totalDue, complete);
     
     if (typeof backgroundEngine.updateColors === 'function') {
         backgroundEngine.updateColors();
@@ -2138,7 +2146,7 @@ export function updateTotalCost() {
     if (mobileItemCountEl && mobileTotalCostEl) {
         const itemCount = state.cart.lockedItems.size;
         mobileItemCountEl.textContent = `${itemCount} item${itemCount !== 1 ? 's' : ''}`;
-        mobileTotalCostEl.textContent = `$${totalDue.toFixed(2)}`;
+        mobileTotalCostEl.textContent = balanceText(totalDue, complete);
     }
 
     // A plan is empty only if there are no locked items AND subtotal is 0

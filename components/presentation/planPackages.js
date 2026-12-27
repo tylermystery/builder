@@ -6,7 +6,10 @@ import { breakApartPackage, getPackageInstance, removePackageInstance } from '..
 import { activityText, closePackageDetail, element, formatCents, packageItemImage, showPackageDetail } from '../packages/packageView.js';
 import { isPlanReadOnly } from '../../utils/planAccess.js';
 
-const formatDue = cents => formatCents(cents) ? `${formatCents(cents)} due` : 'Balance unavailable';
+const formatDue = cents => {
+    if (!formatCents(cents)) return 'Balance unavailable';
+    return cents < 0 ? `${formatCents(-cents)} credit` : `${formatCents(cents)} due`;
+};
 let view;
 let balance;
 let timer;
@@ -133,7 +136,8 @@ function openLinked(id, trail = []) {
     let shown = { items: [], ...pack, ...(nested ? { reactions: 0, comments: null } : {}) };
     const detail = showPackageDetail({
         pack: shown, price: nested ? formatDue(pack.dueCents) : priceOf(pack),
-        priceNote: 'Counts towards this plan’s total, and is paid on the original plan.',
+        priceNote: pack.dueCents < 0 ? 'This credit comes off this plan’s total. It stays on the original plan, so checkout here is not reduced.'
+            : 'Counts towards this plan’s total, and is paid on the original plan.',
         actions, returnFocus: () => { if (!document.querySelector('dialog.package-detail')) focusTile(nested ? trail[0].id : id)?.focus(); },
         back: previous && { label: previous.name, run: () => openLinked(previous.id, trail.slice(0, -1)) },
         open: entry => {
