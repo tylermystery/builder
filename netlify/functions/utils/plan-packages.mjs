@@ -223,7 +223,7 @@ function countReactions(data, comments) {
 }
 
 /** Load plans with their items priced, plus who each is published to and its comments. */
-async function loadPlans(planIds, pool, load, readShop) {
+async function loadPlans(planIds, pool, load, readShop, withComments = true) {
     const [plans, publications] = await Promise.all([
         readRecords('Sessions', [...planIds], load),
         pool.query('SELECT plan_id, store_id, audience, detail, name, description, discount, item_id FROM package_publications WHERE plan_id = ANY($1::text[])', [[...planIds]])
@@ -246,7 +246,7 @@ async function loadPlans(planIds, pool, load, readShop) {
     const [records, shopItems, comments] = await Promise.all([
         readRecords(ITEMS_TABLE, [...ids, ...packageIds], load),
         readShop(ids, pool, [...plans.values()].map(plan => plan.fields?.Stores?.[0])),
-        readComments(sources.keys(), load).catch(() => null) // counts are extra: never lose the package over them
+        withComments ? readComments(sources.keys(), load).catch(() => null) : null // counts are extra: never lose the package over them
     ]);
     const discountPlans = await readRecords('Sessions', [...packageIds].map(id => records.get(id)?.fields?.LinkedSession?.[0]), load);
     const discounts = new Map();
@@ -272,6 +272,12 @@ async function loadPlans(planIds, pool, load, readShop) {
             dueCents: complete ? remainingCents(subtotal, received(plan.fields || {})) : null
         }];
     }));
+}
+
+/** What is still due on each plan in cents, or null when an item's price is unknown. */
+export async function readPlansDue(planIds, pool, load = requestAirtable, readShop = readShopItems) {
+    const plans = await loadPlans(new Set(planIds), pool, load, readShop, false);
+    return new Map([...plans].map(([id, { dueCents }]) => [id, dueCents]));
 }
 
 /** Everything needed to describe these plans and whatever is inside them to one viewer. */

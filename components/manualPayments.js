@@ -1,7 +1,7 @@
 import { formatPaymentDate } from '../utils/paymentHistory.mjs';
 
 const endpoint = '/api/record-direct-payment';
-const labels = { 'direct-cash': 'Cash', 'direct-check': 'Check', 'direct-etransfer': 'E-Transfer', 'direct-other': 'Other' };
+const labels = { 'direct-cash': 'Cash', 'direct-check': 'Check', 'direct-etransfer': 'E-Transfer', 'direct-zelle': 'Zelle', 'direct-cashapp': 'Cash App', 'direct-ach': 'ACH', 'direct-other': 'Other' };
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const recordId = /^rec[A-Za-z0-9]{10,20}$/;
 

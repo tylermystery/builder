@@ -5,6 +5,9 @@ const methods = {
   'direct-cash': 'Cash',
   'direct-check': 'Check',
   'direct-etransfer': 'E-Transfer',
+  'direct-zelle': 'Zelle',
+  'direct-cashapp': 'Cash App',
+  'direct-ach': 'ACH',
   'direct-other': 'Direct Payment',
 };
 
