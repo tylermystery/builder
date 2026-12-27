@@ -91,6 +91,23 @@ export async function setStoreStatus(storeId, status) {
     return result;
 }
 
+// Platform publishers: { ok, publishers } or { ok: false, error }.
+export async function getWtfPublishers() {
+    try {
+        const response = await fetch(`${BASE}?view=publishers`, { headers: authHeaders() });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(data.publishers)) return { ok: false, error: data.error || 'Platform publishers could not be loaded.' };
+        return { ok: true, publishers: data.publishers };
+    } catch {
+        return { ok: false, error: 'Network error. Please try again.' };
+    }
+}
+
+export async function changeWtfPublisher(action, email) {
+    const result = await post({ action: action === 'add' ? 'add-publisher' : 'remove-publisher', email });
+    return result.ok ? { ok: true, publishers: result.data.publishers } : result;
+}
+
 export async function escalateItemToStore(record, sourceStoreId) {
     const itemKey = record.publicItemId != null ? `public-${record.publicItemId}` : record.id;
     const result = await post({

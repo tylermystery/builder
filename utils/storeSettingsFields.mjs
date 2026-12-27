@@ -121,10 +121,10 @@ export const STORE_FIELDS = [
     // Plan chat notifications (Store Details json → notifications)
     { key: 'notifications.defaultChatEmail', field: 'Store Details json', path: ['notifications', 'defaultChatEmail'], section: 'notifications',
         label: 'Default store chat email', type: 'email', max: 254,
-        help: 'Acts as the store’s default collaborator: gets plan chat, ideas, joins, RSVPs and task updates whenever no collaborator on the plan would get a real-time email. When set, it also replaces the WhatTheFun admin copy of this store’s chat messages.' },
+        help: 'Acts as the store’s default collaborator: gets plan chat, ideas, joins, RSVPs and task updates whenever no collaborator on the plan would get a real-time email. When set, it also replaces the WhatTheFun admin copy of this store’s chat messages. If left blank, that copy goes to info@whatthefun.wtf.' },
 
     // Business info (Store Details json → businessInfo)
-    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Included with the shopper on one group email whenever someone checks out, pays or saves their cart, so shoppers can see this address. If left blank, WhatTheFun’s address is used.' },
+    { key: 'ContactEmail', field: 'ContactEmail', section: 'business', label: 'Order notification email', type: 'email', max: 254, help: 'Included with the shopper on one group email whenever someone checks out, pays or saves their cart, so shoppers can see this address. If left blank, info@whatthefun.wtf is used.' },
     ...[
         ['companyName', 'Company name'], ['legalName', 'Legal name'], ['websiteUrl', 'Website', 'url'], ['taxId', 'Tax ID'],
     ].map(([key, label, type = 'text']) => ({ key: `businessInfo.${key}`, field: 'Store Details json', path: ['businessInfo', key], section: 'business', label, type, max: 300 })),

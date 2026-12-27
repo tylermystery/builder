@@ -5,6 +5,10 @@
 //                                   also reports whether the viewer is a WTF
 //                                   publisher.
 //   GET  ?view=task-item&taskId=…   Signed in: the catalog item a task became.
+//   GET  ?view=publishers           WTF publishers: who is on the publisher list.
+//   POST { action: 'add-publisher' | 'remove-publisher', email }
+//                                   WTF publishers: change that list. Nobody can
+//                                   remove themselves, so it is never empty.
 //   POST { action: 'set-store-status', storeId, status }
 //                                   WTF publishers: archive / restore / remove /
 //                                   activate a shop. Removal is a soft hide;
@@ -19,7 +23,7 @@
 import { getDatabase } from '@netlify/database';
 import {
     STORE_STATUSES, directoryAccess, fetchLiveDirectory, isItemKey, isRecordId,
-    isWtfPublisher, readLocalDirectory, requestUser,
+    isWtfPublisher, normalizeEmail, publisherEmail, readLocalDirectory, requestUser,
 } from './utils/wtf-directory.mjs';
 
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -49,6 +53,49 @@ async function setStoreStatus(pool, actor, data) {
         [storeId, status, actor.userId],
     );
     return json(200, { storeId, status });
+}
+
+async function listPublishers(pool, actorEmail) {
+    const { rows } = await pool.query('SELECT email, added_by, created_at FROM wtf_publishers ORDER BY created_at, email');
+    return rows.map(row => ({ email: row.email, addedBy: row.added_by || null, addedAt: row.created_at, isYou: row.email === actorEmail }));
+}
+
+async function addPublisher(pool, actor, data) {
+    const email = normalizeEmail(data?.email);
+    if (email.length > 254 || !/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(email)) return json(400, { error: 'Enter a valid email address.' });
+    const actorEmail = await publisherEmail(actor);
+    const { rows } = await pool.query(
+        'INSERT INTO wtf_publishers (email, added_by) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING email',
+        [email, actorEmail],
+    );
+    if (!rows.length) return json(409, { error: `${email} is already a platform publisher.` });
+    return json(201, { publishers: await listPublishers(pool, actorEmail) });
+}
+
+async function removePublisher(pool, actor, data) {
+    const email = normalizeEmail(data?.email);
+    const actorEmail = await publisherEmail(actor);
+    if (!email) return json(400, { error: 'Choose a publisher to remove.' });
+    if (email === actorEmail) return json(400, { error: 'You can’t remove yourself. Ask another publisher to do it.' });
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        // Lock the list and re-check the actor, so two publishers removing each
+        // other at the same moment can't leave it empty.
+        const { rows } = await client.query('SELECT email FROM wtf_publishers ORDER BY email FOR UPDATE');
+        const emails = rows.map(row => row.email);
+        if (!emails.includes(actorEmail)) throw Object.assign(new Error('Only WTF publishers can manage shops.'), { status: 403 });
+        if (!emails.includes(email)) throw Object.assign(new Error(`${email} is not a platform publisher.`), { status: 404 });
+        await client.query('DELETE FROM wtf_publishers WHERE email = $1', [email]);
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
+    return json(200, { publishers: await listPublishers(pool, actorEmail) });
 }
 
 async function escalate(pool, actor, data) {
@@ -115,6 +162,13 @@ export function createWtfPlatformHandler({ getPool = () => getDatabase().pool, l
                     ]);
                     return json(200, { ...directory, isWtfPublisher: publisher, canEdit: access !== 'read-only' });
                 }
+                if (view === 'publishers') {
+                    const user = requestUser(request);
+                    if (!user) return json(401, { error: 'Sign in to manage platform publishers.' });
+                    const pool = getPool();
+                    if (!await isWtfPublisher(user, pool)) return json(403, { error: 'Only WTF publishers can see this list.' });
+                    return json(200, { publishers: await listPublishers(pool, await publisherEmail(user)) });
+                }
                 if (view === 'task-item') {
                     const taskId = url.searchParams.get('taskId');
                     if (!isRecordId(taskId)) return json(400, { error: 'Invalid task.' });
@@ -140,6 +194,8 @@ export function createWtfPlatformHandler({ getPool = () => getDatabase().pool, l
             const data = await request.json().catch(() => null);
             if (data?.action === 'set-store-status') return await setStoreStatus(pool, actor, data);
             if (data?.action === 'escalate') return await escalate(pool, actor, data);
+            if (data?.action === 'add-publisher') return await addPublisher(pool, actor, data);
+            if (data?.action === 'remove-publisher') return await removePublisher(pool, actor, data);
             return json(400, { error: 'Unknown action.' });
         } catch (error) {
             const status = error?.status && error.status >= 400 && error.status < 600 ? error.status : 500;

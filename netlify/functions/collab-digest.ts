@@ -126,7 +126,7 @@ export default async () => {
       try {
         await sg.send({
           to: u.email,
-          from: { name: `${storeName} on WhatTheFun`, email: "info@tylersmysterytours.com" },
+          from: { name: `${storeName} on WhatTheFun`, email: "info@whatthefun.wtf" },
           subject: somethingNew ? `New collab ideas at ${storeName}` : `Top collab ideas at ${storeName}`,
           html,
         });

@@ -44,10 +44,15 @@ async function airtableUserEmail(userId) {
     return normalizeEmail((await response.json())?.fields?.Email);
 }
 
+// The email a signed-in user is matched against the WTF publisher list by.
+export async function publisherEmail(user) {
+    if (!user) return '';
+    return user.email || await airtableUserEmail(user.userId).catch(() => '');
+}
+
 // True when the signed-in user's email is on the WTF publisher list.
 export async function isWtfPublisher(user, pool = getDatabase().pool) {
-    if (!user) return false;
-    const email = user.email || await airtableUserEmail(user.userId).catch(() => '');
+    const email = await publisherEmail(user);
     if (!email) return false;
     const { rows } = await pool.query('SELECT 1 FROM wtf_publishers WHERE email = $1', [email]);
     return rows.length > 0;

@@ -1,6 +1,9 @@
 const fetch = require('node-fetch');
 
-const SENDER_EMAIL = 'info@tylersmysterytours.com';
+// The platform's address: sends the app's email, and receives order and chat
+// email for stores that haven't set their own. Mail to it is forwarded by
+// forward-email.js.
+const SENDER_EMAIL = 'info@whatthefun.wtf';
 const SENDER_NAME = 'WhatTheFun';
 
 const DEFAULT_FROM = { name: SENDER_NAME, email: SENDER_EMAIL };

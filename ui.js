@@ -16,7 +16,7 @@ import { showPresentationView, hidePresentationView, setupPresentationEventListe
 // rendering. ui.js deliberately imports nothing from the background engine.
 import { shouldUseNetlifyImageCDN, optimizeImageUrl, applyCloudinaryTransform, hasCloudinaryTransformations } from './utils/imageOptimizer.js';
 import { storeSlug } from './utils.js';
-import { loadWtfDirectory, getWtfDirectory, isWtfPublisher, storeStatus, setStoreStatus } from './utils/wtfPlatform.js';
+import { loadWtfDirectory, getWtfDirectory, isWtfPublisher, storeStatus, setStoreStatus, getWtfPublishers, changeWtfPublisher } from './utils/wtfPlatform.js';
 import { getCommunitySentimentScore } from './components/publicCatalog.js';
 import { getBrowsingCategories, isLocalManualItem, taxonomyKey } from './utils/storeTaxonomy.mjs';
 
@@ -1171,12 +1171,108 @@ function renderShopList(listContainer) {
             listContainer.appendChild(row(record, buttons));
         });
     }
+    listContainer.appendChild(publisherSection());
     if (!getWtfDirectory().canEdit) {
         const note = document.createElement('p');
         note.className = 'shop-list-note';
-        note.textContent = 'Shop changes can only be saved on the live site.';
+        note.textContent = 'Shop and publisher changes can only be saved on the live site.';
         listContainer.appendChild(note);
     }
+}
+
+// Who can manage shops. Only rendered for WTF publishers, who are all equal;
+// nobody can remove themselves, so there is always at least one.
+function publisherSection() {
+    const canEdit = getWtfDirectory().canEdit;
+    const section = document.createElement('section');
+    section.className = 'shop-publishers';
+    section.setAttribute('aria-labelledby', 'shop-publishers-heading');
+    const heading = document.createElement('h4');
+    heading.id = 'shop-publishers-heading';
+    heading.className = 'shop-list-section-heading';
+    heading.textContent = 'Platform publishers';
+    const intro = document.createElement('p');
+    intro.className = 'shop-list-note';
+    intro.textContent = 'They can archive, remove and restore any shop, and add or remove publishers.';
+    const list = document.createElement('div');
+    list.textContent = 'Loading…';
+    section.append(heading, intro, list);
+
+    const show = (publishers) => {
+        list.replaceChildren(...publishers.map(({ email, addedBy, isYou }) => {
+            const row = document.createElement('div');
+            row.className = 'shop-list-row shop-publisher-row';
+            const who = document.createElement('div');
+            who.className = 'shop-publisher-email';
+            who.textContent = isYou ? `${email} (you)` : email;
+            if (addedBy) {
+                const by = document.createElement('small');
+                by.textContent = `Added by ${addedBy}`;
+                who.appendChild(by);
+            }
+            row.appendChild(who);
+            if (canEdit && !isYou) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'shop-status-btn';
+                btn.textContent = 'Remove';
+                btn.setAttribute('aria-label', `Remove ${email} as a platform publisher`);
+                btn.addEventListener('click', async () => {
+                    if (!confirm(`Remove ${email} as a platform publisher? They will no longer be able to manage shops or publishers.`)) return;
+                    btn.disabled = true;
+                    const result = await changeWtfPublisher('remove', email);
+                    if (result.ok) {
+                        show(result.publishers);
+                        showToast(`${email} is no longer a platform publisher.`, 4000, 'success');
+                    } else {
+                        btn.disabled = false;
+                        showToast(result.error, 5000, 'error');
+                    }
+                });
+                row.appendChild(btn);
+            }
+            return row;
+        }));
+    };
+    getWtfPublishers().then(result => {
+        if (result.ok) show(result.publishers);
+        else list.textContent = result.error;
+    });
+
+    if (!canEdit) return section;
+    const form = document.createElement('form');
+    form.className = 'shop-publisher-form';
+    const input = document.createElement('input');
+    input.type = 'email';
+    input.required = true;
+    input.maxLength = 254;
+    input.placeholder = 'name@example.com';
+    input.setAttribute('aria-label', 'Email of the publisher to add');
+    const add = document.createElement('button');
+    add.type = 'submit';
+    add.className = 'shop-status-btn';
+    add.textContent = 'Add publisher';
+    form.append(input, add);
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const email = input.value.trim().toLowerCase();
+        if (!confirm(`Make ${email} a platform publisher? They will be able to manage every shop and remove other publishers.`)) return;
+        add.disabled = true;
+        const result = await changeWtfPublisher('add', email);
+        add.disabled = false;
+        if (result.ok) {
+            input.value = '';
+            show(result.publishers);
+            showToast(`${email} is now a platform publisher.`, 4000, 'success');
+        } else {
+            showToast(result.error, 5000, 'error');
+        }
+    });
+    const hint = document.createElement('p');
+    hint.className = 'shop-list-note';
+    hint.textContent = 'No invitation is sent. They get access by signing in with this email.';
+    section.append(form, hint);
+    return section;
 }
 
 function hideShopSwitcher() {
