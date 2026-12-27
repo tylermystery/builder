@@ -39,14 +39,16 @@ test('forwards an HTML message through the SendGrid mail API, replying to the ba
   assert.equal(result.statusCode, 200);
   assert.equal(calls[0].url, 'https://api.sendgrid.com/v3/mail/send');
   assert.equal(calls[0].payload.reply_to.email, 'jane@example.com');
-  assert.equal(calls[0].payload.subject, '[WTF Mail] Héllo');
+  assert.deepEqual(calls[0].payload.from, { email: 'info@whatthefun.wtf' });
+  assert.equal(calls[0].payload.subject, 'Héllo');
   assert.deepEqual(calls[0].payload.content, [{ type: 'text/html', value: '<p>rich</p>' }]);
 });
 
 test('handles plain bodies, bare addresses and missing fields', async () => {
   await handler(await inboundEvent({ from: 'jane@example.com', text: 'plain' }, { base64: false }));
   assert.equal(calls[0].payload.reply_to.email, 'jane@example.com');
-  assert.equal(calls[0].payload.subject, '[WTF Mail] (No Subject)');
+  assert.deepEqual(calls[0].payload.from, { email: 'info@whatthefun.wtf' });
+  assert.equal(calls[0].payload.subject, '(No Subject)');
   assert.deepEqual(calls[0].payload.content, [{ type: 'text/plain', value: 'plain' }]);
 
   await handler(await inboundEvent({ from: 'not an address' }));

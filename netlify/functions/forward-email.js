@@ -49,9 +49,9 @@ exports.handler = async (event) => {
           },
           body: JSON.stringify({
             personalizations: [{ to: [{ email: process.env.FORWARD_TO_GMAIL }] }],
-            from: { email: 'forwarder@whatthefun.wtf', name: 'WhatTheFun Forwarder' },
+            from: { email: 'info@whatthefun.wtf' },
             reply_to: { email: extractEmail(fields.from) || 'noreply@whatthefun.wtf' },
-            subject: `[WTF Mail] ${fields.subject || '(No Subject)'}`,
+            subject: fields.subject || '(No Subject)',
             content: [
               {
                 type: fields.html ? 'text/html' : 'text/plain',
