@@ -191,6 +191,27 @@ button.package-carousel-card:hover { border-color: #5835a3; }
     .presentation-bundle-open:hover { transform: none; }
 }
 
+.link-plan-dialog input[type="text"] {
+    box-sizing: border-box;
+    width: 100%;
+    padding: .55rem;
+    border: 1px solid #a995ce;
+    border-radius: .5rem;
+    background: var(--store-panel, white);
+    color: inherit;
+    font: inherit;
+}
+.link-plan-dialog input:focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
+.link-plan-dialog label[for="duplicate-plan-name"] { display: block; margin-bottom: .35rem; }
+.link-plan-dialog [data-packages] { margin: 1rem 0 0; }
+.duplicate-plan-options { display: grid; gap: .5rem; margin: 1rem 0 0; padding: 0; border: 0; min-width: 0; }
+.duplicate-plan-options legend { margin-bottom: .35rem; padding: 0; font-size: .85rem; font-weight: 700; }
+.duplicate-plan-options label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .1rem .6rem; font-size: .9rem; font-weight: 600; cursor: pointer; }
+.duplicate-plan-options input { width: 1.05rem; height: 1.05rem; margin: .12rem 0 0; accent-color: #5835a3; }
+.duplicate-plan-options small { grid-column: 2; font-size: .8rem; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.duplicate-plan-options label.is-nested { margin-left: 1.65rem; }
+.duplicate-plan-options label:has(input:disabled) { opacity: .6; cursor: default; }
+
 .move-item-summary { display: grid; gap: .35rem; }
 .move-item-summary:empty { display: none; }
 .move-item-summary p { margin: 0; padding: .5rem .65rem; border-radius: .5rem; background: var(--store-panel-2, #f4effc); }

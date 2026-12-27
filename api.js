@@ -5308,6 +5308,27 @@ export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, as
     return task;
 }
 
+async function duplicatePlanRequest(url, options = {}) {
+    const token = localStorage.getItem('jwt');
+    if (!token) throw new Error('Sign in to duplicate plans.');
+    const response = await fetch(url, { ...options, headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw new Error(data?.error || 'Could not confirm the copy was made. Check your plans list before trying again.');
+    return data;
+}
+
+/** What duplicating a plan could bring along: its people, tasks, dates and packages. */
+export async function previewPlanDuplicate(planId) {
+    // Saves this device's pending edits first so the copy matches what's on screen.
+    if (state.session.id === planId && ['MODIFIED', 'SAVING'].includes(state.ui.saveState)) await saveSessionToAirtable();
+    return duplicatePlanRequest(`/api/duplicate-plan?${new URLSearchParams({ planId })}`);
+}
+
+/** Duplicate a plan. Reuse the operationId when retrying so only one copy is ever made. */
+export function duplicatePlan(planId, operationId, options) {
+    return duplicatePlanRequest('/api/duplicate-plan', { method: 'POST', body: JSON.stringify({ ...options, planId, operationId }) });
+}
+
 /** What moving an item to another plan would take with it, and who would be invited. */
 export function previewItemMove(itemId, sourcePlanId, destinationPlanId) {
     return taskMoveRequest('/api/item-move', {

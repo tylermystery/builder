@@ -111,7 +111,7 @@ function copyPlanLink() {
 }
 
 function runOption(sourceId) {
-    closeMenu({ focusButton: sourceId === 'plan-link-package-btn' });
+    closeMenu({ focusButton: ['plan-link-package-btn', 'plan-duplicate-btn'].includes(sourceId) });
     if (sourceId === 'share-copy-link-btn') {
         copyPlanLink();
         return;

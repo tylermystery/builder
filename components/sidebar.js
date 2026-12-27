@@ -14,6 +14,7 @@ import { showReceiptModal } from './receipt.js';
 import { activePaymentEntries } from '../utils/paymentHistory.mjs';
 import { mountManualPayments } from './manualPayments.js';
 import { showLinkPlanDialog } from './linkPlanDialog.js';
+import { showDuplicatePlanDialog } from './duplicatePlanDialog.js';
 import { updatePresentationHeaderTotal } from './presentation/headerSummary.js';
 import { syncPlanState, registerSyncCallback, updateMobileSummaryBar } from '../utils/planStateSync.js';
 import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils/imageOptimizer.js';
@@ -548,6 +549,15 @@ export function initializeShareMenu() {
         const trigger = !focused || focused === document.body || shareMenuDropdown.contains(focused) ? shareMenuBtn : focused;
         shareMenuDropdown.style.display = 'none';
         void showLinkPlanDialog([id], trigger);
+    });
+
+    document.getElementById('plan-duplicate-btn')?.addEventListener('click', () => {
+        const { id } = state.session;
+        if (!id || !state.session.user.isAuthenticated) return;
+        const focused = document.activeElement;
+        const trigger = !focused || focused === document.body || shareMenuDropdown.contains(focused) ? shareMenuBtn : focused;
+        shareMenuDropdown.style.display = 'none';
+        void showDuplicatePlanDialog(id, trigger);
     });
 
     manualPaymentsBtn?.addEventListener('click', () => {
@@ -1387,6 +1397,9 @@ function updatePlanManageMenu() {
     }
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
     if (linkPackageBtn) linkPackageBtn.style.display = signedIn ? '' : 'none';
+    // Owners and editors can duplicate; the server checks again.
+    const duplicateBtn = document.getElementById('plan-duplicate-btn');
+    if (duplicateBtn) duplicateBtn.style.display = isMember && !api.isViewer(state.permissions?.currentRole) ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
 
     const canManagePayments = Boolean(manualPaymentStoreId());
