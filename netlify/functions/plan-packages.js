@@ -2,6 +2,7 @@ import { getDatabase } from '@netlify/database';
 import jwt from 'jsonwebtoken';
 import { canEditPackages, canLinkPlans, isRecordId, listPackageDestinations, listPackageOptions, MAX_TREE, plansWithin, readCatalogPackage, readPackageDetail, readPackageSummaries, readPackageTree, readPlansContaining, readRecords, requestAirtable } from './utils/plan-packages.mjs';
 import { readLiveShopItems, readShopItems } from './utils/package-catalog-items.mjs';
+import { sharedPackageLinks } from './utils/shared-package-links.mjs';
 import { catalogAccess } from './utils/published-catalog.mjs';
 import { withPlanHistory } from './plan-write.mjs';
 import { appendPlanRecords } from './utils/plan-replay.mjs';
@@ -60,11 +61,11 @@ async function writeLinks(client, parentId, childIds, actor) {
     return json(200, { ok: true });
 }
 
-export function createPlanPackagesHandler({ getPool = () => getDatabase().pool, load = requestAirtable, authenticate = getActor, history = null, readShop = readShopItems } = {}) {
-    return request => planPackages(request, getPool, load, authenticate, history, readShop);
+export function createPlanPackagesHandler({ getPool = () => getDatabase().pool, load = requestAirtable, authenticate = getActor, history = null, readShop = readShopItems, packageLinks = null } = {}) {
+    return request => planPackages(request, getPool, load, authenticate, history, readShop, packageLinks);
 }
 
-async function planPackages(request, getPool, load, authenticate, history, readShop) {
+async function planPackages(request, getPool, load, authenticate, history, readShop, packageLinks) {
     const method = request.method;
     if (!['GET', 'POST', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed.' });
     const params = new URL(request.url).searchParams;
@@ -73,6 +74,7 @@ async function planPackages(request, getPool, load, authenticate, history, readS
 
     try {
         const pool = getPool();
+        await packageLinks?.sync(pool); // links made in other releases
         if (wants('item')) {
             if (!isRecordId(params.get('item'))) return json(400, { error: 'Select a package.' });
             const found = await readCatalogPackage(params.get('item'), actor, pool, load, readShop);
@@ -119,6 +121,7 @@ async function planPackages(request, getPool, load, authenticate, history, readS
                 await appendPlanRecords(client, parentId, actor, [{ type: 'details', text: 'Unlinked a plan package' }],
                     removed.rows.map(fields => ({ table: 'PlanPackages', id: fields.id, before: { id: fields.id, fields }, after: null })));
             };
+            await packageLinks?.remove(pool, parentId, data.id);
             await (history ? history(pool, parent, remove) : remove(pool));
             return json(200, { ok: true });
         }
@@ -131,13 +134,15 @@ async function planPackages(request, getPool, load, authenticate, history, readS
         if (!childIds.every(id => plans.has(id)) || !await canLinkPlans([...plans.values()], actor, pool, load)) {
             return json(403, { error: 'You can only link plans you are a collaborator on, or packages shared with your shop’s team.' });
         }
-        return await addLinks(pool, parent, childIds, actor, history);
+        const response = await addLinks(pool, parent, childIds, actor, history);
+        if (response.ok) await packageLinks?.sync(pool);
+        return response;
     } catch {
         return json(503, { error: 'Linked packages are temporarily unavailable. Please try again.' });
     }
 }
 
-const livePackages = createPlanPackagesHandler({ history: withPlanHistory });
-const previewPackages = createPlanPackagesHandler({ history: withPlanHistory, readShop: readLiveShopItems });
+const livePackages = createPlanPackagesHandler({ history: withPlanHistory, packageLinks: sharedPackageLinks });
+const previewPackages = createPlanPackagesHandler({ history: withPlanHistory, readShop: readLiveShopItems, packageLinks: sharedPackageLinks });
 export default request => (catalogAccess(new URL(request.url), process.env.NETLIFY_DEV) === 'read-only' ? previewPackages : livePackages)(request);
 export const config = { path: '/api/plan-packages' };
