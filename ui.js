@@ -1099,9 +1099,9 @@ function shopLink(record) {
     link.textContent = record.fields.Name;
     link.style.display = 'block';
     link.style.padding = '10px';
-    link.style.borderBottom = '1px solid #eee';
+    link.style.borderBottom = '1px solid var(--dk-l-eeeeee, #eee)';
     link.style.textDecoration = 'none';
-    link.style.color = 'var(--store-primary, #007bff)';
+    link.style.color = 'var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff)))';
     return link;
 }
 
@@ -1389,7 +1389,7 @@ export function renderSessionDropdown() {
         noItems.textContent = 'No saved plans yet.';
         noItems.style.padding = '10px 15px';
         noItems.style.fontSize = '0.9em';
-        noItems.style.color = '#6c757d';
+        noItems.style.color = 'var(--dk-t-6c757d, #6c757d)';
         dropdown.appendChild(noItems);
     }
 }

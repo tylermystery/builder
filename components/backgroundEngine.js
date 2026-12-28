@@ -435,13 +435,13 @@ function updateDebugPanel(progress, energy, time, drawCalls) {
     if (statusText && statusIndicator) {
         if (currentEffect && gl) {
             statusText.textContent = 'Running (' + currentEffect.name + ')';
-            statusIndicator.style.color = '#28a745';
+            statusIndicator.style.color = 'var(--dk-t-28a745, #28a745)';
         } else if (currentEffect && ctx_2d) {
             statusText.textContent = 'Running 2D (' + currentEffect.name + ')';
-            statusIndicator.style.color = '#28a745';
+            statusIndicator.style.color = 'var(--dk-t-28a745, #28a745)';
         } else {
             statusText.textContent = 'Error: No effect loaded';
-            statusIndicator.style.color = '#dc3545';
+            statusIndicator.style.color = 'var(--dk-t-dc3545, #dc3545)';
         }
     }
 }

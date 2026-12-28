@@ -73,7 +73,7 @@ async function loadMailboxes() {
     mailboxes = payload.mailboxes || [];
     mailboxesContainer.innerHTML = mailboxes.length ? mailboxes.map((mailbox) => `
         <article class="crm-row">
-            <div><p class="crm-row-title">${escapeHtml(mailbox.mailboxEmail)}</p><p class="crm-row-meta">${mailbox.sync?.backfillComplete ? 'Continuous sync active' : 'Historical import in progress'} · Last sync ${mailbox.sync?.lastSuccessfulSyncAt ? new Date(mailbox.sync.lastSuccessfulSyncAt).toLocaleString() : 'not yet completed'}</p>${mailbox.lastError ? `<p class="crm-row-meta" style="color:#9a493c">${escapeHtml(mailbox.lastError)}</p>` : ''}</div>
+            <div><p class="crm-row-title">${escapeHtml(mailbox.mailboxEmail)}</p><p class="crm-row-meta">${mailbox.sync?.backfillComplete ? 'Continuous sync active' : 'Historical import in progress'} · Last sync ${mailbox.sync?.lastSuccessfulSyncAt ? new Date(mailbox.sync.lastSuccessfulSyncAt).toLocaleString() : 'not yet completed'}</p>${mailbox.lastError ? `<p class="crm-row-meta" style="color:var(--dk-t-9a493c, #9a493c)">${escapeHtml(mailbox.lastError)}</p>` : ''}</div>
             <button class="crm-action danger" data-revoke-mailbox="${mailbox.id}" type="button">Disconnect</button>
         </article>`).join('') : '<p class="crm-muted">No mailbox is connected. Connect the Tyler’s Mystery Tours Google mailbox to begin a dry-run import.</p>';
 }

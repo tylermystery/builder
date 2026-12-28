@@ -248,7 +248,7 @@ function renderOmniSearchResults(results) {
     const { item, session, user, itemMessages, sessionMessages } = results;
 
     if (!item && !session && !user) {
-        omniSearchResults.innerHTML = `<p style="color: #7f8c8d; text-align: center;">No matches found in local data. Attempting to parse as new item...</p>`;
+        omniSearchResults.innerHTML = `<p style="color: var(--dk-t-7f8c8d, #7f8c8d); text-align: center;">No matches found in local data. Attempting to parse as new item...</p>`;
         return false; // Signal that no results were found
     }
 
@@ -257,7 +257,7 @@ function renderOmniSearchResults(results) {
         html += `<pre>ID: ${item.id}</pre>`;
         // Note: Image/Message data isn't pre-loaded in crm.js, so we can't show it here in the MVP
         // We'll add a note for the admin.
-        html += `<p style="font-size: 0.8em; color: #666;"><i>Full item details, photos, and item-specific messages are visible on the main catalog page.</i></p>`;
+        html += `<p style="font-size: 0.8em; color: var(--dk-t-666666, #666);"><i>Full item details, photos, and item-specific messages are visible on the main catalog page.</i></p>`;
     }
 
     if (session) {
@@ -318,7 +318,7 @@ async function handleOmniSearch(query) {
 
     // 3. If no item (specifically) was found, try to parse it
     if (!results.item) {
-        omniSearchResults.innerHTML += `<p style="color: #3498db; text-align: center;">No item match found. Calling external parser for "${query}"...</p>`;
+        omniSearchResults.innerHTML += `<p style="color: var(--dk-t-3498db, #3498db); text-align: center;">No item match found. Calling external parser for "${query}"...</p>`;
         try {
             const parseResponse = await fetch('/api/process-weblink', {
                 method: 'POST',
@@ -340,7 +340,7 @@ async function handleOmniSearch(query) {
             // For the MVP, just displaying it is sufficient.
             
         } catch (error) {
-            omniSearchResults.innerHTML += `<p style="color: #dc3545; text-align: center;"><strong>Parser Error:</strong> ${error.message}</p>`;
+            omniSearchResults.innerHTML += `<p style="color: var(--dk-t-dc3545, #dc3545); text-align: center;"><strong>Parser Error:</strong> ${error.message}</p>`;
             console.error('Weblink Parser Error:', error);
         }
     }
@@ -444,7 +444,7 @@ async function initializeDashboard() {
     } catch (e) {
         console.error("Catastrophic error during Dashboard Initialization:", e);
         loadingIndicator.textContent = `CRITICAL ERROR: Failed to load data from Airtable (${e.message}). Please check API keys or table configuration.`;
-        loadingIndicator.style.color = '#dc3545';
+        loadingIndicator.style.color = 'var(--dk-t-dc3545, #dc3545)';
         return; 
     }
 
@@ -501,11 +501,11 @@ async function initializeDashboard() {
             const publicId = publicIdInput.value.trim();
             if (!publicId) {
                 statusMessage.textContent = 'Status: Please enter a Public ID.';
-                statusMessage.style.color = '#dc3545';
+                statusMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 return;
             }
             statusMessage.textContent = `Status: Processing ${publicId}... (Check Netlify logs for progress)`;
-            statusMessage.style.color = '#3498db';
+            statusMessage.style.color = 'var(--dk-t-3498db, #3498db)';
             document.getElementById('trigger-single-ai').disabled = true;
             try {
                 // Call the AI processing function directly
@@ -517,15 +517,15 @@ async function initializeDashboard() {
                 const data = await response.json();
                 if (response.ok) {
                     statusMessage.textContent = `✅ SUCCESS: ${data.message}`;
-                    statusMessage.style.color = '#2ecc71';
+                    statusMessage.style.color = 'var(--dk-t-2ecc71, #2ecc71)';
                     publicIdInput.value = '';
                 } else {
                     statusMessage.textContent = `❌ FAILURE: ${data.error}`;
-                    statusMessage.style.color = '#dc3545';
+                    statusMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 }
             } catch (error) {
                 statusMessage.textContent = `❌ CRITICAL ERROR: Could not connect to API.`;
-                statusMessage.style.color = '#dc3545';
+                statusMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 console.error('Manual AI Trigger Error:', error);
             } finally {
                 document.getElementById('trigger-single-ai').disabled = false;
@@ -542,13 +542,13 @@ Storage
             if (!query) return;
             
             omniSearchBtn.disabled = true;
-            omniSearchResults.innerHTML = `<p style="color: #3498db; text-align: center;">Searching local data for "${query}"...</p>`;
+            omniSearchResults.innerHTML = `<p style="color: var(--dk-t-3498db, #3498db); text-align: center;">Searching local data for "${query}"...</p>`;
             
             // Use a try/finally to ensure button is re-enabled
             try {
                 await handleOmniSearch(query);
             } catch (error) {
-                 omniSearchResults.innerHTML = `<p style="color: #dc3545; text-align: center;"><strong>Error:</strong> ${error.message}</p>`;
+                 omniSearchResults.innerHTML = `<p style="color: var(--dk-t-dc3545, #dc3545); text-align: center;"><strong>Error:</strong> ${error.message}</p>`;
                  console.error('Omni-Search Handler Error:', error);
             } finally {
                 omniSearchBtn.disabled = false;

@@ -1044,3 +1044,8 @@ html[data-home-store]:not([data-partner-store]) #main-header #hamburger-menu-con
 html[data-home-store]:not([data-partner-store]) #main-header #header-right { position: static; margin: 0; }
 html[data-home-store]:not([data-partner-store]) #main-header #header-center { order: 0; flex: 1 1 0; padding: 0; margin-inline: auto; }
 html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu-container, #header-right) { margin-top: 5px; }
+/* Light / dark control (theme.js) at the foot of the Plans panel. */
+.wtf-plans-appearance { flex: none; padding: 10px 16px; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); }
+.account-appearance .theme-picker { flex: 1; font-size: 1em; }
+/* Clear of the round conversations button on phones. */
+@media (max-width: 600px) { .wtf-plans-appearance .theme-picker { justify-content: flex-start; } }

@@ -231,7 +231,7 @@ ${page.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonica
 <meta property="og:image" content="${base}${DIR}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/webp" href="${DIR}/assets/favicon.webp"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@300;400;700&family=Open+Sans:ital,wght@0,600;0,700;1,700&family=Poppins:wght@500&display=swap">
-<link rel="stylesheet" href="${DIR}/site.css">
+<script src="/theme.js"></script><link rel="stylesheet" href="${DIR}/site.css">
 <script>document.documentElement.classList.add('reveal')</script><script type="module" src="${DIR}/site.js" onerror="document.documentElement.classList.remove('reveal')"></script>${schema}${page.path === '' ? forwardAppLinks : ''}</head>
 <body><a class="skip" href="#main">Skip to content</a>
 ${header(page.path)}
@@ -240,7 +240,7 @@ ${header(page.path)}
 <footer class="site"><div><p><strong>${NAME}</strong><br>Oakland, California<br><a href="${TEL}">${PHONE}</a></p>
 <ul>${SOCIAL.map(([label, link]) => `<li><a href="${link}">${label}</a></li>`).join('')}</ul></div>
 <p>© ${new Date().getFullYear()} ${NAME}. All rights reserved. <a href="shipping-and-return-policy">Booking &amp; refund policy</a></p>
-<p><a href="https://whatthefun.wtf/">Powered by WTFun</a></p></footer>${showShopLabel('document')}</body></html>
+<p><a href="https://whatthefun.wtf/">Powered by WTFun</a></p></footer><div class="theme-picker-foot" data-theme-picker></div>${showShopLabel('document')}</body></html>
 `;
     // The not-found page can appear at any depth, where relative links would break.
     return page.absoluteLinks ? html.replace(/href="(?:\.\/|([a-z][a-z-]*))"/g, (_match, path = '') => `href="${base}/${path}"`) : html;

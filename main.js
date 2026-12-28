@@ -139,7 +139,7 @@ function _setupOfflineBanner() {
             // Airtable is offline
             banner.querySelector('#offline-banner-text').textContent =
                 'Data service temporarily unavailable \u2014 showing cached catalog data.';
-            banner.style.background = 'linear-gradient(90deg, #ff9800, #f57c00)';
+            banner.style.background = 'linear-gradient(90deg, var(--dk-b-ff9800, #ff9800), #f57c00)';
             banner.style.display = '';
             _updateQueueBadge();
         }
@@ -1242,7 +1242,7 @@ async function initialize() {
                             showUserModal();
                             const signinMessage = document.getElementById('signin-message');
                             if (signinMessage) {
-                                signinMessage.style.color = '#667eea';
+                                signinMessage.style.color = 'var(--dk-t-667eea, #667eea)';
                                 signinMessage.textContent = `${inviter} invited you to collaborate on "${planName}"! Sign in to join.`;
                             }
                         }, 800);
@@ -1284,7 +1284,7 @@ async function initialize() {
                     showUserModal();
                     const signinMessage = document.getElementById('signin-message');
                     if (signinMessage) {
-                        signinMessage.style.color = '#667eea';
+                        signinMessage.style.color = 'var(--dk-t-667eea, #667eea)';
                         signinMessage.textContent = `You've been invited to collaborate! Sign in with your email to join.`;
                     }
                 }, 800);

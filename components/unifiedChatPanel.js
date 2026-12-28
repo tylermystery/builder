@@ -3119,7 +3119,7 @@ function showPinPicker(messageId, actionsContainer) {
         const empty = document.createElement('div');
         empty.className = 'ucp-pin-picker-item';
         empty.textContent = 'No plan items available';
-        empty.style.color = '#999';
+        empty.style.color = 'var(--dk-t-999999, #999)';
         empty.style.cursor = 'default';
         picker.appendChild(empty);
     } else {
@@ -3129,7 +3129,7 @@ function showPinPicker(messageId, actionsContainer) {
             btn.textContent = name;
             if (id === currentItemId) {
                 btn.style.fontWeight = '600';
-                btn.style.color = '#5a5aab';
+                btn.style.color = 'var(--dk-t-5a5aab, #5a5aab)';
             }
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();

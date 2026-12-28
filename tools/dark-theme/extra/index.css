@@ -1,0 +1,5 @@
+/* The moving backgrounds stay, but dimmed (NIGHT_DIM in utils/storeStyle.mjs matches the first). */
+[data-theme="dark"] #bg-placeholder,[data-theme="dark"] #kaleidoscope-bg{filter:brightness(.5)}
+[data-theme="dark"] .presentation-bg-canvas.presentation-bg-canvas{filter:brightness(calc(var(--store-plan-dim,1)*.42))}
+/* Sections of the original look brighten whatever is behind them. A store's own palette sets its own. */
+html[data-theme="dark"]:not(.store-styled) :is(.grouping-carousel-section,.itinerary-section:not(.itinerary-add-section)){background-color:rgba(18,20,27,.62)}

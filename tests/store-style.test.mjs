@@ -53,6 +53,23 @@ test('text stays readable in every palette, and with any custom colours', () => 
     }
 });
 
+test('the dark version of every palette is dark, readable, and leaves the light one alone', () => {
+    const styles = S.PALETTES.filter(p => p.bg).map(p => ({ palette: p.id }));
+    for (const hex of ['#ffffff', '#000000', '#ffff00', '#00ffcc', '#808080']) styles.push({ palette: 'custom', colors: { main: hex, second: hex, accent: hex } });
+    for (const base of styles) for (const { id } of S.PANELS) {
+        const style = { ...base, panels: id }, p = S.resolveDarkPalette(style), name = JSON.stringify(style);
+        for (const ground of [p.surface, p.panel, p.dock, p.tint, p.worst]) {
+            assert.ok(S.contrast(ground, '#ffffff') >= 6, `${name} ${ground} is dark`);
+            for (const role of ['ink', 'muted', 'mainInk', 'strongInk', 'secondInk', 'goodInk', 'badInk']) assert.ok(S.contrast(p[role], ground) >= 4.5, `${name} ${role} on ${ground}`);
+        }
+        for (const role of ['main', 'strong', 'second', 'good', 'bad']) assert.ok(S.contrast('#ffffff', p[role]) >= 4.5, `${name} ${role} button`);
+        const light = S.styleVariables(style), dark = S.styleVariables(style, { dark: true });
+        assert.ok(!Object.keys(light).some(key => key.endsWith('primary-ink')), 'light sets nothing new');
+        for (const key of Object.keys(light)) assert.ok(key in dark, key);
+    }
+    assert.deepEqual(S.styleVariables('', { dark: true }), {});
+});
+
 test('links and saved values cannot carry anything but known choices and colours', () => {
     for (const bad of ['nope', 'tide.lagoon', 'tide.lagoon.friendly.pill.<b>', 'tide.custom.friendly.pill.soft.red-blue-url(x)', 'x'.repeat(300)]) assert.equal(S.decodeStyle(bad), null, bad);
     assert.equal(validateValue(entry, { effect: 'tide', palette: 'custom', colors: { main: 'red;}', second: '#000000', accent: '#000000' } }).error !== undefined, true);

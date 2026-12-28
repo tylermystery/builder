@@ -1420,7 +1420,7 @@ async function handleForumMessageSubmit(e) {
         const signInPrompt = document.createElement('div');
         signInPrompt.className = 'forum-signin-prompt';
         signInPrompt.textContent = 'Sign in to participate in the discussion';
-        signInPrompt.style.cssText = 'padding: 8px 12px; background: #fff3cd; color: #856404; border-radius: 6px; margin: 8px; font-size: 0.85em; text-align: center; cursor: pointer;';
+        signInPrompt.style.cssText = 'padding: 8px 12px; background: var(--dk-b-fff3cd, #fff3cd); color: var(--dk-t-856404, #856404); border-radius: 6px; margin: 8px; font-size: 0.85em; text-align: center; cursor: pointer;';
         signInPrompt.addEventListener('click', () => {
             document.dispatchEvent(new CustomEvent('requestSignIn'));
             signInPrompt.remove();

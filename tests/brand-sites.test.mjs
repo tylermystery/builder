@@ -39,6 +39,7 @@ test('page links, images and styles resolve', () => {
     for (const [name, html] of Object.entries(files).filter(([name]) => name.endsWith('.html'))) {
         for (const [, link] of html.matchAll(/(?:href|src|srcset)="([^"]+)"/g)) {
             if (/^(https?:|tel:|sms:|#|\.\/$)/.test(link)) continue;
+            if (link === '/theme.js') continue; // the app's files are served on the brand's domain too
             if (link.startsWith('/brands/')) assert.ok(fs.existsSync(new URL(`..${link}`, import.meta.url)), `${name}: ${link}`);
             else if (/^shop(\?|$)/.test(link)) continue; // built from index.html, below
             else assert.ok(files[`${link}.html`], `${name}: ${link}`);
