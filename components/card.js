@@ -19,6 +19,7 @@ import { availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { isStatusAvailableInStore } from '../utils/storeStatusState.js';
 import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
+import { categoryBranchKeys, getBrowsingCategories, getStoreNesting, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint } from '../utils/promotions-client.js';
 
@@ -422,13 +423,11 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         const aiGroupingClass = isAISourced ? ' ai-sourced-card ai-grouping-card' : '';
         groupingCard.className = 'event-card grouping-card' + aiGroupingClass + (confidenceClass ? ` ${confidenceClass}` : '');
         groupingCard.dataset.categoryName = fields.Name;
-        const groupingNameForFilter = fields.Name.toLowerCase().replace(/\s+/g, ' ');
+        const activeStore = state.stores.all.find(s => s.id === state.ui.activeShopId);
+        const branch = categoryBranchKeys(fields.Name, getStoreNesting(activeStore, allRecords));
         const childItems = allRecords.filter(r => {
             if (r.fields['Item Type'] !== 'Bookable Item' && r.fields['Item Type'] !== 'Event') return false;
-            const itemCategories = (r.fields.Categories || '')
-                .split(',')
-                .map(cat => cat.trim().toLowerCase().replace(/\s+/g, ' '));
-            return itemCategories.includes(groupingNameForFilter);
+            return getBrowsingCategories(r).some(category => branch.has(taxonomyKey(category)));
         });
 
         const imagePromises = childItems.slice(0, 4).map(item => api.fetchImagesForRecord(item, allRecords, imageCache));

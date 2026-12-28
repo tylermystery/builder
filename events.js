@@ -3,7 +3,7 @@ console.log('[MODULE DEBUG] events.js module starting to load...', performance.n
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
-import { getStoreCategoryNames, storeSearchPlaceholderFor } from './utils/storeTaxonomy.mjs';
+import { getStoreCategoryNames, getStoreCategoryTree, storeSearchPlaceholderFor } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
@@ -1937,10 +1937,11 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         // If store has categories, they will be shown as carousels in renderRecords
         // Clicking a category filters to just that category's items
 
-        if (storeCategoryNames.length) {
+        const categoryTree = getStoreCategoryTree(activeShop, state.records.all);
+        if (categoryTree.length) {
             // First category button should be active by default for landing page
             let isFirst = true;
-            storeCategoryNames.forEach(categoryName => {
+            categoryTree.forEach(({ name: categoryName, depth }) => {
                 if (categoryName) {
                     const categoryBtn = document.createElement('button');
                     // First button is active by default only if no URL category is set
@@ -1960,6 +1961,10 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
 
                     categoryBtn.dataset.filter = normalizedCategoryName;
                     categoryBtn.textContent = categoryName;
+                    if (depth) {
+                        categoryBtn.classList.add('is-nested');
+                        categoryBtn.style.setProperty('--nest-depth', Math.min(depth, 4));
+                    }
 
                     categoryBtn.addEventListener('click', () => {
                         document.querySelectorAll('#category-filters .filter-btn').forEach(btn => btn.classList.remove('active'));

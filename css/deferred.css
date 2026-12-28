@@ -75,6 +75,12 @@
     transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
 }
 
+.filter-btn.is-nested {
+    margin-left: calc(var(--nest-depth, 1) * 18px);
+    /* Take a row of its own, so the indent reads as "inside the one above". */
+    margin-right: 40%;
+}
+
 .filter-btn:hover {
     background-color: var(--store-panel-2, #f0f0f0);
     border-color: #bbb;

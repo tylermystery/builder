@@ -50,6 +50,10 @@ const describe = (entry, value, groupings) => {
         if (!Array.isArray(value) || !value.length) return '(standard statuses)';
         return value.map(s => `${s.name}${s.available ? ' (available)' : ''}${s.hidden ? ' (hidden)' : ''}`).join(', ');
     }
+    if (entry.type === 'categoryNesting') {
+        if (!Array.isArray(value) || !value.length) return '(none)';
+        return value.map(({ name, parent }) => (parent ? `${name} in ${parent}` : `${name} at top level`)).join(', ');
+    }
     if (Array.isArray(value)) {
         if (!value.length) return '(none)';
         if (entry.type === 'groupings') return value.map(id => groupings.get(id) || id).join(', ');
@@ -142,7 +146,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
             control.value = value ?? '';
         }
     };
-    const emptyValue = entry => (entry.type === 'checkbox' ? false : ['multiselect', 'groupings', 'statusList', 'taxonomyNames'].includes(entry.type) ? [] : '');
+    const emptyValue = entry => (entry.type === 'checkbox' ? false : ['multiselect', 'groupings', 'statusList', 'taxonomyNames', 'categoryNesting'].includes(entry.type) ? [] : '');
     const baselineValue = entry => state.baseline[entry.key] ?? emptyValue(entry);
     const pendingChanges = () => Object.fromEntries(STORE_FIELDS
         .map(entry => [entry.key, readInput(entry.key), baselineValue(entry)])
@@ -401,7 +405,7 @@ export function mountStoreSettings(container, { storeId, onNameChange } = {}) {
         if (!history.length) { historyList.replaceChildren(el('li', { class: 'status-msg', text: 'No changes from the dashboard yet.' })); return; }
         historyList.replaceChildren(...history.map(change => {
             const entry = FIELD_BY_KEY.get(change.key);
-            const restore = entry && entry.key !== 'LogoTag' && state.canEdit
+            const restore = entry && entry.key !== 'LogoTag' && state.inputs.has(entry.key) && state.canEdit
                 ? el('button', { type: 'button', class: 'btn-link', text: 'Use previous value' })
                 : null;
             restore?.addEventListener('click', () => {

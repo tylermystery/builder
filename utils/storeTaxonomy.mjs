@@ -31,6 +31,93 @@ export function getStoreTaxonomySettings(store) {
     return { pillars: read('pillars'), categories: read('categories') };
 }
 
+/** The nesting a store's publishers saved: [{ name, parent }], parent '' = top level. */
+export function getSavedNesting(store) {
+    let details = store?.fields?.['Store Details json'];
+    if (typeof details === 'string') {
+        try { details = JSON.parse(details); } catch { details = null; }
+    }
+    const list = details && typeof details === 'object' ? details.catalog?.nesting : null;
+    return (Array.isArray(list) ? list : []).filter(entry => typeof entry?.name === 'string' && entry.name.trim() && typeof entry.parent === 'string');
+}
+
+/**
+ * Which categories sit inside which others, as Map(key -> { name, parents, saved }).
+ * `groupings` are the store's category records ({ name, parents }), whose own
+ * Categories column is how nesting was set before it could be saved in the store's
+ * settings. A saved entry replaces what that one category's record says.
+ */
+export function buildNesting(groupings, saved = []) {
+    const nesting = new Map();
+    const add = (name, parents, isSaved) => {
+        const key = taxonomyKey(name);
+        const clean = uniqueLabels(parents.filter(parent => parent.trim() && taxonomyKey(parent) !== key));
+        if (clean.length || isSaved) nesting.set(key, { name: name.trim(), parents: clean, saved: isSaved });
+    };
+    for (const { name, parents } of groupings) if (name) add(name, parents, false);
+    for (const { name, parent } of saved) add(name, [parent], true);
+    return nesting;
+}
+
+/** buildNesting() for a store, from the records loaded in the browser. */
+export function getStoreNesting(store, records) {
+    if (!store) return new Map();
+    const groupings = [...new Set([...getLinkedStoreCategoryRecords(store, records), ...getStoreCatalogRecords(store.id, records)])]
+        .filter(record => record.fields?.['Item Type'] === 'Grouping' && typeof record.fields.Name === 'string')
+        .map(record => ({ name: record.fields.Name, parents: splitLabels(record.fields.Categories).filter(label => !/^rec[A-Za-z0-9]{14}$/.test(label)) }));
+    return buildNesting(groupings, getSavedNesting(store));
+}
+
+/** Names of the categories directly inside `name`. */
+export function childCategories(name, nesting) {
+    const key = taxonomyKey(name);
+    return [...nesting.values()].filter(entry => entry.parents.some(parent => taxonomyKey(parent) === key)).map(entry => entry.name);
+}
+
+/** Keys of a category and everything nested in it, at any depth. */
+export function categoryBranchKeys(name, nesting) {
+    const keys = new Set([taxonomyKey(name)]);
+    // A Set visits entries added while it is being iterated, and never repeats one.
+    for (const key of keys) for (const child of childCategories(key, nesting)) keys.add(taxonomyKey(child));
+    return keys;
+}
+
+/** The categories a category sits inside, outermost first (following its first parent). */
+export function categoryAncestors(name, nesting) {
+    const path = [];
+    const seen = new Set([taxonomyKey(name)]);
+    let parent = nesting.get(taxonomyKey(name))?.parents[0];
+    while (parent && !seen.has(taxonomyKey(parent))) {
+        seen.add(taxonomyKey(parent));
+        path.unshift(nesting.get(taxonomyKey(parent))?.name || parent);
+        parent = nesting.get(taxonomyKey(parent))?.parents[0];
+    }
+    return path;
+}
+
+/**
+ * `names` as a tree in display order: [{ name, depth }]. Each name brings the whole
+ * branch it belongs to; without nesting the list is returned as it is.
+ */
+export function buildCategoryTree(names, nesting) {
+    const labels = new Map(names.map(name => [taxonomyKey(name), name]));
+    const order = new Map([...labels.keys()].map((key, index) => [key, index]));
+    const rank = name => order.get(taxonomyKey(name)) ?? Infinity;
+    const seen = new Set();
+    const tree = [];
+    const visit = (name, depth) => {
+        const key = taxonomyKey(name);
+        if (seen.has(key)) return;
+        seen.add(key);
+        tree.push({ name: labels.get(key) || name, depth });
+        childCategories(name, nesting)
+            .sort((a, b) => (rank(a) === rank(b) ? a.localeCompare(b) : rank(a) - rank(b)))
+            .forEach(child => visit(child, depth + 1));
+    };
+    for (const name of names) visit(categoryAncestors(name, nesting)[0] || name, 0);
+    return tree;
+}
+
 export function getLinkedStoreCategoryRecords(store, records) {
     return splitLabels(store?.fields?.Items)
         .filter(id => id.startsWith('rec'))
@@ -58,6 +145,11 @@ export function getStoreCategoryNames(store, records) {
     const categories = settings.categories
         ?? getLinkedStoreCategoryRecords(store, records).flatMap(record => splitLabels([record.fields?.Name]));
     return uniqueLabels([...(settings.pillars || []), ...categories]);
+}
+
+/** The filter panel's categories, with nested ones after their parent. */
+export function getStoreCategoryTree(store, records) {
+    return buildCategoryTree(getStoreCategoryNames(store, records), getStoreNesting(store, records));
 }
 
 export function getStoreCatalogRecords(storeId, records) {
@@ -89,7 +181,8 @@ export function getStoreTaxonomy(store, records) {
     // items can be put in, unless the name is one of the store's tags.
     const tagKeys = new Set(tags.map(taxonomyKey));
     const settings = getStoreTaxonomySettings(store);
-    const configured = [...(settings.categories || []), ...(settings.pillars || [])]
+    const nested = getSavedNesting(store).flatMap(entry => [entry.name, entry.parent]).filter(name => name.trim());
+    const configured = [...(settings.categories || []), ...(settings.pillars || []), ...nested]
         .filter(name => !tagKeys.has(taxonomyKey(name)));
 
     return {

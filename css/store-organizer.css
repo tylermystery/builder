@@ -1,0 +1,28 @@
+.organizer-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+.organizer-row input[type=text], .organizer-row input[type=search], .organizer-row select, .organizer-tree select { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid #cfd2dc; border-radius: 6px; background: #fff; color: #333; min-width: 0; }
+.organizer-row input[type=text], .organizer-row input[type=search] { flex: 1 1 220px; }
+.organizer-row select { flex: 0 1 220px; }
+.organizer-actions select { flex: 0 0 auto; }
+.organizer-count { font-size: 13px; color: #666; margin-left: auto; }
+.organizer-list { list-style: none; max-height: 440px; overflow: auto; border: 1px solid #e6e6ee; border-radius: 6px; margin-bottom: 12px; }
+.organizer-list li + li { border-top: 1px solid #f0f0f4; }
+.organizer-item { display: grid; grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr); gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; font-size: 14px; }
+.organizer-item:hover { background: #f7f7fa; }
+.organizer-empty { padding: 14px; margin: 0; }
+.organizer-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.organizer-name small, .organizer-chips small { font-size: 12px; color: #666; }
+.organizer-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.organizer-chips .settings-chip { padding: 2px 9px; font-size: 12px; }
+.organizer-chips .organizer-tag { background: #f1f1f4; color: #555; }
+.organizer-nesting { padding: 14px; }
+.organizer-tree { list-style: none; margin-bottom: 14px; }
+.organizer-tree li { display: flex; gap: 10px; align-items: center; padding: 6px 0 6px calc(var(--depth, 0) * 22px); font-size: 14px; border-bottom: 1px solid #f0f0f4; }
+.organizer-tree .organizer-name { flex: 1; }
+.organizer-tree select { flex: 0 1 200px; }
+@media (max-width: 600px) {
+    .organizer-item { grid-template-columns: auto minmax(0, 1fr); }
+    .organizer-chips { grid-column: 2; }
+    .organizer-tree li { padding-left: calc(var(--depth, 0) * 12px); }
+    .organizer-tree select { flex-basis: 45%; }
+}
+.organizer-actions + .status-msg { margin: 0 0 14px; }
