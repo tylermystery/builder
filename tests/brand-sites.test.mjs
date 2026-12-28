@@ -48,6 +48,7 @@ test('page links, images and styles resolve', () => {
 test('an inquiry is emailed to its brand, with replies going to the visitor', () => {
     const mail = inquiryEmail({ brand: brand.slug, first_name: 'Ana', last_name: 'Ruiz\r\nBcc: x@y.z', email: 'ana@example.com', phone: '555', preferred_contact: 'Email', message: '<b>Hi</b>\nthere' });
     assert.equal(mail.to, brand.inquiryEmail);
+    assert.deepEqual(mail.from, { name: brand.name, email: 'info@tylersmysterytours.com' });
     assert.equal(mail.replyTo, 'ana@example.com');
     assert.ok(!/[\r\n]/.test(mail.subject));
     assert.match(mail.html, /&lt;b&gt;Hi&lt;\/b&gt;<br>there/);
