@@ -23,6 +23,8 @@ export default async (request: Request) => {
         const deleted = !access && (await pool.query(`SELECT 1 FROM plan_replay_events WHERE plan_id = $1 AND actor_id = $2
             AND records @> '[{"table":"Sessions","after":null}]'::jsonb LIMIT 1`, [planId, actor.id])).rows.length > 0;
         if (!access?.member && !deleted) return json(403, { error: 'Plan history is only available to authorized collaborators' });
+        // It quotes private chats and tasks, so it is not for guests.
+        if (access && !access.editor) return json(403, { error: 'Plan history is only available to collaborators' });
         const [baseline, pending] = await Promise.all([
             pool.query(`SELECT actor_id, records->0->'after'->'fields'->'Collaborators' AS collaborators
                 FROM plan_replay_events WHERE plan_id = $1 AND kind = 'baseline'`, [planId]),

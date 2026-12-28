@@ -130,6 +130,8 @@ export let state = {
         all: new Map(),           // taskId -> task record
         byProject: new Map(),     // projectId -> [task records]
     },
+    // The visitor's role on the open plan, and what its guests can see (utils/planRole.js)
+    planAccess: null,
     // Phase 4: Permissions & Security
     permissions: {
         currentRole: null,        // 'owner' | 'editor' | 'viewer' | null (loading/unknown)

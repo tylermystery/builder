@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import { ITEMS_TABLE, planAirtableRead } from '../netlify/functions/utils/airtable-query.mjs';
 import shared from '../netlify/functions/utils/airtable-public.js';
 import { handleAirtableData } from '../netlify/functions/airtable-data.mjs';
+import { readPlanRole } from '../netlify/functions/utils/plan-guests.mjs';
 import { planWriteFetch } from '../utils/planWriteFetch.js';
 
 const me = 'recMe111111111111', other = 'recOther111111111', plan = 'recPlan1111111111', otherPlan = 'recPlan2222222222';
@@ -95,7 +96,7 @@ test('stores and items leave without private links; dashboard links go to publis
 test('tasks for a plan are filtered on the server across every page', async () => {
     const task = (id, planId) => ({ id, fields: { Name: id, ProjectId: [planId] } });
     answer = ({ path }) => (path.includes('offset=') ? { records: [task('b', plan)] } : { records: [task('a', plan), task('x', otherPlan)], offset: 'next' });
-    const response = await send(`Tasks?${new URLSearchParams([['filterByFormula', `FIND('${plan}', ARRAYJOIN({ProjectId}))`], ['fields[]', 'Name']])}`);
+    const response = await send(`Tasks?${new URLSearchParams([['filterByFormula', `FIND('${plan}', ARRAYJOIN({ProjectId}))`], ['fields[]', 'Name']])}`, {}, { access: { role: async () => 'editor' } });
     assert.deepEqual((await response.json()).records.map(row => row.id), ['a', 'b']);
     assert.match(calls[0].path, /ProjectId/);
     assert.doesNotMatch(calls[0].path, /filterByFormula/);
@@ -162,4 +163,59 @@ test('the browser never contacts Airtable, and long filters travel in the body',
         assert.equal((await send(ITEMS_TABLE, { method: 'POST', type: 'application/x-www-form-urlencoded', body: sent[2].body })).status, 200);
         assert.equal(new URL(sent.at(-1).path).searchParams.get('filterByFormula'), filter);
     } finally { delete globalThis.localStorage; }
+});
+
+test('guests get only the chats and tasks that are shared with them, or that they wrote', async () => {
+    const plan = 'recGuestPlan11111'; // Roles are remembered briefly, so this plan is not used elsewhere.
+    const message = (id, fields = {}) => ({ id, fields: { Content: id, SessionID: [plan], SenderID: other, ...fields } });
+    const [open, secret, reply, secretReply, mine, answerToMine, taskChat] = ['Open', 'Secret', 'Reply', 'Hidden', 'Mine', 'Answer', 'Task']
+        .map(name => `rec${name.padEnd(14, '1')}`);
+    const [task, privateTask] = ['recTaskShared11111', 'recTaskPrivate1111'];
+    const all = [message(open), message(secret), message(reply, { ParentMessageID: open }), message(secretReply, { ParentMessageID: 'recEarlierPage1111' }),
+        message(mine, { SenderID: me }), message(answerToMine, { ParentMessageID: mine }), message(taskChat, { Content: `[TASK:${task}] Task: Bring snacks` }),
+        message('recSystem11111111', { SenderID: 'system' })];
+    answer = ({ path }) => {
+        if (path.startsWith('Messages?') && decodeURIComponent(path).includes('RECORD_ID()')) return { records: [message('recEarlierPage1111')] };
+        if (path.startsWith('Messages/')) return all.find(row => path.endsWith(row.id));
+        if (path.startsWith('Tasks')) return { records: [task, privateTask].map(id => ({ id, fields: { Name: id, ProjectId: [plan] } })) };
+        return { records: all, offset: 'itr/rec' };
+    };
+    const access = role => ({ access: { role: async () => role, shared: async () => new Set([open, task]) } });
+    const filter = new URLSearchParams({ filterByFormula: `FIND('${plan}', {SessionID_Rollup})` });
+    const names = async response => (await response.json()).records.map(row => row.id);
+    const guest = 'recGuest111111111';
+    assert.deepEqual(await names(await send(`Messages?${filter}`, { user: me }, access('guest'))), [open, reply, mine, answerToMine, taskChat]);
+    assert.deepEqual(await names(await send(`Messages?${filter}`, { guest: 'user-1-abc' }, access('guest'))), [open, reply, taskChat]);
+    assert.equal((await names(await send(`Messages?${filter}`, { user: other }, access('editor')))).length, all.length);
+    assert.equal((await send(`Messages/${secret}`, { user: guest }, access('guest'))).status, 403);
+    assert.equal((await send(`Messages/${open}`, { user: guest }, access('guest'))).status, 200);
+    const tasks = new URLSearchParams({ filterByFormula: `FIND('${plan}', ARRAYJOIN({ProjectId}))` });
+    assert.deepEqual(await names(await send(`Tasks?${tasks}`, { user: guest }, access('guest'))), [task]);
+});
+
+test('when access cannot be checked, private chats are not returned', async () => {
+    answer = () => ({ records: [{ id: 'recSecret11111111', fields: { SessionID: [otherPlan], Content: 'Secret' } }] });
+    const access = { role: async () => { throw new Error('down'); }, shared: async () => new Set() };
+    const error = console.error; console.error = () => {};
+    const response = await send(`Messages?${new URLSearchParams({ filterByFormula: `FIND('${otherPlan}', {SessionID_Rollup})` })}`, { user: 'recNew11111111111' }, { access });
+    console.error = error;
+    assert.equal(response.status, 502);
+});
+
+test('roles: link visitors and recorded guests are guests; existing teams and shop publishers are not', async () => {
+    const guests = new Set(['recGuest111111111']);
+    const pool = { query: async (sql, [, userId]) => ({ rows: guests.has(userId) ? [{}] : [] }) };
+    const load = async path => (path.startsWith('Stores/') ? { fields: { PublishPermission: ['recStaff111111111'] } } : { fields: { OwnedStore: [store] } });
+    const saved = { id: plan, fields: { Collaborators: [other, me, 'recGuest111111111'], Stores: [store],
+        'Items with Variations': JSON.stringify({ planActivity: { createdBy: other }, leftCollaborators: ['recGone1111111111'] }) } };
+    const role = (id, more = {}, target = saved) => readPlanRole(id && { id, ...more }, target, { pool, load });
+    assert.equal(await role(other), 'owner');
+    assert.equal(await role(me), 'editor');
+    assert.equal(await role('recGuest111111111'), 'guest');
+    assert.equal(await role('recVisitor1111111'), 'guest');
+    assert.equal(await role(null), 'guest');
+    assert.equal(await role('recStaff111111111'), 'editor');
+    assert.equal(await role('recGone1111111111'), 'guest');
+    assert.equal(await role('recBoss1111111111', { isOwner: true }), 'owner');
+    assert.equal(await role(null, {}, { id: plan, fields: {} }), 'open');
 });

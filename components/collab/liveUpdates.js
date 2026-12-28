@@ -7,13 +7,17 @@
 //              the views that show it follow, as they do for a change made on this device.
 //   catching up after a lost connection, messages and tasks are read again.
 //
-// The channel reaches everyone who has the plan's link, so what arrives is never trusted
+// Between collaborators these go over a channel guests aren't on (utils/planChannel.js); guests
+// are told to read again, and get what is shared with them. What guests send reaches everyone
+// who has the plan's link, so what arrives is never trusted
 // further than its shape allows. Nothing received here is saved or sent on.
 import { state } from '../../state.js';
 import { addPlanMessage, updatePlanMessage, setPlanMessageReactions, getPlanMessage, planMessagesLoaded } from '../../utils/openConversations.js';
 import { upsertProjectTask, removeProjectTask, getTaskInProject, loadProjectTasks, getProjectTaskLoadState } from '../../utils/projectTasks.js';
 import { isTaskRoot } from '../../utils/taskDiscussion.js';
 import { noteIncomingChat } from '../chatUnread.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
+import { GUEST_REFRESH_EVENT } from '../../utils/planChannel.js';
 
 export const LIVE_EVENT = 'client-collab-changes';
 const COLLECT_MS = 150;          // also the least time between sends (the channel allows 10 a second)
@@ -22,6 +26,7 @@ const MAX_WAITING = 60;          // more than this while offline: ask everyone t
 const CATCH_UP_GAP_MS = 15 * 1000;
 const REFRESH_GAP_MS = 3 * 1000;   // when someone moved or cleared things
 const AWAY_MS = 60 * 1000;
+const ROLE_SETTLE_MS = 3500;      // the server remembers a role for 3 s (airtable-data.mjs)
 
 const clientId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const channels = new Set();
@@ -250,6 +255,7 @@ export function bindLiveUpdates(channel) {
     for (const old of channels) if (old.name !== channel.name) channels.delete(old);
     channels.add(channel);
     channel.bind(LIVE_EVENT, receive);
+    channel.bind(GUEST_REFRESH_EVENT, () => { if (isPlanGuest()) requestCatchUp(300 + Math.random() * 700, REFRESH_GAP_MS); });
     let connected = false;
     channel.bind('pusher:subscription_succeeded', () => {
         const again = connected;
@@ -268,6 +274,9 @@ export function initLiveUpdates({ fetchMessages, fetchTasks, getUserId } = {}) {
     window.addEventListener('plan-live-change', ({ detail }) => queue(detail));
     window.addEventListener('plan-messages-loaded', completeRead);
     window.addEventListener('pagehide', () => { if (sendTimer) { clearTimeout(sendTimer); send(); } });
+    // Someone who became a guest, or stopped being one, sees different chats and tasks.
+    window.addEventListener('plan-access-changed', ({ detail }) => { if (detail.before && (detail.role === 'guest') !== (detail.before === 'guest')) requestCatchUp(ROLE_SETTLE_MS, 0); });
+    window.addEventListener('remote-plan-roles', () => { if (isPlanGuest()) requestCatchUp(500, REFRESH_GAP_MS); });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
         if (hiddenAt && Date.now() - hiddenAt > AWAY_MS) requestCatchUp();

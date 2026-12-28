@@ -3,7 +3,7 @@
 // People who can only view the plan see the status as a plain label.
 import { state, getRecordById } from '../../state.js';
 import { planText } from '../../utils/planWording.js';
-import { isPlanReadOnly } from '../../utils/planAccess.js';
+import { cannotEditPlan } from '../../utils/planAccess.js';
 import { PLAN_ITEM_STATUSES, getPlanItemStatus, isAdditionalInstance } from '../../utils/planItemStatus.js';
 import { collabIdeaStageActions, collabStageOf, COLLAB_STAGE_LABELS, isPublicIdeaRecord } from '../publicCatalog.js';
 import { openStatusMenu, returnStatusFocus, wireStatusControl } from './statusMenu.js';
@@ -30,7 +30,7 @@ function stageLabel(id) {
  */
 export function planStatusHTML(id, place) {
     const status = PLAN_ITEM_STATUSES.find(s => s.id === getPlanItemStatus(state, id));
-    const canChange = !!status && !isPlanReadOnly();
+    const canChange = !!status && !cannotEditPlan();
     const onPhoto = place === 'tile' ? 'compact-card-lifecycle-badge ' : '';
     const control = (part, badge, text, label) => `<button type="button" class="${onPhoto}plan-status ${badge}" data-plan-status-id="${esc(id)}" data-place="${place}" data-part="${part}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(label)}" title="${esc(label)}">${text}<span class="plan-status-caret" aria-hidden="true">▾</span></button>`;
     let html = '';

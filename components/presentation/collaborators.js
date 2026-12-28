@@ -13,6 +13,9 @@ import {
     removePlanOwner,
     leaveSession
 } from '../../api.js';
+import { isGuestMember, setPlanGuest } from '../../utils/planRole.js';
+import { blockIfCannotEditPlan, knownPlanAccess } from '../../utils/planAccess.js';
+import { showToast } from '../../ui.js';
 import { getCurrentUser } from '../../chat.js';
 import { triggerSave } from '../../events.js';
 import { log } from '../../utils/debug.js';
@@ -91,10 +94,12 @@ export function init({ updateAccountButton, elements }) {
 
     if (!rosterListenerBound) {
         rosterListenerBound = true;
-        document.addEventListener('planInviteRosterChanged', () => {
+        const redraw = () => {
             renderCollaborators();
             if (collaboratorsModal?.classList.contains('active')) showCollaboratorsModal();
-        });
+        };
+        document.addEventListener('planInviteRosterChanged', redraw);
+        window.addEventListener('plan-access-changed', redraw);
     }
 }
 
@@ -163,7 +168,7 @@ export function showInviteModal() {
     const statusEl = document.getElementById('invite-status');
     const sendBtn = document.getElementById('invite-send-btn');
 
-    if (!overlay) return;
+    if (!overlay || blockIfCannotEditPlan('invite people')) return;
 
     if (emailInput) emailInput.value = '';
     if (statusEl) {
@@ -236,7 +241,7 @@ async function handleSendInvite() {
     const sendBtn = document.getElementById('invite-send-btn');
 
     const email = emailInput?.value?.trim();
-    const role = roleSelect?.value || 'Editor';
+    const role = roleSelect?.value || 'Viewer';
 
     if (!email) return;
 
@@ -272,7 +277,7 @@ async function handleSendInvite() {
 
         if (statusEl) {
             statusEl.textContent = data.rosterUpdated === false
-                ? 'Invitation sent, but the collaborator list could not be updated.'
+                ? 'Invitation sent, but the list of people could not be updated.'
                 : `Invitation sent to ${email}`;
             statusEl.className = 'invite-status success';
         }
@@ -306,7 +311,7 @@ export function showCollaboratorsModal() {
     if (subtitleEl) {
         subtitleEl.textContent = currentUserIsOwner
             ? 'Plan Owner — manage members, roles, and invitations.'
-            : 'Members and invitations collaborating on this plan.';
+            : 'Everyone on this plan, and who has been invited.';
     }
 
     // Modal footer count info
@@ -335,6 +340,8 @@ export function showCollaboratorsModal() {
         const isCreator = Boolean(creatorId && creatorId === userId);
         const isCoOwner = coOwners.has(userId);
         const isOwner = isCreator || isCoOwner || (storeOwnerId === userId);
+        // On the plan with an account, but only to comment, react and RSVP.
+        const isPlanGuestMember = !isGuest && !isOwner && (isGuestMember(userId) || (isCurrentUser && knownPlanAccess()?.role === 'guest'));
 
         const item = document.createElement('div');
         item.className = `collaborator-item${isGuest ? ' unauthenticated' : ''}`;
@@ -355,8 +362,8 @@ export function showCollaboratorsModal() {
         nameRow.append(label);
 
         const roleBadge = document.createElement('span');
-        roleBadge.className = `collaborator-role-pill ${isOwner ? 'role-owner' : isGuest ? 'role-guest' : 'role-editor'}`;
-        roleBadge.textContent = isCreator ? 'Creator & Owner' : isOwner ? 'Co-Owner' : isGuest ? 'Guest' : 'Editor';
+        roleBadge.className = `collaborator-role-pill ${isOwner ? 'role-owner' : isGuest || isPlanGuestMember ? 'role-guest' : 'role-editor'}`;
+        roleBadge.textContent = isCreator ? 'Creator & Owner' : isOwner ? 'Co-Owner' : isGuest || isPlanGuestMember ? 'Guest' : 'Editor';
         nameRow.append(roleBadge);
 
         if (isCurrentUser) {
@@ -372,10 +379,32 @@ export function showCollaboratorsModal() {
         const actions = document.createElement('div');
         actions.className = 'collaborator-actions';
 
+        if (knownPlanAccess()?.canManage && !isCurrentUser && !isGuest && !isOwner) {
+            const roleBtn = document.createElement('button');
+            roleBtn.type = 'button';
+            roleBtn.className = 'collaborator-owner-toggle-btn';
+            roleBtn.textContent = isPlanGuestMember ? 'Make editor' : 'Make guest';
+            roleBtn.title = isPlanGuestMember
+                ? 'Let them change items, details and tasks, and see every chat'
+                : 'They can still comment, react and RSVP, but not change the plan or see private chats';
+            roleBtn.addEventListener('click', async (event) => {
+                event.stopPropagation();
+                roleBtn.disabled = true;
+                try {
+                    await setPlanGuest(userId, !isPlanGuestMember);
+                    showToast(`${name} is now ${isPlanGuestMember ? 'an editor' : 'a guest'}.`, 3000, 'success');
+                } catch (error) {
+                    roleBtn.disabled = false;
+                    showToast(error.message, 4000, 'error');
+                }
+            });
+            actions.append(roleBtn);
+        }
+
         // Actions for plan owners
         if (currentUserIsOwner) {
             // Ability to add / remove owner status for other authenticated collaborators
-            if (!isCurrentUser && !isGuest && !isCreator) {
+            if (!isCurrentUser && !isGuest && !isCreator && !isPlanGuestMember) {
                 if (!isCoOwner) {
                     const promoteBtn = document.createElement('button');
                     promoteBtn.type = 'button';
@@ -482,7 +511,7 @@ export function showCollaboratorsModal() {
 
         const roleBadge = document.createElement('span');
         roleBadge.className = 'collaborator-role-pill role-pending';
-        roleBadge.textContent = invitee.status === 'expired' ? 'Invite Expired' : `Invited (${invitee.role || 'Editor'})`;
+        roleBadge.textContent = invitee.status === 'expired' ? 'Invite Expired' : `Invited (${/^viewer$/i.test(invitee.role || '') ? 'Guest' : invitee.role || 'Editor'})`;
         nameRow.append(roleBadge);
 
         info.append(nameRow);

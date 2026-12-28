@@ -18,6 +18,8 @@ let catalogMap = new Map();
 let archivedSessionIds = new Set();
 let unreadArchivedSessions = new Set();
 let pusherChannelMap = new Map();
+const teamChannels = new Map(); // private chats of the plans opened or active here
+let crmPusher = null;
 
 // --- DOM Elements ---
 const loadingIndicator = document.getElementById('loading');
@@ -361,6 +363,7 @@ function handleSessionSelect(sessionId) {
     }
 
     currentlySelectedSessionId = sessionId;
+    joinTeamChannel(sessionId);
     if (unreadArchivedSessions.has(sessionId)) {
         unreadArchivedSessions.delete(sessionId);
     }
@@ -474,8 +477,8 @@ async function initializeDashboard() {
             const messageToSend = chatInput.value;
             chatInput.value = '';
             await postChatMessage(currentlySelectedSessionId, messageToSend);
-            const channel = pusherChannelMap.get(currentlySelectedSessionId);
-            if (channel) {
+            const channel = teamChannels.get(currentlySelectedSessionId);
+            if (channel?.subscribed) {
                 channel.trigger('client-new-message', {
                     content: messageToSend,
                     senderId: 'admin-dashboard',
@@ -557,29 +560,41 @@ Storage
     }
 }
 
+/** Collaborators' chats go over a channel plan guests aren't on (utils/planChannel.js). */
+function joinTeamChannel(id) {
+    if (!crmPusher || teamChannels.has(id)) return;
+    const channel = crmPusher.subscribe(`private-plan-team-${id}`);
+    teamChannels.set(id, channel);
+    channel.bind('client-new-message', data => showLiveMessage(id, data));
+}
+
+function showLiveMessage(id, data) {
+    if (data.senderId === 'admin-dashboard') return;
+    const name = sessionMap.get(id);
+    const fakeMessageRecord = { id: data.messageId, fields: { Content: data.content, SenderName: data.senderName, SessionID: [id], Timestamp: data.timestamp } };
+    allMessages.unshift(fakeMessageRecord);
+    renderActivityItem(fakeMessageRecord, name, true);
+    if (archivedSessionIds.has(id)) {
+        unreadArchivedSessions.add(id);
+    }
+    renderSessionLists();
+    if (id === currentlySelectedSessionId) renderChatPane(id);
+}
+
 function setupPusher() {
     if (sessionMap.size === 0) return; 
 
-    const pusher = new Pusher(PUSHER_KEY, {
+    const pusher = crmPusher = new Pusher(PUSHER_KEY, {
         cluster: PUSHER_CLUSTER,
         authEndpoint: '/api/pusher-auth',
-        auth: { params: { user_id: `admin-${Date.now()}`, user_name: 'Dashboard Admin' } }
+        auth: { params: { user_id: `admin-${Date.now()}`, user_name: 'Dashboard Admin' }, headers: crmAuthHeaders() }
     });
     sessionMap.forEach((name, id) => {
         const channel = pusher.subscribe(`presence-session-${id}`);
         pusherChannelMap.set(id, channel);
-        channel.bind('client-new-message', (data) => {
-            if (data.senderId === 'admin-dashboard') return;
-
-            const fakeMessageRecord = { fields: { Content: data.content, SenderName: data.senderName, SessionID: [id], Timestamp: data.timestamp } };
-            allMessages.unshift(fakeMessageRecord);
-            renderActivityItem(fakeMessageRecord, name, true);
-            if (archivedSessionIds.has(id)) {
-                unreadArchivedSessions.add(id);
-            }
-            renderSessionLists();
-            if (id === currentlySelectedSessionId) renderChatPane(id);
-        });
+        channel.bind('client-new-message', data => showLiveMessage(id, data));
+        // Something private was written: follow this plan's private channel from here on.
+        channel.bind('client-guest-refresh', () => joinTeamChannel(id));
     });
 }
 

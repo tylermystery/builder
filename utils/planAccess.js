@@ -1,8 +1,9 @@
 // Who may change the open plan.
 //
-// Possession of a plan session ID (or working in an active plan) acts as a capability
-// token granting full content collaboration: guests and signed-in collaborators can
-// chat, add/remove items, comment, and react across catalog and presentation views.
+// Everyone with a plan's link can view it, chat, comment, react and RSVP. Changing its
+// items, details and tasks is for its collaborators: guests (invited as one, or anyone who
+// opened the link) can't. A plan nobody has signed in to yet is worked on by whoever has it.
+// The server decides (netlify/functions/utils/plan-guests.mjs); this keeps the screen in step.
 // Destructive administrative actions (e.g. permanently deleting the plan) remain
 // restricted to authenticated plan owners (canManagePlan).
 import { state } from '../state.js';
@@ -16,16 +17,34 @@ export function planHasSignedInMembers() {
     return (activity.editors || []).some(isAccount);
 }
 
+/** What the server said about this person on this plan (see utils/planRole.js), or null. */
+export function knownPlanAccess() {
+    const access = state.planAccess;
+    const s = state.session || {};
+    return access && s.id && access.planId === s.id && access.userId === (s.user?.isAuthenticated ? s.user.id : null) ? access : null;
+}
+
+/** Whether the current visitor is a guest on the open plan rather than a collaborator. */
+export function isPlanGuest() {
+    const s = state.session || {};
+    if (!s.id) return false;
+    if (!s.user?.isAuthenticated) return planHasSignedInMembers();
+    return knownPlanAccess()?.role === 'guest';
+}
+
 /**
- * Checks if the plan is strictly read-only for content changes.
- * Under the capability access model (Option 1B), holding a valid session ID
- * permits content collaboration (chat, items, reactions, comments).
- * Only explicitly archived or locked plans are read-only.
+ * Checks if the plan is strictly read-only: not even chat and reactions are open.
+ * Only explicitly archived or locked plans are.
  */
 export function isPlanReadOnly() {
     const s = state.session || {};
     if (s.isReadOnly || s.isArchived) return true;
     return false;
+}
+
+/** Whether the plan's items, details and tasks are off limits to the current visitor. */
+export function cannotEditPlan() {
+    return isPlanReadOnly() || isPlanGuest();
 }
 
 /**
@@ -39,19 +58,27 @@ export function canManagePlan() {
 
 let lastPromptAt = 0;
 
-/**
- * Call before any change to the open plan. Returns true (and prompts the visitor
- * to sign in, at most every few seconds) when the change must not happen.
- */
+// Tells the visitor why nothing happened, at most every few seconds.
+function announceBlocked(detail) {
+    const now = Date.now();
+    if (now - lastPromptAt <= 4000) return;
+    lastPromptAt = now;
+    try {
+        window.dispatchEvent(new CustomEvent('plan-readonly-blocked', { detail }));
+    } catch { /* non-browser */ }
+}
+
+/** Call before chatting, commenting or reacting. Returns true when it must not happen. */
 export function blockIfReadOnly(action = 'make changes') {
     if (!isPlanReadOnly()) return false;
-    const now = Date.now();
-    if (now - lastPromptAt > 4000) {
-        lastPromptAt = now;
-        try {
-            window.dispatchEvent(new CustomEvent('plan-readonly-blocked', { detail: { action } }));
-        } catch { /* non-browser */ }
-    }
+    announceBlocked({ action });
+    return true;
+}
+
+/** Call before changing the plan's items, details or tasks. Returns true when it must not happen. */
+export function blockIfCannotEditPlan(action = 'make changes') {
+    if (!cannotEditPlan()) return false;
+    announceBlocked({ action, guest: isPlanGuest() });
     return true;
 }
 
@@ -60,12 +87,6 @@ export function blockIfReadOnly(action = 'make changes') {
  */
 export function blockIfCannotManagePlan(action = 'manage this plan') {
     if (canManagePlan()) return false;
-    const now = Date.now();
-    if (now - lastPromptAt > 4000) {
-        lastPromptAt = now;
-        try {
-            window.dispatchEvent(new CustomEvent('plan-readonly-blocked', { detail: { action, requireAuth: true } }));
-        } catch { /* non-browser */ }
-    }
+    announceBlocked({ action, requireAuth: true });
     return true;
 }

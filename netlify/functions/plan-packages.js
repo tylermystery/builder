@@ -105,12 +105,12 @@ async function planPackages(request, getPool, load, authenticate, history, readS
                 WHERE parent_plan_id = $1 ORDER BY created_at, id`, [parentId]);
             const parent = rows.length || actor ? await load(`Sessions/${parentId}`) : null;
             if (!parent) return json(200, { canManage: false, packages: [], linkedDueCents: 0 });
-            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load), readPackageSummaries(rows, actor, pool, load, readShop)]);
+            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load, pool), readPackageSummaries(rows, actor, pool, load, readShop)]);
             return json(200, { canManage, ...summaries });
         }
 
         const parent = await load(`Sessions/${parentId}`);
-        if (!await canEditPackages(parent, actor, load)) return json(403, { error: 'Only people who can edit this plan can manage its packages.' });
+        if (!await canEditPackages(parent, actor, load, pool)) return json(403, { error: 'Only people who can edit this plan can manage its packages.' });
         if (optionsOnly) return json(200, { options: await listPackageOptions(parent, actor, pool, load) });
 
         const data = await request.json().catch(() => null);

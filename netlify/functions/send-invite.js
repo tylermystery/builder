@@ -6,6 +6,7 @@ import { getStore } from '@netlify/blobs';
 import inviteModule from './utils/send-invite-core.js';
 import roster from './utils/plan-email-invites.mjs';
 import { journalSentInvite } from './plan-write.mjs';
+import { readPlan, readPlanRole } from './utils/plan-guests.mjs';
 
 const json = (statusCode, body) => new Response(JSON.stringify(body), {
     status: statusCode,
@@ -18,6 +19,19 @@ export default async (req) => {
     }
     const store = getStore({ name: 'invite-tokens', consistency: 'strong' });
     const actor = roster.getActor(req);
-    const { statusCode, body } = await inviteModule.sendInvite(store, await req.text(), details => journalSentInvite(actor, details));
+    const text = await req.text();
+    let sessionId = null;
+    try { ({ sessionId } = JSON.parse(text)); } catch { /* refused below */ }
+    if (!roster.isRecordId(sessionId)) return json(400, { error: 'Please save the plan before sharing it.' });
+    // An invitation can make someone an editor, so guests can't send them.
+    try {
+        const plan = await readPlan(sessionId);
+        if (!plan) return json(404, { error: 'This plan is no longer available.' });
+        if (await readPlanRole(actor, plan) === 'guest') return json(403, { error: 'Only collaborators can send invitations. You can still share the plan’s link.' });
+    } catch (error) {
+        console.error('[send-invite] Could not check access:', error?.message || error);
+        return json(503, { error: 'Invitations are temporarily unavailable. Please try again.' });
+    }
+    const { statusCode, body } = await inviteModule.sendInvite(store, text, details => journalSentInvite(actor, details));
     return json(statusCode, body);
 };

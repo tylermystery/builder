@@ -11,7 +11,7 @@
 import { state } from '../state.js';
 import { getTaskDiscussion, taskMessageId } from './taskDiscussion.js';
 import { getProjectTaskLoadState } from './projectTasks.js';
-import { isPlanReadOnly } from './planAccess.js';
+import { cannotEditPlan } from './planAccess.js';
 
 export const RESOLVED_THREADS_KEY = '_resolvedChatThreads';
 const PLAN_COMMENT_PREFIX = /^\[PLAN_COMMENT:item:([^\]]+)\]/;
@@ -94,7 +94,7 @@ export function isThreadResolved(messageId) {
 }
 
 export function setThreadResolved(messageId, resolved, user = null) {
-    if (!messageId) return;
+    if (!messageId || cannotEditPlan()) return;
     const next = { ...getResolvedThreads() };
     if (resolved) {
         next[messageId] = { by: user?.id || null, byName: user?.name || null, at: new Date().toISOString() };
@@ -295,7 +295,7 @@ function scheduleLinkRepair() {
         repairTimer = null;
         const sessionId = state.session?.id;
         if (!sessionId || recordsSessionId !== sessionId || !deps.triggerSave) return;
-        if (!state.session.user?.isAuthenticated || isPlanReadOnly()) return;
+        if (!state.session.user?.isAuthenticated || cannotEditPlan()) return;
         if (!getProjectTaskLoadState(sessionId).loaded) return;
         const { inferred, itemIdsByTask } = getTaskThreadRoots();
         let changed = false;

@@ -5,6 +5,7 @@ import invites from './utils/plan-email-invites.mjs';
 import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
+import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readSharedIds, setShared } from './utils/plan-guests.mjs';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
 const { getActor, getPlanTeam } = invites;
@@ -28,8 +29,8 @@ function logWriteFailure(stage, method, table, error, status = error?.status) {
     });
 }
 
-export async function readHistoryAccess(actor, planId) {
-    const { plan, storeId, permissions } = await readTaskPlanAccess({ userId: actor.id, isOwner: actor.isOwner }, planId);
+export async function readHistoryAccess(actor, planId, { pool } = {}) {
+    const { plan, storeId, permissions } = await readTaskPlanAccess({ userId: actor.id, isOwner: actor.isOwner }, planId, { pool });
     if (!plan) return null;
     const { members, creatorId, owners = [] } = getPlanTeam(plan);
     const roles = permissions.filter(row => row.fields?.ProjectId?.includes(planId)).map(row => String(row.fields.Role || '').toLowerCase());
@@ -283,6 +284,23 @@ function restrictViewerSave(fields, plan, actorId) {
     return { 'Items with Variations': JSON.stringify({ ...previous, itemReactions: Object.fromEntries(changes) }) };
 }
 
+const isLeaving = (fields, current, actorId) => Array.isArray(fields.Collaborators) &&
+    isDeepStrictEqual(fields.Collaborators, (current.Collaborators || []).filter(id => id !== actorId)) &&
+    planData({ fields }).leftCollaborators?.includes(actorId);
+
+// Joining through a plan's link makes someone a guest. People invited to edit, and the
+// shop's own publishers, join as collaborators. Anyone an owner's save brings along is a
+// guest too, until an owner says otherwise.
+async function newGuests(plan, collaborators, actor, access, pool) {
+    if (!Array.isArray(collaborators) || isOpenPlan(plan)) return [];
+    const stored = plan.fields?.Collaborators || [];
+    const { creatorId, owners } = getPlanTeam(plan);
+    const added = collaborators.filter(id => validId(id) && !stored.includes(id) && id !== creatorId && !owners.includes(id));
+    if (!added.includes(actor?.id)) return added;
+    const collaborator = access?.owner || await hasEditorInvite(plan.id, actor.email, pool) || await isStorePublisher(plan, actor.id, read);
+    return collaborator ? added.filter(id => id !== actor.id) : added;
+}
+
 function storedResponse(table, payload) {
     const clean = row => {
         if (!row?.fields) return { id: row?.id, deleted: row?.deleted };
@@ -349,7 +367,7 @@ export async function handlePlanWrite(request, pool) {
         const previous = method === 'POST' ? old : await Promise.all(old.map(row => read(`${table}/${row.id}`)));
         if (previous.some(row => linkedPlans(table, row).some(planId => !planIds.includes(planId)))) return json(409, { error: 'The record moved. Refresh before trying again.' });
         stage = 'access-check';
-        const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId) : { plan: await read(`Sessions/${planId}`) }])));
+        const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId, { pool }) : { plan: await read(`Sessions/${planId}`) }])));
         const invited = new Map();
         if (table === 'Collaborator_Permissions' && method === 'POST' && actor?.email) {
             const result = await client.query('SELECT session_id, role FROM plan_email_invites WHERE session_id = ANY($1) AND email = $2 AND expires_at > now()', [planIds, actor.email]);
@@ -359,7 +377,14 @@ export async function handlePlanWrite(request, pool) {
             const plans = [...new Set([...linkedPlans(table, previous[index]), ...linkedPlans(table, proposed[index])])];
             const access = accesses.get(plans[0]);
             if (table === 'Sessions' && method === 'PATCH' && access?.member && !access.editor && Object.hasOwn(entry.fields, 'Items with Variations')) {
+                const leaving = isLeaving(entry.fields, previous[index].fields || {}, actor.id);
+                const { Collaborators } = entry.fields;
                 entry.fields = restrictViewerSave(entry.fields, access.plan, actor.id);
+                if (leaving) {
+                    const kept = JSON.parse(entry.fields['Items with Variations']);
+                    kept.leftCollaborators = [...new Set([...(kept.leftCollaborators || []), actor.id])];
+                    entry.fields = { 'Items with Variations': JSON.stringify(kept), Collaborators };
+                }
                 continue;
             }
             if (table === 'Sessions' && method === 'PATCH' && access?.plan && !access.owner && Object.hasOwn(entry.fields, 'Items with Variations')) {
@@ -368,6 +393,27 @@ export async function handlePlanWrite(request, pool) {
             if (plans.some(planId => !accesses.get(planId)?.plan) ||
                 !(plans.length ? plans : [null]).every(planId => allowed(table, method, previous[index], entry.fields || {}, accesses.get(planId), actor, guestId, invited.get(planId)))) {
                 return json(403, { error: 'You do not have permission to make this plan change' });
+            }
+        }
+        // Guests answer in conversations they can see, and what they start is seen by the plan's guests.
+        const guestWrites = plan => table === 'Messages' && method === 'POST' && plan?.plan && !plan.editor && !isOpenPlan(plan.plan);
+        for (const entry of entries) {
+            const planId = linkedPlans(table, { fields: entry.fields })[0];
+            if (!guestWrites(accesses.get(planId)) || !entry.fields.ParentMessageID) continue;
+            const visible = validId(entry.fields.ParentMessageID) && await guestCanSeeMessage({ fields: entry.fields }, {
+                shared: await readSharedIds(planId, client), selfId: actor?.id || guestId,
+                find: async id => {
+                    const parent = await read(`Messages/${id}`);
+                    return linkedPlans('Messages', parent).includes(planId) ? parent : null;
+                }
+            });
+            if (!visible) return json(403, { error: 'This conversation is not shared with guests' });
+        }
+        // Recorded first: without a guest record, someone on the plan counts as a collaborator.
+        if (table === 'Sessions' && method === 'PATCH') {
+            for (const [index, entry] of entries.entries()) {
+                const access = accesses.get(entry.id);
+                await addGuests(entry.id, await newGuests(previous[index], entry.fields.Collaborators, actor, access, pool), pool);
             }
         }
         stage = 'history-baseline';
@@ -429,6 +475,12 @@ export async function handlePlanWrite(request, pool) {
             const itemId = writesLink ? planOnlyLinks[index] : itemLinks.get(entry.id);
             if (writesLink && (itemId || itemLinks.has(entry.id))) await saveTaskItemLink(client, row?.id || entry.id, itemId);
             pairs.push({ previous: before, current: applyTaskItemLink(row, itemId) });
+        }
+        for (const { current } of method === 'POST' && table === 'Messages' ? pairs : []) {
+            const planId = linkedPlans(table, current)[0];
+            if (guestWrites(accesses.get(planId)) && !current.fields.ParentMessageID && current.fields.SenderID !== 'system') {
+                await setShared(planId, [current.id], true, actor?.id || null, client);
+            }
         }
         if (table === 'Tasks' && method !== 'DELETE') {
             const saved = new Map(pairs.map(({ current }) => [current.id, current]));

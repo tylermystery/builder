@@ -5683,6 +5683,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/workspace.css">
     <link rel="stylesheet" href="/css/manual-payments.css">
     <link rel="stylesheet" href="/css/plan-packages.css">
+    <link rel="stylesheet" href="/css/plan-guests.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
     <link rel="stylesheet" href="/css/home-directory.css">
@@ -5888,17 +5889,18 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <!-- Invite Modal - Email invite system for collaborators -->
     <div id="invite-modal-overlay" class="invite-modal-overlay">
         <div class="invite-modal">
-            <h3>Invite Collaborator</h3>
+            <h3>Invite people</h3>
             <form id="invite-form" class="invite-form">
                 <input type="email" id="invite-email-input" placeholder="Enter email address" required autocomplete="email">
                 <select id="invite-role-select" class="invite-role-select">
-                    <option value="Editor">Editor (can add items, comment, react)</option>
-                    <option value="Viewer">Viewer (can view, comment, react)</option>
+                    <option value="Viewer" selected>Guest: can view, comment, react and RSVP</option>
+                    <option value="Editor">Editor: can also change items, details and tasks</option>
                 </select>
                 <div class="invite-actions">
                     <button type="submit" id="invite-send-btn" class="invite-send-btn">Send Invite</button>
                     <button type="button" id="invite-copy-link-btn" class="invite-copy-link-btn">Copy Link</button>
                 </div>
+                <p class="invite-link-note">Anyone who opens the copied link joins as a guest.</p>
                 <div id="invite-status" class="invite-status" style="display: none;"></div>
             </form>
             <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); padding-top: 12px;">
@@ -6076,17 +6078,17 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <div id="invite-popup" class="invite-popup" style="display: none;">
                             <div class="invite-popup-header">
                                 <span class="invite-popup-icon">&#128236;</span>
-                                <span class="invite-popup-title">Invite Collaborator</span>
+                                <span class="invite-popup-title">Invite people</span>
                                 <button id="invite-popup-close" class="invite-popup-close">&times;</button>
                             </div>
                             <p class="invite-popup-desc" data-plan-text="Share this {plan} with a friend. They'll sign in with this email to join.">Share this plan with a friend. They'll sign in with this email to join.</p>
                             <div class="invite-popup-form">
                                 <input type="email" id="collab-email" placeholder="Friend's Email" class="invite-popup-input" autocomplete="email">
                                 <div class="invite-role-select-wrapper">
-                                    <label for="collab-role" class="invite-role-label">Permission Level</label>
+                                    <label for="collab-role" class="invite-role-label">Invite as</label>
                                     <select id="collab-role" class="invite-popup-select">
-                                        <option value="editor" selected>Editor (can edit)</option>
-                                        <option value="viewer">Viewer (read-only)</option>
+                                        <option value="viewer" selected>Guest (comment, react, RSVP)</option>
+                                        <option value="editor">Editor (can change the plan)</option>
                                     </select>
                                 </div>
                                 <button id="invite-btn" class="invite-popup-btn">Send Invite</button>
@@ -7428,6 +7430,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         </div>
         <div class="ucp-readonly-note">Sign in to join the conversation and work on tasks.</div>
         <div id="ucp-input-area" class="ucp-input-area">
+            <p id="ucp-audience-note" class="ucp-audience-note" hidden></p>
             <div id="ucp-reply-indicator" class="ucp-reply-indicator" style="display: none;">
                 <span class="ucp-reply-text"></span>
                 <button class="ucp-reply-cancel" type="button">&times;</button>
@@ -7738,6 +7741,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/openConversations.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planMerge.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planAccess.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planRole.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planChannel.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/collab/guestSharing.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planWording.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planItemInstances.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planBlank.js" fetchpriority="low">

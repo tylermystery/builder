@@ -24,7 +24,7 @@ import { initializeProjectSelector, wasLongPress, resetLongPress } from './compo
 import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdates.js';
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
-import { blockIfReadOnly } from './utils/planAccess.js';
+import { blockIfCannotEditPlan, isPlanGuest } from './utils/planAccess.js';
 import { planHtml, planText } from './utils/planWording.js';
 import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
@@ -292,6 +292,8 @@ function applyRsvpButtonState(clickedBtn, activeType) {
 // does not apply to a quick RSVP. No-op if the event is already in the plan.
 export async function autoAddEventToPlan(record, partyQty = 1, rsvpType = null) {
     if (!record || !record.id) return;
+    // A guest's RSVP doesn't change what is in someone else's plan.
+    if (isPlanGuest()) return;
     const recordId = record.id;
     const qty = (Number.isFinite(partyQty) && partyQty > 0) ? partyQty : 1;
     if (state.cart.lockedItems.has(recordId)) {
@@ -1489,6 +1491,7 @@ function attachAddToPlanHandler(card, record, searchTerm, imageCache) {
 
         newBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (blockIfCannotEditPlan('add an item')) return;
             log('Events', `Adding AI-parsed item: ${record.id}`);
 
             state.cart.lockedItems.set(record.id, {
@@ -2809,6 +2812,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         } else if (checkoutBtn) {
             ui.showCheckoutModal(shopSettings);
         } else if (rsvpBtn) {
+            if (e.rsvpHandled) return; // the plan view's own RSVP buttons
             e.stopPropagation();
             const cardEl = rsvpBtn.closest('.event-card') || rsvpBtn.closest('[data-record-id]');
             const recordId = cardEl?.dataset.recordId;
@@ -2832,7 +2836,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 if (wasActive) {
                     delete tempRsvps[recordId];
                     setTempRsvps(tempRsvps);
-                    if (state.cart.lockedItems.has(recordId)) {
+                    if (!isPlanGuest() && state.cart.lockedItems.has(recordId)) {
                         const info = state.cart.lockedItems.get(recordId) || {};
                         delete info.rsvpType;
                         state.cart.lockedItems.set(recordId, info);
@@ -2882,7 +2886,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                     updatedRecord = await api.updateRsvpForEvent(recordId, state.session.user.id, null);
                     // Clearing the RSVP also clears the stored party size.
                     await api.clearEventRsvpQuantity(recordId);
-                    if (state.cart.lockedItems.has(recordId)) {
+                    if (!isPlanGuest() && state.cart.lockedItems.has(recordId)) {
                         const info = state.cart.lockedItems.get(recordId) || {};
                         delete info.rsvpType;
                         state.cart.lockedItems.set(recordId, info);
@@ -2913,10 +2917,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                     } else {
                         const labels = { yes: "You're going!", maybe: "Marked as maybe.", no: "Marked as can't go." };
                         const confirmMsg = labels[rsvpType] || 'RSVP updated!';
-                        ui.showToast(rsvpType === 'yes' || rsvpType === 'maybe'
-                            ? `${confirmMsg} A confirmation email is on its way.`
-                            : confirmMsg
-                        );
+                        ui.showToast(confirmMsg); // api.js reports on the email once it is sent
                     }
                 } else {
                     throw new Error('RSVP update failed.');
@@ -3030,7 +3031,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             const instanceDraft = addToPlanBtn.id === 'modal-add-to-plan-btn'
                 ? ui.getDetailModalPlanInstanceDraft(recordId)
                 : null;
-            if (instanceDraft && blockIfReadOnly('add another item')) return;
+            if (blockIfCannotEditPlan('add an item')) return;
             let record = instanceDraft || state.records.all.find(r => r.id === recordId);
 
             // DEBUG: Check if this is a solution item (not in state.records.all)
@@ -3051,7 +3052,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
 
             const savedManualFavorite = !record && getSavedManualFavorite(recordId);
             if (savedManualFavorite) {
-                if (blockIfReadOnly('add an item')) return;
                 record = structuredClone(savedManualFavorite);
             }
 
@@ -3294,7 +3294,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         } else if (demoteBtn) {
             e.stopPropagation();
             const recordId = demoteBtn.closest('[data-record-id]')?.dataset.recordId;
-            if (!recordId || !state.cart.lockedItems.has(recordId)) return;
+            if (!recordId || !state.cart.lockedItems.has(recordId) || blockIfCannotEditPlan('remove an item')) return;
             if (packageOfItem(recordId)) {
                 ui.showToast(packageBlock(recordId), 4500, 'info');
                 return;
@@ -3336,7 +3336,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         } else if (removeIdeaBtn && e.target === removeIdeaBtn) {
             e.stopPropagation();
             const recordId = ideaItem.dataset.recordId;
-            if (!recordId || !state.cart.items.has(recordId)) return;
+            if (!recordId || !state.cart.items.has(recordId) || blockIfCannotEditPlan('remove an item')) return;
 
             const itemInfo = state.cart.items.get(recordId);
             state.cart.items.delete(recordId);

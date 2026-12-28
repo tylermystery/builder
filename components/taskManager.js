@@ -18,6 +18,7 @@ import { getCurrentUser } from '../chat.js';
 import { formatMessageContent } from './unifiedChatPanel.js';
 import { addPlanMessage, getPlanMessages, getTaskThreadRoots, setPlanMessageReactions } from '../utils/openConversations.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
+import { guestSharingButton } from './collab/guestSharing.js';
 import { collabSupHTML, openCollabReactions } from './collab/collabControl.js';
 import { mountTaskCollaboratorPicker } from './taskCollaboratorPicker.js';
 import { getTaskCollaboratorLabels, loadTaskCollaborators, saveTaskCollaborators } from '../utils/taskCollaborators.js';
@@ -838,6 +839,8 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 
     // Attach modal event listeners
     const overlay = document.getElementById('task-modal-overlay');
+    const sharing = isEditing && currentProjectId === state.session.id ? guestSharingButton('task', task.id) : null;
+    if (sharing) overlay.querySelector('.task-modal-close').before(sharing);
     const closeBtn = document.getElementById('task-modal-close');
     const cancelBtn = document.getElementById('task-cancel-btn');
     const form = document.getElementById('task-form');

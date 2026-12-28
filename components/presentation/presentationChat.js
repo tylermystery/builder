@@ -23,6 +23,7 @@ import { updateUCPVideoArea, updateUCPLiveBadge, populateFocusSelect, updateFocu
 import * as reactionRankings from './reactionRankings.js';
 import * as liveStream from '../liveStream.js';
 import { bindLiveUpdates } from '../collab/liveUpdates.js';
+import { openPlanChannel, planChannelAuth } from '../../utils/planChannel.js';
 
 // Quick emoji reactions available for messages and comments
 // The scored collab set, everywhere.
@@ -927,18 +928,14 @@ export async function initializePresentationChat() {
     presentationPusher = new Pusher('236f480714e5001590b5', {
         cluster: 'us3',
         authEndpoint: '/api/pusher-auth',
-        auth: {
-            params: {
-                user_id: currentUser.id,
-                user_name: currentUser.name,
-                user_role: state.session.permissions?.currentRole || 'viewer'
-            }
-        }
+        auth: planChannelAuth(currentUser)
     });
 
-    const channelName = `presence-session-${sessionId}`;
-    presentationChatChannel = presentationPusher.subscribe(channelName);
+    presentationChatChannel = openPlanChannel(presentationPusher, sessionId);
     bindLiveUpdates(presentationChatChannel);
+    for (const name of ['client-plan-roles', 'client-plan-rsvp']) {
+        presentationChatChannel.bind(name, () => window.dispatchEvent(new CustomEvent(name.replace('client-', 'remote-'))));
+    }
     // A collaborator saved the plan: bring this device up to date (see components/planSync.js).
     presentationChatChannel.bind('client-plan-updated', (data) => {
         window.dispatchEvent(new CustomEvent('remote-plan-updated', { detail: data || {} }));

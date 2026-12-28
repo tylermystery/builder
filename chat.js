@@ -18,6 +18,7 @@ import { registerChatThread, registerRealtimeChatThread } from './components/pla
 import { seedChatUnread, noteIncomingChat } from './components/chatUnread.js';
 import { setOnlineMembers } from './utils/onlinePresence.js';
 import { bindLiveUpdates } from './components/collab/liveUpdates.js';
+import { openPlanChannel, planChannelAuth } from './utils/planChannel.js';
 
 let currentUser = null;
 let pusher = null;
@@ -1986,18 +1987,14 @@ export async function initializeSessionChat() {
     pusher = new Pusher('236f480714e5001590b5', {
         cluster: 'us3',
         authEndpoint: '/api/pusher-auth',
-        auth: {
-            params: {
-                user_id: currentUser.id,
-                user_name: currentUser.name,
-                user_role: state.session.permissions?.currentRole || 'viewer'
-           }
-        }
+        auth: planChannelAuth(currentUser)
     });
-    const channelName = `presence-session-${sessionId}`;
-    sessionChatChannel = pusher.subscribe(channelName);
+    sessionChatChannel = openPlanChannel(pusher, sessionId);
     bindPresenceEvents();
     bindLiveUpdates(sessionChatChannel);
+    for (const name of ['client-plan-roles', 'client-plan-rsvp']) {
+        sessionChatChannel.bind(name, () => window.dispatchEvent(new CustomEvent(name.replace('client-', 'remote-'))));
+    }
     // A collaborator saved the plan: bring this device up to date (see components/planSync.js).
     sessionChatChannel.bind('client-plan-updated', (data) => {
         window.dispatchEvent(new CustomEvent('remote-plan-updated', { detail: data || {} }));

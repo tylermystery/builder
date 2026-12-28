@@ -5,7 +5,7 @@ import { requestPlanPackages } from '../../utils/planPackagesApi.js';
 import { listPackageInstances, packageKey, PACKAGE_KEY_PREFIX } from '../../utils/packageInstances.mjs';
 import { getPlanLineTotal } from '../../utils/planPackageTotals.mjs';
 import { getOpenConversationCounts } from '../../utils/openConversations.js';
-import { blockIfReadOnly } from '../../utils/planAccess.js';
+import { blockIfCannotEditPlan } from '../../utils/planAccess.js';
 import { getEffectiveMinQuantity } from '../../utils.js';
 import { ensureGuestNameConfirmed } from '../guestNamePrompt.js';
 
@@ -58,11 +58,11 @@ async function refreshPlan(change, name) {
 
 /** Add a catalog package to the open plan as its own copy. */
 export async function addPackageInstance(packageId, { headcount = 1 } = {}) {
-    if (blockIfReadOnly('add a package')) return false;
+    if (blockIfCannotEditPlan('add a package')) return false;
     const contents = await loadCatalogPackage(packageId, { fresh: true });
     if (!contents.available || !contents.includedItems.length) throw new Error('This package can’t be added right now because some of its items are unavailable.');
     await ensureGuestNameConfirmed({ action: 'add a package' });
-    if (blockIfReadOnly('add a package')) return false;
+    if (blockIfCannotEditPlan('add a package')) return false;
 
     const records = packageRecords(contents);
     const id = crypto.randomUUID();
@@ -137,7 +137,7 @@ function dropPackageActivity(id) {
 
 /** Turn a package into separate items. Its discount and its own reactions and comments don't carry over. */
 export async function breakApartPackage(id) {
-    if (blockIfReadOnly('break a package apart')) return false;
+    if (blockIfCannotEditPlan('break a package apart')) return false;
     const instance = getPackageInstance(id);
     if (!instance) return false;
     for (const itemId of instance.itemIds) {
@@ -151,7 +151,7 @@ export async function breakApartPackage(id) {
 }
 
 export async function removePackageInstance(id) {
-    if (blockIfReadOnly('remove a package')) return false;
+    if (blockIfCannotEditPlan('remove a package')) return false;
     const instance = getPackageInstance(id);
     if (!instance) return false;
     const { applyPlanItemRemoval } = await import('../../utils/planItemStatus.js');

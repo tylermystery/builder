@@ -25,7 +25,7 @@ import { resizeImageForUpload } from '../utils/imageResizer.js';
 import { triggerSave, updateAllCardAvailabilityIcons, handleUmwAddition } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
-import { blockIfReadOnly, isPlanReadOnly } from '../utils/planAccess.js';
+import { blockIfCannotEditPlan, cannotEditPlan } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { updateProgress } from './backgroundEngine.js';
@@ -2646,7 +2646,7 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         </div>
     `;
 
-    if (!isPlanReadOnly()) {
+    if (!cannotEditPlan()) {
         const menu = document.createElement('details');
         menu.className = 'in-plan-instance-menu';
         const hasAddInstance = canAddPlanItemInstance(record);
@@ -2684,7 +2684,7 @@ function renderInPlanSummary(record, itemState, isLocked, isDraft) {
         if (addInstBtn) {
             addInstBtn.addEventListener('click', () => {
                 const savedItem = state.cart.lockedItems.get(record.id);
-                if (!savedItem || isModalRendering || blockIfReadOnly('add another item')) return;
+                if (!savedItem || isModalRendering || blockIfCannotEditPlan('add another item')) return;
                 menu.open = false;
                 const draft = createPlanItemInstanceDraft(record, savedItem);
                 showDetailModal(draft.record, 0, null, draft);
@@ -12056,7 +12056,7 @@ function buildOptionLinesHtml(record, itemInfo) {
 
 export async function promoteIdeaToPlan(recordId) {
     if (!recordId) return;
-    if (blockIfReadOnly('add an item to your plan')) return;
+    if (blockIfCannotEditPlan('add an item to your plan')) return;
     await ensureGuestNameConfirmed({ action: 'add an item to plan' });
     const itemInfo = state.cart.items.get(recordId);
     if (!itemInfo) return;

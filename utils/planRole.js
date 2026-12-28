@@ -1,0 +1,130 @@
+// The visitor's role on the open plan, and which of its chats and tasks guests can see.
+// Kept in state.planAccess: { planId, userId, role, canManage, guests: [userId], shared: Set }.
+// Who may do what with it is in utils/planAccess.js; the server checks every change again.
+import { state } from '../state.js';
+import { isPlanGuest, knownPlanAccess } from './planAccess.js';
+
+const WAIT_MS = 4000;
+const hintKey = (planId, userId) => `planRole:${planId}:${userId}`;
+let loading = null;
+
+const token = () => { try { return localStorage.getItem('jwt'); } catch { return null; } };
+const currentUserId = () => (state.session.user?.isAuthenticated ? state.session.user.id : null);
+
+function readHint(planId, userId) {
+    try { return localStorage.getItem(hintKey(planId, userId)); } catch { return null; }
+}
+
+function remember(planId, userId, role) {
+    try {
+        // Only guests are noted, so storage doesn't fill up with plans people work on.
+        if (role === 'guest') localStorage.setItem(hintKey(planId, userId), role);
+        else localStorage.removeItem(hintKey(planId, userId));
+    } catch { /* asked again next time */ }
+}
+
+/** Put a role into effect. */
+function apply(planId, userId, data) {
+    if (state.session.id !== planId || currentUserId() !== userId) return;
+    const before = knownPlanAccess();
+    state.planAccess = { planId, userId, role: data.role, canManage: !!data.canManage, guests: data.guests || [], shared: new Set(data.shared || []) };
+    if (data.role === 'guest') {
+        state.session.isOwned = false;
+        state.permissions = { currentRole: 'viewer', isLoading: false, permissionRecord: null };
+    } else if (data.role === 'owner' || data.role === 'editor') {
+        state.session.isOwned = true; // also for someone who opened the plan before signing in
+        if (before?.role === 'guest') state.permissions = { currentRole: data.role, isLoading: false, permissionRecord: null };
+    }
+    showPlanRole();
+    window.dispatchEvent(new CustomEvent('plan-access-changed', { detail: { planId, role: data.role, before: before?.role || null } }));
+}
+
+export function showPlanRole() {
+    document.body?.classList.toggle('plan-guest', isPlanGuest());
+}
+
+async function ask(planId, body = {}) {
+    const response = await fetch('/api/plan-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+        body: JSON.stringify({ sessionId: planId, ...body })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Plan access is temporarily unavailable.');
+    return data;
+}
+
+/**
+ * Find out the signed-in person's role. Signed-out visitors aren't looked up: they are
+ * guests as soon as anyone with an account is on the plan.
+ */
+export function loadPlanRole(planId = state.session.id, { fresh = false } = {}) {
+    const userId = currentUserId();
+    if (!planId || !userId || !token()) { showPlanRole(); return Promise.resolve(null); }
+    if (loading?.planId === planId && loading.userId === userId && !fresh) return loading.promise;
+    const entry = { planId, userId };
+    entry.promise = ask(planId).then(data => {
+        if (loading !== entry) return loading ? loading.promise : data.role; // asked again since
+        remember(planId, userId, data.role);
+        apply(planId, userId, data);
+        return data.role;
+    }).catch(error => {
+        console.warn('[planRole] Could not read the role on this plan:', error.message);
+        return knownPlanAccess()?.role || null;
+    }).finally(() => { if (loading === entry) loading = null; });
+    loading = entry;
+    return entry.promise;
+}
+
+/**
+ * As the plan opens: wait for the role when it could be a guest's (they just joined, or
+ * were one last time), so nothing shows as editable first. Never holds the plan up for long.
+ */
+export async function openPlanRole(planId, { joined = false } = {}) {
+    const userId = currentUserId();
+    if (state.planAccess?.planId !== planId) state.planAccess = null;
+    const wasGuest = !!userId && readHint(planId, userId) === 'guest';
+    if (wasGuest) apply(planId, userId, { role: 'guest' });
+    const request = loadPlanRole(planId);
+    if (joined) await Promise.race([request, new Promise(resolve => setTimeout(resolve, WAIT_MS))]);
+}
+
+/** Whether guests can see a chat (by its first message) or task. Always true for guests. */
+export function isSharedWithGuests(id) {
+    const access = knownPlanAccess();
+    return !access?.shared || access.role === 'guest' || access.shared.has(id);
+}
+
+/** Show chats and tasks to the plan's guests, or make them private to collaborators again. */
+export async function setSharedWithGuests(ids, shared) {
+    const planId = state.session.id;
+    const userId = currentUserId();
+    apply(planId, userId, await ask(planId, { action: 'share', ids: [...new Set(ids)], shared }));
+    window.dispatchEvent(new CustomEvent('plan-roles-changed', { detail: { planId } }));
+}
+
+/** Make someone on the plan a guest, or a collaborator. */
+export async function setPlanGuest(personId, guest) {
+    const planId = state.session.id;
+    const userId = currentUserId();
+    apply(planId, userId, await ask(planId, { action: 'set-role', userId: personId, guest }));
+    window.dispatchEvent(new CustomEvent('plan-roles-changed', { detail: { planId } }));
+}
+
+export const isGuestMember = id => !!knownPlanAccess()?.guests?.includes(id);
+
+/** Keep the role current as people sign in and out. Call once at startup. */
+export function initPlanRole() {
+    document.addEventListener('sessionReady', () => {
+        showPlanRole();
+        if (!knownPlanAccess()) void loadPlanRole();
+    });
+    document.addEventListener('userLoggedIn', () => { void loadPlanRole(); });
+    document.addEventListener('userLoggedOut', () => {
+        state.planAccess = null;
+        showPlanRole();
+        window.dispatchEvent(new CustomEvent('plan-access-changed', { detail: { planId: state.session.id, role: null, before: null } }));
+    });
+    window.addEventListener('plan-remote-applied', showPlanRole);
+    window.addEventListener('remote-plan-roles', () => { void loadPlanRole(state.session.id, { fresh: true }); });
+}

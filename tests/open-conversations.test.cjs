@@ -15,7 +15,7 @@ function harness() {
     const context = vm.createContext({
         state, window: target, document: target, setTimeout, clearTimeout,
         getProjectTaskLoadState: () => ({ loaded: !!state.__tasksLoaded }),
-        isPlanReadOnly: () => false,
+        isPlanReadOnly: () => false, cannotEditPlan: () => false,
         CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
         taskMessageId: content => String(content).replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').match(/^\[TASK:([^\]]+)\]\s*/)?.[1] || null
     });

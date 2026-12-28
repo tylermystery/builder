@@ -8,7 +8,8 @@ import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils
 import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
-import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
+import { isPlanReadOnly, isPlanGuest, blockIfReadOnly, blockIfCannotEditPlan } from './utils/planAccess.js';
+import { loadPlanRole, openPlanRole } from './utils/planRole.js';
 import { rememberCurrentPlan, forgetCurrentPlan } from './utils/currentPlan.js';
 import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from './utils/planItemInstances.js';
 import { isSavedPlanBlank } from './utils/planBlank.js';
@@ -414,6 +415,7 @@ export async function associateSessionWithUser(sessionId, userId) {
             }
             console.log(`[PLAN-ASSOC] Successfully added user ${userId} to session ${sessionId} collaborators.`);
             log('API', `Successfully added user ${userId} to session ${sessionId} collaborators.`);
+            if (sessionId === state.session.id) void loadPlanRole(sessionId, { fresh: true });
         } else {
             console.log(`[PLAN-ASSOC] User ${userId} already a collaborator on session ${sessionId}. No update needed.`);
             log('API', `User ${userId} already a collaborator on session ${sessionId}.`);
@@ -841,11 +843,13 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
             // Auto-associate authenticated user as collaborator when opening a plan
             // This ensures the plan appears in their plans list immediately
             // Skip when loaded from cache (Airtable is unreachable)
+            let justJoined = false;
             if (!isCollaborator && !loadedFromCache) {
                 console.log(`[SESSION-LOAD] User ${state.session.user.id} not yet collaborator on session ${sessionId}, adding...`);
                 // Await the association to ensure plan appears in wtfplans list immediately
                 try {
                     const joined = await associateSessionWithUser(sessionId, state.session.user.id);
+                    justJoined = joined;
                     if (joined && !state.session.loadedCollaborators.includes(state.session.user.id)) {
                         state.session.loadedCollaborators.push(state.session.user.id);
                     }
@@ -854,6 +858,7 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
                     console.error('[SESSION-LOAD] Failed to auto-associate user with session:', err.message);
                 }
             }
+            if (!loadedFromCache) await openPlanRole(sessionId, { joined: justJoined });
         } else {
             state.session.isOwned = false;
             log('API', `Unauthenticated user. Access level (isOwned): false`);
@@ -1291,7 +1296,7 @@ async function afterPlanSaved({ isCreateSave, syncBase, localSnapshot, payloadDa
     try {
         const sessionId = state.session.id;
         const before = syncBase || {};
-        const changes = isCreateSave ? [] : describePlanChanges(before, localSnapshot || {}, id => planItemName(id, localSnapshot));
+        const changes = isCreateSave || isPlanGuest() ? [] : describePlanChanges(before, localSnapshot || {}, id => planItemName(id, localSnapshot));
         const remoteChanged = !!mergeOutcome?.remoteChanged;
         const editedMeanwhile = state.ui.saveState !== 'SAVING';
 
@@ -1311,7 +1316,7 @@ async function afterPlanSaved({ isCreateSave, syncBase, localSnapshot, payloadDa
             state.session.syncBase = localSnapshot || safeClone(payloadData);
         }
 
-        if (!isCreateSave && (changes.length || remoteChanged)) {
+        if (!isCreateSave && (changes.length || remoteChanged || isPlanGuest())) {
             announcePlanEvent('plan-saved', { sessionId, changes, merged: remoteChanged });
         }
     } catch (error) {
@@ -1406,6 +1411,11 @@ async function savePlanNow() {
         }
         return false;
     }
+
+    // Guests' reactions are saved with the plan. Anything else they changed on screen isn't:
+    // the server leaves it out, and the plan is put back as it is stored.
+    const undoEdits = isPlanGuest() && computePlanContentFingerprint() !== state.session.contentFingerprint;
+    if (undoEdits && describePlanChanges(state.session.syncBase || {}, buildSessionData()).length) blockIfCannotEditPlan('save changes');
 
     const sessionStatus = state.session.id ? `UPDATE (id: ${state.session.id})` : 'CREATE (new session)';
     log('API', `saveSessionToAirtable: Triggered for ${sessionStatus}`);
@@ -1580,6 +1590,7 @@ async function savePlanNow() {
         if (isEditSave) rememberCurrentPlan(state.session.id, state.ui.activeShopId);
 
         state.ui.saveState = 'SAVED';
+        if (undoEdits) announcePlanEvent('plan-readonly-revert', {});
         if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
         return true;
 
@@ -3088,7 +3099,7 @@ export async function updateChatMessage(messageId, newContent, senderId) {
  * @returns {Promise<object|null>} The updated record or null on failure
  */
 export async function updateChatMessageItemLink(messageId, itemId) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('pin messages')) return null; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('pin messages')) return null; // view-only for signed-out visitors
     if (!messageId || !messageId.startsWith('rec')) {
         log('API', `updateChatMessageItemLink: Invalid messageId: "${messageId}"`);
         return null;
@@ -3219,7 +3230,7 @@ export async function deleteChatMessage(messageId, senderId) {
  * @returns {Promise<{success: number, failed: number}>} Counts of successful and failed deletions
  */
 export async function clearChatMessages(sessionId) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('clear the conversation')) return { success: 0, failed: 0 }; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('clear the conversation')) return { success: 0, failed: 0 };
     if (!sessionId) {
         log('API', 'clearChatMessages: No sessionId provided');
         return { success: 0, failed: 0 };
@@ -3303,7 +3314,7 @@ export async function clearChatMessages(sessionId) {
  * @returns {Promise<{success: number, failed: number}>} Counts of successful and failed deletions
  */
 export async function archiveCompletedTasks(projectId) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('archive tasks')) return { success: 0, failed: 0 }; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('archive tasks')) return { success: 0, failed: 0 };
     if (!projectId) {
         log('API', 'archiveCompletedTasks: No projectId provided');
         return { success: 0, failed: 0 };
@@ -4070,6 +4081,32 @@ export async function fetchRecentChats(userId, limit = 10) {
 }
 
 
+/** Tell the visitor whether their RSVP email went out. */
+export function reportRsvpEmail(sent) {
+    window.showToast?.(sent ? 'RSVP saved. We sent you a confirmation email.' : 'Your RSVP is saved, but the confirmation email could not be sent.', 4500, sent ? 'success' : 'info');
+}
+
+// --- RSVPs for a plan that isn't published as an event (netlify/functions/plan-rsvp.mjs) ---
+
+async function planRsvpRequest(method, body, sessionId = state.session.id) {
+    const token = localStorage.getItem('jwt');
+    const response = await fetch(`/api/plan-rsvp${method === 'GET' ? `?sessionId=${encodeURIComponent(sessionId)}` : ''}`, {
+        method,
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify({ sessionId, ...body }) } : {})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'RSVPs are temporarily unavailable.');
+    if (method !== 'GET') announcePlanEvent('plan-rsvp-changed', { sessionId, data });
+    if ('emailed' in data) reportRsvpEmail(data.emailed);
+    return data;
+}
+
+export const fetchPlanRsvps = () => planRsvpRequest('GET');
+/** @param {'yes'|'maybe'|'no'|null} response null takes the answer back */
+export const answerPlanRsvp = (response, partySize = 1, sessionId) => planRsvpRequest('POST', { response, partySize }, sessionId);
+export const setPlanRsvpsOpen = open => planRsvpRequest('PUT', { open });
+
 export async function updateRsvpForEvent(eventId, userId, rsvpType) {
     if (!eventId || !userId) {
          log('API', 'updateRsvpForEvent: Missing eventId or userId.');
@@ -4124,13 +4161,22 @@ export async function updateRsvpForEvent(eventId, userId, rsvpType) {
         log('API', `Successfully updated RSVP for user ${userId} to event ${eventId}`);
         const updatedRecord = await patchResponse.json();
 
-        // Send RSVP confirmation email for Yes/Maybe (fire-and-forget)
+        // Every view that shows this event's RSVPs follows.
+        const known = getRecordById(eventId);
+        if (known?.fields) {
+            for (const key of ['RSVPs', 'RSVPMaybe', 'RSVPNo']) known.fields[key] = updatedRecord.fields?.[key] || [];
+        }
+        announcePlanEvent('event-rsvp-changed', { eventId, record: updatedRecord });
+
+        // The email doesn't hold up the RSVP; the visitor hears whether it went out.
         if (rsvpType === 'yes' || rsvpType === 'maybe') {
             fetch('/api/send-rsvp-confirmation', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt') || ''}` },
                 body: JSON.stringify({ eventRecordId: eventId, userId, rsvpType, storeId: state.session.storeId || '' })
-            }).catch(err => console.error('RSVP confirmation email trigger failed:', err));
+            }).then(response => { if (!response.ok) throw new Error(`Status ${response.status}`); return true; })
+                .catch(err => { console.error('RSVP confirmation email failed:', err); return false; })
+                .then(sent => reportRsvpEmail(sent));
         }
 
         return updatedRecord;
@@ -4729,6 +4775,7 @@ function setMemCachedSession(key, data) {
  * @returns {Promise<boolean>} whether the snapshot was written
  */
 export async function saveOpenConversationsSnapshot(sessionId, snapshot) {
+    if (isPlanGuest()) return false; // guests see only part of the plan's chats and tasks
     if (!sessionId || !String(sessionId).startsWith('rec') || !snapshot) return false;
     if (state.ui?.isInitializing || ['MODIFIED', 'SAVING'].includes(state.ui?.saveState)) return false;
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
@@ -5125,7 +5172,7 @@ function recordTaskHistory(sessionId, text, task) {
 }
 
 export async function createTask(projectId, taskData) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('add tasks')) return null; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('add tasks')) return null;
     if (!projectId) {
         console.error('createTask called without projectId');
         return null;
@@ -5211,7 +5258,7 @@ export async function createTask(projectId, taskData) {
  * @returns {Promise<Object|null>} - The updated task record or null if failed
  */
 export async function updateTask(taskId, taskData) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('change tasks')) return null; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('change tasks')) return null;
     if (!taskId) {
         console.error('updateTask called without taskId');
         return null;
@@ -5397,7 +5444,7 @@ export async function moveItemToPlan(itemId, sourcePlanId, destinationPlanId, as
  * @returns {Promise<boolean>} - True if deleted successfully, false otherwise
  */
 export async function deleteTask(taskId) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('delete tasks')) return false; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('delete tasks')) return false;
     if (!taskId) {
         console.error('deleteTask called without taskId');
         return false;
@@ -5439,7 +5486,7 @@ export async function deleteTask(taskId) {
  * @returns {Promise<boolean>} - True if all updates succeeded, false otherwise
  */
 export async function updateTaskOrder(taskOrders) {
-    if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('reorder tasks')) return false; // view-only for signed-out visitors
+    if (typeof blockIfCannotEditPlan === 'function' && blockIfCannotEditPlan('reorder tasks')) return false;
     if (!taskOrders || taskOrders.length === 0) {
         log('API', 'updateTaskOrder called with empty array');
         return true;
@@ -5518,6 +5565,11 @@ export async function fetchUserRole(projectId, userId) {
         console.warn('[API DEBUG] fetchUserRole missing parameters:', { projectId, userId });
         log('API', 'fetchUserRole called without projectId or userId');
         return { role: null, permissionRecord: null };
+    }
+
+    // Guests are kept by the server, apart from the older permission records below.
+    if (projectId === state.session.id && userId === state.session.user?.id && await loadPlanRole(projectId) === 'guest') {
+        return { role: PERMISSION_ROLES.VIEWER, permissionRecord: null };
     }
 
     log('API', `Fetching user role for project: ${projectId}, user: ${userId}`);

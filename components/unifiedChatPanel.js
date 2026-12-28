@@ -19,7 +19,8 @@ import { messageReplies } from './collab/conversationList.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
 import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, getPlanMessages, initOpenConversations } from '../utils/openConversations.js';
-import { isPlanReadOnly } from '../utils/planAccess.js';
+import { cannotEditPlan, isPlanReadOnly } from '../utils/planAccess.js';
+import { audienceNote, guestSharingAction, guestVisibilityBadge } from './collab/guestSharing.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
 import { getChatLastRead, setChatPanelOpen } from './chatUnread.js';
@@ -1327,6 +1328,9 @@ function createTimelineMessage(message) {
         if (communityReply) el.appendChild(communityReply);
     }
 
+    const guestBadge = message.isDeleted ? null : guestVisibilityBadge('message', message.id);
+    if (guestBadge) el.appendChild(guestBadge);
+
     // Task link badge - shows when this message has been turned into a task
     const linkedTaskBadge = createTaskLinkBadge(message);
     if (linkedTaskBadge) {
@@ -1435,13 +1439,15 @@ function createActionsRow(message, isOwn) {
     const hasLinkedTask = !!linkedTaskId;
     const menuItems = [];
     if (isOwn) menuItems.push({ label: '✏️ Edit', run: () => startEditMessage(message) });
-    menuItems.push({
+    const sharing = message.parentMessageId ? null : guestSharingAction('message', message.id);
+    if (sharing) menuItems.push(sharing);
+    if (hasLinkedTask || !cannotEditPlan()) menuItems.push({
         label: hasLinkedTask ? '☑ View task' : '☑ Turn into task',
         run: () => openTaskModalFromMessage(message)
     });
     // Top-level chat threads stay open until someone resolves them; threads turned
     // into a task follow that task's status instead.
-    if (!hasLinkedTask && !message.parentMessageId) {
+    if (!hasLinkedTask && !message.parentMessageId && !cannotEditPlan()) {
         const resolved = isThreadResolved(message.id);
         menuItems.push({
             label: resolved ? '↺ Reopen chat' : '✓ Mark resolved',
@@ -1464,7 +1470,7 @@ function createActionsRow(message, isOwn) {
         });
     }
 
-    actions.appendChild(createMoreButton(actions, menuItems));
+    if (menuItems.length) actions.appendChild(createMoreButton(actions, menuItems));
 
     // Keep actions row visible when a task is linked
     if (hasLinkedTask) {
@@ -1522,6 +1528,13 @@ function closeMessageMenus() {
     });
 }
 
+function showAudienceNote() {
+    const note = document.getElementById('ucp-audience-note');
+    if (!note) return;
+    note.textContent = audienceNote();
+    note.hidden = !note.textContent;
+}
+
 // ===== TASK LINE =====
 
 /** The task a chat or reply was turned into, shown on its card. Null when there is none. */
@@ -1540,6 +1553,8 @@ function messageElement(id) {
  * This avoids needing a full re-render when a task is created or updated from a message.
  */
 function setupTaskCreationListener() {
+    window.addEventListener('plan-access-changed', () => { showAudienceNote(); if (panelOpen) renderContent(); });
+    showAudienceNote();
     window.addEventListener('task-discussion-updated', () => refreshUnifiedChatPanel());
     document.addEventListener('task-collaborators-changed', ({ detail }) => {
         if (panelOpen && currentFilter === 'tasks' && state.session.id === detail.planId) renderContent();
@@ -3351,11 +3366,13 @@ registerCollabKind('message', {
         if (!m || m.parentMessageId || isPlanReadOnly() || !getCurrentUser()) return [];
         const links = state.eventDetails.combined.get('_commentTaskLinks') || {};
         if (links[id]) return [{ label: '☑ View task', run: () => openTaskModalFromMessage(m) }];
+        if (cannotEditPlan()) return [];
         const resolved = isThreadResolved(id);
         return [
+            guestSharingAction('message', id),
             { label: '☑ Turn into task', run: () => openTaskModalFromMessage(m) },
             { label: resolved ? '↺ Reopen chat' : '✓ Mark resolved', run: () => { setThreadResolved(id, !resolved, getCurrentUser()); renderContent(); } }
-        ];
+        ].filter(Boolean);
     }
 });
 

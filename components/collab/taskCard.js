@@ -5,7 +5,7 @@ import { state } from '../../state.js';
 import { planHtml, planText } from '../../utils/planWording.js';
 import * as api from '../../api.js';
 import { showToast } from '../../ui.js';
-import { isPlanReadOnly } from '../../utils/planAccess.js';
+import { cannotEditPlan } from '../../utils/planAccess.js';
 import { getTaskInProject } from '../../utils/projectTasks.js';
 import { getTaskCollaboratorLabels } from '../../utils/taskCollaborators.js';
 import { broadcastTaskUpdated } from '../../utils/realtimeUpdates.js';
@@ -27,7 +27,7 @@ const saving = new Set();
 
 /** The same people who can edit a task in its window. */
 export function canChangeTasks() {
-    return !isPlanReadOnly() && (state.session?.isOwned === true ||
+    return !cannotEditPlan() && (state.session?.isOwned === true ||
         (state.permissions?.isLoading === false && api.canEdit(state.permissions.currentRole)));
 }
 

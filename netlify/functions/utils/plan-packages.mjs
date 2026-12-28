@@ -1,5 +1,6 @@
 import { getPlanLineTotal, remainingCents } from '../../../utils/planPackageTotals.mjs';
 import { packageDiscounts } from '../../../utils/packageInstances.mjs';
+import { guestRoleRecords } from './plan-guests.mjs';
 import { paymentTotal } from '../../../utils/paymentHistory.mjs';
 import { catalogRecordsFor, isShopItemId, readShopItems } from './package-catalog-items.mjs';
 export const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
@@ -138,10 +139,11 @@ export function isPlanMember(plan, actor) {
 }
 
 /** Members can link packages, except people invited only to view. */
-export async function canEditPackages(plan, actor, load = requestAirtable) {
+export async function canEditPackages(plan, actor, load = requestAirtable, pool = null) {
     if (canManagePackages(plan, actor)) return true;
     if (!isPlanMember(plan, actor)) return false;
     const permissions = await listRecords('Collaborator_Permissions', `FIND('${actor.id}', ARRAYJOIN({UserId}))`, load);
+    if (pool) permissions.push(...await guestRoleRecords(actor.id, pool));
     const roles = permissions.filter(row => row.fields?.UserId?.includes(actor.id) && row.fields?.ProjectId?.includes(plan.id))
         .map(row => String(row.fields.Role || '').toLowerCase());
     return roles.every(role => role === 'editor' || role === 'owner');

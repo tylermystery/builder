@@ -4,7 +4,7 @@ import { requestPlanPackages } from '../../utils/planPackagesApi.js';
 import { collabSupHTML } from '../collab/collabControl.js';
 import { breakApartPackage, getPackageInstance, removePackageInstance } from '../packages/packageActions.js';
 import { activityText, closePackageDetail, element, formatCents, packageItemImage, showPackageDetail } from '../packages/packageView.js';
-import { isPlanReadOnly } from '../../utils/planAccess.js';
+import { cannotEditPlan } from '../../utils/planAccess.js';
 
 const formatDue = cents => {
     if (!formatCents(cents)) return 'Balance unavailable';
@@ -98,7 +98,7 @@ export function openInstance(id) {
         pack, price, priceNote: saved,
         open: item => { const record = getRecordById(item.planItemId); return record ? () => openItem(record) : null; },
         returnFocus: () => focusTile(id)?.focus(),
-        actions: isPlanReadOnly() ? [] : [{
+        actions: cannotEditPlan() ? [] : [{
             label: 'Remove', confirmLabel: 'Confirm remove', confirm: `This removes ${name} and all of its items from the plan.`, run: () => removePackageInstance(id)
         }, {
             label: 'Break apart', confirmLabel: 'Confirm break apart',

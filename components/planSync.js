@@ -7,12 +7,13 @@
 //     each pull in the latest stored plan when it changed elsewhere.
 //   • Saves themselves merge onto the latest version (see api.js / utils/planMerge.js).
 //   • After a save by a signed-in person, its change list is written to Plan History.
-//   • Signed-out visitors get a view-only plan (see utils/planAccess.js).
+//   • Guests can't change the plan's items, details or tasks (see utils/planAccess.js).
 import { state } from '../state.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { syncPlanStateImmediate } from '../utils/planStateSync.js';
 import { isPlanReadOnly } from '../utils/planAccess.js';
+import { planText } from '../utils/planWording.js';
 import { getSessionChatChannel } from '../chat.js';
 import { getChannel as getPresentationChannel } from './presentation/presentationChat.js';
 
@@ -92,13 +93,23 @@ export function initializePlanSync() {
         window.dispatchEvent(new CustomEvent('plan-history-changed', { detail: event.detail }));
     });
 
-    // A signed-out visitor changed something on screen: put the plan back as stored.
+    // A guest changed something on screen: put the plan back as stored.
     window.addEventListener('plan-readonly-revert', () => {
         api.refreshSessionFromRemote({ force: true, reason: 'readonly' }).catch(() => {});
     });
-    window.addEventListener('plan-readonly-blocked', () => {
-        showToast('Sign in to collaborate on this plan. You can still view everything.', 4500, 'info');
+    window.addEventListener('plan-readonly-blocked', (event) => {
+        const { guest, requireAuth } = event.detail || {};
+        const signedIn = state.session.user?.isAuthenticated;
+        showToast(planText(guest && !requireAuth
+            ? `You’re a guest on this {plan}, so you can’t change it. You can still comment, react and RSVP.${signedIn ? ' Start a new {plan} to add your own items.' : ''}`
+            : 'Sign in to collaborate on this {plan}. You can still view everything.'), 5000, 'info');
     });
+
+    // Someone's role or RSVP changed on this device: everyone else with the plan open reads it again.
+    window.addEventListener('plan-roles-changed', () => broadcast('client-plan-roles', { sessionId: state.session.id }));
+    window.addEventListener('plan-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
+    window.addEventListener('event-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
+    window.addEventListener('plan-access-changed', updateReadOnlyUI);
 
     document.getElementById('plan-readonly-signin')?.addEventListener('click', () => {
         import('../auth.js').then(m => m.showUserModal()).catch(() => {});

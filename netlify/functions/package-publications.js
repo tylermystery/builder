@@ -51,7 +51,7 @@ export function createPublicationsHandler({ getPool = () => getDatabase().pool, 
         try {
             const pool = getPool();
             const plan = await load(`Sessions/${planId}`);
-            if (!await canEditPackages(plan, actor, load)) return json(403, { error: 'Only people who can edit this plan can publish it.' });
+            if (!await canEditPackages(plan, actor, load, pool)) return json(403, { error: 'Only people who can edit this plan can publish it.' });
             const storeId = plan.fields.Stores?.[0];
             const role = await shopRole(storeId, actor, pool, load);
             if (!role) return json(403, { error: 'Only the shop’s team can publish packages.' });
