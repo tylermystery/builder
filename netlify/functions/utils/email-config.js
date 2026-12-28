@@ -50,21 +50,21 @@ function readDefaultChatEmail(fields = {}) {
   return validEmail(email);
 }
 
-// Store name and default chat email in one lookup. Never throws.
+// Store name, contact email and default chat email in one lookup. Never throws.
 async function fetchStoreEmailSettings(storeId) {
-  if (!storeId) return { name: null, defaultChatEmail: '' };
+  if (!storeId) return { name: null, contactEmail: '', defaultChatEmail: '' };
   try {
     const { AIRTABLE_PAT, BASE_ID } = process.env;
     const url = `https://api.airtable.com/v0/${BASE_ID}/Stores/${storeId}`;
     const res = await fetch(url, {
       headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` }
     });
-    if (!res.ok) return { name: null, defaultChatEmail: '' };
+    if (!res.ok) return { name: null, contactEmail: '', defaultChatEmail: '' };
     const store = await res.json();
-    return { name: store.fields?.Name || null, defaultChatEmail: readDefaultChatEmail(store.fields || {}) };
+    return { name: store.fields?.Name || null, contactEmail: validEmail(store.fields?.ContactEmail), defaultChatEmail: readDefaultChatEmail(store.fields || {}) };
   } catch (e) {
     console.warn('[email-config] Failed to fetch store settings:', e.message);
-    return { name: null, defaultChatEmail: '' };
+    return { name: null, contactEmail: '', defaultChatEmail: '' };
   }
 }
 

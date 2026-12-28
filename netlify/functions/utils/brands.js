@@ -14,7 +14,6 @@ const BRANDS = [
     storeId: 'reclj1bpe0wjlZsFz',
     host: 'www.tylersmysterytours.com', // the address search engines should list
     otherHosts: ['tylersmysterytours.com'], // forwarded to host
-    inquiryEmail: 'support@tylersmysterytours.com',
     sender: { email: 'info@tylersmysterytours.com', verified: true },
   },
 ];

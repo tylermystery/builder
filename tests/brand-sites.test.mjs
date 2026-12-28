@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import sgMail from '@sendgrid/mail';
+import { classes } from '@sendgrid/helpers';
 import brandList from '../netlify/functions/utils/brands.js';
 import emailConfig from '../netlify/functions/utils/email-config.js';
 import inquiry, { inquiryEmail } from '../netlify/functions/brand-inquiry.mjs';
 import { SITES, brandRules, renderSite, withBrandRules } from '../tools/build-brand-sites.mjs';
 
+const { Mail } = classes;
 const brand = brandList.BRANDS[0];
 const site = SITES[brand.slug];
 const files = renderSite(brand, site);
@@ -45,15 +48,29 @@ test('page links, images and styles resolve', () => {
     assert.ok(!files['sitemap.xml'].includes('riddle') && !files['sitemap.xml'].includes('404'));
 });
 
-test('an inquiry is emailed to its brand, with replies going to the visitor', () => {
-    const mail = inquiryEmail({ brand: brand.slug, first_name: 'Ana', last_name: 'Ruiz\r\nBcc: x@y.z', email: 'ana@example.com', phone: '555', preferred_contact: 'Email', message: '<b>Hi</b>\nthere' });
-    assert.equal(mail.to, brand.inquiryEmail);
+test('an inquiry is one email the visitor and the store can both reply to', () => {
+    const mail = inquiryEmail({ brand: brand.slug, first_name: 'Ana', last_name: 'Ruiz\r\nBcc: x@y.z', email: 'ana@example.com', phone: '555', preferred_contact: 'Email', message: '<b>Hi</b>\nthere' }, 'shop@example.com');
+    assert.deepEqual(mail.to, ['ana@example.com', 'shop@example.com']);
+    assert.deepEqual(Mail.create(mail).toJSON().reply_to_list, [{ email: 'ana@example.com' }, { email: 'shop@example.com' }]);
     assert.deepEqual(mail.from, { name: brand.name, email: 'info@tylersmysterytours.com' });
-    assert.equal(mail.replyTo, 'ana@example.com');
     assert.ok(!/[\r\n]/.test(mail.subject));
     assert.match(mail.html, /&lt;b&gt;Hi&lt;\/b&gt;<br>there/);
     assert.equal(inquiryEmail({ brand: 'someone-else', email: 'a@b.co' }), null);
-    assert.equal('replyTo' in inquiryEmail({ brand: brand.slug, email: 'nope' }), false);
+    // No usable visitor address, or the store testing its own form.
+    assert.deepEqual(inquiryEmail({ brand: brand.slug, email: 'nope' }, 'shop@example.com').to, ['shop@example.com']);
+    assert.deepEqual(inquiryEmail({ brand: brand.slug, email: 'Shop@example.com' }, 'shop@example.com').to, ['shop@example.com']);
+    assert.deepEqual(inquiryEmail({ brand: brand.slug, email: 'nope' }).to, [brand.sender.email]);
+});
+
+test('the store still gets the inquiry when SendGrid refuses the visitor\'s address', async t => {
+    const key = process.env.SENDGRID_API_KEY;
+    process.env.SENDGRID_API_KEY = 'SG.test';
+    t.after(() => { if (key === undefined) delete process.env.SENDGRID_API_KEY; else process.env.SENDGRID_API_KEY = key; });
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ fields: { Name: brand.name, ContactEmail: 'shop@example.com' } }));
+    const sent = [];
+    t.mock.method(sgMail, 'send', async mail => { Mail.create(mail); sent.push(mail.to); if (mail.to.length > 1) throw Object.assign(new Error('Bad Request'), { code: 400 }); });
+    await inquiry.formSubmitted({ data: { brand: brand.slug, email: 'a@b..co', message: 'Hi' } });
+    assert.deepEqual(sent, [['a@b..co', 'shop@example.com'], ['shop@example.com']]);
 });
 
 test('submissions from other forms are ignored', async () => {

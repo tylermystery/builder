@@ -11,7 +11,7 @@ This document outlines the technical architecture of the interactive event catal
 
 ## Brand Domains
 
-A brand can have its own website domain on this project; its shop, plans and payments stay on `whatthefun.wtf` so plans can mix brands. `netlify/functions/utils/brands.js` lists the brands. `tools/build-brand-sites.mjs` (run by `build.js`) turns each brand's content in `tools/brand-sites/` into pages under `brands/<slug>/` and adds rules to `_redirects` that match only that brand's domain. `netlify/functions/brand-inquiry.mjs` emails contact form submissions to the brand. Deploy a brand before attaching its domain. Turn on `sender.verified` only once SendGrid has authenticated the brand's domain.
+A brand can have its own website domain on this project; its shop, plans and payments stay on `whatthefun.wtf` so plans can mix brands. `netlify/functions/utils/brands.js` lists the brands. `tools/build-brand-sites.mjs` (run by `build.js`) turns each brand's content in `tools/brand-sites/` into pages under `brands/<slug>/` and adds rules to `_redirects` that match only that brand's domain. `netlify/functions/brand-inquiry.mjs` emails each contact form submission to the visitor and the store's contact email (`ContactEmail`) together. Deploy a brand before attaching its domain. Turn on `sender.verified` only once SendGrid has authenticated the brand's domain.
 
 ## Linked Plans
 
