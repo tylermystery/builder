@@ -25,8 +25,8 @@ const FAQ = [
 ];
 
 const img = (name, alt, extra = 'loading="lazy"') => `<img src="${DIR}/assets/${name}.webp" alt="${alt}" ${extra}>`;
-// Animated photos hold still for visitors who prefer less motion.
-const animated = (name, alt, extra) => `<picture><source media="(prefers-reduced-motion: reduce)" srcset="${DIR}/assets/${name}-still.webp">${img(name, alt, extra)}</picture>`;
+// Looping photos play for everyone, as on the original site, and can be paused.
+const animated = (name, alt, extra = 'loading="lazy"') => `${img(name, alt, `${extra} data-still="${DIR}/assets/${name}-still.webp"`)}<button class="motion-toggle" type="button" aria-pressed="false" hidden>Pause</button>`;
 const list = items => `<ul>${items.map(item => `<li>${item}</li>`).join('')}</ul>`;
 const contactButton = '<p class="center"><a class="button" href="contact">Contact Us to Schedule Your Event!</a></p>';
 
@@ -68,12 +68,13 @@ const home = `
 const about = `
 <section class="gold"><div class="narrow"><h1>About Us</h1><p class="lead">We’re people people. At TMT, we pride ourselves on crafting extraordinary experiences for your community.</p></div></section>
 <div class="banner">${img('about-3', 'Three people celebrating around a wooden structure they built together', 'fetchpriority="high"')}</div>
-<section class="navy"><div class="narrow">
+<section class="navy"><div class="split founder"><div><h2>Meet Our Founder</h2>
+  <p>${NAME} gives you the ultimate in hands-on, personalized special event experiences.</p>
+  <p>It all starts with our Founder and CEO, Tyler Welch. He created the first mystery tour in 2013 as a way to bring friends together for a fantastic adventure — and many years and hundreds of tours later, he continues to share his passion for community and discovery via TMT.</p></div>
+  <iframe src="https://www.youtube-nocookie.com/embed/Wicy67Czf-4" title="Video: Tyler’s Mystery Tour" loading="lazy" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+  <div class="narrow about-more">
   <p>Our unique combination of knowledge and expertise is second to none. Whatever your objectives for your team-building or special event, ${NAME} has you covered.</p>
   <p>We specialize in face-to-face, immersive team building events — but can also design a completely virtual event or conference — or a hybrid event that offers you the best of both worlds.</p>
-  <h2>Meet Our Founder</h2>
-  <p>${NAME} gives you the ultimate in hands-on, personalized special event experiences.</p>
-  <p>It all starts with our Founder and CEO, Tyler Welch. He created the first mystery tour in 2013 as a way to bring friends together for a fantastic adventure — and many years and hundreds of tours later, he continues to share his passion for community and discovery via TMT.</p>
 </div></section>
 <div class="banner">${img('about-4', 'A group posing with inflatable bubble soccer suits')}</div>
 <section class="gold"><div class="narrow"><h2>Crafting Excellence</h2>
@@ -216,7 +217,8 @@ ${page.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonica
 <meta property="og:image" content="${base}${DIR}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/webp" href="${DIR}/assets/favicon.webp"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@300;400;700&family=Open+Sans:ital,wght@0,600;0,700;1,700&family=Poppins:wght@500&display=swap">
-<link rel="stylesheet" href="${DIR}/site.css">${schema}</head>
+<link rel="stylesheet" href="${DIR}/site.css">
+<script>document.documentElement.classList.add('reveal')</script><script type="module" src="${DIR}/site.js" onerror="document.documentElement.classList.remove('reveal')"></script>${schema}</head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="site"><a class="logo" href="./">${img('logo', brand.name, 'width="900" height="132"')}</a>
 <nav aria-label="Main">${nav('', 'Home')}<a href="${SHOP}">Event Builder &amp; Shop <span aria-hidden="true">↗</span></a>${nav('about', 'About')}${nav('contact', 'Contact')}</nav></header>

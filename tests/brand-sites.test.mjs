@@ -66,3 +66,11 @@ test('mail comes from a brand\'s domain only once it is verified', () => {
     assert.equal(brandList.brandSender(brand.name, [{ ...brand, sender: { ...brand.sender, verified: false } }]), null);
     assert.deepEqual(emailConfig.buildFrom('Union Machine Works'), { name: 'Union Machine Works on WhatTheFun', email: 'info@whatthefun.wtf' });
 });
+
+test('the email helpers shared with modern functions need no packages', () => {
+    // Packages required from these files are not bundled with modern functions (brand-inquiry, collab-digest).
+    for (const file of ['email-config.js', 'brands.js']) {
+        const source = fs.readFileSync(new URL(`../netlify/functions/utils/${file}`, import.meta.url), 'utf8');
+        for (const [, name] of source.matchAll(/require\(['"]([^'"]+)['"]\)/g)) assert.ok(name.startsWith('.'), `${file}: ${name}`);
+    }
+});

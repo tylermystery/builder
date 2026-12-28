@@ -1,4 +1,5 @@
-const fetch = require('node-fetch');
+// Uses only built-in features: a package required here is left out of the modern functions
+// that import this file, and they then fail to start.
 const { brandSender } = require('./brands');
 
 // The platform's address: sends the app's email, and receives order and chat
