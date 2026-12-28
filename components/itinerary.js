@@ -308,7 +308,7 @@ async function renderScene() {
     // Use .filter() to find ALL locked-in venues, not just the first one.
     const venueRecords = state.records.all.filter(r => 
         state.cart.lockedItems.has(r.id) && 
-        r.fields.Categories?.toLowerCase().includes('venue')
+        String(r.fields.Categories || '').toLowerCase().includes('venue')
     );
     // --- END FIX ---
 

@@ -32,7 +32,7 @@ const json = (status, data) => Response.json(data, { status, headers: { 'Cache-C
 const httpError = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const MAX_IMAGE_CHARS = 5_500_000;
 
-async function airtable(path, init = {}) {
+export async function airtable(path, init = {}) {
     const { AIRTABLE_PAT, BASE_ID } = process.env;
     if (!AIRTABLE_PAT || !BASE_ID) throw httpError(503, 'Store configuration is unavailable.');
     const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${path}`, {
@@ -45,7 +45,7 @@ async function airtable(path, init = {}) {
     return data;
 }
 
-async function loadStoreForPublisher(storeId, user) {
+export async function loadStoreForPublisher(storeId, user) {
     if (!isRecordId(storeId)) throw httpError(400, 'Invalid store.');
     const store = await airtable(`Stores/${storeId}`);
     const publishers = Array.isArray(store?.fields?.PublishPermission) ? store.fields.PublishPermission : [];

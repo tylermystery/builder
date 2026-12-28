@@ -5,6 +5,35 @@ import { STYLE_PATH, normalizeStyle } from './storeStyle.mjs';
 export const TAXONOMY_PATHS = { pillars: ['catalog', 'pillars'], categories: ['catalog', 'categories'] };
 export const MAX_TAXONOMY_NAME = 60;
 const MAX_TAXONOMY_NAMES = 50;
+export const MAX_CATEGORY_LABEL = 200;
+const MAX_NESTING = 300;
+
+/** An existing or new category / tag label. Unlike a typed name, it may hold commas. */
+export function cleanLabel(value) {
+    if (typeof value !== 'string') return null;
+    const label = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return label && label.length <= MAX_CATEGORY_LABEL ? label : null;
+}
+
+/** Clean [{ name, parent }] (parent '' = top level), sorted by name. Null when invalid or circular. */
+export function normalizeNesting(input) {
+    if (!Array.isArray(input) || input.length > MAX_NESTING) return null;
+    const byKey = new Map();
+    for (const entry of input) {
+        const name = cleanLabel(entry?.name);
+        const parent = entry?.parent === '' ? '' : cleanLabel(entry?.parent);
+        if (!name || parent === null) return null;
+        byKey.set(name.toLowerCase(), { name, parent });
+    }
+    for (const key of byKey.keys()) {
+        const seen = new Set();
+        for (let at = key; at; at = byKey.get(at)?.parent.toLowerCase()) {
+            if (seen.has(at)) return null;
+            seen.add(at);
+        }
+    }
+    return [...byKey.values()].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
 
 /** A cleaned category / tag name, or null when it can't be one. */
 export function cleanTaxonomyName(value) {
@@ -100,6 +129,9 @@ export const STORE_FIELDS = [
         help: 'Recommended categories every plan should include. Pick any category or tag your items use, or add a new category.' },
     { key: 'catalog.categories', field: 'Store Details json', path: TAXONOMY_PATHS.categories, legacyField: 'Categories', section: 'catalog', label: 'Categories', type: 'taxonomyNames',
         help: 'The store’s categories. Pick any category or tag your items use, or add a new one. Added names become categories items can be put in.' },
+    // Which categories sit inside others. Edited in the dashboard's "Organize items"
+    // panel (components/storeOrganizer.js), so it belongs to no form section here.
+    { key: 'catalog.nesting', field: 'Store Details json', path: ['catalog', 'nesting'], label: 'Nested categories', type: 'categoryNesting' },
 
     // Plan wording (CartLabels JSON)
     { key: 'CartLabels.notesLabel', field: 'CartLabels', path: ['notesLabel'], section: 'labels', label: 'Notes label', type: 'text', max: 120 },
@@ -188,6 +220,7 @@ export function readValue(entry, fields = {}, context = {}) {
     }
     if (entry.type === 'checkbox') return raw === true || raw === 'true' || raw === 1;
     if (entry.type === 'statusList') return normalizeStatusConfig(raw) || [];
+    if (entry.type === 'categoryNesting') return normalizeNesting(raw) || [];
     if (entry.type === 'storeStyle') return normalizeStyle(raw) || '';
     if (entry.type === 'multiselect' || entry.type === 'groupings') {
         const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
@@ -213,6 +246,10 @@ export function validateValue(entry, input) {
     if (entry.type === 'storeStyle') {
         const value = normalizeStyle(input);
         return value === null ? { error: 'That style isn’t valid. Pick it again.' } : { value };
+    }
+    if (entry.type === 'categoryNesting') {
+        const value = normalizeNesting(input);
+        return value ? { value } : { error: 'That nesting isn’t valid. A category can’t sit inside itself.' };
     }
     if (entry.type === 'taxonomyNames') {
         if (!Array.isArray(input) || input.length > MAX_TAXONOMY_NAMES) return { error: `${entry.label} is not a valid list.` };

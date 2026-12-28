@@ -16,10 +16,10 @@ import { showPresentationView, hidePresentationView, setupPresentationEventListe
 // The background is driven by components/planAtmosphere.js from plan facts, not by
 // rendering. ui.js deliberately imports nothing from the background engine.
 import { shouldUseNetlifyImageCDN, optimizeImageUrl, applyCloudinaryTransform, hasCloudinaryTransformations } from './utils/imageOptimizer.js';
-import { storeSlug } from './utils.js';
+import { escapeHtml, storeSlug } from './utils.js';
 import { loadWtfDirectory, getWtfDirectory, isWtfPublisher, storeStatus, setStoreStatus, getWtfPublishers, changeWtfPublisher } from './utils/wtfPlatform.js';
 import { getCommunitySentimentScore } from './components/publicCatalog.js';
-import { getBrowsingCategories, isLocalManualItem, taxonomyKey } from './utils/storeTaxonomy.mjs';
+import { categoryAncestors, categoryBranchKeys, childCategories, getBrowsingCategories, getStoreNesting, isLocalManualItem, taxonomyKey } from './utils/storeTaxonomy.mjs';
 
 console.log('[MODULE DEBUG] ui.js imports resolved. Checking key imports...');
 console.log('[MODULE DEBUG] ui.js: createInteractiveCard:', typeof createInteractiveCard);
@@ -240,8 +240,13 @@ function getGroupingSentimentScore(grouping) {
     return sum / children.length;
 }
 
+function activeStoreNesting(allRecords) {
+    return getStoreNesting(state.stores.all.find(s => s.id === state.ui.activeShopId), allRecords);
+}
+
+// A grouping's items: its own and those of every category nested in it.
 function getChildItemsForGrouping(groupingRecord, allRecords) {
-    const groupingNameForFilter = taxonomyKey(groupingRecord.fields.Name);
+    const branch = categoryBranchKeys(groupingRecord.fields.Name, activeStoreNesting(allRecords));
     const statusFilter = getActiveCatalogStatusFilter();
 
     const results = allRecords.filter(r => {
@@ -249,26 +254,33 @@ function getChildItemsForGrouping(groupingRecord, allRecords) {
         if (itemType !== 'Bookable Item' && itemType !== 'Event' && itemType !== 'Package') return false;
         if (!childItemMatchesStatusFilter(r, statusFilter)) return false;
         if (isLocalManualItem(r) && (r.planSourceId || !r.fields.Stores?.includes(state.ui.activeShopId))) return false;
-        return getBrowsingCategories(r).some(category => taxonomyKey(category) === groupingNameForFilter);
+        return getBrowsingCategories(r).some(category => branch.has(taxonomyKey(category)));
     });
 
     return results;
 }
 
-// Helper function to find child groupings (nested collections) for a parent grouping
+// Helper function to find child groupings (nested collections) for a parent grouping.
+// A nested category without a record of its own gets a stand-in, as on the landing page.
 function getChildGroupingsForGrouping(parentGroupingRecord, allRecords) {
-    const parentNameForFilter = parentGroupingRecord.fields.Name.toLowerCase().replace(/\s+/g, ' ');
+    return childCategories(parentGroupingRecord.fields.Name, activeStoreNesting(allRecords)).map(name => {
+        const key = taxonomyKey(name);
+        return allRecords.find(r => r.fields['Item Type'] === 'Grouping' && taxonomyKey(r.fields.Name || '') === key) || {
+            id: `virtual-grouping-${key.replace(/\s+/g, '-')}`,
+            fields: { Name: name, 'Item Type': 'Grouping', Description: '', Categories: '' },
+            isVirtualGrouping: true
+        };
+    }).filter(grouping => getChildItemsForGrouping(grouping, allRecords).length > 0);
+}
 
-    const results = allRecords.filter(r => {
-        if (r.fields['Item Type'] !== 'Grouping') return false;
-        if (r.id === parentGroupingRecord.id) return false; // Exclude self
-        const itemCategories = (r.fields.Categories || '')
-            .split(',')
-            .map(cat => cat.trim().toLowerCase().replace(/\s+/g, ' '));
-        return itemCategories.includes(parentNameForFilter);
-    });
-
-    return results;
+// Opens a category from its carousel or tile.
+function openCategory(name, imageCache) {
+    const params = new URLSearchParams(window.location.search);
+    params.set('category', taxonomyKey(name));
+    params.delete('subcategory');
+    params.delete('view');
+    window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
+    if (window.applyFiltersAndSort) window.applyFiltersAndSort(imageCache);
 }
 
 // Helper function to create a nested collection tile (collage/grid with "See Collection" button)
@@ -329,8 +341,8 @@ async function createNestedCollectionTile(nestedGrouping, allRecords, imageCache
             </div>
         </div>
         <div class="event-card-content">
-            <h3>${collectionName}</h3>
-            <p class="description">${description}</p>
+            <h3>${escapeHtml(collectionName)}</h3>
+            <p class="description">${escapeHtml(description)}</p>
         </div>
         <div class="card-footer">
             <button class="card-action-btn see-collection-btn">See Collection</button>
@@ -342,26 +354,16 @@ async function createNestedCollectionTile(nestedGrouping, allRecords, imageCache
     if (seeCollectionBtn) {
         seeCollectionBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const params = new URLSearchParams(window.location.search);
-            params.set('subcategory', collectionName.toLowerCase().replace(/\s+/g, ' '));
-            params.delete('view');
-            window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
-            if (window.applyFiltersAndSort) {
-                window.applyFiltersAndSort(imageCache);
-            }
+            openCategory(collectionName, imageCache);
         });
     }
 
     // Add click handler for the entire tile (except buttons)
     tile.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
-        const params = new URLSearchParams(window.location.search);
-        params.set('subcategory', collectionName.toLowerCase().replace(/\s+/g, ' '));
-        params.delete('view');
-        window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
-        if (window.applyFiltersAndSort) {
-            window.applyFiltersAndSort(imageCache);
-        }
+        // The catalog's own click handler would open the same category again.
+        e.stopPropagation();
+        openCategory(collectionName, imageCache);
     });
 
     return tile;
@@ -394,18 +396,12 @@ async function createGroupingCarouselSection(groupingRecord, childItems, allReco
     const header = document.createElement('div');
     header.className = 'grouping-carousel-header';
     header.innerHTML = `
-        <h3 class="grouping-carousel-title">${groupingName}</h3>
+        <h3 class="grouping-carousel-title">${escapeHtml(groupingName)}</h3>
         <span class="grouping-carousel-count">${childItems.length} items</span>
     `;
     header.addEventListener('click', () => {
         // Navigate to the grouping category when header is clicked
-        const params = new URLSearchParams(window.location.search);
-        params.set('subcategory', groupingRecord.fields.Name.toLowerCase().replace(/\s+/g, ' '));
-        params.delete('view');
-        window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
-        if (window.applyFiltersAndSort) {
-            window.applyFiltersAndSort(imageCache);
-        }
+        openCategory(groupingRecord.fields.Name, imageCache);
     });
     section.appendChild(header);
 
@@ -521,13 +517,7 @@ async function createGroupingCarouselSection(groupingRecord, childItems, allReco
         viewAll.textContent = `View all ${childItems.length} items →`;
         viewAll.addEventListener('click', (e) => {
             e.preventDefault();
-            const params = new URLSearchParams(window.location.search);
-            params.set('subcategory', groupingRecord.fields.Name.toLowerCase().replace(/\s+/g, ' '));
-            params.delete('view');
-            window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
-            if (window.applyFiltersAndSort) {
-                window.applyFiltersAndSort(imageCache);
-            }
+            openCategory(groupingRecord.fields.Name, imageCache);
         });
         section.appendChild(viewAll);
     }
@@ -1578,6 +1568,9 @@ export function updateCatalogHeader() {
         // activeFiltersHtml.push(createFilterChip('Category: ' + categoryName, 'category-filter', categoryFilter));
         // filterCount++;
 
+        for (const ancestor of categoryAncestors(categoryFilter, activeStoreNesting(state.records.all))) {
+            path.push(`<a href="#" class="breadcrumb-link" data-filter="${escapeHtml(taxonomyKey(ancestor)).replace(/"/g, '&quot;')}">${escapeHtml(ancestor)}</a>`);
+        }
         path.push(`<a href=\"#\" class=\"breadcrumb-link\" data-filter=\"${categoryFilter}\">${categoryName}</a>`);
     }
 

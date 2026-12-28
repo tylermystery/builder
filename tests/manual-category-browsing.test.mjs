@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { getBrowsingCategories, getBrowsingSubcategories, getStoreCatalogRecords, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
+import { categoryBranchKeys, getStoreNesting, getBrowsingCategories, getBrowsingSubcategories, getStoreCatalogRecords, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 
 function readFunction(file, name, bindings) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -23,7 +23,7 @@ const categorize = record => {
 
 test('category and subcategory filters see edits on the existing manual record', () => {
     const filter = readFunction('filtering.js', 'filterByCategoryAndSubcategory', {
-        getBrowsingCategories, getBrowsingSubcategories, taxonomyKey,
+        categoryBranchKeys, getBrowsingCategories, getBrowsingSubcategories, taxonomyKey,
         getRecordMeta: record => ({ parentNameLower: record.fields['Parent Item']?.toLowerCase() || '' })
     });
     const curated = {
@@ -45,7 +45,8 @@ test('category and subcategory filters see edits on the existing manual record',
 
 test('carousels include the categorized manual item, even when the default preview is full', () => {
     const children = readFunction('ui.js', 'getChildItemsForGrouping', {
-        getBrowsingCategories, isLocalManualItem, taxonomyKey,
+        categoryBranchKeys, getBrowsingCategories, isLocalManualItem, taxonomyKey,
+        activeStoreNesting: records => getStoreNesting({ id: storeId, fields: {} }, records),
         state: { ui: { activeShopId: storeId } },
         getActiveCatalogStatusFilter: () => 'Available',
         childItemMatchesStatusFilter: () => true

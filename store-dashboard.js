@@ -1,6 +1,7 @@
 import { mountManualPayments } from './components/manualPayments.js';
 import { mountEmailPayments } from './components/emailPayments.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
+import { mountStoreOrganizer } from './components/storeOrganizer.js';
 
 const PROFILE_ENDPOINT = '/api/profile-item';
 const GET_ITEMS_ENDPOINT = '/api/get-items-for-profiling';
@@ -205,6 +206,8 @@ async function initializeDashboard() {
                 document.getElementById('store-name-header').textContent = `${name} Dashboard`;
             },
         });
+
+        mountStoreOrganizer(document.querySelector('[data-store-organizer]'), { storeId: store.id });
 
         setupAdminTools();
         const paymentSection = document.getElementById('direct-payment-section');

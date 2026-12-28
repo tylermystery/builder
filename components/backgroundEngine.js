@@ -203,7 +203,7 @@ function updateColors() {
         const categoriesInPlan = new Set();
         for (const [recordId] of state.cart.lockedItems.entries()) {
             const record = state.records.all.find(r => r.id === recordId);
-            const categoryString = record?.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '';
+            const categoryString = String(record?.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '');
             categoryString.split(',').map(c => c.trim().toLowerCase()).filter(Boolean).forEach(c => categoriesInPlan.add(c));
         }
         if (categoriesInPlan.size === 0) {

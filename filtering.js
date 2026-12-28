@@ -2,7 +2,7 @@
 
 import { state, getRecordById, getFavoriteRecords } from './state.js';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
-import { getBrowsingCategories, getBrowsingSubcategories, getLinkedStoreCategoryRecords, getStoreCatalogRecords, taxonomyKey } from './utils/storeTaxonomy.mjs';
+import { categoryBranchKeys, getBrowsingCategories, getBrowsingSubcategories, getLinkedStoreCategoryRecords, getStoreCatalogRecords, getStoreNesting, taxonomyKey } from './utils/storeTaxonomy.mjs';
 import * as ui from './ui.js';
 import * as api from './api.js';
 import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from './utils.js';
@@ -66,7 +66,7 @@ function parseCapacity(capacityStr) {
     return { min: parts[0] || 0, max: parts[1] || Infinity };
 }
 
-function filterByCategoryAndSubcategory(records, selectedCategory, activeSubcategories) {
+function filterByCategoryAndSubcategory(records, selectedCategory, activeSubcategories, nesting = new Map()) {
     // Defensive: ensure inputs are valid
     if (!Array.isArray(records)) {
         console.warn('[FilterDebug] filterByCategoryAndSubcategory received non-array records');
@@ -80,17 +80,24 @@ function filterByCategoryAndSubcategory(records, selectedCategory, activeSubcate
         return records;
     }
 
-    const selectedCategoryLower = taxonomyKey(String(selectedCategory));
+    // The chosen category plus everything nested in it.
+    const branch = categoryBranchKeys(String(selectedCategory), nesting);
 
     return records.filter(record => {
         // Defensive: ensure record has fields
         if (!record || !record.fields) return false;
 
         const { parentNameLower } = getRecordMeta(record);
-        const categories = getBrowsingCategories(record).map(taxonomyKey);
+        let categories = getBrowsingCategories(record).map(taxonomyKey);
+        // A category moved in the store's settings no longer sits where its record says.
+        const place = record.fields['Item Type'] === 'Grouping' && nesting.get(taxonomyKey(record.fields.Name || ''));
+        if (place?.saved) {
+            const own = taxonomyKey(place.name);
+            categories = [...categories.filter(category => category === own), ...place.parents.map(taxonomyKey)];
+        }
         const subcategories = getBrowsingSubcategories(record).map(taxonomyKey);
-        const matchesCategory = categories.includes(selectedCategoryLower) ||
-            parentNameLower === selectedCategoryLower || subcategories.includes(selectedCategoryLower);
+        const matchesCategory = categories.some(category => branch.has(category)) ||
+            branch.has(parentNameLower) || subcategories.some(subcategory => branch.has(subcategory));
         return matchesCategory && (activeSubcategories.length === 0 || activeSubcategories.some(subcategory =>
             subcategories.includes(subcategory) || parentNameLower === subcategory
         ));
@@ -603,7 +610,8 @@ export async function applyFiltersAndSort(imageCache) {
              // Combine: Groupings first, then other items
              recordsToDisplay = [...storeCategoryRecords, ...storeItems];
          } else {
-             recordsToDisplay = filterByCategoryAndSubcategory(baseRecordsToFilter, selectedCategory, activeSubcategories);
+             recordsToDisplay = filterByCategoryAndSubcategory(baseRecordsToFilter, selectedCategory, activeSubcategories,
+                 getStoreNesting(activeShop, state.records.all));
          }
 
          // Standard filters apply to ALL views except 'My Plan'/'My Likes'
@@ -715,6 +723,19 @@ export async function applyFiltersAndSort(imageCache) {
                 }
             });
         });
+
+        // Categories that only hold other categories have no items of their own to be
+        // discovered from. Ones that turn out empty are skipped by the renderer.
+        const discoveredKeys = new Set([...discoveredCategories].map(taxonomyKey));
+        const activeStore = state.stores.all.find(s => s.id === state.ui.activeShopId);
+        for (const { parents } of getStoreNesting(activeStore, state.records.all).values()) {
+            for (const parent of parents) {
+                const key = taxonomyKey(parent);
+                if (existingGroupingNames.has(key) || discoveredKeys.has(key)) continue;
+                discoveredKeys.add(key);
+                discoveredCategories.add(parent);
+            }
+        }
 
         // Create virtual Grouping records for discovered categories
         const virtualGroupings = Array.from(discoveredCategories).map(catName => ({

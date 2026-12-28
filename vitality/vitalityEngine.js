@@ -36,12 +36,12 @@ export function getItemProfile(record, recordId) {
         return { ...cartOverride.vitalityOverride };
     }
 
-    const categories = (record.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '')
+    const categories = String(record.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '')
         .split(',')
         .map(c => c.trim())
         .filter(Boolean);
 
-    const subcategories = (record.fields[CONSTANTS.FIELD_NAMES.SUBCATEGORIES] || '')
+    const subcategories = String(record.fields[CONSTANTS.FIELD_NAMES.SUBCATEGORIES] || '')
         .split(',')
         .map(c => c.trim())
         .filter(Boolean);
@@ -155,11 +155,11 @@ function detectSynergies() {
         const record = getRecordById(recordId);
         if (!record || !record.fields) return;
 
-        const categories = (record.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '')
+        const categories = String(record.fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '')
             .split(',')
             .map(c => c.trim())
             .filter(Boolean);
-        const subcategories = (record.fields[CONSTANTS.FIELD_NAMES.SUBCATEGORIES] || '')
+        const subcategories = String(record.fields[CONSTANTS.FIELD_NAMES.SUBCATEGORIES] || '')
             .split(',')
             .map(c => c.trim())
             .filter(Boolean);

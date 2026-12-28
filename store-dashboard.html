@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/css/manual-payments.css">
     <link rel="stylesheet" href="/css/email-payments.css">
     <link rel="stylesheet" href="/css/store-style-editor.css">
+    <link rel="stylesheet" href="/css/store-organizer.css">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f6fa; color: #333; padding: 20px; }
@@ -110,6 +111,13 @@
                 <h3>Store Details</h3>
                 <p class="status-msg settings-intro">Edit how this store appears and works across the app. Changes save to the store record and are logged below.</p>
                 <div data-store-settings></div>
+            </div>
+
+            <!-- Categories and tags for many items at once (publishers) -->
+            <div class="dashboard-section" id="store-organizer-section">
+                <h3>Organize Items</h3>
+                <p class="status-msg settings-intro">Select items, then add or remove a category or tag on all of them at once. Each change is saved as a new version of the item.</p>
+                <div data-store-organizer></div>
             </div>
 
             <div class="dashboard-section" id="direct-payment-section" hidden>

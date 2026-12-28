@@ -1,5 +1,5 @@
 import { CONSTANTS } from './config.js';
-import { getStoreTaxonomySettings, getBrowsingCategories, getBrowsingSubcategories, taxonomyKey } from './utils/storeTaxonomy.mjs';
+import { categoryBranchKeys, getStoreNesting, getStoreTaxonomySettings, getBrowsingCategories, getBrowsingSubcategories, taxonomyKey } from './utils/storeTaxonomy.mjs';
 import { log } from './utils/debug.js';
 import * as api from './api.js';
 import { state } from './state.js';
@@ -390,14 +390,16 @@ export function calculateMissingCategories() {
     // A pillar is "covered" when at least one locked item belongs to that category,
     // or carries it as a tag (a pillar can be picked from the store's tags).
     // Matching mirrors the catalog's category filtering (comma-split + normalized).
+    // An item in a category nested inside a pillar covers that pillar too.
+    const nesting = getStoreNesting(state.stores.all.find(s => s.id === state.ui.activeShopId), state.records.all);
+    const branches = new Map(pillars.map(pillar => [pillar, categoryBranchKeys(pillar, nesting)]));
     const covered = new Set();
     for (const recordId of state.cart.lockedItems.keys()) {
         const record = state.records.all.find(r => r.id === recordId);
         if (!record) continue;
         const itemCategories = [...getBrowsingCategories(record), ...getBrowsingSubcategories(record)].map(taxonomyKey);
         pillars.forEach(pillar => {
-            const pillarNorm = pillar.toLowerCase().replace(/\s+/g, ' ');
-            if (itemCategories.includes(pillarNorm)) covered.add(pillar);
+            if (itemCategories.some(category => branches.get(pillar).has(category))) covered.add(pillar);
         });
     }
 
@@ -422,7 +424,7 @@ function calculateMissingDefaultCategories() {
         const record = state.records.all.find(r => r.id === recordId);
         if (!record) continue;
         // The itemCategories string is a lowercased, comma-separated list of categories from Airtable
-        const itemCategories = (record.fields.Categories || '').toLowerCase();
+        const itemCategories = String(record.fields.Categories || '').toLowerCase();
 
         // Check against our "required" list. We check for common lowercase variations.
         if (itemCategories.includes('activities')) {
