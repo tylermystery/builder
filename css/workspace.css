@@ -668,7 +668,7 @@ body #receipt-modal-overlay.active {
 }
 
 .itinerary-accordion.itinerary-header .collaborators-inline-list,
-.itinerary-accordion.itinerary-header #itinerary-collaborators-list {
+.itinerary-accordion.itinerary-header .collaborators-inline {
     flex-direction: row !important;
 }
 
@@ -682,7 +682,7 @@ body #receipt-modal-overlay.active {
     vertical-align: middle;
 }
 
-.itinerary-accordion.itinerary-header:not(.expanded) #itinerary-collaborators-list {
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline {
     display: inline-flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
@@ -726,7 +726,7 @@ body #receipt-modal-overlay.active {
     z-index: 4;
 }
 
-.itinerary-accordion.itinerary-header:not(.expanded) #itinerary-collaborators-list .collaborator-name-btn {
+.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline .collaborator-name-btn {
     margin-left: -8px !important;
 }
 
@@ -777,7 +777,7 @@ body #receipt-modal-overlay.active {
     gap: 8px;
 }
 
-.itinerary-accordion.itinerary-header.expanded #itinerary-collaborators-list {
+.itinerary-accordion.itinerary-header.expanded .collaborators-inline {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;

@@ -1,6 +1,6 @@
 // POST /api/plan-access { sessionId, action? }: what the visitor may do on a plan.
 //
-//   (no action)                   role, and for collaborators who is a guest and what guests can see
+//   (no action)                   role and who is a guest, and for collaborators what guests can see
 //   share    { ids, shared }      show chats/tasks to guests, or make them private again (collaborators)
 //   set-role { userId, guest }    make someone a guest or a collaborator (owners)
 import roster from './utils/plan-email-invites.mjs';
@@ -38,9 +38,10 @@ export function createPlanAccessHandler({ getPool = openPool, load = readPlan, r
                 else await pool.query('DELETE FROM plan_guests WHERE plan_id = $1 AND user_id = $2', [sessionId, userId]);
             } else if (action) return json(400, { error: 'Invalid request.' });
 
-            if (!collaborator) return json(200, { role });
-            const [guests, sharedIds] = await Promise.all([readGuestIds(sessionId, pool), readSharedIds(sessionId, pool)]);
-            return json(200, { role, canManage, guests, shared: [...sharedIds] });
+            if (role === 'open') return json(200, { role });
+            const guests = await readGuestIds(sessionId, pool);
+            if (!collaborator) return json(200, { role, guests, members });
+            return json(200, { role, canManage, guests, members, shared: [...await readSharedIds(sessionId, pool)] });
         } catch (error) {
             console.error('plan-access failed:', error?.message || error);
             return json(503, { error: 'Plan access is temporarily unavailable.' });

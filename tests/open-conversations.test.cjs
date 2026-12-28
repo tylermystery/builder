@@ -15,7 +15,7 @@ function harness() {
     const context = vm.createContext({
         state, window: target, document: target, setTimeout, clearTimeout,
         getProjectTaskLoadState: () => ({ loaded: !!state.__tasksLoaded }),
-        isPlanReadOnly: () => false, cannotEditPlan: () => false,
+        isPlanReadOnly: () => false, cannotEditPlan: () => false, isPlanGuest: () => !!state.__guest,
         CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
         taskMessageId: content => String(content).replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').match(/^\[TASK:([^\]]+)\]\s*/)?.[1] || null
     });
@@ -108,6 +108,19 @@ test('completion uses saved task and thread statuses, counting converted threads
     assert.equal(run('getPlanConversationStatuses().entries.length'), 1);
     state.session.id = 'plan-b';
     assert.equal(run('getPlanConversationStatuses().ready'), false);
+});
+
+test('a guest’s status counts the chats they can see, never tasks', () => {
+    const { state, run, load } = harness();
+    const task = (id, Status, fields = {}) => ({ id, fields: { Status, LinkedItem: ['recA'], ...fields } });
+    state.tasks.byProject.set('plan-a', [task('t1', 'pending', { SourceCommentId: 'became-task' }), task('t2', 'completed', { SourceCommentId: 'task-done' }), task('t3', 'pending')]);
+    state.eventDetails.combined.set('_resolvedChatThreads', { resolved: true });
+    state.__tasksLoaded = true;
+    load([msg('became-task'), msg('task-done'), msg('resolved'), msg('open', { 'Item Link': ['recA'] }), msg('reply', { ParentMessageID: 'open' })]);
+    const status = () => [...run('getPlanConversationStatuses()').entries].map(e => [e.type, e.done]);
+    assert.deepEqual(status(), [['tasks', false], ['tasks', true], ['tasks', false], ['chats', true], ['chats', false]]);
+    state.__guest = true;
+    assert.deepEqual(status(), [['chats', false], ['chats', true], ['chats', true], ['chats', false]]);
 });
 
 test('ignores messages loaded for another plan', () => {

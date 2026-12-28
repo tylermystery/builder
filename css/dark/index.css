@@ -2573,15 +2573,26 @@ html[data-theme="dark"].app-booting #main-shop-title:empty{background:rgba(44, 6
 [data-theme="dark"] .guest-share-btn:hover{background:var(--store-panel-2, #24262a)}
 [data-theme="dark"] .guest-share-btn:focus-visible,[data-theme="dark"] .plan-rsvp-toggle:focus-visible{outline:2px solid var(--store-primary-ink, #8b5cf6);outline-offset:2px}
 [data-theme="dark"] .invite-link-note{color:var(--store-muted, #b6b9bf)}
-[data-theme="dark"] .presentation-rsvp-section{background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
-[data-theme="dark"] .presentation-rsvp-section .presentation-rsvp-label{color:var(--store-ink, #ced2d8)}
-[data-theme="dark"] .presentation-rsvp-section .rsvp-list-label{color:var(--store-ink, #ced2d8)}
-[data-theme="dark"] .presentation-rsvp-section .rsvp-list-items,[data-theme="dark"] .presentation-rsvp-section .rsvp-empty-state{color:var(--store-muted, #bcbfc5)}
-[data-theme="dark"] .plan-rsvp-note{color:var(--store-muted, #b6b9bf)}
-[data-theme="dark"] .plan-rsvp-party{color:var(--store-ink, #ced2d8)}
-[data-theme="dark"] .plan-rsvp-party input{border:1px solid var(--store-line, #4f5257);background:var(--store-panel, #1b1d22);color:inherit}
-[data-theme="dark"] .plan-rsvp-toggle{border:1px solid var(--store-line, #4f5257);background:transparent;color:var(--store-ink, #ced2d8)}
-[data-theme="dark"] .plan-rsvp-toggle.is-primary{border-color:transparent;background:#1e7e34;color:#fff}
+[data-theme="dark"] .presentation-rsvp-section{background:rgba(0, 0, 0, 0.2);border:1px solid rgba(255, 255, 255, 0.25);color:#ffffff}
+[data-theme="dark"] .presentation-rsvp-section .presentation-rsvp-label{color:#ffffff}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-btn{border:1px solid #ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8);box-shadow:0 1px 3px rgba(0, 0, 0, 0.08)}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-btn.active{border-color:#1b1d22}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-btn.rsvp-yes.active{background:#1e7e34;color:#ffffff}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-btn.rsvp-maybe.active{background:#584002;color:#e6d6ae}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-btn.rsvp-no.active{background:#b02a37;color:#ffffff}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-btn:focus-visible,[data-theme="dark"] .presentation-rsvp-section .plan-rsvp-toggle:focus-visible,[data-theme="dark"] .plan-rsvp-party input:focus-visible{outline:2px solid #1b1d22;outline-offset:2px}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-list-label{color:#ffffff}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-list-items,[data-theme="dark"] .presentation-rsvp-section .rsvp-empty-state{color:rgba(255, 255, 255, 0.92)}
+[data-theme="dark"] .plan-rsvp-note{color:rgba(255, 255, 255, 0.92)}
+[data-theme="dark"] .plan-rsvp-party{color:#ffffff}
+[data-theme="dark"] .plan-rsvp-party input{border:1px solid #ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
+[data-theme="dark"] .plan-rsvp-toggle{border:1px solid #1b1d2273;background:rgba(0, 0, 0, 0.2);color:#ffffff}
+[data-theme="dark"] .plan-rsvp-toggle:hover{background:rgba(0, 0, 0, 0.35)}
+[data-theme="dark"] .plan-rsvp-toggle.is-primary{border-color:#ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
+[data-theme="dark"] .presentation-rsvp-section .calendar-export-container{border-top:1px solid rgba(255, 255, 255, 0.25)}
+[data-theme="dark"] .presentation-rsvp-section .calendar-export-btn{border:1px solid #ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
+[data-theme="dark"] .people-group-label{color:#ffffff;text-shadow:0 1px 2px rgba(0, 0, 0, 0.3)}
+[data-theme="dark"] .people-list-heading{color:var(--store-muted, #abb5bd)}
 [data-theme="dark"] .rsvp-signup-overlay{background:rgba(22, 27, 34, 0.52)}
 [data-theme="dark"] .rsvp-signup-modal{border:1px solid #ffffff1b;background:#1b1d22;box-shadow:0 22px 70px rgba(17, 24, 39, 0.24);color:#d1d8e0}
 [data-theme="dark"] .rsvp-signup-close{border:none;background:#24262b;color:#bdc5cd}

@@ -7025,11 +7025,18 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <h1 id="presentation-shop-title" class="presentation-shop-title" style="display:none;"></h1>
                         </div>
                         <div class="itinerary-accordion-title-row">
-                            <!-- People List: Current user, team members, share button -->
+                            <!-- People List: hosts, guests, share button -->
                             <div id="itinerary-collaborators" class="itinerary-collaborators">
                                 <div class="collaborators-inline-list">
-                                    <button id="presentation-account-btn" class="presentation-account-btn collaborator-btn" aria-label="Account settings"></button>
-                                    <div id="itinerary-collaborators-list" class="collaborators-list collaborators-inline"></div>
+                                    <div class="people-group" role="group" aria-label="Hosts">
+                                        <span class="people-group-label" hidden>Hosts</span>
+                                        <button id="presentation-account-btn" class="presentation-account-btn collaborator-btn" aria-label="Account settings"></button>
+                                        <div id="itinerary-collaborators-list" class="collaborators-list collaborators-inline"></div>
+                                    </div>
+                                    <div class="people-group" role="group" aria-label="Guests" hidden>
+                                        <span class="people-group-label">Guests <span class="people-group-count"></span></span>
+                                        <div id="itinerary-guests-list" class="collaborators-list collaborators-inline"></div>
+                                    </div>
                                     <button id="collaborators-add-share-btn" class="collaborator-btn add-share-btn" title="Add people or share this plan">
                                         <span class="add-share-icon">+</span>
                                         <span class="add-share-text">Share</span>
@@ -7078,7 +7085,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <div class="collaborators-modal-content">
                                 <div class="collaborators-modal-header">
                                     <div class="collaborators-modal-header-titles">
-                                        <h3>Team Members</h3>
+                                        <h3>People on this plan</h3>
                                         <span id="collaborators-modal-subtitle" class="collaborators-modal-subtitle"></span>
                                     </div>
                                     <button id="collaborators-modal-close" class="collaborators-modal-close">&times;</button>

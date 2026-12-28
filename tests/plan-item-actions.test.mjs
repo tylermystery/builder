@@ -18,7 +18,7 @@ stub('../state.js', {
     invalidateRecordsIndex: () => { removedInvalidations++; },
     getAggregateReactions: () => new Map()
 });
-stub('../utils/planAccess.js', { blockIfCannotEditPlan: () => access.readOnly, cannotEditPlan: () => access.readOnly, isPlanReadOnly: () => access.readOnly });
+stub('../utils/planAccess.js', { blockIfCannotEditPlan: () => access.readOnly, cannotEditPlan: () => access.readOnly, isPlanReadOnly: () => access.readOnly, isPlanGuest: () => false });
 stub('../components/guestNamePrompt.js', { ensureGuestNameConfirmed: async () => track('guestName')() });
 stub('../ui.js', Object.fromEntries(['showToast', 'updateCardIcon', 'updateCardButtonText', 'updateEventPlanSection',
     'updateIdeasCarousel', 'updateTotalCost', 'updateLockedItemStatusIcons', 'updateMobileBarAvailability'].map(n => [n, track(n)])));

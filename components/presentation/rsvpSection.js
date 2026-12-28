@@ -25,6 +25,8 @@ let renderId = 0;
 const planKey = () => `plan:${state.session.id}`;
 const LABELS = { yes: "You're going!", maybe: 'Marked as maybe.', no: "Marked as can't go." };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// The same heading as the plan status above it: a title, a line, and an action on the right.
+const heading = (title, line, action = '') => `<div class="presentation-rsvp-heading"><div class="presentation-rsvp-label"><strong>${title}</strong> <span>${line}</span></div>${action}</div>`;
 const isShowing = () => !!document.getElementById('presentation-modal-overlay')?.classList.contains('active');
 
 // An RSVP made anywhere (the catalog, this view, another device) shows here right away.
@@ -69,7 +71,7 @@ function drawPlanRsvps() {
     if (!open && !canManage) return;
 
     if (!open) {
-        buttons.innerHTML = `<div class="presentation-rsvp-label">Is this an event?</div>
+        buttons.innerHTML = `${heading('RSVPs', 'Is this an event?')}
             <p class="plan-rsvp-note">${planHtml('Let everyone on this {plan} RSVP. It stays invite-only and isn’t listed in the catalog.')}</p>
             <button type="button" class="plan-rsvp-toggle is-primary" data-plan-rsvp-open="true">Turn on RSVPs</button>`;
     } else {
@@ -77,12 +79,11 @@ function drawPlanRsvps() {
         const mine = planRsvps.mine?.response || pending?.rsvpType || null;
         partySize = planRsvps.mine?.partySize || pending?.quantity || partySize;
         const button = (type, text, active) => `<button type="button" class="rsvp-btn rsvp-${type} ${mine === type ? 'active' : ''}" data-plan-rsvp="${type}" aria-pressed="${mine === type}">${mine === type ? active : text}</button>`;
-        buttons.innerHTML = `<div class="presentation-rsvp-label">Are you going?</div>
+        buttons.innerHTML = `${heading('RSVP', 'Are you going?', canManage ? '<button type="button" class="plan-rsvp-toggle" data-plan-rsvp-open="false">Turn off RSVPs</button>' : '')}
             <div class="rsvp-button-group">${button('yes', 'Yes', 'Going \u2705')}${button('maybe', 'Maybe', 'Maybe \u2753')}${button('no', 'No', "Can't Go \u274c")}</div>
             <label class="plan-rsvp-party">How many people, including you?
                 <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
-            ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}
-            ${canManage ? '<button type="button" class="plan-rsvp-toggle" data-plan-rsvp-open="false">Turn off RSVPs</button>' : ''}`;
+            ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}`;
     }
 
     const groups = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"]].filter(([type]) => counts?.[type]);
@@ -266,7 +267,7 @@ function renderRsvpButtons(container, eventRecord) {
     }
 
     container.innerHTML = `
-        <div class="presentation-rsvp-label">Are you going?</div>
+        ${heading('RSVP', 'Are you going?')}
         <div class="rsvp-button-group">
             <button class="rsvp-btn rsvp-yes ${hasRsvpdYes ? 'active' : ''}"
                     data-record-id="${eventRecord.id}"

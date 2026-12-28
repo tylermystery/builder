@@ -1,12 +1,14 @@
 // The visitor's role on the open plan, and which of its chats and tasks guests can see.
-// Kept in state.planAccess: { planId, userId, role, canManage, guests: [userId], shared: Set }.
+// Kept in state.planAccess: { planId, userId, role, canManage, guests: [userId], members: [userId], shared: Set }.
 // Who may do what with it is in utils/planAccess.js; the server checks every change again.
 import { state } from '../state.js';
-import { isPlanGuest, knownPlanAccess } from './planAccess.js';
+import { isPlanGuest, knownPlanAccess, planHasSignedInMembers } from './planAccess.js';
 
 const WAIT_MS = 4000;
 const hintKey = (planId, userId) => `planRole:${planId}:${userId}`;
 let loading = null;
+let visitorView = null;    // { planId, guests, members }: who is who, for someone signed out
+const lookedUp = new Set(); // people a role was asked again for, once each
 
 const token = () => { try { return localStorage.getItem('jwt'); } catch { return null; } };
 const currentUserId = () => (state.session.user?.isAuthenticated ? state.session.user.id : null);
@@ -27,7 +29,7 @@ function remember(planId, userId, role) {
 function apply(planId, userId, data) {
     if (state.session.id !== planId || currentUserId() !== userId) return;
     const before = knownPlanAccess();
-    state.planAccess = { planId, userId, role: data.role, canManage: !!data.canManage, guests: data.guests || [], shared: new Set(data.shared || []) };
+    state.planAccess = { planId, userId, role: data.role, canManage: !!data.canManage, guests: data.guests || [], members: data.members || null, shared: new Set(data.shared || []) };
     if (data.role === 'guest') {
         state.session.isOwned = false;
         state.permissions = { currentRole: 'viewer', isLoading: false, permissionRecord: null };
@@ -46,7 +48,7 @@ export function showPlanRole() {
 async function ask(planId, body = {}) {
     const response = await fetch('/api/plan-access', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+        headers: { 'Content-Type': 'application/json', ...(token() ? { Authorization: `Bearer ${token()}` } : {}) },
         body: JSON.stringify({ sessionId: planId, ...body })
     });
     const data = await response.json().catch(() => ({}));
@@ -54,13 +56,26 @@ async function ask(planId, body = {}) {
     return data;
 }
 
-/**
- * Find out the signed-in person's role. Signed-out visitors aren't looked up: they are
- * guests as soon as anyone with an account is on the plan.
- */
+// Signed-out visitors are guests as soon as anyone with an account is on the plan, so only
+// who the others are is asked for.
+async function loadVisitorView(planId) {
+    if (!planId || !planHasSignedInMembers()) return;
+    try {
+        const { guests = [], members = null } = await ask(planId);
+        if (state.session.id !== planId || currentUserId()) return;
+        visitorView = { planId, guests, members };
+        window.dispatchEvent(new CustomEvent('plan-people-changed'));
+    } catch { /* everyone is listed together */ }
+}
+
+/** Find out the signed-in person's role. */
 export function loadPlanRole(planId = state.session.id, { fresh = false } = {}) {
     const userId = currentUserId();
-    if (!planId || !userId || !token()) { showPlanRole(); return Promise.resolve(null); }
+    if (!planId || !userId || !token()) {
+        showPlanRole();
+        if (fresh || visitorView?.planId !== planId) void loadVisitorView(planId);
+        return Promise.resolve(null);
+    }
     if (loading?.planId === planId && loading.userId === userId && !fresh) return loading.promise;
     const entry = { planId, userId };
     entry.promise = ask(planId).then(data => {
@@ -111,7 +126,33 @@ export async function setPlanGuest(personId, guest) {
     window.dispatchEvent(new CustomEvent('plan-roles-changed', { detail: { planId } }));
 }
 
-export const isGuestMember = id => !!knownPlanAccess()?.guests?.includes(id);
+const peopleOnPlan = () => knownPlanAccess() || (!currentUserId() && visitorView?.planId === state.session.id ? visitorView : null);
+
+/** Whether someone listed on the plan is a guest rather than a host (owner or editor). */
+export function isGuestMember(id) {
+    if (!planHasSignedInMembers()) return false; // nobody's plan yet: everyone works on it
+    if (id === state.session.user?.id) return isPlanGuest();
+    return !String(id).startsWith('rec') || !!peopleOnPlan()?.guests?.includes(id);
+}
+
+/** How many hosts and guests are listed on the plan. */
+export function countPlanPeople() {
+    const ids = [...(state.session.userProfiles?.keys() || [])];
+    const guests = ids.filter(isGuestMember).length;
+    const unlisted = isPlanGuest() && !ids.includes(state.session.user?.id) ? 1 : 0; // a visitor who hasn't written anything
+    return { hosts: ids.length - guests, guests: guests + unlisted };
+}
+
+/** Someone joined since the roles were read: read them again, so a new guest isn't listed as a host. */
+export function lookUpNewPeople(ids) {
+    const planId = state.session.id;
+    const members = peopleOnPlan()?.members;
+    if (!members) return;
+    const unknown = ids.filter(id => String(id).startsWith('rec') && !members.includes(id) && !lookedUp.has(`${planId}:${id}`));
+    if (!unknown.length) return;
+    unknown.forEach(id => lookedUp.add(`${planId}:${id}`));
+    void loadPlanRole(planId, { fresh: true });
+}
 
 /** Keep the role current as people sign in and out. Call once at startup. */
 export function initPlanRole() {

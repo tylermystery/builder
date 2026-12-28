@@ -13,8 +13,8 @@ import {
     removePlanOwner,
     leaveSession
 } from '../../api.js';
-import { isGuestMember, setPlanGuest } from '../../utils/planRole.js';
-import { blockIfCannotEditPlan, knownPlanAccess } from '../../utils/planAccess.js';
+import { countPlanPeople, isGuestMember, lookUpNewPeople, setPlanGuest } from '../../utils/planRole.js';
+import { blockIfCannotEditPlan, isPlanGuest, knownPlanAccess } from '../../utils/planAccess.js';
 import { showToast } from '../../ui.js';
 import { getCurrentUser } from '../../chat.js';
 import { triggerSave } from '../../events.js';
@@ -40,6 +40,8 @@ let presentationAccountBtn = null;
 // Dependencies
 let _updateAccountButton = null;
 let rosterListenerBound = false;
+
+const MAX_HEADER_GUESTS = 8; // the rest are in the list that opens
 
 /**
  * Initialize the collaborators module.
@@ -100,6 +102,7 @@ export function init({ updateAccountButton, elements }) {
         };
         document.addEventListener('planInviteRosterChanged', redraw);
         window.addEventListener('plan-access-changed', redraw);
+        window.addEventListener('plan-people-changed', redraw);
     }
 }
 
@@ -118,8 +121,44 @@ function getDisplayRoster() {
     return { profiles, inviteIds, pending };
 }
 
+const isGuestInvite = invitee => /^viewer$/i.test(invitee.role || '');
+
+// Hosts first, then guests, each under its own label. A plan without guests has no labels.
+function showPeopleGroups(hosts, guests, openList) {
+    const guestList = document.getElementById('itinerary-guests-list');
+    if (!guestList) {
+        collaboratorsListEl.replaceChildren(...hosts, ...guests);
+        return;
+    }
+    const meGuest = isPlanGuest();
+    const guestCount = guests.length + (meGuest ? 1 : 0);
+    const shown = guests.length > MAX_HEADER_GUESTS + 1 ? guests.slice(0, MAX_HEADER_GUESTS) : guests;
+    if (shown.length < guests.length) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'collaborator-name-btn people-more-btn';
+        more.textContent = `+${guests.length - shown.length}`;
+        more.title = `${guests.length - shown.length} more guests · View everyone`;
+        more.setAttribute('aria-label', more.title);
+        more.addEventListener('click', openList);
+        shown.push(more);
+    }
+    collaboratorsListEl.replaceChildren(...hosts);
+    guestList.replaceChildren(...shown);
+    const hostGroup = collaboratorsListEl.closest('.people-group');
+    const guestGroup = guestList.closest('.people-group');
+    guestGroup.hidden = !guestCount;
+    hostGroup.hidden = meGuest && !hosts.length;
+    hostGroup.querySelector('.people-group-label').hidden = !guestCount;
+    guestGroup.querySelector('.people-group-count').textContent = guestCount;
+    // You are the first in the group you belong to.
+    const me = document.getElementById('presentation-account-btn');
+    const list = meGuest ? guestList : collaboratorsListEl;
+    if (me && me.nextElementSibling !== list) list.before(me);
+}
+
 /**
- * Render the collaborator list in the presentation header.
+ * Render the people on the plan in the presentation header.
  */
 export function renderCollaborators() {
     // Update the account button with current user info
@@ -127,7 +166,13 @@ export function renderCollaborators() {
     if (!collaboratorsListEl) return;
 
     const { profiles, inviteIds, pending } = getDisplayRoster();
-    const fragment = document.createDocumentFragment();
+    lookUpNewPeople([...profiles.keys()]);
+    const hosts = [];
+    const guests = [];
+    const openList = (e) => {
+        e.stopPropagation();
+        showCollaboratorsModal();
+    };
     for (const [userId, name] of profiles) {
         if (state.session.user.id === userId) continue;
         const button = document.createElement('button');
@@ -136,27 +181,27 @@ export function renderCollaborators() {
         button.dataset.collaboratorId = userId;
         button.dataset.collaboratorName = name;
         if (inviteIds.has(userId)) button.dataset.planInviteId = inviteIds.get(userId);
-        button.title = `${name} · View team members`;
-        const initial = (name || 'C').trim().charAt(0).toUpperCase();
-        button.innerHTML = `<span class="collaborator-avatar" aria-hidden="true">${initial}</span><span class="collaborator-name-text">${name}</span>`;
-        button.addEventListener('click', (e) => {
-            e.stopPropagation();
-            showCollaboratorsModal();
-        });
-        fragment.append(button);
+        button.title = `${name} · View everyone`;
+        const avatar = document.createElement('span');
+        avatar.className = 'collaborator-avatar';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = String(name || 'C').trim().charAt(0).toUpperCase();
+        const label = document.createElement('span');
+        label.className = 'collaborator-name-text';
+        label.textContent = name;
+        button.append(avatar, label);
+        button.addEventListener('click', openList);
+        (isGuestMember(userId) ? guests : hosts).push(button);
     }
     for (const invitee of pending) {
         const chip = createPendingInviteChip(invitee);
         chip.style.cursor = 'pointer';
-        chip.title = `${invitee.email} · View team members`;
-        chip.addEventListener('click', (e) => {
-            e.stopPropagation();
-            showCollaboratorsModal();
-        });
-        fragment.append(chip);
+        chip.title = `${invitee.email} · View everyone`;
+        chip.addEventListener('click', openList);
+        (isGuestInvite(invitee) ? guests : hosts).push(chip);
     }
-    collaboratorsListEl.replaceChildren(fragment);
-    applyOnlineDots(collaboratorsListEl);
+    showPeopleGroups(hosts, guests, openList);
+    applyOnlineDots(collaboratorsListEl.closest('.collaborators-inline-list') || collaboratorsListEl);
 }
 
 /**
@@ -317,9 +362,9 @@ export function showCollaboratorsModal() {
     // Modal footer count info
     const countInfoEl = document.getElementById('collaborators-count-info');
     if (countInfoEl) {
-        const memberCount = profiles.size;
+        const { hosts, guests } = countPlanPeople();
         const pendingCount = pending.length;
-        const memberText = `${memberCount} ${memberCount === 1 ? 'member' : 'members'}`;
+        const memberText = `${hosts} ${hosts === 1 ? 'host' : 'hosts'}${guests ? ` · ${guests} ${guests === 1 ? 'guest' : 'guests'}` : ''}`;
         const pendingText = pendingCount > 0 ? ` · ${pendingCount} pending` : '';
         countInfoEl.textContent = `${memberText}${pendingText}`;
     }
@@ -332,16 +377,28 @@ export function showCollaboratorsModal() {
         : null;
 
     const fragment = document.createDocumentFragment();
+    const addHeading = (text) => {
+        const heading = document.createElement('h4');
+        heading.className = 'people-list-heading';
+        heading.textContent = text;
+        fragment.append(heading);
+    };
 
-    // Render joined profiles
-    for (const [userId, name] of profiles) {
+    // Render joined profiles: hosts, then guests
+    const people = [...profiles].map(([userId, name]) => [userId, name, isGuestMember(userId)]);
+    const hasGuests = people.some(([, , guest]) => guest);
+    people.sort((a, b) => a[2] - b[2]);
+    let group = null;
+    for (const [userId, name, listedAsGuest] of people) {
+        if (hasGuests && group !== listedAsGuest) addHeading(listedAsGuest ? 'Guests' : 'Hosts');
+        group = listedAsGuest;
         const isCurrentUser = currentUserId === userId;
         const isGuest = !userId.startsWith('rec');
         const isCreator = Boolean(creatorId && creatorId === userId);
         const isCoOwner = coOwners.has(userId);
         const isOwner = isCreator || isCoOwner || (storeOwnerId === userId);
         // On the plan with an account, but only to comment, react and RSVP.
-        const isPlanGuestMember = !isGuest && !isOwner && (isGuestMember(userId) || (isCurrentUser && knownPlanAccess()?.role === 'guest'));
+        const isPlanGuestMember = !isGuest && !isOwner && listedAsGuest;
 
         const item = document.createElement('div');
         item.className = `collaborator-item${isGuest ? ' unauthenticated' : ''}`;
@@ -490,6 +547,7 @@ export function showCollaboratorsModal() {
     }
 
     // Render pending and expired email invitations
+    if (hasGuests && pending.length) addHeading('Invited');
     for (const invitee of pending) {
         const inviteItem = document.createElement('div');
         inviteItem.className = 'collaborator-item pending-invite-item';
@@ -548,11 +606,13 @@ export function showCollaboratorsModal() {
         empty.style.textAlign = 'center';
         empty.style.padding = '24px 16px';
         empty.style.color = 'var(--dk-t-6c757d, #6c757d)';
-        empty.textContent = 'No collaborators yet. Use the Share button to invite team members.';
+        empty.textContent = 'No collaborators yet. Use the Share button to invite people.';
         fragment.append(empty);
     }
 
     collaboratorsModalList.replaceChildren(fragment);
+    // The plan header clips what is inside it, so a long list would lose its top and Close button.
+    if (collaboratorsModal.parentElement !== document.body) document.body.append(collaboratorsModal);
     collaboratorsModal.classList.add('active');
 }
 

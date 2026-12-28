@@ -11,7 +11,7 @@
 import { state } from '../state.js';
 import { getTaskDiscussion, taskMessageId } from './taskDiscussion.js';
 import { getProjectTaskLoadState } from './projectTasks.js';
-import { cannotEditPlan } from './planAccess.js';
+import { cannotEditPlan, isPlanGuest } from './planAccess.js';
 
 export const RESOLVED_THREADS_KEY = '_resolvedChatThreads';
 const PLAN_COMMENT_PREFIX = /^\[PLAN_COMMENT:item:([^\]]+)\]/;
@@ -131,6 +131,10 @@ export function getTaskItemIds(task, itemIdsByTask = null) {
     return new Set([...explicit, ...inferred]);
 }
 
+/**
+ * What the plan's status is worked out from. Hosts: every chat and task. Guests: the chats
+ * they can see. Tasks are the hosts' work, so a guest's status doesn't count or mention them.
+ */
 export function getPlanConversationStatuses() {
     const sessionId = state.session?.id;
     if (!sessionId) return { entries: [], ready: true, error: false };
@@ -141,8 +145,11 @@ export function getPlanConversationStatuses() {
     if (!ready) return { entries: [], ready, error };
 
     const tasks = projectTasks();
+    const guest = isPlanGuest();
     const { roots, itemIdsByTask } = getTaskThreadRoots(tasks);
-    const entries = tasks.filter(task => task.fields?.Status !== 'archived').map(task => ({
+    // A chat that became a task is still a chat to a guest, and done when its task is.
+    const finished = guest ? getTaskThreadRoots(tasks.filter(task => ['completed', 'archived'].includes(task.fields?.Status))).roots : null;
+    const entries = guest ? [] : tasks.filter(task => task.fields?.Status !== 'archived').map(task => ({
         type: 'tasks',
         done: task.fields?.Status === 'completed',
         itemIds: task.fields?.LinkedItem?.length ? task.fields.LinkedItem : itemIdsByTask.get(task.id) || []
@@ -150,9 +157,9 @@ export function getPlanConversationStatuses() {
     const resolved = getResolvedThreads();
     for (const record of records) {
         const fields = record?.fields;
-        if (!fields || fields.SenderID === 'system' || fields.IsDeleted || fields.ParentMessageID || roots.has(record.id)) continue;
+        if (!fields || fields.SenderID === 'system' || fields.IsDeleted || fields.ParentMessageID || (!guest && roots.has(record.id))) continue;
         const itemId = itemIdForFields(fields);
-        entries.push({ type: 'chats', done: !!resolved[record.id], itemIds: itemId ? [itemId] : [] });
+        entries.push({ type: 'chats', done: !!resolved[record.id] || !!finished?.has(record.id), itemIds: itemId ? [itemId] : [] });
     }
     return { entries, ready, error };
 }

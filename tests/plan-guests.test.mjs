@@ -119,12 +119,13 @@ test('what guests write is shared with guests; collaborators’ chats stay priva
     assert.equal((await say({ ParentMessageID: 'recSecret11111111' }, editor)).status, 200);
 });
 
-test('plan access: collaborators share, owners change roles, guests see only their role', async context => {
+test('plan access: collaborators share, owners change roles, guests see only their role and who is on the plan', async context => {
     const { tables, pool, plan } = world(context, { invites: [`${guest}@example.test`.toLowerCase()] });
     const handler = createPlanAccessHandler({ getPool: async () => pool, load: async () => plan });
     const call = async (body, user) => { const response = await handler(request('plan-access', 'POST', { sessionId: planId, ...body }, user)); return [response.status, await response.json()]; };
-    assert.deepEqual(await call({}, visitor), [200, { role: 'guest' }]);
-    assert.deepEqual(await call({}), [200, { role: 'guest' }]);
+    const asGuest = { role: 'guest', guests: [guest], members: [owner, editor, guest] };
+    assert.deepEqual(await call({}, visitor), [200, asGuest]);
+    assert.deepEqual(await call({}), [200, asGuest]);
     assert.equal((await call({ action: 'share', ids: ['recSecret11111111'], shared: true }, visitor))[0], 403);
     assert.deepEqual((await call({ action: 'share', ids: ['recSecret11111111'], shared: true }, editor))[1].shared, ['recOpen11111111111', 'recSecret11111111']);
     assert.equal((await call({ action: 'set-role', userId: guest, guest: false }, editor))[0], 403);
