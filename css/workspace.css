@@ -1024,3 +1024,23 @@ button.task-status:hover { filter: brightness(0.95); }
     .modal-collab-thread { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
     .modal-collab-text { max-width: 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
+/* On a brand's own domain its header already shows the logo and the shop's name, so the app
+   header is one row: menu, search, account. The title stays for screen readers. A partner
+   store opened there (data-partner-store) keeps its logo and title. */
+html[data-home-store]:not([data-partner-store]) #shop-logo-container,
+html[data-home-store]:not([data-partner-store]) #shop-switcher-trigger { display: none; }
+html[data-home-store]:not([data-partner-store]) #main-shop-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+html[data-home-store]:not([data-partner-store]) #main-header .header-content { flex-flow: row nowrap; align-items: flex-start; }
+html[data-home-store]:not([data-partner-store]) #main-header #header-left { flex: none; padding: 0; }
+html[data-home-store]:not([data-partner-store]) #main-header #hamburger-menu-container,
+html[data-home-store]:not([data-partner-store]) #main-header #header-right { position: static; margin: 0; }
+html[data-home-store]:not([data-partner-store]) #main-header #header-center { order: 0; flex: 1 1 0; padding: 0; margin-inline: auto; }
+html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu-container, #header-right) { margin-top: 5px; }

@@ -56,7 +56,7 @@ test('the shop page is the whole app under the brand\'s header', () => {
     const html = shopPage(index, brand, site, read(`brands/${brand.slug}/site.css`));
     assert.match(html, new RegExp(`<html lang="en" data-app-root="/shop" data-home-store="${brand.storeId}">`));
     assert.match(html, /<body>\s*<div id="brand-bar"><template shadowrootmode="open">/);
-    assert.match(html, /<a href="\/shop" aria-current="page">/);
+    assert.match(html, /<a href="\/shop" aria-current="page"><span data-shop-label>Event Builder<\/span><\/a>/);
     assert.match(html, /rel="canonical" href="https:\/\/www\.tylersmysterytours\.com\/shop"/);
     assert.equal((html.match(/rel="canonical"/g) || []).length, 1);
     for (const id of ['main-header', 'event-plan-panel', 'detail-modal-overlay', 'payment-form']) assert.ok(html.includes(`id="${id}"`), id);
@@ -124,4 +124,21 @@ test('the email helpers shared with modern functions need no packages', () => {
         const source = fs.readFileSync(new URL(`../netlify/functions/utils/${file}`, import.meta.url), 'utf8');
         for (const [, name] of source.matchAll(/require\(['"]([^'"]+)['"]\)/g)) assert.ok(name.startsWith('.'), `${file}: ${name}`);
     }
+});
+
+test('the shop is named by the store dashboard, with the first of several labels', async t => {
+    const { default: handler } = await import('../netlify/functions/brand-label.mjs');
+    const get = slug => handler(new Request(`https://x.test/api/brand-label?brand=${slug}`));
+    let status = 200;
+    let asked;
+    t.mock.method(globalThis, 'fetch', async url => { asked = url; return Response.json({ fields: { 'Shop Type Label': ' Party Planner | Bazaar', ContactEmail: 'a@b.co' } }, { status }); });
+    const response = await get(brand.slug);
+    assert.deepEqual(await response.json(), { label: 'Party Planner' });
+    assert.ok(asked.endsWith(`/Stores/${brand.storeId}`));
+    status = 500;
+    t.mock.method(console, 'error', () => {});
+    const failed = await get(brand.slug);
+    assert.equal(failed.status, 502);
+    assert.equal(failed.headers.get('cache-control'), 'no-store');
+    assert.equal((await get('nobody')).status, 404);
 });

@@ -83,7 +83,7 @@ export function shopPage(index, brand, site, css) {
         document.documentElement.dataset.appRoot = '${dir}/shop';
         document.getElementById('brand-bar').shadowRoot?.querySelectorAll('a').forEach(a => a.setAttribute('href', '${dir}' + a.getAttribute('href')));
     }
-    </script>`;
+    </script>${site.showShopLabel("document.getElementById('brand-bar').shadowRoot")}`;
     return swap(html, /<body>/, `<body>\n    ${bar}`);
 }
 

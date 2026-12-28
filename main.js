@@ -38,7 +38,8 @@ import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOpt
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { isCrawler } from './utils/crawler.js';
-import { homeStoreId } from './utils/appRoot.js';
+import { appRoot, homeStoreId } from './utils/appRoot.js';
+import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
@@ -1376,6 +1377,14 @@ async function initialize() {
                 log('Main', 'No session ID found, but Airtable is offline — skipping session creation.');
             }
         }
+
+        syncBrandBar(activeShop, () => {
+            const params = new URLSearchParams(getShopUrlParam(activeShop.id, state.stores.all));
+            if (state.session.id) params.set('session', state.session.id);
+            history.pushState({}, '', `${appRoot()}?${params}`);
+            syncUiWithUrl();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
 
         const titleElement = document.getElementById('main-shop-title');
         if (titleElement) {

@@ -2,6 +2,8 @@
 // Built by tools/build-brand-sites.mjs; styles are in brands/tylers-mystery-tours/site.css.
 const DIR = '/brands/tylers-mystery-tours';
 const SHOP = 'shop'; // the WTFun app under this site's header (tools/build-brand-sites.mjs)
+// The shop's name. `showShopLabel` and site.js replace it with the store dashboard's "Shop type label".
+const BUILDER = '<span data-shop-label>Event Builder</span>';
 const ADVENTURES = 'shop?session=recJCdfi0ppmwqOqM&amp;category=jack+london+adventures';
 const WAREHOUSE = 'https://www.umwcommunity.com/';
 const PHONE = '(415) 484-5202';
@@ -43,8 +45,8 @@ const home = `
   <div class="columns">
     <article><div class="collage collage-a">${img('team-boxes', 'Two people building towers from TMT cardboard boxes')}${img('segways', 'A group playing Segway polo on a field')}</div>
       <h3>Corporate Team Building</h3>
-      <p>We specialize in creating unforgettable team-building and team bonding experiences for companies across the Bay Area. Our activities are designed to spark connection and collaboration. Whether it’s athletic, artistic, or strategic, it’s gonna be fun! From games and challenges to catered meals, drinks, and prizes; we take care of every detail so your team can simply show up and enjoy. Explore our unique options in the Event Builder.</p>
-      <a class="button" href="${SHOP}">Event Builder</a></article>
+      <p>We specialize in creating unforgettable team-building and team bonding experiences for companies across the Bay Area. Our activities are designed to spark connection and collaboration. Whether it’s athletic, artistic, or strategic, it’s gonna be fun! From games and challenges to catered meals, drinks, and prizes; we take care of every detail so your team can simply show up and enjoy. Explore our unique options in the ${BUILDER}.</p>
+      <a class="button" href="${SHOP}">${BUILDER}</a></article>
     <article><div class="collage collage-b">${img('boat', 'A group in front of a boat under the Bay Bridge')}${img('wedding', 'A wedding ceremony by the water')}</div>
       <h3>Customizable Events</h3>
       <p>Planning a celebration? We bring the fun to you! From birthdays and weddings to private parties and community events, we design interactive experiences that keep guests engaged and smiling. Our team can provide food stations, drinks, supplies, and activities. Book us anywhere in the Bay Area or at our own warehouse venue in Oakland.</p>
@@ -98,7 +100,7 @@ const FORM_ERROR = `Sorry, that didn’t send. Please try again, or call or text
 const contact = `
 <section class="navy"><div class="split contact"><div class="contact-intro"><h1>Hosting an Event?</h1>
   <p>Call or text us now: <a href="${TEL}">415-484-5202</a></p>
-  <p>You can also open our <a href="${SHOP}">Shop / Event Builder</a> and chat with us there.</p>
+  <p>You can also open our <a href="${SHOP}">${BUILDER}</a> and chat with us there.</p>
   <p>Alternatively, fill out the form on this page, and we’ll be sure to reply with custom options for your gathering - let’s build something amazing together!</p>
   <p>For general questions about ${NAME}, please check out our <a href="#faq">FAQ below</a>.</p>
   <h2 class="center">Let us plan your ideal team-building or social event!</h2></div>
@@ -134,7 +136,7 @@ const pages = [
     { path: '', title: `${NAME} | Team Building & Custom Events in Oakland`, description: 'Event planner for fun: corporate team building and customizable events across the San Francisco Bay Area, from company offsites to private celebrations.', body: home },
     { path: 'about', title: `About — ${NAME}`, description: `Meet the people behind ${NAME}, crafting team-building and special events in the Bay Area since 2013, and read our FAQ.`, body: about },
     { path: 'contact', title: `Contact — ${NAME}`, description: `Plan a team-building or social event with ${NAME}. Call or text ${PHONE}, or send us a message.`, body: contact },
-    { path: 'thanks', title: `Thank you — ${NAME}`, noindex: true, body: `<section class="navy tall"><div class="narrow center"><h1>Thank you!</h1><p>Your message is on its way. We’ll get back to you with ideas for your event.</p><p>In a hurry? Call or text <a href="${TEL}">${PHONE}</a>.</p><p><a class="button" href="${SHOP}">Browse the Event Builder</a></p></div></section>` },
+    { path: 'thanks', title: `Thank you — ${NAME}`, noindex: true, body: `<section class="navy tall"><div class="narrow center"><h1>Thank you!</h1><p>Your message is on its way. We’ll get back to you with ideas for your event.</p><p>In a hurry? Call or text <a href="${TEL}">${PHONE}</a>.</p><p><a class="button" href="${SHOP}">Browse the ${BUILDER}</a></p></div></section>` },
     { path: 'murder-mystery', title: `Murder Mystery — ${NAME}`, description: 'An interactive murder mystery with embedded actors, guest roles and puzzles, in person or virtual. A challenging, collaborative team-building or social event.',
         body: activity({ photo: img('murder-mystery', 'A big group playfully striking dramatic poses at a murder mystery party', 'fetchpriority="high"'), title: 'Murder Mystery', body: `
         <h2>The perfect team-building or social event: challenging, collaborative, competitive, and drinking-friendly!</h2>
@@ -204,11 +206,14 @@ const attr = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;
 // homepage, so it passes them on to the shop page.
 const forwardAppLinks = `<script>if (['session','shop','shopId','openItem','view','invite_token','invite','stream','token','payment_success'].some(key => new URLSearchParams(location.search).has(key)) && location.pathname === '/') location.replace('/shop' + location.search + location.hash)</script>`;
 
+// Shows the label from the last visit straight away, so the name doesn't change while reading.
+export const showShopLabel = root => `<script>try { const label = localStorage.getItem('shopLabel'); if (label) ${root}.querySelectorAll('[data-shop-label]').forEach(el => { el.textContent = label; }); } catch {}</script>`;
+
 // The site's header. `link` turns a page's path into its address.
 function header(current, link = path => path || './') {
     const nav = (path, label) => `<a href="${link(path)}"${current === path ? ' aria-current="page"' : ''}>${label}</a>`;
     return `<header class="site"><a class="logo" href="${link('')}">${img('logo', NAME, 'width="900" height="132"')}</a>
-<nav aria-label="Main">${nav('', 'Home')}${nav('shop', 'Event Builder &amp; Shop')}${nav('about', 'About')}${nav('contact', 'Contact')}</nav></header>`;
+<nav aria-label="Main">${nav('', 'Home')}${nav('shop', BUILDER)}${nav('about', 'About')}${nav('contact', 'Contact')}</nav></header>`;
 }
 
 function render(page, brand, base) {
@@ -235,16 +240,16 @@ ${header(page.path)}
 <footer class="site"><div><p><strong>${NAME}</strong><br>Oakland, California<br><a href="${TEL}">${PHONE}</a></p>
 <ul>${SOCIAL.map(([label, link]) => `<li><a href="${link}">${label}</a></li>`).join('')}</ul></div>
 <p>© ${new Date().getFullYear()} ${NAME}. All rights reserved. <a href="shipping-and-return-policy">Booking &amp; refund policy</a></p>
-<p><a href="https://whatthefun.wtf/">Powered by WTFun</a></p></footer></body></html>
+<p><a href="https://whatthefun.wtf/">Powered by WTFun</a></p></footer>${showShopLabel('document')}</body></html>
 `;
     // The not-found page can appear at any depth, where relative links would break.
     return page.absoluteLinks ? html.replace(/href="(?:\.\/|([a-z][a-z-]*))"/g, (_match, path = '') => `href="${base}/${path}"`) : html;
 }
 
 const shop = {
-    title: `Event Builder & Shop — ${NAME}`,
+    title: `Event Builder — ${NAME}`,
     description: `Browse ${NAME} activities, venues, food and extras, and build your event plan.`,
     fonts: 'https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400&display=swap',
 };
 
-export default { pages, redirects, render, header, shop };
+export default { pages, redirects, render, header, shop, showShopLabel };

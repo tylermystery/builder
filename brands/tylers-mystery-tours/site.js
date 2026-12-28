@@ -46,3 +46,10 @@ if (line && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     if (start) { last = performance.now(); requestAnimationFrame(move); }
   }).observe(line.closest('svg'));
 }
+
+// The shop's name follows the store dashboard's "Shop type label".
+fetch('/api/brand-label?brand=tylers-mystery-tours').then(response => response.json()).then(({ label }) => {
+  if (!label) return;
+  for (const el of document.querySelectorAll('[data-shop-label]')) if (el.textContent !== label) el.textContent = label;
+  try { localStorage.setItem('shopLabel', label); } catch { /* storage unavailable */ }
+}).catch(() => {}); // the name on the page stays
