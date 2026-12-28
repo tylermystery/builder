@@ -2423,6 +2423,8 @@ async function handleMessageSubmit(e) {
     const message = input?.value?.trim();
     if (!message && !pendingUcpImage) return;
 
+    // On a brand's website the plan starts with the visitor's first action.
+    if (!state.session?.id) await api.saveSessionToAirtable();
     await ensureGuestNameConfirmed({ action: 'send message' });
 
     const currentUser = getCurrentUser();

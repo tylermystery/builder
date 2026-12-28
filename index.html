@@ -5408,7 +5408,7 @@ body.presentation-active #bg-placeholder { display: none; }
 
 #boot-skeleton { display: none; }
 html.app-booting { overflow: hidden; }
-html.app-booting body > *:not(#bg-placeholder):not(#kaleidoscope-bg):not(#main-header):not(#catalog-workspace):not(#toast-notification):not(#collab-toast-container),
+html.app-booting body > *:not(#brand-bar):not(#bg-placeholder):not(#kaleidoscope-bg):not(#main-header):not(#catalog-workspace):not(#toast-notification):not(#collab-toast-container),
 html.app-booting #catalog-workspace > *:not(#loading-message):not(#boot-skeleton) {
     opacity: 0 !important;
     pointer-events: none !important;
@@ -7833,6 +7833,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/voiceCommands.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/collabBoard.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planCompletion.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/appRoot.js" fetchpriority="low">
     <script type="module" src="/main.js" onerror="window.__appBoot.finish()"></script>
     <!-- SortableJS and calendarExport will be loaded on-demand when needed -->
 

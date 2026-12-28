@@ -5,7 +5,7 @@
     --conv-dock-width: 380px;
 }
 body.workspace-ready #catalog-workspace {
-    padding-top: var(--workspace-header-height);
+    padding-top: var(--workspace-controls-height, var(--workspace-header-height));
     margin-left: var(--detail-left-inset, 0px);
     margin-right: var(--detail-right-inset, 0px);
     min-width: 0;
@@ -136,7 +136,7 @@ body.workspace-ready #forum-panel-overlay { display: none !important; }
 body.workspace-ready #main-header {
     display: block !important;
     position: fixed;
-    inset: 0 0 auto;
+    inset: var(--brand-bar-offset, 0px) 0 auto;
     z-index: 2300;
 }
 body.workspace-ready #main-header .header-content { flex-wrap: wrap; gap: 10px; }

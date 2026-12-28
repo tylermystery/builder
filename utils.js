@@ -1,6 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS OF: utils.js
 
 import { log } from './utils/debug.js';
+import { appRoot } from './utils/appRoot.js';
 import { CONSTANTS } from './config.js';
 import { state } from './state.js';
 
@@ -762,7 +763,7 @@ export function updateUrl(paramsToUpdate, options = {}) {
         }
 
         const queryString = searchParams.toString();
-        const basePath = window.location.pathname.startsWith('/item/') ? '/' : url.pathname;
+        const basePath = window.location.pathname.startsWith('/item/') ? appRoot() : url.pathname;
         const newUrl = queryString ? `${basePath}?${queryString}` : basePath;
 
         const currentFullPath = window.location.pathname + window.location.search;

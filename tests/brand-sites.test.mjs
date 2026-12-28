@@ -6,7 +6,8 @@ import { classes } from '@sendgrid/helpers';
 import brandList from '../netlify/functions/utils/brands.js';
 import emailConfig from '../netlify/functions/utils/email-config.js';
 import inquiry, { inquiryEmail } from '../netlify/functions/brand-inquiry.mjs';
-import { SITES, brandRules, renderSite, withBrandRules } from '../tools/build-brand-sites.mjs';
+import { canEditCatalogFromPage, isLiveCatalogOrigin } from '../utils/catalogOrigin.mjs';
+import { SITES, apiRules, brandRules, renderSite, shopPage, withBrandRules } from '../tools/build-brand-sites.mjs';
 
 const { Mail } = classes;
 const brand = brandList.BRANDS[0];
@@ -39,6 +40,7 @@ test('page links, images and styles resolve', () => {
         for (const [, link] of html.matchAll(/(?:href|src|srcset)="([^"]+)"/g)) {
             if (/^(https?:|tel:|sms:|#|\.\/$)/.test(link)) continue;
             if (link.startsWith('/brands/')) assert.ok(fs.existsSync(new URL(`..${link}`, import.meta.url)), `${name}: ${link}`);
+            else if (/^shop(\?|$)/.test(link)) continue; // built from index.html, below
             else assert.ok(files[`${link}.html`], `${name}: ${link}`);
         }
         assert.equal((html.match(/<h1/g) || []).length <= 1, true, name);
@@ -46,6 +48,37 @@ test('page links, images and styles resolve', () => {
     assert.match(files['about.html'], /rel="canonical" href="https:\/\/www\.tylersmysterytours\.com\/about"/);
     assert.match(files['the-brief.html'], /noindex/);
     assert.ok(!files['sitemap.xml'].includes('riddle') && !files['sitemap.xml'].includes('404'));
+});
+
+test('the shop page is the whole app under the brand\'s header', () => {
+    const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    const index = read('index.html');
+    const html = shopPage(index, brand, site, read(`brands/${brand.slug}/site.css`));
+    assert.match(html, new RegExp(`<html lang="en" data-app-root="/shop" data-home-store="${brand.storeId}">`));
+    assert.match(html, /<body>\s*<div id="brand-bar"><template shadowrootmode="open">/);
+    assert.match(html, /<a href="\/shop" aria-current="page">/);
+    assert.match(html, /rel="canonical" href="https:\/\/www\.tylersmysterytours\.com\/shop"/);
+    assert.equal((html.match(/rel="canonical"/g) || []).length, 1);
+    for (const id of ['main-header', 'event-plan-panel', 'detail-modal-overlay', 'payment-form']) assert.ok(html.includes(`id="${id}"`), id);
+    // The scripts the app needs are all still there.
+    const scripts = page => [...page.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
+    assert.deepEqual(scripts(html), scripts(index));
+    assert.ok(!index.includes('brand-bar"><template'), 'whatthefun.wtf keeps its own page');
+});
+
+test('the app\'s endpoints answer on a brand domain', () => {
+    const toml = fs.readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
+    const api = apiRules(toml);
+    assert.equal(api.length, (toml.match(/^\s*from = "\/(api|watch)\//gm) || []).length);
+    const rules = brandRules(brand, site, api);
+    const at = `https://${brand.host}`;
+    assert.ok(rules.includes(`${at}/api/auth-start /.netlify/functions/auth-start 200`));
+    assert.ok(rules.includes(`${at}/brands/${brand.slug}/* /brands/${brand.slug}/:splat 200`), 'the contact form posts here');
+    assert.ok(rules.at(-1).endsWith(' 404'), 'the last rule must not hide files and functions');
+    for (const b of brandList.BRANDS) {
+        assert.ok(isLiveCatalogOrigin(`https://${b.host}`), b.host);
+        assert.ok(canEditCatalogFromPage({ origin: `https://${b.host}`, hostname: b.host }));
+    }
 });
 
 test('an inquiry is one email the visitor and the store can both reply to', () => {

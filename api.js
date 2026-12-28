@@ -1348,7 +1348,17 @@ export function refreshSessionFromRemote({ force = false, reason = 'check' } = {
     return refreshInFlight;
 }
 
+// A new plan has no id until its first save returns. A second save in that time waits for
+// it and then updates that plan, instead of creating another.
+let planCreation = null;
 export async function saveSessionToAirtable() {
+    if (!state.session.id && planCreation) await planCreation.catch(() => {});
+    if (state.session.id) return savePlanNow();
+    planCreation = savePlanNow();
+    try { return await planCreation; } finally { planCreation = null; }
+}
+
+async function savePlanNow() {
     const hasPlanData = state.cart.items.size > 0 || state.cart.lockedItems.size > 0;
     const hasDetails = state.eventDetails.combined.size > 0;
     const hasReactions = state.session.reactions.size > 0;

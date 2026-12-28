@@ -38,6 +38,7 @@ import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOpt
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { isCrawler } from './utils/crawler.js';
+import { homeStoreId } from './utils/appRoot.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -796,6 +797,27 @@ document.addEventListener('presentationViewHidden', () => {
     }, 0);
 });
 
+// Adding an item saves, and so creates, the plan by itself. Chats, comments and reactions
+// need the plan to exist first, so reaching for one of those creates it.
+function startPlanOnFirstUse() {
+    const start = () => {
+        if (state.session.id) return stop();
+        if (api.isAirtableOnline()) api.saveSessionToAirtable();
+    };
+    const engaged = event => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest('[class*="reaction"], [class*="collab"], [class*="comment"], [class*="rsvp"]') ||
+            (event.type === 'focusin' && target?.matches('textarea') && target.closest('#detail-modal-overlay'))) start();
+    };
+    const panel = event => { if (event.detail?.surface === 'right') start(); };
+    const stop = () => {
+        document.removeEventListener('workspace-panel-opening', panel);
+        for (const type of ['click', 'focusin']) document.removeEventListener(type, engaged, true);
+    };
+    document.addEventListener('workspace-panel-opening', panel);
+    for (const type of ['click', 'focusin']) document.addEventListener(type, engaged, true);
+}
+
 async function initialize() {
     console.log('[INIT DEBUG] ========== APP INITIALIZATION STARTED ==========');
     console.log('[INIT DEBUG] URL:', window.location.href);
@@ -1263,6 +1285,9 @@ async function initialize() {
         }
     }
 
+    // A brand's own domain opens that brand's store, whatever was visited last.
+    if (!activeShop && homeStoreId()) activeShop = state.stores.all.find(s => s.id === homeStoreId());
+
     if (!activeShop) {
         const lastVisitedShopId = localStorage.getItem('lastVisitedShopId');
         if (lastVisitedShopId) {
@@ -1324,6 +1349,9 @@ async function initialize() {
                 log('Main', 'Direct item URL detected — skipping auto-session creation to keep share URL clean.');
             } else if (isCrawler()) {
                 log('Main', 'Crawler detected — skipping auto-session creation so crawling leaves no blank plans.');
+            } else if (homeStoreId()) {
+                log('Main', 'Brand website — the plan is created on first use, so looking around leaves no blank plans.');
+                startPlanOnFirstUse();
             } else if (isStylePreview()) {
                 log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
             } else if (api.isAirtableOnline()) {

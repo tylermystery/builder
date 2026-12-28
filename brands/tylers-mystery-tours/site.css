@@ -1,8 +1,8 @@
 /* www.tylersmysterytours.com. Colours and layout follow the brand's original site. */
-:root { --gold: #f8af31; --navy: #004159; --blush: #fee3d7; --ink: #14181a; --gap: clamp(20px, 4vw, 52px); }
+:root, :host { --gold: #f8af31; --navy: #004159; --blush: #fee3d7; --ink: #14181a; --gap: clamp(20px, 4vw, 52px); }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; color: var(--ink); background: #fff; font: 400 clamp(1.15rem, 1.05rem + .4vw, 1.35rem)/1.6 'Alegreya Sans', sans-serif; }
+body, :host { margin: 0; color: var(--ink); background: #fff; font: 400 clamp(1.15rem, 1.05rem + .4vw, 1.35rem)/1.6 'Alegreya Sans', sans-serif; }
 img { display: block; max-width: 100%; height: auto; }
 a { color: inherit; text-underline-offset: 4px; }
 a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #e2574c; outline-offset: 3px; }
@@ -36,6 +36,8 @@ header.site { position: sticky; top: 0; z-index: 5; display: flex; align-items: 
 header.site nav { display: flex; flex-wrap: wrap; gap: 4px clamp(14px, 2vw, 28px); }
 header.site nav a { text-decoration: none; padding: 6px 0; border-bottom: 1px solid transparent; }
 header.site nav a:hover, header.site nav [aria-current] { border-color: currentColor; }
+/* On the shop page the app's own header stays on top instead. */
+:host header.site { position: static; }
 #faq { scroll-margin-top: 80px; }
 
 .hero { position: relative; padding: 0; }

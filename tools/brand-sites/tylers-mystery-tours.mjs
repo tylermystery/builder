@@ -1,8 +1,8 @@
 // Website content for www.tylersmysterytours.com, carried over from its Squarespace site.
 // Built by tools/build-brand-sites.mjs; styles are in brands/tylers-mystery-tours/site.css.
 const DIR = '/brands/tylers-mystery-tours';
-const SHOP = 'https://whatthefun.wtf/?shopId=reclj1bpe0wjlZsFz';
-const ADVENTURES = 'https://whatthefun.wtf/?session=recJCdfi0ppmwqOqM&category=jack+london+adventures';
+const SHOP = 'shop'; // the WTFun app under this site's header (tools/build-brand-sites.mjs)
+const ADVENTURES = 'shop?session=recJCdfi0ppmwqOqM&amp;category=jack+london+adventures';
 const WAREHOUSE = 'https://www.umwcommunity.com/';
 const PHONE = '(415) 484-5202';
 const TEL = 'tel:+14154845202';
@@ -194,19 +194,28 @@ const pages = [
 const redirects = [
     ['/home', '/'], ['/index.html', '/'], ['/book-us', '/contact'], ['/fort-battle-html-test', '/fort-battles'],
     ['/mrsf', '/'], ['/test-gallery', '/'], ['/faq', '/about#faq'],
-    ['/build', SHOP], ['/test-album', SHOP], ['/cart', SHOP], ['/catalog', SHOP], ['/catalog/*', SHOP],
+    ['/build', '/shop'], ['/test-album', '/shop'], ['/cart', '/shop'], ['/catalog', '/shop'], ['/catalog/*', '/shop'],
     // Shared WTFun links opened on this domain by mistake.
-    ['/item/*', 'https://whatthefun.wtf/item/:splat'],
 ];
 
 const attr = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
+// The app addresses plans and shops as /?session=… and so on. On this domain that is the
+// homepage, so it passes them on to the shop page.
+const forwardAppLinks = `<script>if (['session','shop','shopId','openItem','view','invite_token','invite','stream','token','payment_success'].some(key => new URLSearchParams(location.search).has(key)) && location.pathname === '/') location.replace('/shop' + location.search + location.hash)</script>`;
+
+// The site's header. `link` turns a page's path into its address.
+function header(current, link = path => path || './') {
+    const nav = (path, label) => `<a href="${link(path)}"${current === path ? ' aria-current="page"' : ''}>${label}</a>`;
+    return `<header class="site"><a class="logo" href="${link('')}">${img('logo', NAME, 'width="900" height="132"')}</a>
+<nav aria-label="Main">${nav('', 'Home')}${nav('shop', 'Event Builder &amp; Shop')}${nav('about', 'About')}${nav('contact', 'Contact')}</nav></header>`;
+}
+
 function render(page, brand, base) {
     const url = `${base}/${page.path}`;
-    const nav = (path, label) => `<a href="${path || './'}"${page.path === path ? ' aria-current="page"' : ''}>${label}</a>`;
     const schema = page.path === '' ? `<script type="application/ld+json">${JSON.stringify({
         '@context': 'https://schema.org', '@type': 'Organization', '@id': `${base}/#business`, name: brand.name, url: `${base}/`,
-        logo: `${base}${DIR}/assets/logo.webp`, telephone: '+1-415-484-5202', email: brand.inquiryEmail,
+        logo: `${base}${DIR}/assets/logo.webp`, telephone: '+1-415-484-5202', email: brand.sender.email,
         address: { '@type': 'PostalAddress', addressLocality: 'Oakland', addressRegion: 'CA', addressCountry: 'US' }, sameAs: SOCIAL.map(([, link]) => link),
     }).replace(/</g, '\\u003c')}</script>` : '';
     const html = `<!doctype html>
@@ -218,10 +227,9 @@ ${page.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonica
 <link rel="icon" type="image/webp" href="${DIR}/assets/favicon.webp"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@300;400;700&family=Open+Sans:ital,wght@0,600;0,700;1,700&family=Poppins:wght@500&display=swap">
 <link rel="stylesheet" href="${DIR}/site.css">
-<script>document.documentElement.classList.add('reveal')</script><script type="module" src="${DIR}/site.js" onerror="document.documentElement.classList.remove('reveal')"></script>${schema}</head>
+<script>document.documentElement.classList.add('reveal')</script><script type="module" src="${DIR}/site.js" onerror="document.documentElement.classList.remove('reveal')"></script>${schema}${page.path === '' ? forwardAppLinks : ''}</head>
 <body><a class="skip" href="#main">Skip to content</a>
-<header class="site"><a class="logo" href="./">${img('logo', brand.name, 'width="900" height="132"')}</a>
-<nav aria-label="Main">${nav('', 'Home')}<a href="${SHOP}">Event Builder &amp; Shop <span aria-hidden="true">↗</span></a>${nav('about', 'About')}${nav('contact', 'Contact')}</nav></header>
+${header(page.path)}
 <main id="main">${page.body}
 <section class="faq" id="faq"><h2>Frequently Asked Questions</h2>${FAQ.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section></main>
 <footer class="site"><div><p><strong>${NAME}</strong><br>Oakland, California<br><a href="${TEL}">${PHONE}</a></p>
@@ -233,4 +241,10 @@ ${page.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonica
     return page.absoluteLinks ? html.replace(/href="(?:\.\/|([a-z][a-z-]*))"/g, (_match, path = '') => `href="${base}/${path}"`) : html;
 }
 
-export default { pages, redirects, render };
+const shop = {
+    title: `Event Builder & Shop — ${NAME}`,
+    description: `Browse ${NAME} activities, venues, food and extras, and build your event plan.`,
+    fonts: 'https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400&display=swap',
+};
+
+export default { pages, redirects, render, header, shop };

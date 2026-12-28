@@ -13,3 +13,9 @@ test('presentation share links open the same session in presentation view', () =
     assert.equal(url.searchParams.get('session'), 'plan & one');
     assert.equal(url.searchParams.get('view'), 'present');
 });
+
+test('on a brand domain plan links open the shop page', t => {
+    globalThis.document = { documentElement: { dataset: { appRoot: '/shop' } } };
+    t.after(() => { delete globalThis.document; });
+    assert.equal(buildPlanShareUrl('https://brand.test', 'recPlan', 'plan'), 'https://brand.test/shop?session=recPlan&view=plan');
+});
