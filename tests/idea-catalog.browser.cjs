@@ -195,6 +195,8 @@ async function run(browser, { name, options }) {
     await copy.waitFor({ state: 'detached' });
     assert.equal(writes.at(-1).body.name, 'Plan copy name');
     await page.evaluate(async (s) => (await import('/components/publicCatalog.js')).loadPublicIdeasForStore(s), STORE);
+    // Opening an item that is being edited keeps its form, so leave Edit Item first.
+    await page.evaluate(() => document.getElementById('modal-edit-item-btn').click());
     await open('manual-add-7');
     assert.equal(await title(), 'Plan copy name');
 
