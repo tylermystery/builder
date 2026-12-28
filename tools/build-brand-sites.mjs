@@ -72,7 +72,9 @@ export function shopPage(index, brand, site, css) {
     html = swap(html, /<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${base}/shop">\n    <link rel="stylesheet" href="${esc(fonts)}">`);
     // Social cards and structured data describe WTFun's homepage.
     html = html.replace(/<meta (?:property|name)="(?:og|twitter):[^>]*>\s*/g, '').replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>\s*/g, '');
-    html = swap(html, /<\/head>/, `<meta property="og:site_name" content="${esc(brand.name)}"><meta property="og:title" content="${esc(title)}"><meta property="og:url" content="${base}/shop"><meta property="og:image" content="${base}${dir}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">\n</head>`);
+    // The header's dark colours are set on the page itself, for the header to inherit.
+    const night = /:root\[data-theme="dark"\] \{[^}]*\}/.exec(css)?.[0] || '';
+    html = swap(html, /<\/head>/, `<style>${night}</style><meta property="og:site_name" content="${esc(brand.name)}"><meta property="og:title" content="${esc(title)}"><meta property="og:url" content="${base}/shop"><meta property="og:image" content="${base}${dir}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">\n</head>`);
     html = html.replace(/<!-- home-directory:start -->[\s\S]*?<!-- home-directory:end -->/, '');
     // A shadow root keeps the site's styles and the app's from affecting each other.
     const styles = css.replace(/url\(assets\//g, `url(${dir}/assets/`).replace(/<\//g, '<\\/');

@@ -180,6 +180,14 @@ async function buildSourceFile() {
     const storeNames = await fetchStoreNames();
     generateAndWriteRedirects(shortcutItems, storeNames);
     await writeHomeDirectory();
+    // Dark colours for every page, from its current styles. The committed copies stay in
+    // place if this fails, so it never stops a build.
+    try {
+        const { buildDarkStyles } = await import('./tools/dark-theme/generate.mjs');
+        console.log(`✅ Wrote dark styles for ${buildDarkStyles()} pages.`);
+    } catch (error) {
+        console.warn('⚠️ Dark styles not updated:', error.message);
+    }
     // After the shortcuts: adds each brand domain's rules above them. A failure here
     // stops the build, so the live brand sites are never replaced by a broken copy.
     const { buildBrandSites } = await import('./tools/build-brand-sites.mjs');

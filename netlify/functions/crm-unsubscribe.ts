@@ -16,7 +16,7 @@ type Token = {
 
 function page(message: string, status = 200) {
   return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Email preferences</title></head><body style="font-family:system-ui;max-width:560px;margin:60px auto;padding:24px"><h1>Email preferences</h1><p>${message}</p></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Email preferences</title><script src="/theme.js"></script><style>[data-theme=dark]{color-scheme:dark;background:#15171b;color:#ced2d8}</style></head><body style="font-family:system-ui;max-width:560px;margin:60px auto;padding:24px"><h1>Email preferences</h1><p>${message}</p></body></html>`,
     { status, headers: { "content-type": "text/html; charset=utf-8" } },
   );
 }

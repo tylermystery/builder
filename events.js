@@ -877,8 +877,8 @@ async function handleFreeRegistration(submitBtn, buttonText, spinner) {
                 : 'Your details have been saved.';
             successMsg.innerHTML = `
                 <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
-                <h3 style="color: #28a745; margin-bottom: 15px;">${heading}</h3>
-                <p style="color: #6c757d;">${sub}</p>`;
+                <h3 style="color: var(--dk-t-28a745, #28a745); margin-bottom: 15px;">${heading}</h3>
+                <p style="color: var(--dk-t-6c757d, #6c757d);">${sub}</p>`;
             successMsg.style.display = 'block';
         }
 
@@ -1020,8 +1020,8 @@ async function handleSavePlanForLater() {
         if (successMsg) {
             successMsg.innerHTML = `
                 <div style="font-size: 64px; margin-bottom: 20px;">${result.customerEmailed ? '📧' : '✅'}</div>
-                <h3 style="color: #28a745; margin-bottom: 15px;">${planHtml('{Plan} saved!')}</h3>
-                <p style="color: #6c757d;">${savedNote}</p>`;
+                <h3 style="color: var(--dk-t-28a745, #28a745); margin-bottom: 15px;">${planHtml('{Plan} saved!')}</h3>
+                <p style="color: var(--dk-t-6c757d, #6c757d);">${savedNote}</p>`;
             successMsg.style.display = 'block';
         }
         if (result.customerEmailed) ui.showToast(`Check ${customerEmail} for a link to open your ${planText('{plan}')} and pay.`);
@@ -1432,7 +1432,7 @@ async function handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches 
             // The manual add section is already shown, but add some context
             const contextMsg = document.createElement('p');
             contextMsg.className = 'no-results-context';
-            contextMsg.style.cssText = 'text-align: center; padding: 20px; color: #666;';
+            contextMsg.style.cssText = 'text-align: center; padding: 20px; color: var(--dk-t-666666, #666);';
             contextMsg.textContent = `No exact matches found for "${searchTerm}". You can add it manually using the form above.`;
             catalogContainer.insertBefore(contextMsg, manualAddSection);
         }
@@ -1455,7 +1455,7 @@ async function handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches 
         if (catalogMatches.length === 0) {
             const contextMsg = document.createElement('p');
             contextMsg.className = 'no-results-context';
-            contextMsg.style.cssText = 'text-align: center; padding: 20px; color: #666;';
+            contextMsg.style.cssText = 'text-align: center; padding: 20px; color: var(--dk-t-666666, #666);';
             contextMsg.textContent = `Could not find "${searchTerm}". You can add it manually using the form above.`;
             catalogContainer.insertBefore(contextMsg, manualAddSection);
         }

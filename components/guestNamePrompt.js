@@ -57,8 +57,8 @@ function injectStyles() {
             border: none;
             border-radius: 16px;
             padding: 0;
-            background: var(--store-panel, #ffffff);
-            color: var(--store-ink, #1a1a1a);
+            background: var(--store-panel, var(--dk-b-ffffff, #ffffff));
+            color: var(--store-ink, var(--dk-t-1a1a1a, #1a1a1a));
             box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.1);
             max-width: 420px;
             width: calc(100% - 32px);
@@ -101,7 +101,7 @@ function injectStyles() {
         .guest-name-avatar {
             font-size: 28px;
             line-height: 1;
-            background: var(--store-panel-2, #f0f4ff);
+            background: var(--store-panel-2, var(--dk-b-f0f4ff, #f0f4ff));
             width: 48px;
             height: 48px;
             display: flex;
@@ -114,18 +114,18 @@ function injectStyles() {
             margin: 0;
             font-size: 1.2rem;
             font-weight: 700;
-            color: var(--store-ink, #111827);
+            color: var(--store-ink, var(--dk-t-111827, #111827));
         }
 
         .guest-name-subtitle {
             margin: 0;
             font-size: 0.95rem;
             line-height: 1.45;
-            color: var(--store-ink, #4b5563);
+            color: var(--store-ink, var(--dk-t-4b5563, #4b5563));
         }
 
         .guest-name-subtitle strong {
-            color: var(--store-ink, #1f2937);
+            color: var(--store-ink, var(--dk-t-1f2937, #1f2937));
         }
 
         .guest-name-form {
@@ -140,16 +140,16 @@ function injectStyles() {
             box-sizing: border-box;
             padding: 12px 14px;
             font-size: 1rem;
-            border: 1.5px solid var(--store-line, #d1d5db);
+            border: 1.5px solid var(--store-line, var(--dk-l-d1d5db, #d1d5db));
             border-radius: 10px;
             outline: none;
             transition: border-color 0.15s, box-shadow 0.15s;
-            background: var(--store-panel-2, #f9fafb);
-            color: var(--store-ink, #111827);
+            background: var(--store-panel-2, var(--dk-b-f9fafb, #f9fafb));
+            color: var(--store-ink, var(--dk-t-111827, #111827));
         }
 
         .guest-name-input:focus {
-            background: var(--store-panel, #ffffff);
+            background: var(--store-panel, var(--dk-b-ffffff, #ffffff));
             border-color: #2563eb;
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
         }
@@ -163,8 +163,8 @@ function injectStyles() {
 
         .guest-name-keep-btn {
             background: transparent;
-            border: 1px solid var(--store-line, #d1d5db);
-            color: var(--store-ink, #4b5563);
+            border: 1px solid var(--store-line, var(--dk-l-d1d5db, #d1d5db));
+            color: var(--store-ink, var(--dk-t-4b5563, #4b5563));
             padding: 10px 16px;
             border-radius: 8px;
             font-size: 0.9rem;
@@ -175,8 +175,8 @@ function injectStyles() {
         }
 
         .guest-name-keep-btn:hover {
-            background: var(--store-panel-2, #f3f4f6);
-            color: var(--store-ink, #111827);
+            background: var(--store-panel-2, var(--dk-b-f3f4f6, #f3f4f6));
+            color: var(--store-ink, var(--dk-t-111827, #111827));
         }
 
         .guest-name-save-btn {

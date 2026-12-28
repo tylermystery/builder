@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="/theme.js" data-dark-css="/css/dark/index.css"></script>
     <meta name="description" content="Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.">
     <meta name="theme-color" content="#007bff">
     <meta name="robots" content="index, follow">
@@ -5704,14 +5705,14 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <canvas id="kaleidoscope-bg"></canvas>
     
     <!-- Background Settings Panel (Hidden by default) -->
-    <div id="bg-settings-panel" style="display: none; position: fixed; top: 80px; right: 20px; width: 320px; background: var(--store-panel, rgba(255,255,255,0.95)); backdrop-filter: blur(10px); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); z-index: 2000; padding: 20px; max-height: 80vh; overflow-y: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 2px solid var(--store-primary, #007bff); padding-bottom: 10px;">
-            <h3 style="margin: 0; color: var(--store-ink, #333);">🎨 Background Engine</h3>
-            <button id="bg-settings-close" style="background: none; border: none; font-size: 24px; cursor: pointer; color: var(--store-muted, #999);">×</button>
+    <div id="bg-settings-panel" style="display: none; position: fixed; top: 80px; right: 20px; width: 320px; background: var(--store-panel, var(--dk-b-fffffff2, rgba(255,255,255,0.95))); backdrop-filter: blur(10px); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); z-index: 2000; padding: 20px; max-height: 80vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 2px solid var(--store-primary-ink, var(--store-primary, #007bff)); padding-bottom: 10px;">
+            <h3 style="margin: 0; color: var(--store-ink, var(--dk-t-333333, #333));">🎨 Background Engine</h3>
+            <button id="bg-settings-close" style="background: none; border: none; font-size: 24px; cursor: pointer; color: var(--store-muted, var(--dk-t-999999, #999));">×</button>
         </div>
         
-        <div id="bg-debug-info" style="background: var(--store-panel-2, #f8f9fa); padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 0.85em; font-family: monospace;">
-            <div><strong>Status:</strong> <span id="bg-status-indicator" style="color: var(--store-good, #28a745);">●</span> <span id="bg-status-text">Loading...</span></div>
+        <div id="bg-debug-info" style="background: var(--store-panel-2, var(--dk-b-f8f9fa, #f8f9fa)); padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 0.85em; font-family: monospace;">
+            <div><strong>Status:</strong> <span id="bg-status-indicator" style="color: var(--store-good-ink, var(--store-good, var(--dk-t-28a745, #28a745)));">●</span> <span id="bg-status-text">Loading...</span></div>
             <div style="margin-top: 8px;"><strong>Progress:</strong> <span id="bg-progress-value">0.30</span></div>
             <div><strong>Energy:</strong> <span id="bg-energy-value">0.00</span></div>
             <div><strong>Time:</strong> <span id="bg-time-value">0.0s</span></div>
@@ -5719,9 +5720,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         </div>
         
         <div style="margin-bottom: 20px;">
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Color Progress (0-1)</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, var(--dk-t-555555, #555));">Color Progress (0-1)</label>
             <input type="range" id="bg-progress-slider" min="0" max="1" step="0.01" value="0.3" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px;">
+            <div style="display: flex; justify-content: space-between; font-size: 0.8em; color: var(--store-muted, var(--dk-t-666666, #666)); margin-top: 4px;">
                 <span>🟣 Purple</span>
                 <span>🔵 Blue</span>
                 <span>🟢 Green</span>
@@ -5731,21 +5732,21 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         </div>
         
         <div style="margin-bottom: 20px;">
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Energy Boost</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, var(--dk-t-555555, #555));">Energy Boost</label>
             <input type="range" id="bg-energy-slider" min="0" max="1" step="0.05" value="0" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px;">Higher = more movement & swirls</div>
+            <div style="font-size: 0.8em; color: var(--store-muted, var(--dk-t-666666, #666)); margin-top: 4px;">Higher = more movement & swirls</div>
         </div>
         
-        <div style="margin-bottom: 20px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee);">
-            <h4 style="margin: 0 0 12px 0; color: var(--store-ink, #555); font-size: 0.95em;">🎛️ Fine Tuning</h4>
+        <div style="margin-bottom: 20px; padding-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee));">
+            <h4 style="margin: 0 0 12px 0; color: var(--store-ink, var(--dk-t-555555, #555)); font-size: 0.95em;">🎛️ Fine Tuning</h4>
             
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Progress Sensitivity: <span id="bg-progress-multiplier-value">1.0</span>x</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, var(--dk-t-555555, #555));">Progress Sensitivity: <span id="bg-progress-multiplier-value">1.0</span>x</label>
             <input type="range" id="bg-progress-multiplier" min="0" max="2" step="0.1" value="1.0" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px; margin-bottom: 15px;">How fast colors change as you interact</div>
+            <div style="font-size: 0.8em; color: var(--store-muted, var(--dk-t-666666, #666)); margin-top: 4px; margin-bottom: 15px;">How fast colors change as you interact</div>
             
-            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, #555);">Energy Decay Rate: <span id="bg-energy-decay-value">0.985</span></label>
+            <label style="display: block; font-weight: 600; margin-bottom: 8px; color: var(--store-ink, var(--dk-t-555555, #555));">Energy Decay Rate: <span id="bg-energy-decay-value">0.985</span></label>
             <input type="range" id="bg-energy-decay" min="0.85" max="0.99" step="0.01" value="0.985" style="width: 100%; height: 8px; border-radius: 5px; outline: none;">
-            <div style="font-size: 0.8em; color: var(--store-muted, #666); margin-top: 4px;">How quickly animation calms down (higher = slower decay)</div>
+            <div style="font-size: 0.8em; color: var(--store-muted, var(--dk-t-666666, #666)); margin-top: 4px;">How quickly animation calms down (higher = slower decay)</div>
         </div>
         
         <div style="display: flex; gap: 10px; margin-bottom: 15px;">
@@ -5753,11 +5754,11 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
             <button id="bg-test-progress" style="flex: 1; padding: 10px; background: #28a745; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">+0.1 Progress</button>
         </div>
         
-        <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 12px; border-radius: 4px; font-size: 0.85em; color: #856404;">
+        <div style="background: var(--dk-b-fff3cd, #fff3cd); border-left: 4px solid var(--dk-l-ffc107, #ffc107); padding: 12px; border-radius: 4px; font-size: 0.85em; color: var(--dk-t-856404, #856404);">
             <strong>💡 Tip:</strong> In the full system, background colors will automatically evolve as you add items, lock in details, and build your plan!
         </div>
         
-        <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee); font-size: 0.75em; color: var(--store-muted, #999);">
+        <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); font-size: 0.75em; color: var(--store-muted, var(--dk-t-999999, #999));">
             Background Engine v1.0 | Debug Mode
         </div>
     </div>
@@ -5825,6 +5826,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <div id="wtf-plans-list-container">
             <div class="wtf-plans-loading">Loading your plans...</div>
         </div>
+        <div class="wtf-plans-appearance" data-theme-picker></div>
     </div>
     <div id="wtf-plans-panel-overlay" class="wtf-plans-panel-overlay"></div>
 
@@ -5899,8 +5901,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
                 <div id="invite-status" class="invite-status" style="display: none;"></div>
             </form>
-            <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid var(--store-line, #eee); padding-top: 12px;">
-                <button type="button" id="invite-manage-team-btn" class="invite-manage-team-btn" style="background: none; border: 1px solid var(--store-primary, #007bff); color: var(--store-primary, #007bff); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85em;">Manage Team Members</button>
+            <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); padding-top: 12px;">
+                <button type="button" id="invite-manage-team-btn" class="invite-manage-team-btn" style="background: none; border: 1px solid var(--store-primary-ink, var(--store-primary, #007bff)); color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85em;">Manage Team Members</button>
                 <button id="invite-cancel-btn" class="invite-cancel-btn">Close</button>
             </div>
         </div>
@@ -5928,7 +5930,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                         <!-- WTF Section -->
                         <div class="hamburger-section-label">My WTF</div>
-                        <button id="menu-wtf-plans-btn" class="hamburger-dropdown-item" style="background-color: var(--store-panel-2, #f0f7ff); font-weight: 500;">
+                        <button id="menu-wtf-plans-btn" class="hamburger-dropdown-item" style="background-color: var(--store-panel-2, var(--dk-b-f0f7ff, #f0f7ff)); font-weight: 500;">
                             <span class="menu-item-icon">🎯</span> WTF Plans
                         </button>
                         <button id="menu-plan-btn" class="hamburger-dropdown-item">
@@ -6122,7 +6124,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     </div>
                 </div>
 
-                <hr style="border: none; border-top: 1px solid var(--store-line, #eee); margin: 20px 0;">
+                <hr style="border: none; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); margin: 20px 0;">
                 
                 <div id="favorites-section">
                     <div class="sidebar-header-group">
@@ -6149,8 +6151,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                          <div class="empty-state-description">Browse the catalog and add items to get started!</div>
                      </div>
                 </div>
-                <div id="event-health-score" style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, #eee);">
-                    <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); text-align: center;" data-plan-text="Add an item to see your {Plan} Health.">Add an item to see your Plan Health.</p>
+                <div id="event-health-score" style="margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee));">
+                    <p style="font-size: 0.9em; color: var(--store-muted, var(--dk-t-6c757d, #6c757d)); text-align: center;" data-plan-text="Add an item to see your {Plan} Health.">Add an item to see your Plan Health.</p>
                 </div>
                 <div id="cart-footer">
                     <div id="payment-status-message"></div>
@@ -6600,7 +6602,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <span id="deposit-price">$0.00</span>
                 </div>
             </div>
-            <div id="payment-choice-container" style="display: none; margin: 15px 0; padding: 10px; background-color: var(--store-panel-2, #f8f9fa); border-radius: 5px;">
+            <div id="payment-choice-container" style="display: none; margin: 15px 0; padding: 10px; background-color: var(--store-panel-2, var(--dk-b-f8f9fa, #f8f9fa)); border-radius: 5px;">
                 <h4 style="margin-top: 0;">Payment Option</h4>
                 <div style="display: flex; flex-wrap: wrap; gap: 12px 20px;">
                     <label id="deposit-payment-choice"><input type="radio" name="paymentChoice" value="deposit" checked> <span id="deposit-choice-label">Pay 35% Deposit</span></label>
@@ -6609,9 +6611,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
                 <div id="custom-payment-amount-container" style="display: none; margin-top: 12px;">
                     <label for="custom-payment-amount" style="display: block; margin-bottom: 5px; font-weight: 600;">Partial payment amount</label>
-                    <input type="number" id="custom-payment-amount" min="0.50" step="0.01" inputmode="decimal" placeholder="0.00" style="width: 100%; padding: 9px 10px; border: 1px solid var(--store-line, #ced4da); border-radius: 5px;">
-                    <small id="custom-payment-help" style="display: block; margin-top: 5px; color: var(--store-muted, #6c757d);"></small>
-                    <small id="custom-payment-error" role="alert" style="display: none; margin-top: 5px; color: var(--store-bad, #dc3545);"></small>
+                    <input type="number" id="custom-payment-amount" min="0.50" step="0.01" inputmode="decimal" placeholder="0.00" style="width: 100%; padding: 9px 10px; border: 1px solid var(--store-line, var(--dk-l-ced4da, #ced4da)); border-radius: 5px;">
+                    <small id="custom-payment-help" style="display: block; margin-top: 5px; color: var(--store-muted, var(--dk-t-6c757d, #6c757d));"></small>
+                    <small id="custom-payment-error" role="alert" style="display: none; margin-top: 5px; color: var(--store-bad-ink, var(--store-bad, var(--dk-t-dc3545, #dc3545)));"></small>
                 </div>
             </div>
             <div class="terms-and-conditions"></div>
@@ -6650,7 +6652,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <label for="card-element">Payment Details</label>
                     <div id="payment-element" role="group" aria-label="Payment details"></div> <div id="card-errors" role="alert" aria-live="polite"></div>
 
-                    <div class="checkout-total-row processing-fee-row" style="font-size: 0.9em; color: var(--store-muted, #6c757d); margin-top: 10px; display: flex; justify-content: space-between;">
+                    <div class="checkout-total-row processing-fee-row" style="font-size: 0.9em; color: var(--store-muted, var(--dk-t-6c757d, #6c757d)); margin-top: 10px; display: flex; justify-content: space-between;">
                         <span>Processing Fee:</span>
                         <span id="processing-fee-price">$0.00</span>
                     </div>
@@ -6664,7 +6666,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <span class="button-text">Pay Now</span>
                     <span class="spinner" style="display: none;">Processing...</span>
                 </button>
-                <button id="save-plan-checkout-btn" type="button" style="margin-top: 12px; width: 100%; background: transparent; border: 1px solid var(--store-primary, #667eea); color: var(--store-primary, #667eea); padding: 12px; border-radius: 8px; font-weight: 600; cursor: pointer;">
+                <button id="save-plan-checkout-btn" type="button" style="margin-top: 12px; width: 100%; background: transparent; border: 1px solid var(--store-primary-ink, var(--store-primary, #667eea)); color: var(--store-primary-ink, var(--store-primary, var(--dk-t-667eea, #667eea))); padding: 12px; border-radius: 8px; font-weight: 600; cursor: pointer;">
                     <span class="button-text" data-plan-text="💾 Save {plan} &amp; email me a link (no payment now)">💾 Save plan &amp; email me a link (no payment now)</span>
                     <span class="spinner" style="display: none;">Saving...</span>
                 </button>
@@ -6684,8 +6686,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
             <div id="payment-success-message" style="display: none; text-align: center; padding: 30px;">
                 <div style="font-size: 64px; margin-bottom: 20px; animation: checkmark-bounce 0.6s ease-out;">✅</div>
-                <h3 style="color: var(--store-good, #28a745); margin-bottom: 15px;">Payment Successful!</h3>
-                <p style="color: var(--store-muted, #6c757d);">Your items are reserved. This window will close shortly.</p>
+                <h3 style="color: var(--store-good-ink, var(--store-good, var(--dk-t-28a745, #28a745))); margin-bottom: 15px;">Payment Successful!</h3>
+                <p style="color: var(--store-muted, var(--dk-t-6c757d, #6c757d));">Your items are reserved. This window will close shortly.</p>
             </div>
         </div>
     </div>
@@ -6759,12 +6761,12 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <h4 id="cutout-picker-title" style="margin-top: 0; margin-bottom: 0;"></h4>
                     </div>
                     
-                    <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); margin-top: 15px;">1. Click an image to use as the source.</p>
+                    <p style="font-size: 0.9em; color: var(--store-muted, var(--dk-t-6c757d, #6c757d)); margin-top: 15px;">1. Click an image to use as the source.</p>
                     <div id="cutout-picker-thumbnails" style="display: flex; flex-wrap: wrap; gap: 10px; max-height: 200px; overflow-y: auto;">
                         </div>
                     
-                    <div id="cutout-prompt-container" style="display: none; margin-top: 20px; border-top: 1px solid var(--store-line, #eee); padding-top: 15px;">
-                        <p style="font-size: 0.9em; color: var(--store-muted, #6c757d); margin-top: 0;">2. Tell the AI what to cut out (e.g., "taco bar", "person in blue").</p>
+                    <div id="cutout-prompt-container" style="display: none; margin-top: 20px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); padding-top: 15px;">
+                        <p style="font-size: 0.9em; color: var(--store-muted, var(--dk-t-6c757d, #6c757d)); margin-top: 0;">2. Tell the AI what to cut out (e.g., "taco bar", "person in blue").</p>
                         <div class="form-row" style="display: flex; gap: 10px;">
                             <input type="text" id="cutout-ai-prompt" placeholder="Leave blank to remove background">
                             <button id="cutout-picker-submit-btn" class="primary-action-btn" style="width: 100px; padding: 10px; font-size: 0.9em; margin-top: 0;">Create</button>
@@ -7081,7 +7083,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 </div>
                                 <div id="collaborators-modal-list" class="collaborators-modal-list"></div>
                                 <div id="collaborators-modal-footer" class="collaborators-modal-footer">
-                                    <span id="collaborators-count-info" class="collaborators-count-info" style="font-size: 0.82em; color: var(--store-muted, #6c757d);"></span>
+                                    <span id="collaborators-count-info" class="collaborators-count-info" style="font-size: 0.82em; color: var(--store-muted, var(--dk-t-6c757d, #6c757d));"></span>
                                     <button type="button" id="collaborators-modal-invite-btn" class="collaborators-modal-invite-btn">+ Invite People</button>
                                 </div>
                             </div>
@@ -7500,7 +7502,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                 <!-- DORMANT FEATURE: Phone/SMS Authentication - temporarily disabled until backend is fully operable
                 <details style="margin-bottom: 15px;">
-                    <summary style="cursor: pointer; padding: 10px; background: var(--store-panel-2, #f5f5f5); border-radius: 4px;">Sign In with Phone</summary>
+                    <summary style="cursor: pointer; padding: 10px; background: var(--store-panel-2, var(--dk-b-f5f5f5, #f5f5f5)); border-radius: 4px;">Sign In with Phone</summary>
                     <div style="padding: 15px 0;">
                         <form id="sms-signin-form">
                             <div class="form-row">
@@ -7510,7 +7512,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <div class="form-row" style="margin-top: 15px;">
                                 <label style="display: flex; align-items: flex-start; cursor: pointer; font-size: 0.85em; line-height: 1.5;">
                                     <input type="checkbox" id="sms-consent-checkbox" style="margin-right: 10px; margin-top: 4px; cursor: pointer; flex-shrink: 0;">
-                                    <span>I agree to receive automated transactional and operational communications (Email and SMS) from WTFun regarding my projects, task updates, and account security. Message/email frequency varies. For SMS, message and data rates may apply and you can reply STOP to opt-out. View our <a href="/privacy-policy.html" target="_blank" style="color: var(--store-primary, #007bff); text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: var(--store-primary, #007bff); text-decoration: underline;">Terms of Service</a>.</span>
+                                    <span>I agree to receive automated transactional and operational communications (Email and SMS) from WTFun regarding my projects, task updates, and account security. Message/email frequency varies. For SMS, message and data rates may apply and you can reply STOP to opt-out. View our <a href="/privacy-policy.html" target="_blank" style="color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); text-decoration: underline;">Terms of Service</a>.</span>
                                 </label>
                             </div>
                             <button class="primary-action-btn" type="submit" style="background-color: #4CAF50;">Send SMS Code</button>
@@ -7572,6 +7574,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         </div>
                         <button type="button" id="add-passkey-btn" class="account-small-btn">Set up</button>
                     </div>
+                    <div class="account-setting account-appearance" data-theme-picker></div>
                     <button type="button" class="account-setting" id="bg-settings-trigger">
                         <span class="account-setting-text">Background animation</span>
                         <span class="account-chevron" aria-hidden="true">›</span>

@@ -172,7 +172,7 @@ async function showProjectSelectorModal(recordId, record) {
                     <button class="project-selector-close" id="project-selector-close">&times;</button>
                 </div>
                 <div class="project-selector-body">
-                    <p style="padding: 0 12px; color: #666; font-size: 0.9em; margin-bottom: 12px;">
+                    <p style="padding: 0 12px; color: var(--dk-t-666666, #666); font-size: 0.9em; margin-bottom: 12px;">
                         Adding: <strong>${escapeHtml(record.fields?.Name || 'Item')}</strong>
                     </p>
                     <div class="project-selector-list" id="project-selector-list">

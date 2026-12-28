@@ -113,7 +113,7 @@ export function buildStyleControl({ id, storeId }) {
         if (style.colors) for (const { key, input } of colourInputs) input.value = style.colors[key];
 
         sample.removeAttribute('style');
-        for (const [name, value] of Object.entries(styleVariables(style))) sample.style.setProperty(name, value);
+        for (const [name, value] of Object.entries(styleVariables(style, { dark: document.documentElement.dataset.theme === 'dark' }))) sample.style.setProperty(name, value);
         sample.dataset.buttons = style.buttons;
         sample.dataset.frames = style.frames;
         sampleName.textContent = match && !isClassicStyle(style) ? match.label : isClassicStyle(style) ? 'Original look' : 'Your mix';

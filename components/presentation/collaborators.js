@@ -518,7 +518,7 @@ export function showCollaboratorsModal() {
         empty.className = 'no-collaborators';
         empty.style.textAlign = 'center';
         empty.style.padding = '24px 16px';
-        empty.style.color = '#6c757d';
+        empty.style.color = 'var(--dk-t-6c757d, #6c757d)';
         empty.textContent = 'No collaborators yet. Use the Share button to invite team members.';
         fragment.append(empty);
     }

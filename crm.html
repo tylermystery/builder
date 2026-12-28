@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="/theme.js" data-dark-css="/css/dark/crm.css"></script>
     <title>TMT Sessions Dashboard</title>
     <script src="https://js.pusher.com/8.2.0/pusher.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
@@ -185,6 +186,7 @@
                 <button id="crm-tools-close" class="crm-close" type="button" aria-label="Close">×</button>
             </header>
             <div class="crm-tools-content">
+                <div data-theme-picker style="margin-bottom:16px"></div>
                 <div id="crm-summary" class="crm-summary-grid"></div>
                 <section class="crm-section">
                     <div class="crm-section-header"><h3>Google mailbox</h3><div class="crm-actions"><button id="crm-google-connect" class="crm-action" type="button">Connect Google</button><button id="crm-sync-now" class="crm-action secondary" type="button">Sync now</button></div></div>
@@ -229,28 +231,28 @@
                 
                 <section id="asset-parser-section">
                     <h2 style="margin-top: 30px;">Asset Parser</h2>
-                    <p style="font-size: 0.9em; color: #666; margin-top: 0;">Search for an item, session, or client. If no item is found, the parser will create a new one.</p>
+                    <p style="font-size: 0.9em; color: var(--dk-t-666666, #666); margin-top: 0;">Search for an item, session, or client. If no item is found, the parser will create a new one.</p>
                     <form id="omni-search-form">
                         <input type="search" id="omni-search-input" placeholder="Item Name, Session Name, or Client Email...">
                         <button type="submit" id="omni-search-btn">Find/Create</button>
                     </form>
                     <div id="omni-search-results">
-                        <p style="font-size: 0.9em; color: #7f8c8d; text-align: center;">Results will appear here.</p>
+                        <p style="font-size: 0.9em; color: var(--dk-t-7f8c8d, #7f8c8d); text-align: center;">Results will appear here.</p>
                     </div>
                 </section>
                 
                 <section id="ai-tools-section">
                     <h2 style="margin-top: 30px;">AI Image Tools</h2>
-                    <div style="padding: 10px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px;">
+                    <div style="padding: 10px; border: 1px solid var(--dk-l-cccccc, #ccc); border-radius: 8px; margin-bottom: 10px;">
                         <h3 style="border-bottom: none; padding-bottom: 0;">Test AI Tagger</h3>
                         <form id="test-ai-form">
                             <label for="test-public-id" style="font-size: 0.9em; display: block; margin-bottom: 5px;">Cloudinary Public ID</label>
-                            <input type="text" id="test-public-id" placeholder="e.g., my/item/photo_01" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; margin-bottom: 10px;" required>
+                            <input type="text" id="test-public-id" placeholder="e.g., my/item/photo_01" style="width: 100%; padding: 8px; border: 1px solid var(--dk-l-dddddd, #ddd); border-radius: 4px; box-sizing: border-box; margin-bottom: 10px;" required>
                             <button type="submit" id="trigger-single-ai" style="width: 100%; padding: 10px; background-color: var(--highlight-blue); color: white; border: none; border-radius: 5px; cursor: pointer;">
                                 Process Single Image
                             </button>
                         </form>
-                        <p id="single-ai-status" style="margin-top: 10px; font-size: 0.9em; color: #7f8c8d;">Status: Ready</p>
+                        <p id="single-ai-status" style="margin-top: 10px; font-size: 0.9em; color: var(--dk-t-7f8c8d, #7f8c8d);">Status: Ready</p>
                     </div>
                 </section>
                 </aside>

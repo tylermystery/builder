@@ -80,7 +80,7 @@ async function loadPromotions() {
 function renderList(promos) {
   const list = $('list');
   if (!promos.length) {
-    list.innerHTML = '<p style="color:#6b7280">No promotions yet. Create one above.</p>';
+    list.innerHTML = '<p style="color:var(--dk-t-6b7280, #6b7280)">No promotions yet. Create one above.</p>';
     return;
   }
   list.innerHTML = '';

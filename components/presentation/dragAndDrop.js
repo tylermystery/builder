@@ -777,7 +777,7 @@ function showRadialMenu(x, y, itemElement) {
                 z-index: 100000 !important;
                 transform: scale(1) !important;
                 background: ${background} !important;
-                border: 2px solid rgba(255, 255, 255, 0.5) !important;
+                border: 2px solid var(--dk-l-ffffff80, rgba(255, 255, 255, 0.5)) !important;
                 border-radius: 50% !important;
                 box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
                 cursor: pointer !important;

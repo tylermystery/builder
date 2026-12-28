@@ -1248,7 +1248,7 @@ async function fetchMergeEstimation(sourceRecord, targetRecord) {
                     const pct = Math.round(optionsResult.estimation.confidence * 100);
                     if (confidenceFill) {
                         confidenceFill.style.width = pct + '%';
-                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? '#FF9800' : '#f44336';
+                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? 'var(--dk-b-ff9800, #FF9800)' : '#f44336';
                     }
                 }
             }
@@ -1284,7 +1284,7 @@ async function fetchMergeEstimation(sourceRecord, targetRecord) {
                     const pct = Math.round(hybridResult.estimation.confidence * 100);
                     if (confidenceFill) {
                         confidenceFill.style.width = pct + '%';
-                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? '#FF9800' : '#f44336';
+                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? 'var(--dk-b-ff9800, #FF9800)' : '#f44336';
                     }
                 }
             }
@@ -1339,7 +1339,7 @@ async function fetchMergeEstimationMulti(items) {
                     const pct = Math.round(optionsResult.estimation.confidence * 100);
                     if (confidenceFill) {
                         confidenceFill.style.width = pct + '%';
-                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? '#FF9800' : '#f44336';
+                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? 'var(--dk-b-ff9800, #FF9800)' : '#f44336';
                     }
                 }
             }
@@ -1373,7 +1373,7 @@ async function fetchMergeEstimationMulti(items) {
                     const pct = Math.round(hybridResult.estimation.confidence * 100);
                     if (confidenceFill) {
                         confidenceFill.style.width = pct + '%';
-                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? '#FF9800' : '#f44336';
+                        confidenceFill.style.background = pct >= 70 ? '#4CAF50' : pct >= 40 ? 'var(--dk-b-ff9800, #FF9800)' : '#f44336';
                     }
                 }
             }

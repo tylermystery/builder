@@ -1781,7 +1781,7 @@ function displayDebugMessage(message) {
     if (messagesList) {
         const debugEl = document.createElement('div');
         debugEl.className = 'chat-message received';
-        debugEl.style.color = '#dc3545';
+        debugEl.style.color = 'var(--dk-t-dc3545, #dc3545)';
         debugEl.style.fontSize = '0.7em';
         debugEl.innerHTML = `<strong>[Error]</strong> ${message}`;
         messagesList.appendChild(debugEl);

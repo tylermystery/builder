@@ -1,0 +1,5 @@
+/* Form fields and scrollbars follow; embedded frames (payments, maps) keep their own look. */
+:root[data-theme="dark"]{color-scheme:dark;background-color:#15171b}
+[data-theme="dark"] iframe{color-scheme:light}
+/* Fields a page leaves to the browser. No weight, so any page style still wins. */
+:where([data-theme="dark"]) :where(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="submit"],[type="button"],[type="file"])){background-color:#24262b;color:#dfe2e7}

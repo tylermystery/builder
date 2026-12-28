@@ -9,21 +9,30 @@ import { redrawAtmosphere } from './planAtmosphere.js';
 
 const BOOT_KEY = 'storeStyleBoot';
 let appliedVars = ['--store-boot']; // may already be set by the startup script
+let shown = null;
 
 export function savedStoreStyle(store) {
     const details = parseJsonColumn(store?.fields?.['Store Details json']);
     return normalizeStyle(details?.[STYLE_PATH[0]]) || '';
 }
 
+function applyVariables(full) {
+    const root = document.documentElement;
+    for (const name of appliedVars) root.style.removeProperty(name);
+    const vars = isClassicStyle(full) ? {} : styleVariables(full, { dark: root.dataset.theme === 'dark' });
+    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+    appliedVars = Object.keys(vars);
+}
+// Switching between light and dark (theme.js) changes a style's colours and nothing else.
+if (typeof document !== 'undefined') document.addEventListener('themechange', () => { if (shown) applyVariables(shown); });
+
 /** Show a style ('' or null for the original look). Safe to call repeatedly. */
 export function showStyle(style) {
     const root = document.documentElement;
     const full = completeStyle(style);
     const styled = !isClassicStyle(full);
-    for (const name of appliedVars) root.style.removeProperty(name);
-    const vars = styled ? styleVariables(full) : {};
-    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-    appliedVars = Object.keys(vars);
+    shown = full;
+    applyVariables(full);
 
     root.classList.toggle('store-styled', styled);
     for (const part of ['palette', 'font', 'buttons', 'frames']) {

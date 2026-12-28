@@ -35,7 +35,7 @@ function setupAdminTools() {
         }
 
         bulkProfileBtn.disabled = true;
-        statusMessage.style.color = '#333';
+        statusMessage.style.color = 'var(--dk-t-333333, #333)';
         statusMessage.textContent = 'Fetching item list...';
 
         try {
@@ -50,7 +50,7 @@ function setupAdminTools() {
             });
 
             if (itemsToProfile.length === 0) {
-                statusMessage.style.color = '#28a745';
+                statusMessage.style.color = 'var(--dk-t-28a745, #28a745)';
                 statusMessage.textContent = 'Success! All items are already profiled.';
                 bulkProfileBtn.disabled = false;
                 return;
@@ -83,12 +83,12 @@ function setupAdminTools() {
                 }
             }
 
-            statusMessage.style.color = '#28a745';
+            statusMessage.style.color = 'var(--dk-t-28a745, #28a745)';
             statusMessage.textContent = `Complete! Success: ${successCount}, Failed: ${failCount}.`;
             bulkProfileBtn.disabled = false;
 
         } catch (err) {
-            statusMessage.style.color = '#dc3545';
+            statusMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
             statusMessage.textContent = `Error: ${err.message}`;
             bulkProfileBtn.disabled = false;
         }
@@ -126,8 +126,8 @@ async function initializeDashboard() {
         main.innerHTML = `
             <div class="dashboard-section" style="text-align: center; padding: 48px 24px; max-width: 620px; margin: 40px auto; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
                 <div style="font-size: 2.8rem; margin-bottom: 16px;">🏪</div>
-                <h2 style="font-size: 1.6rem; margin-bottom: 12px; color: #1a1a2e;">Store Dashboard Access</h2>
-                <p style="color: #666; margin-bottom: 24px; font-size: 0.95rem; line-height: 1.55;">
+                <h2 style="font-size: 1.6rem; margin-bottom: 12px; color: var(--dk-t-1a1a2e, #1a1a2e);">Store Dashboard Access</h2>
+                <p style="color: var(--dk-t-666666, #666); margin-bottom: 24px; font-size: 0.95rem; line-height: 1.55;">
                     Store settings and publishing controls require an authorized publisher account or your store's private link.
                 </p>
                 <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px;">
@@ -138,10 +138,10 @@ async function initializeDashboard() {
                         New Partner? Learn More
                     </a>
                 </div>
-                <hr style="border: 0; border-top: 1px solid #e6e6ee; margin: 24px 0;">
-                <p style="font-size: 0.85rem; color: #777; margin-bottom: 12px;">Have a direct Store ID or Dashboard Key?</p>
+                <hr style="border: 0; border-top: 1px solid var(--dk-l-e6e6ee, #e6e6ee); margin: 24px 0;">
+                <p style="font-size: 0.85rem; color: var(--dk-t-777777, #777); margin-bottom: 12px;">Have a direct Store ID or Dashboard Key?</p>
                 <form id="manual-store-form" style="display: flex; gap: 8px; justify-content: center; max-width: 400px; margin: 0 auto;">
-                    <input type="text" id="manual-store-id-input" placeholder="e.g. rec... or dashboard ID" style="flex: 1; padding: 10px 14px; border: 1px solid #cfd2dc; border-radius: 6px; font-size: 14px;">
+                    <input type="text" id="manual-store-id-input" placeholder="e.g. rec... or dashboard ID" style="flex: 1; padding: 10px 14px; border: 1px solid var(--dk-l-cfd2dc, #cfd2dc); border-radius: 6px; font-size: 14px;">
                     <button type="submit" class="btn-secondary" style="white-space: nowrap;">Open Dashboard</button>
                 </form>
             </div>

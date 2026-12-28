@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="/theme.js" data-dark-css="/css/dark/store-dashboard.css"></script>
     <title>Store Dashboard</title>
     <link rel="stylesheet" href="/css/manual-payments.css">
     <link rel="stylesheet" href="/css/email-payments.css">
@@ -89,7 +90,7 @@
 </head>
 <body>
     <div id="dashboard-wrapper">
-        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #e0e0e0;">
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--dk-l-e0e0e0, #e0e0e0);">
             <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
                 <a id="dashboard-return-btn" href="/" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; text-decoration: none;" title="Return to store">
                     <span>←</span> Return to Store
@@ -140,6 +141,7 @@
             <h2>Your Items</h2>
             <div id="item-list-container"></div>
         </main>
+  <div class="theme-picker-foot" data-theme-picker></div>
     </div>
 
     <script type="module" src="store-dashboard.js"></script>

@@ -54,6 +54,7 @@ exports.handler = async (event) => {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${title} - WTFun</title>
+    <script src="/theme.js"></script>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
@@ -110,6 +111,12 @@ exports.handler = async (event) => {
         a:hover {
             background: #5a6fd6;
         }
+        [data-theme="dark"] { color-scheme: dark; }
+        [data-theme="dark"] body { background: linear-gradient(135deg, #232b52 0%, #2c1c3f 100%); }
+        [data-theme="dark"] .container { background: #1b1d22; }
+        [data-theme="dark"] h1, [data-theme="dark"] .status-box p { color: ${isSuccess ? '#a9d8b4' : '#f5b5bb'}; }
+        [data-theme="dark"] p { color: #b6b9bf; }
+        [data-theme="dark"] .status-box { background: ${isSuccess ? '#1d3324' : '#3a2225'}; border-color: ${isSuccess ? '#35593f' : '#63383d'}; }
     </style>
 </head>
 <body>

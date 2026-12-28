@@ -352,11 +352,11 @@ async function handleSignIn(e) {
     e.preventDefault();
     const email = signinEmailInput.value;
     log('Auth', `Sign-in initiated for: ${email}`);
-    signinMessage.style.color = '#333';
+    signinMessage.style.color = 'var(--dk-t-333333, #333)';
     try {
         await startEmailSignIn(email, {
             onStatus: (msg, kind) => {
-                signinMessage.style.color = kind === 'error' ? '#dc3545' : (kind === 'success' ? '#28a745' : '#333');
+                signinMessage.style.color = kind === 'error' ? 'var(--dk-t-dc3545, #dc3545)' : (kind === 'success' ? 'var(--dk-t-28a745, #28a745)' : 'var(--dk-t-333333, #333)');
                 signinMessage.textContent = msg;
             },
             onSent: () => { signinEmailInput.value = ''; },
@@ -364,7 +364,7 @@ async function handleSignIn(e) {
     } catch (error) {
         console.error('[Auth] Sign-in error:', error);
         log('Auth', `Sign-in failed: ${error.message}`);
-        signinMessage.style.color = '#dc3545';
+        signinMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         signinMessage.textContent = error.message || 'Unable to sign in. Please try again.';
     }
 }
@@ -732,13 +732,13 @@ async function handleSmsSignIn(e) {
     const phoneNumber = phoneInput.value.trim();
 
     if (!phoneNumber) {
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = 'Please enter a phone number.';
         return;
     }
 
     if (!consentCheckbox || !consentCheckbox.checked) {
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = 'Please agree to receive SMS messages by checking the consent box.';
         return;
     }
@@ -746,7 +746,7 @@ async function handleSmsSignIn(e) {
     log('Auth', `SMS sign-in initiated for: ${phoneNumber}`);
     currentSmsPhoneNumber = phoneNumber;
 
-    smsMessage.style.color = '#333';
+    smsMessage.style.color = 'var(--dk-t-333333, #333)';
     smsMessage.textContent = 'Sending SMS code...';
 
     try {
@@ -762,7 +762,7 @@ async function handleSmsSignIn(e) {
             throw new Error(data.error || 'Failed to send SMS code.');
         }
 
-        smsMessage.style.color = '#28a745';
+        smsMessage.style.color = 'var(--dk-t-28a745, #28a745)';
         smsMessage.textContent = `A 6-digit code has been sent to ${phoneNumber}. Check your messages!`;
 
         // Hide phone form, show OTP verification form
@@ -779,7 +779,7 @@ async function handleSmsSignIn(e) {
         log('Auth', 'SMS code sent successfully');
     } catch (error) {
         console.error('[Auth] SMS sign-in error:', error.message);
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = error.message;
     }
 }
@@ -791,20 +791,20 @@ async function handleSmsVerify() {
     const otpCode = otpInput.value.trim();
 
     if (!otpCode || otpCode.length !== 6) {
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = 'Please enter a valid 6-digit code.';
         return;
     }
 
     if (!currentSmsPhoneNumber) {
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = 'Phone number not found. Please start over.';
         return;
     }
 
     log('Auth', `Verifying SMS code for: ${currentSmsPhoneNumber}`);
 
-    smsMessage.style.color = '#333';
+    smsMessage.style.color = 'var(--dk-t-333333, #333)';
     smsMessage.textContent = 'Verifying code...';
 
     try {
@@ -823,7 +823,7 @@ async function handleSmsVerify() {
             throw new Error(data.error || 'Invalid code. Please try again.');
         }
 
-        smsMessage.style.color = '#28a745';
+        smsMessage.style.color = 'var(--dk-t-28a745, #28a745)';
         smsMessage.textContent = 'Success! Signing you in...';
 
         // Handle successful login
@@ -839,7 +839,7 @@ async function handleSmsVerify() {
         log('Auth', 'SMS authentication successful');
     } catch (error) {
         console.error('[Auth] SMS verification error:', error.message);
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = error.message;
     }
 }
@@ -848,14 +848,14 @@ async function handleResendSms() {
     const smsMessage = document.getElementById('sms-message');
 
     if (!currentSmsPhoneNumber) {
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = 'Phone number not found. Please start over.';
         return;
     }
 
     log('Auth', `Resending SMS code to: ${currentSmsPhoneNumber}`);
 
-    smsMessage.style.color = '#333';
+    smsMessage.style.color = 'var(--dk-t-333333, #333)';
     smsMessage.textContent = 'Resending code...';
 
     try {
@@ -871,13 +871,13 @@ async function handleResendSms() {
             throw new Error(data.error || 'Failed to resend SMS code.');
         }
 
-        smsMessage.style.color = '#28a745';
+        smsMessage.style.color = 'var(--dk-t-28a745, #28a745)';
         smsMessage.textContent = `New code sent to ${currentSmsPhoneNumber}!`;
 
         log('Auth', 'SMS code resent successfully');
     } catch (error) {
         console.error('[Auth] Resend SMS error:', error.message);
-        smsMessage.style.color = '#dc3545';
+        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
         smsMessage.textContent = error.message;
     }
 }
@@ -886,7 +886,7 @@ async function handleResendSms() {
 
 function showAccountMessage(text, kind = 'success') {
     accountMessage.textContent = text;
-    accountMessage.style.color = kind === 'error' ? 'var(--store-bad, #b02a37)' : '#1e7e34';
+    accountMessage.style.color = kind === 'error' ? 'var(--store-bad-ink, var(--store-bad, var(--dk-t-b02a37, #b02a37)))' : 'var(--dk-t-1e7e34, #1e7e34)';
 }
 
 function renderProfileHeader() {
@@ -1159,7 +1159,7 @@ export function setupAuthEventListeners() {
                 await navigator.clipboard.writeText(text);
                 if (copyConsoleMsg) {
                     copyConsoleMsg.textContent = `Copied ${buffer.length} lines`;
-                    copyConsoleMsg.style.color = '#28a745';
+                    copyConsoleMsg.style.color = 'var(--dk-t-28a745, #28a745)';
                     copyConsoleMsg.classList.add('visible');
                     setTimeout(() => copyConsoleMsg.classList.remove('visible'), 2000);
                 }
@@ -1177,14 +1177,14 @@ export function setupAuthEventListeners() {
                     document.body.removeChild(textarea);
                     if (copyConsoleMsg) {
                         copyConsoleMsg.textContent = `Copied ${buffer.length} lines`;
-                        copyConsoleMsg.style.color = '#28a745';
+                        copyConsoleMsg.style.color = 'var(--dk-t-28a745, #28a745)';
                         copyConsoleMsg.classList.add('visible');
                         setTimeout(() => copyConsoleMsg.classList.remove('visible'), 2000);
                     }
                 } catch (fallbackErr) {
                     if (copyConsoleMsg) {
                         copyConsoleMsg.textContent = 'Copy failed';
-                        copyConsoleMsg.style.color = '#dc3545';
+                        copyConsoleMsg.style.color = 'var(--dk-t-dc3545, #dc3545)';
                         copyConsoleMsg.classList.add('visible');
                         setTimeout(() => copyConsoleMsg.classList.remove('visible'), 2000);
                     }
@@ -1252,7 +1252,7 @@ let googleLoginHandled = false;
 function showSigninMessage(text, kind = 'error') {
     if (!signinMessage) return;
     signinMessage.textContent = text;
-    signinMessage.style.color = kind === 'error' ? '#dc3545' : (kind === 'success' ? '#28a745' : '#555');
+    signinMessage.style.color = kind === 'error' ? 'var(--dk-t-dc3545, #dc3545)' : (kind === 'success' ? 'var(--dk-t-28a745, #28a745)' : 'var(--dk-t-555555, #555)');
 }
 
 function readSsoReturn() {
@@ -1531,7 +1531,7 @@ async function registerPasskey(email) {
         // Get registration options from server
         if (messageEl) {
             messageEl.textContent = 'Setting up…';
-            messageEl.style.color = '#333';
+            messageEl.style.color = 'var(--dk-t-333333, #333)';
         }
 
         console.log('[WebAuthn] Requesting registration options from server...');
@@ -1644,12 +1644,12 @@ async function registerPasskey(email) {
                 // This device already has a passkey for this account.
                 markPasskeySetup(email);
                 messageEl.textContent = `${passkeyName()} is already set up on this device.`;
-                messageEl.style.color = '#28a745';
+                messageEl.style.color = 'var(--dk-t-28a745, #28a745)';
                 return true;
             } else {
                 messageEl.textContent = error.message || 'We couldn’t set that up. Please try again.';
             }
-            messageEl.style.color = '#dc3545';
+            messageEl.style.color = 'var(--dk-t-dc3545, #dc3545)';
         }
 
         return false;
@@ -1669,7 +1669,7 @@ async function authenticateWithPasskey(email = null) {
     try {
         if (messageEl) {
             messageEl.textContent = 'Preparing biometric login...';
-            messageEl.style.color = '#333';
+            messageEl.style.color = 'var(--dk-t-333333, #333)';
         }
 
         // Get authentication options from server
@@ -1759,7 +1759,7 @@ async function authenticateWithPasskey(email = null) {
 
         if (messageEl) {
             messageEl.textContent = 'Success! Signing you in...';
-            messageEl.style.color = '#28a745';
+            messageEl.style.color = 'var(--dk-t-28a745, #28a745)';
         }
 
         if (result.user?.email) markPasskeySetup(result.user.email);
@@ -1784,7 +1784,7 @@ async function authenticateWithPasskey(email = null) {
             } else {
                 messageEl.textContent = error.message || 'That didn’t work. Please try again or use your email.';
             }
-            messageEl.style.color = '#dc3545';
+            messageEl.style.color = 'var(--dk-t-dc3545, #dc3545)';
         }
 
         return false;

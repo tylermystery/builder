@@ -264,6 +264,53 @@ export function resolveGlass(style) {
     return { opacity: Number(a.toFixed(2)), worst, ink, muted: darkenUntil(p.muted, worst, 4.5), main, strong: mixHex(main, '#000000', 0.2), good: darkenUntil(p.good, worst, 4.5), bad: darkenUntil(p.bad, worst, 4.5) };
 }
 
+/** Lighten a colour only as far as needed to be readable on a dark colour. */
+function lightenUntil(hex, dark, ratio) {
+    let colour = hex;
+    for (let i = 0; i < 60 && contrast(colour, dark) < ratio; i++) colour = mixHex(colour, '#ffffff', 0.05);
+    return colour;
+}
+
+/** How much of the moving background's brightness is kept in dark mode (css: tools/dark-theme/extra/index.css). */
+export const NIGHT_DIM = 0.5;
+
+/**
+ * The dark version of a palette, or null for the original colours: the same hues on deep
+ * panels. `main`, `second`, `good` and `bad` are for filled buttons with white text; the
+ * `Ink` versions are the same colours, light enough to be text or lines on a panel.
+ */
+export function resolveDarkPalette(style) {
+    const p = resolvePalette(style);
+    if (!p) return null;
+    const lively = p.bg[2];
+    const base = mixHex('#111318', p.main, 0.14);
+    const surface = mixHex(base, lively, 0.03);
+    const panel = mixHex(base, lively, 0.06);
+    const dock = mixHex(base, lively, 0.09);
+    const tint = mixHex(panel, mixHex(lively, '#ffffff', 0.5), 0.11);
+    const lightest = colours => colours.reduce((a, b) => (luminance(a) > luminance(b) ? a : b));
+    const ground = lightest([surface, panel, dock, tint]);
+
+    // See-through panels, over the brightest part of the dimmed background.
+    const { opacity } = GLASS[completeStyle(style).panels];
+    const behind = toHex(toRgb(lightest(p.bg)).map(v => v * NIGHT_DIM));
+    const veiled = a => mixHex(mixHex(behind, dock, a), '#ffffff', 0.08);
+    const ink = mixHex(p.surface, '#d9dde4', 0.35);
+    let a = opacity;
+    while (a < 1 && contrast(ink, veiled(a)) < 7) a = Math.min(1, a + 0.01);
+    const worst = lightest([ground, veiled(a)]);
+
+    const fill = colour => darkenUntil(lightenUntil(colour, panel, 1.7), '#ffffff', 4.6);
+    const text = colour => lightenUntil(colour, worst, 4.6);
+    const good = '#28a745', bad = '#dc3545';
+    return {
+        surface, panel, dock, tint, worst, opacity: Number(a.toFixed(2)),
+        line: mixHex(panel, ink, 0.2), ink, muted: text(mixHex(ink, panel, 0.35)),
+        main: fill(p.main), strong: mixHex(fill(p.main), '#000000', 0.18), second: fill(p.second), good: fill(good), bad: fill(bad),
+        mainInk: text(p.main), strongInk: mixHex(text(p.main), '#ffffff', 0.25), secondInk: text(p.second), goodInk: text(good), badInk: text(bad),
+    };
+}
+
 /** How far to dim the background where white text sits straight on it (the plan view). */
 export function dimForWhiteText(colours) {
     const lightest = colours.reduce((a, b) => (luminance(a) > luminance(b) ? a : b));
@@ -273,7 +320,7 @@ export function dimForWhiteText(colours) {
 }
 
 /** CSS custom properties for a style. Colours are left out for the original palette. */
-export function styleVariables(style) {
+export function styleVariables(style, { dark = false } = {}) {
     const full = completeStyle(style);
     const vars = {};
     const p = resolvePalette(full);
@@ -290,6 +337,20 @@ export function styleVariables(style) {
             '--store-line': p.line, '--store-ink': p.ink, '--store-muted': p.muted, '--store-shadow': alpha(p.ink, 0.22),
             '--store-plan-dim': String(dimForWhiteText(p.bg)), '--store-plan-panel': alpha(p.ink, 0.42),
             '--store-boot': `linear-gradient(160deg, ${p.bg[0]} 0%, ${p.bg[1]} 55%, ${p.bg[4]} 100%)`,
+        });
+    }
+    const night = dark && resolveDarkPalette(full);
+    if (night) {
+        const accents = { main: ['main', 'primary', 'dock-primary'], strong: ['main-strong', 'primary-strong', 'dock-strong'], second: ['secondary'], good: ['good', 'dock-good'], bad: ['bad', 'dock-bad'] };
+        for (const [role, names] of Object.entries(accents)) for (const name of names) {
+            vars[`--store-${name}`] = night[role];
+            vars[`--store-${name}-ink`] = night[`${role}Ink`];
+        }
+        Object.assign(vars, {
+            '--store-tint': night.tint, '--store-surface': night.surface, '--store-panel': night.panel, '--store-card': night.panel, '--store-panel-2': night.tint,
+            '--store-menu': alpha(night.panel, 0.97), '--store-dock': alpha(night.dock, night.opacity),
+            '--store-dock-ink': night.ink, '--store-dock-muted': night.muted, '--store-dock-panel': 'rgba(255, 255, 255, 0.08)', '--store-dock-panel-2': 'rgba(255, 255, 255, 0.05)',
+            '--store-line': night.line, '--store-ink': night.ink, '--store-muted': night.muted, '--store-shadow': 'rgba(0, 0, 0, 0.45)',
         });
     }
     const type = FONTS.find(f => f.id === full.font);
