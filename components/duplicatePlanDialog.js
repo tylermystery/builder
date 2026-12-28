@@ -1,3 +1,4 @@
+import { rememberCurrentPlan } from '../utils/currentPlan.js';
 import * as api from '../api.js';
 import { state } from '../state.js';
 import { CONSTANTS } from '../config.js';
@@ -131,6 +132,7 @@ export async function showDuplicatePlanDialog(planId, trigger = document.activeE
         $('[data-intro]').hidden = $('[data-options]').hidden = submit.hidden = true;
         status.textContent = `“${result.name}” is ready.`;
         open.href = buildPlanShareUrl(window.location.origin, result.id, new URLSearchParams(window.location.search).get('view') === 'present' ? 'present' : 'plan');
+        open.addEventListener('click', () => rememberCurrentPlan(result.id));
         open.hidden = false;
         close.textContent = 'Stay here';
         open.focus();

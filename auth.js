@@ -7,6 +7,7 @@ import * as api from './api.js';
 import { showToast } from './ui.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
 import { planText } from './utils/planWording.js';
+import { forgetCurrentPlan } from './utils/currentPlan.js';
 import { readAccounts, rememberAccount, rememberTokenAccount, signOutAccount, removeAccount } from './utils/signInAccounts.js';
 
 import fractalEffect from './components/effects/fractal.js';
@@ -1012,6 +1013,7 @@ export function handleSignOut() {
     log('Auth', 'User signed out.');
     if (state.session.user.id) signOutAccount(state.session.user.id);
     localStorage.removeItem('jwt');
+    forgetCurrentPlan(); // The next person on this device shouldn't land in this plan
     localStorage.removeItem('tempLikes'); // Clear any temporary likes on sign out
     localStorage.removeItem('tempRsvps'); // Clear any pending guest RSVPs on sign out
     // Forget the Google (Netlify Identity) session as well, so the next sign-in starts clean.

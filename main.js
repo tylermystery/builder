@@ -39,6 +39,7 @@ import { loadTempIterations, loadTempReactions } from './components/refinementHa
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { isCrawler } from './utils/crawler.js';
 import { homeStoreId } from './utils/appRoot.js';
+import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -87,6 +88,7 @@ async function handlePendingInvite() {
                 if (!known.includes(state.session.user.id)) known.push(state.session.user.id);
                 state.session.loadedCollaborators = known;
                 state.session.isOwned = true;
+                rememberCurrentPlan(inviteSessionId);
                 void refreshPlanInviteRoster();
             }
         } catch (err) {
@@ -1108,7 +1110,7 @@ async function initialize() {
     }
 
     const urlParams = new URLSearchParams(window.location.search);
-    const sessionId = urlParams.get('session');
+    let sessionId = urlParams.get('session');
     let shopId = urlParams.get('shopId');
     const shopSlug = urlParams.get('shop');
     let activeShop = null;
@@ -1155,9 +1157,22 @@ async function initialize() {
         log('Main', `Shop slug found in URL: ${shopSlug}. Found shop: ${!!activeShop}`);
     }
 
+    // Coming back to a brand's shop from another page of its website: carry on with the same plan.
+    const resuming = !sessionId && !isCrawler() && (!activeShop || activeShop.id === homeStoreId()) && !!currentPlanId();
+    if (resuming) {
+        sessionId = currentPlanId();
+        await api.loadSessionFromAirtable(sessionId, { resuming });
+        if (state.session.id !== sessionId) sessionId = null;
+        else if (!window.location.pathname.startsWith('/item/')) { // Item addresses stay clean for sharing
+            const url = new URL(window.location.href);
+            url.searchParams.set('session', sessionId);
+            history.replaceState(history.state, '', url.toString());
+        }
+    }
+
     if (sessionId) {
-         log('Main', `Session ID found in URL: ${sessionId}. Loading session...`);
-         await api.loadSessionFromAirtable(sessionId);
+         log('Main', `Session ID: ${sessionId}. Loading session...`);
+         if (!resuming) await api.loadSessionFromAirtable(sessionId);
          if (!activeShop && state.session.storeId) {
               activeShop = state.stores.all.find(s => s.id === state.session.storeId);
               log('Main', `Determined shop from loaded session: ${state.session.storeId}. Found shop: ${!!activeShop}`);

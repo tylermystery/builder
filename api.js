@@ -9,6 +9,7 @@ import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, blockIfReadOnly } from './utils/planAccess.js';
+import { rememberCurrentPlan, forgetCurrentPlan } from './utils/currentPlan.js';
 import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from './utils/planItemInstances.js';
 import { isSavedPlanBlank } from './utils/planBlank.js';
 import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.js';
@@ -712,7 +713,12 @@ async function hydrateSessionState(savedState) {
     restoreGeneratedOptions(state.cart.items);
 }
 
-export async function loadSessionFromAirtable(sessionId) {
+/**
+ * @param {string} sessionId
+ * @param {{resuming?: boolean}} [options] - resuming: reopening the visitor's own last plan
+ *   rather than a link they followed, so one that is gone or archived is skipped without a message.
+ */
+export async function loadSessionFromAirtable(sessionId, { resuming = false } = {}) {
     console.log('[SESSION-LOAD] ========== START ==========');
     console.log(`[SESSION-LOAD] Loading session: ${sessionId}`);
 
@@ -747,9 +753,12 @@ export async function loadSessionFromAirtable(sessionId) {
         if (!response.ok) {
             const errorData = await response.json();
             console.error('[SESSION-LOAD] ❌ Airtable error:', errorData);
-            throw new Error(`Could not fetch session data. Status: ${response.status}`);
+            // A deleted plan comes back as "model was not found", not always as a 404.
+            const missing = response.status === 404 || /not found/i.test(String(errorData?.error?.message || errorData?.error || ''));
+            throw Object.assign(new Error(`Could not fetch session data. Status: ${response.status}`), { gone: missing });
         }
         record = await response.json();
+        if (resuming && record.fields?.Archived) throw Object.assign(new Error('The plan is archived'), { gone: true });
 
         // Cache session for offline access
         cacheSession(sessionId, record);
@@ -759,6 +768,12 @@ export async function loadSessionFromAirtable(sessionId) {
         log('API', `Session loaded: ${record.fields.Name || 'Unnamed Session'} (ID: ${sessionId})`);
     } catch (fetchError) {
         // Attempt to load session from local cache when Airtable is unreachable
+        if (resuming && fetchError.gone) {
+            log('API', `Not reopening plan ${sessionId}: ${fetchError.message}`);
+            forgetCurrentPlan(sessionId);
+            state.session.id = null;
+            return;
+        }
         const cached = getCachedSession(sessionId);
         if (cached) {
             console.warn(`[SESSION-LOAD] ⚠️ Airtable unreachable, loading session from local cache (cached ${new Date(cached.timestamp).toLocaleString()})`);
@@ -770,6 +785,7 @@ export async function loadSessionFromAirtable(sessionId) {
             console.error('[SESSION-LOAD] ❌ Error loading session (no cache available):', fetchError.message);
             log('API', `Failed to load session: ${fetchError.message}`);
             state.session.id = null;
+            if (resuming) return;
             alert("Could not load the shared session. It might have been deleted or there was a network issue.");
             window.history.replaceState({}, document.title, window.location.pathname + window.location.search.replace(/&?session=[^&]+/, ''));
             console.log('[SESSION-LOAD] ========== END (error) ==========');
@@ -903,6 +919,7 @@ export async function loadSessionFromAirtable(sessionId) {
         console.error('[SESSION-LOAD] ❌ Error processing session data:', processError.message);
         log('API', `Failed to process session: ${processError.message}`);
         state.session.id = null;
+        if (resuming) return;
         alert("Could not process the session data. Please try refreshing the page.");
         console.log('[SESSION-LOAD] ========== END (process error) ==========');
     }
@@ -1560,6 +1577,7 @@ async function savePlanNow() {
         } else if (isUpdate) {
              log('API', `Successfully updated session ${state.session.id}`);
         }
+        if (isEditSave) rememberCurrentPlan(state.session.id, state.ui.activeShopId);
 
         state.ui.saveState = 'SAVED';
         if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
@@ -5960,6 +5978,7 @@ export async function archiveSession(sessionId) {
         }
 
         log('API', `Successfully archived session ${sessionId}`);
+        forgetCurrentPlan(sessionId);
         return true;
     } catch (error) {
         console.error('Error archiving session:', error);
@@ -6034,6 +6053,7 @@ export async function leaveSession(sessionId, userId) {
             return false;
         }
         log('API', `User ${userId} left session ${sessionId}`);
+        forgetCurrentPlan(sessionId);
         return true;
     } catch (error) {
         console.error('Error leaving session:', error);
@@ -6303,6 +6323,7 @@ export async function deleteSession(sessionId) {
         }
 
         log('API', `Successfully deleted session ${sessionId}`);
+        forgetCurrentPlan(sessionId);
         return true;
     } catch (error) {
         console.error('Error deleting session:', error);
