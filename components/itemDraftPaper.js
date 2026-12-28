@@ -1,4 +1,4 @@
-import { getSharedItemMaturities, saveSharedItemMaturity } from '../api.js';
+import { getSharedItemMaturities } from '../api.js';
 import { CONFIDENCE_TIERS, MATURITY_BATCH_SIZE, confidenceTier, getDefaultMaturity, isDraftMaturity, maturityItemId, sharedMaturityItemId } from '../utils/itemMaturity.mjs';
 import { getMaturityScore } from './refinementHandler.js';
 
@@ -102,22 +102,6 @@ export function refreshItemDraftPaper(itemId, maturity) {
         if (binding) applyItemDraftPaper(element, { id: binding.recordId, planSourceId: binding.itemId }, binding.ai);
     }
     syncAccuracyBadges(itemId, maturity);
-}
-
-// Dig Info's estimate is the latest word on the item's maturity, so it replaces a
-// hand-set value when the user is allowed to change the shared value. Without that
-// permission (or signed out) the research still updates the item locally.
-export async function adoptResearchAccuracy(record, confidence, planId) {
-    const itemId = maturityItemId(record);
-    const maturity = Math.round(Math.min(1, Math.max(0, Number(confidence))) * 100);
-    if (!itemId || !sharedMaturityItemId.test(itemId) || !Number.isFinite(maturity)) return null;
-    try {
-        const saved = await saveSharedItemMaturity(itemId, maturity, planId);
-        refreshItemDraftPaper(itemId, saved);
-        return saved;
-    } catch {
-        return null;
-    }
 }
 
 if (typeof document !== 'undefined') {

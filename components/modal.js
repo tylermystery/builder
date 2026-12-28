@@ -37,7 +37,7 @@ import { setUCPItemScope, openUCPForItem, openUCPGlobalForItem } from './unified
 import { attachToolCreditCalculator } from './toolCreditCalculator.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 import { getMaturityScore } from './refinementHandler.js';
-import { adoptResearchAccuracy, applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
+import { applyItemDraftPaper, clearItemDraftPaper, refreshItemDraftPaper } from './itemDraftPaper.js';
 import { CATALOG_READY_MATURITY, getDefaultMaturity, isInStoreCatalog, maturityItemId } from '../utils/itemMaturity.mjs';
 import { showGoodnessReport, updateModalVitalityBadge, isVitalityUIDormant } from '../vitality/vitalityUI.js';
 import { openActionMenu } from './actionMenu.js';
@@ -3890,6 +3890,42 @@ function stashEditModeAiTool(el) {
     if (el) _editModeAiTools.push(el);
 }
 
+// The Edit Item form that is open now. AI tools put their results in it, so Save
+// Changes keeps them and Cancel Edit discards them.
+let activeEditForm = null;
+
+function getOpenEditForm(recordId) {
+    return activeEditForm?.recordId === recordId && activeEditForm.element.isConnected ? activeEditForm : null;
+}
+
+// What the AI tools should work from: the item with any unsaved edits in the form.
+function withOpenEdits(record) {
+    const edits = getOpenEditForm(record.id)?.readFields();
+    return edits ? { ...record, fields: { ...record.fields, ...edits } } : record;
+}
+
+// "Apply to Item" puts the generated options in the form's Options field.
+function applyGeneratedOptions(record, optionsText, statusEl) {
+    const form = getOpenEditForm(record.id);
+    if (!form) return;
+    form.setOptions(optionsText);
+    statusEl.textContent = 'Added to the Options field. Save changes to keep them.';
+    statusEl.style.color = 'var(--dk-t-28a745, #28a745)';
+}
+
+// "Save to Catalog" has already stored the options: an open form carries on from
+// them, otherwise the item is redrawn if it is still on screen.
+function showCatalogSavedOptions(record, optionsText) {
+    const form = getOpenEditForm(record.id);
+    if (form) {
+        form.setOptions(optionsText, { saved: true });
+        return;
+    }
+    setTimeout(() => {
+        if (modalOverlay.classList.contains('active') && modalOverlay.dataset.recordId === record.id) showDetailModal(record);
+    }, 1000);
+}
+
 function mountEditModeAiTools(afterEl) {
     const tools = _editModeAiTools.filter(Boolean);
     if (!tools.length || !afterEl) return;
@@ -3948,7 +3984,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     descEl.parentNode.insertBefore(descContainer, descEl);
 
     const optionsField = CONSTANTS.FIELD_NAMES.OPTIONS;
-    const originalOptions = record.fields[optionsField] || '';
+    let originalOptions = record.fields[optionsField] || '';
     const optionsContainer = document.createElement('div');
     optionsContainer.className = 'item-edit-container item-edit-options';
     optionsContainer.innerHTML = `
@@ -3962,7 +3998,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     const optionsInput = optionsContainer.querySelector('textarea');
     const optionsError = optionsContainer.querySelector('[role="alert"]');
     optionsInput.value = originalOptions;
-    const initialOptionsValue = optionsInput.value;
+    let initialOptionsValue = optionsInput.value;
     optionsInput.addEventListener('input', () => {
         optionsError.hidden = true;
         optionsInput.removeAttribute('aria-invalid');
@@ -4016,6 +4052,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     let storedMaturity = null;
     let initialMaturity = automaticMaturity;
     let maturityTouched = false;
+    let maturityFromResearch = false;
     let publishTouched = false;
     const updateMaturityLabel = () => {
         maturityOutput.value = `${maturityInput.value}%`;
@@ -4024,6 +4061,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     };
     maturityInput.addEventListener('input', () => {
         maturityTouched = true;
+        maturityFromResearch = false;
         // Reaching the ready mark ticks the box; the publisher can still untick it.
         if (canGraduate && !publishTouched) publishToggle.checked = maturityInput.valueAsNumber >= CATALOG_READY_MATURITY;
         updateMaturityLabel();
@@ -4037,7 +4075,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     api.getSharedItemMaturity(maturityId).then(savedMaturity => {
         storedMaturity = savedMaturity;
         initialMaturity = savedMaturity ?? automaticMaturity;
-        if (!publishTouched) maturityInput.value = initialMaturity;
+        if (!publishTouched && !maturityTouched) maturityInput.value = initialMaturity;
         updateMaturityLabel();
         if (!state.session.user?.isAuthenticated) maturityHint.textContent = 'Sign in to change maturity.';
         else maturityInput.disabled = false;
@@ -4671,6 +4709,80 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     if (!record.planSourceId) renderItemVariations(versionsSection, record);
     else versionsSection.style.display = 'none';
 
+    // Dig Info's findings wait here until Save Changes.
+    let pendingResearch = null;
+    const applyResearch = (research) => {
+        pendingResearch = research;
+        const setValue = (input, value) => { if (input && value) input.value = value; };
+        setValue(nameContainer.querySelector('.item-edit-name-input'), research.name);
+        setValue(descContainer.querySelector('.item-edit-desc-input'), research.description);
+        setValue(priceContainer.querySelector('.item-edit-price-input'), research.price?.estimate);
+        const pricingType = String(research.price?.pricingType || '').toLowerCase().replace('per person', 'per guest');
+        if (pricingTypeOptions.some(option => option.value === pricingType)) pricingTypeInput.value = pricingType;
+
+        const setDetail = (field, value) => setValue(detailsContainer.querySelector(`[data-field="${field}"]`), value);
+        const { serviceArea, type } = research.location || {};
+        setDetail('Location Details', serviceArea && (type ? `${serviceArea} (${type} service)` : serviceArea));
+        setDetail('Additional Information', [
+            research.availability?.leadTime && `Booking: ${research.availability.leadTime}`,
+            research.availability?.hours && `Hours: ${research.availability.hours}`,
+            research.goodToKnow && `Good to Know: ${research.goodToKnow}`
+        ].filter(Boolean).join('\n\n'));
+
+        // The research estimate becomes the maturity. It never ticks the catalog box:
+        // publishing stays the editor's own choice.
+        const maturity = Math.round(Math.min(1, Math.max(0, Number(research.confidence))) * 100);
+        if (Number.isFinite(maturity)) {
+            maturityTouched = maturityFromResearch = true;
+            maturityInput.value = maturity;
+            if (maturityInput.disabled) maturityOutput.value = `${maturity}%`;
+            else updateMaturityLabel();
+        }
+    };
+    // The parts of the research the form has no field for.
+    const commitResearch = () => {
+        if (!pendingResearch) return;
+        const research = pendingResearch;
+        pendingResearch = null;
+        const keywords = research.imageKeywords || [];
+        const registered = window._solutionRecords?.get(record.id);
+        for (const target of new Set([record, getRecordById(record.id), registered])) {
+            if (!target?.fields) continue;
+            target._researchData = research;
+            target._aiConfidence = research.confidence;
+            if (research.rankings) {
+                const scores = Object.fromEntries(['Fun', 'Social', 'Active', 'Creative', 'Learning', 'Relaxing']
+                    .map(key => [key, research.rankings[key] || 0]));
+                target.fields.Rankings = JSON.stringify({ profileSource: 'ai_solution_research', ...scores, Tags: keywords });
+            }
+            if (keywords.length) target.fields['Media Tags'] = keywords.join(' ');
+        }
+        if (!registered) window._solutionRecords?.set(record.id, record);
+        triggerSave();
+    };
+
+    const form = activeEditForm = {
+        recordId: record.id,
+        element: nameContainer,
+        // Set when the item behind the form changed, so closing the form redraws it.
+        needsRedraw: false,
+        readFields: () => ({
+            Name: nameContainer.querySelector('.item-edit-name-input').value.trim() || originalName,
+            Description: descContainer.querySelector('.item-edit-desc-input').value.trim(),
+            Price: parseFloat(priceContainer.querySelector('.item-edit-price-input').value) || 0,
+            [CONSTANTS.FIELD_NAMES.PRICING_TYPE]: pricingTypeInput.value
+        }),
+        setOptions: (optionsText, { saved = false } = {}) => {
+            optionsInput.value = optionsText;
+            optionsInput.dispatchEvent(new Event('input', { bubbles: true }));
+            if (!saved) return;
+            originalOptions = optionsText;
+            initialOptionsValue = optionsInput.value;
+            form.needsRedraw = true;
+        },
+        applyResearch
+    };
+
     // Add Save button container
     const saveContainer = document.createElement('div');
     saveContainer.className = 'item-edit-save-container';
@@ -4704,6 +4816,10 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
 
         if (photosContainer._aiGenerating) {
             ui.showToast('Wait for the AI image to finish generating, then save.');
+            return;
+        }
+        if (document.querySelector('.item-edit-ai-tools .modal-dig-info-btn:disabled')) {
+            ui.showToast('Wait for Dig Info to finish, then save.');
             return;
         }
 
@@ -4791,6 +4907,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                 if (target?.fields) applyCalendarChoice(target.fields, newCalendarSource, newCalendarUrl, storeCalendarUrl);
             }
         }
+        commitResearch();
         const calendarDetails = {
             [CALENDAR_SOURCE_FIELD]: newCalendarSource === 'none' ? '' : newCalendarSource,
             [CONSTANTS.FIELD_NAMES.ICAL_URL]: newCalendarSource === 'store' ? storeCalendarUrl : newCalendarUrl
@@ -4826,16 +4943,22 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                 sharedMaturitySaved = true;
                 refreshItemDraftPaper(maturityId, initialMaturity);
                 if (otherDetailsUnchanged && !optionsChanged) {
-                    if (saveBtn.isConnected) disableItemEditMode(record, nameEl, descEl);
+                    if (saveBtn.isConnected) {
+                        disableItemEditMode(record, nameEl, descEl);
+                        if (form.needsRedraw) await refreshDetail();
+                    }
                     ui.showToast('Maturity saved.', 5000, 'success');
                     return;
                 }
             } catch (error) {
-                maturityHint.textContent = error.message;
-                ui.showToast(error.message, 6000, 'error');
-                saveBtn.disabled = false;
-                saveBtn.textContent = '💾 Save Changes';
-                return;
+                // The research estimate is a bonus: failing to share it never blocks the save.
+                if (!maturityFromResearch) {
+                    maturityHint.textContent = error.message;
+                    ui.showToast(error.message, 6000, 'error');
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = '💾 Save Changes';
+                    return;
+                }
             } finally {
                 maturityInput.disabled = false;
             }
@@ -4843,6 +4966,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
         }
         if (savesVersion && !graduating && otherDetailsUnchanged && !optionsChanged) {
             disableItemEditMode(record, nameEl, descEl);
+            if (form.needsRedraw) await refreshDetail();
             ui.showToast('No changes to save.');
             return;
         }
@@ -4933,7 +5057,9 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             // ============================================================
             // INVALIDATE CACHED SOLUTIONS: Clear when description changes
             // ============================================================
-            if (detailsChanged && record._generatedSolutions && record._generatedSolutions.length > 0) {
+            // Solutions found from the text being saved now are already up to date.
+            const solutionsMatchEdit = record._solutionsBasis?.name === newName && record._solutionsBasis?.description === newDesc;
+            if (detailsChanged && !solutionsMatchEdit && record._generatedSolutions && record._generatedSolutions.length > 0) {
                 console.log('[SOLUTIONS] Description/name changed - marking solutions as stale');
                 // Store original description to track staleness
                 record._solutionsGeneratedWith = {
@@ -5254,7 +5380,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                 window.itemImagesCache.set(record.id, { images: [...savedUrls, ...extraUrls], currentIndex: 0 });
             }
 
-            if ((optionsChanged || extraDetailsChanged || photosChanged || graduating) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
+            if ((optionsChanged || extraDetailsChanged || photosChanged || graduating || form.needsRedraw) && nameEl.isConnected && document.getElementById('modal-edit-item-btn')?.dataset.recordId === record.id) {
                 await refreshDetail();
             }
 
@@ -5278,6 +5404,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
  */
 function disableItemEditMode(record, nameEl, descEl) {
     log('Modal', `Exiting edit mode for item: ${record.id}`);
+    activeEditForm = null;
 
     // Remove edit containers
     const editContainers = document.querySelectorAll('.item-edit-container, .item-edit-save-container');
@@ -6578,6 +6705,15 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Prevent concurrent modal renders that could cause duplicate content
     if (isModalRendering) {
         log('Modal', 'Modal is already rendering, skipping duplicate call');
+        return;
+    }
+    // Redrawing the item being edited would throw away the unsaved form.
+    const openForm = !draft && modalOverlay.classList.contains('active') &&
+        modalOverlay.dataset.recordId === record.id ? getOpenEditForm(record.id) : null;
+    if (openForm) {
+        openForm.needsRedraw = true;
+        activateWorkspaceSurface('center');
+        log('Modal', `Edit Item is open for ${record.id}, keeping the form`);
         return;
     }
     isModalRendering = true;
@@ -8684,7 +8820,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
                 try {
                     // Call the API to research the solution
-                    const result = await api.digSolutionDetails(solutionRecord);
+                    const result = await api.digSolutionDetails(withOpenEdits(solutionRecord));
 
                     if (!result.success) {
                         throw new Error(result.error || 'Failed to research solution');
@@ -8693,98 +8829,18 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     const research = result.research;
                     log('Modal', `Successfully researched solution ${record.id} with confidence ${research.confidence}`);
 
-                    // Update the solution record with research data
-                    solutionRecord._researchData = research;
-
-                    // Update fields with researched information
-                    if (research.name) solutionRecord.fields.Name = research.name;
-                    if (research.description) solutionRecord.fields.Description = research.description;
-                    if (research.price?.estimate) solutionRecord.fields.Price = research.price.estimate;
-                    if (research.price?.pricingType) solutionRecord.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] = research.price.pricingType;
-
-                    // Add location details
-                    if (research.location?.serviceArea) {
-                        solutionRecord.fields['Location Details'] = research.location.serviceArea;
-                        if (research.location.type) {
-                            solutionRecord.fields['Location Details'] += ` (${research.location.type} service)`;
-                        }
+                    // Fill in the open form; Save Changes keeps the findings.
+                    const form = getOpenEditForm(record.id);
+                    if (!form) {
+                        ui.showToast('Edit Item was closed, so the research was not added.');
+                        return;
                     }
-
-                    // Add availability/lead time info to Additional Information
-                    let additionalInfo = '';
-                    if (research.availability?.leadTime) {
-                        additionalInfo += `Booking: ${research.availability.leadTime}`;
-                    }
-                    if (research.availability?.hours) {
-                        additionalInfo += additionalInfo ? '\n\n' : '';
-                        additionalInfo += `Hours: ${research.availability.hours}`;
-                    }
-                    if (research.goodToKnow) {
-                        additionalInfo += additionalInfo ? '\n\n' : '';
-                        additionalInfo += `Good to Know: ${research.goodToKnow}`;
-                    }
-                    if (additionalInfo) {
-                        solutionRecord.fields['Additional Information'] = additionalInfo;
-                    }
-
-                    // Add rankings/profile data
-                    if (research.rankings) {
-                        const rankingsData = {
-                            profileSource: 'ai_solution_research',
-                            Fun: research.rankings.Fun || 0,
-                            Social: research.rankings.Social || 0,
-                            Active: research.rankings.Active || 0,
-                            Creative: research.rankings.Creative || 0,
-                            Learning: research.rankings.Learning || 0,
-                            Relaxing: research.rankings.Relaxing || 0,
-                            Tags: research.imageKeywords || []
-                        };
-                        solutionRecord.fields.Rankings = JSON.stringify(rankingsData);
-                    }
-
-                    // Add media tags for image searching
-                    if (research.imageKeywords && research.imageKeywords.length > 0) {
-                        solutionRecord.fields['Media Tags'] = research.imageKeywords.join(' ');
-                    }
-
-                    // Store confidence score on the record
-                    solutionRecord._aiConfidence = research.confidence;
-                    // The latest Dig Info estimate becomes the item's maturity
-                    await adoptResearchAccuracy(solutionRecord, research.confidence, state.session.id);
-
-                    // Update the registry with the enriched record
-                    if (window._solutionRecords) {
-                        window._solutionRecords.set(record.id, solutionRecord);
-                    }
-
-                    // Also update in state.records.all if present
-                    const stateIndex = state.records.all.findIndex(r => r.id === record.id);
-                    if (stateIndex !== -1) {
-                        state.records.all[stateIndex] = solutionRecord;
-                    }
-
-                    // Show success toast with accuracy score
-                    const accuracyPercent = Math.round(research.confidence * 100);
-                    if (typeof ui !== 'undefined' && ui.showToast) {
-                        ui.showToast(`Research complete! Accuracy: ${accuracyPercent}%`);
-                    }
+                    form.applyResearch(research);
+                    ui.showToast(`Research added (accuracy ${Math.round(research.confidence * 100)}%). Review it, then save changes to keep it.`, 6000, 'success');
 
                     // Add energy visual feedback if available
                     if (typeof addEnergy === 'function') {
                         addEnergy();
-                    }
-
-                    // Re-render the modal to show updated info and accuracy badge
-                    showDetailModal(solutionRecord);
-
-                    // Also update the sidebar if the item is in the plan
-                    if (typeof ui !== 'undefined' && ui.updateEventPlanSection) {
-                        await ui.updateEventPlanSection();
-                    }
-
-                    // Trigger save to persist the research data
-                    if (typeof triggerSave === 'function') {
-                        triggerSave();
                     }
 
                 } catch (error) {
@@ -8792,7 +8848,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     if (typeof ui !== 'undefined' && ui.showToast) {
                         ui.showToast('Failed to research solution. Try again.');
                     }
-
+                } finally {
                     // Restore button
                     digInfoBtn.innerHTML = originalContent;
                     digInfoBtn.disabled = false;
@@ -8860,7 +8916,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     () => showDetailModal(record, startPhotoIndex, fromGroup, draft));
             } else {
                 // Exit edit mode without saving
+                const needsRedraw = getOpenEditForm(record.id)?.needsRedraw;
                 disableItemEditMode(record, modalItemName, modalItemDescription);
+                if (needsRedraw) showDetailModal(record, startPhotoIndex, fromGroup, draft);
             }
         });
     }
@@ -9549,11 +9607,13 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     category: record.fields?.Category
                 });
 
-                const result = await api.generateConceptSolutions(record);
+                const source = withOpenEdits(record);
+                const result = await api.generateConceptSolutions(source);
                 if (result.success && result.solutions && result.solutions.length > 0) {
                     // Clear the stale flag since we just regenerated with current data
                     record._solutionsStale = false;
                     delete record._solutionsGeneratedWith;
+                    record._solutionsBasis = { name: source.fields.Name, description: source.fields.Description };
                     console.log('[SOLUTIONS] Cleared stale flag after successful generation');
 
                     // Instead of immediately rendering, show in edit mode first for user to modify
@@ -9591,7 +9651,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             }
 
             try {
-                const result = await api.generateTopOptions(record);
+                const result = await api.generateTopOptions(withOpenEdits(record));
                 if (result.success && result.options) {
                     if (aiOptionsEditor) {
                         aiOptionsEditor.value = result.options;
@@ -9727,7 +9787,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         });
     }
 
-    // Apply to item (works for all users - updates locally for this session)
+    // Apply to item (works for all users - fills in the open Edit Item form)
     // Only for non-concept items (product variations)
     if (aiOptionsApplyBtn) {
         aiOptionsApplyBtn.addEventListener('click', () => {
@@ -9738,37 +9798,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 return;
             }
 
-            // Store options on the record object locally
-            setPlanOnlyOptions(record, optionsText);
-            // Mark that these options were locally generated (for persistence when adding to plan)
-            record._locallyGeneratedOptions = optionsText;
-
-            // Also persist the generated options in the plan item info
-            // This ensures options survive page reload
-            const isLocked = state.cart.lockedItems.has(record.id);
-            const isIdea = state.cart.items.has(record.id);
-
-            if (isLocked) {
-                const itemInfo = state.cart.lockedItems.get(record.id);
-                itemInfo.generatedOptions = optionsText;
-                state.cart.lockedItems.set(record.id, itemInfo);
-                triggerSave(); // Persist to session
-                log('Modal', `Saved generated options for locked item ${record.id}`);
-            } else if (isIdea) {
-                const itemInfo = state.cart.items.get(record.id);
-                itemInfo.generatedOptions = optionsText;
-                state.cart.items.set(record.id, itemInfo);
-                triggerSave(); // Persist to session
-                log('Modal', `Saved generated options for idea item ${record.id}`);
-            }
-
-            aiOptionsStatus.textContent = 'Applied! Refreshing...';
-            aiOptionsStatus.style.color = 'var(--dk-t-28a745, #28a745)';
-
-            // Refresh the modal to show the new options
-            setTimeout(() => {
-                showDetailModal(record);
-            }, 500);
+            applyGeneratedOptions(record, optionsText, aiOptionsStatus);
         });
     }
 
@@ -9792,11 +9822,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] = optionsText;
                     aiOptionsStatus.textContent = 'Saved to catalog!';
                     aiOptionsStatus.style.color = 'var(--dk-t-28a745, #28a745)';
-
-                    // Refresh the modal
-                    setTimeout(() => {
-                        showDetailModal(record);
-                    }, 1000);
+                    showCatalogSavedOptions(record, optionsText);
                 } else {
                     throw new Error('Failed to save');
                 }
@@ -9855,7 +9881,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             estEditor.value = 'Estimating AI recommendations...';
 
             try {
-                const result = await api.generateTopOptions(record);
+                const result = await api.generateTopOptions(withOpenEdits(record));
                 if (result.success && result.options) {
                     estEditor.value = result.options;
                     estStatus.textContent = 'Options estimated!';
@@ -9879,7 +9905,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             estResult.style.display = 'none';
         });
 
-        // Apply to item (works for all users - updates locally for this session)
+        // Apply to item (works for all users - fills in the open Edit Item form)
         estApplyBtn.addEventListener('click', () => {
             const optionsText = estEditor?.value;
             if (!optionsText?.trim()) {
@@ -9888,31 +9914,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 return;
             }
 
-            setPlanOnlyOptions(record, optionsText);
-            record._locallyGeneratedOptions = optionsText;
-
-            const isLocked = state.cart.lockedItems.has(record.id);
-            const isIdea = state.cart.items.has(record.id);
-
-            if (isLocked) {
-                const itemInfo = state.cart.lockedItems.get(record.id);
-                itemInfo.generatedOptions = optionsText;
-                state.cart.lockedItems.set(record.id, itemInfo);
-                triggerSave();
-                log('Modal', `Saved generated options for locked item ${record.id}`);
-            } else if (isIdea) {
-                const itemInfo = state.cart.items.get(record.id);
-                itemInfo.generatedOptions = optionsText;
-                state.cart.items.set(record.id, itemInfo);
-                triggerSave();
-                log('Modal', `Saved generated options for idea item ${record.id}`);
-            }
-
-            estStatus.textContent = 'Applied! Refreshing...';
-            estStatus.style.color = 'var(--dk-t-28a745, #28a745)';
-            setTimeout(() => {
-                showDetailModal(record);
-            }, 500);
+            applyGeneratedOptions(record, optionsText, estStatus);
         });
 
         // Save to Catalog (only present for publish users on real records)
@@ -9935,9 +9937,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         record.fields[CONSTANTS.FIELD_NAMES.OPTIONS] = optionsText;
                         estStatus.textContent = 'Saved to catalog!';
                         estStatus.style.color = 'var(--dk-t-28a745, #28a745)';
-                        setTimeout(() => {
-                            showDetailModal(record);
-                        }, 1000);
+                        showCatalogSavedOptions(record, optionsText);
                     } else {
                         throw new Error('Failed to save');
                     }
