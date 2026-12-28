@@ -202,8 +202,25 @@ export function initializeWorkspace(actions) {
     document.querySelectorAll('.ucp-filter-btn').forEach(button => {
         observer.observe(button, { attributes: true, attributeFilter: ['class'] });
     });
-    const measureHeader = () => document.documentElement.style.setProperty('--workspace-header-height', `${controls.getBoundingClientRect().height}px`);
-    new ResizeObserver(measureHeader).observe(controls);
+    // On a brand's own domain its header sits above the app and scrolls away. The app's
+    // header starts below it, then takes the top; overlays begin under both.
+    const brandBar = byId('brand-bar');
+    let measured = '';
+    const measureHeader = () => {
+        const height = controls.getBoundingClientRect().height;
+        const bar = brandBar ? Math.min(brandBar.offsetHeight, Math.max(0, brandBar.getBoundingClientRect().bottom)) : 0;
+        if (measured === (measured = `${height} ${bar}`)) return;
+        const { style } = document.documentElement;
+        style.setProperty('--workspace-controls-height', `${height}px`);
+        style.setProperty('--brand-bar-offset', `${bar}px`);
+        style.setProperty('--workspace-header-height', `${height + bar}px`);
+    };
+    const headerObserver = new ResizeObserver(measureHeader);
+    headerObserver.observe(controls);
+    if (brandBar) {
+        headerObserver.observe(brandBar);
+        window.addEventListener('scroll', measureHeader, { passive: true });
+    }
     measureHeader();
     window.addEventListener('resize', update);
     // Session navigation reloads application data; carry only layout preferences.

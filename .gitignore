@@ -11,6 +11,10 @@ project_source - *.txt
 
 # Build artifacts
 _redirects
+# Brand pages, built from tools/brand-sites/
+brands/*/*.html
+brands/*/robots.txt
+brands/*/sitemap.xml
 
 # Environment files
 .env

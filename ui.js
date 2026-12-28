@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { CONSTANTS } from './config.js';
 import { log } from './utils/debug.js';
 import { applyPlanWording } from './utils/planWording.js';
+import { forgetCurrentPlan } from './utils/currentPlan.js';
 import { createInteractiveCard, updateCardIcon } from './components/card.js';
 // --- THIS LINE IS MODIFIED (renderItineraryHeader and renderItinerary removed) ---
 import { setupItineraryEventListeners, showItineraryModal, hideItineraryModal } from './components/itinerary.js';
@@ -1367,6 +1368,7 @@ export function renderSessionDropdown() {
     const newPlanLink = document.createElement('a');
     newPlanLink.href = window.location.pathname;
     newPlanLink.textContent = '➕ Start New Plan';
+    newPlanLink.addEventListener('click', () => forgetCurrentPlan());
     dropdown.appendChild(newPlanLink);
     const divider = document.createElement('div');
     divider.className = 'divider';

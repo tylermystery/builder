@@ -4,6 +4,7 @@
 
 import { state, setState, getFavoriteRecords } from '../state.js';
 import { log } from '../utils/debug.js';
+import { rememberCurrentPlan, forgetCurrentPlan } from '../utils/currentPlan.js';
 import * as api from '../api.js';
 import { getTempLikes, updateUrl, getShopUrlParam } from '../utils.js';
 import { showDetailModal } from './modal.js';
@@ -1359,6 +1360,7 @@ function openPlanChat(item) {
     sessionUrl.searchParams.set('view', 'present');
     sessionUrl.searchParams.set('openChat', 'plan');
     sessionUrl.searchParams.delete('category');
+    rememberCurrentPlan(item.id);
     window.location.href = sessionUrl.toString();
 }
 
@@ -1398,6 +1400,7 @@ function handleWtfPlanItemClick(item) {
             sessionUrl.searchParams.set('session', item.id);
             sessionUrl.searchParams.set('view', 'present'); // Default to presentation view
             sessionUrl.searchParams.delete('category');
+            rememberCurrentPlan(item.id);
             // Use location.href for session navigation as it requires full reload to load session data
             window.location.href = sessionUrl.toString();
             break;
@@ -1882,6 +1885,7 @@ async function handleBulkArchive() {
     }
 
     // Archiving the open plan leaves it for a blank start, like the plan menu does.
+    if (!restoring) succeeded.forEach(i => forgetCurrentPlan(i.id));
     if (!restoring && succeeded.some(i => i.id === state.session.id)) {
         if (failed > 0) alert(`${pluralPlans(succeeded.length)} archived; ${pluralPlans(failed)} couldn't be archived. Please try again.`);
         const query = currentStoreQuery();
@@ -1955,6 +1959,7 @@ async function handleBulkDelete() {
 
     for (const item of [...deleted, ...left]) {
         takePlanFromLists(item.id);
+        forgetCurrentPlan(item.id);
         untrackRecentPlan(item.id);
     }
 

@@ -1,4 +1,6 @@
-const fetch = require('node-fetch');
+// Uses only built-in features: a package required here is left out of the modern functions
+// that import this file, and they then fail to start.
+const { brandSender } = require('./brands');
 
 // The platform's address: sends the app's email, and receives order and chat
 // email for stores that haven't set their own. Mail to it is forwarded by
@@ -14,8 +16,11 @@ const AUTH_FROM = {
 
 // Mail always goes out from the platform's verified address, under the store's
 // name. SendGrid rejects unverified senders, so a store's own address belongs in
-// replyTo, never here.
+// replyTo, never here. The exception is a brand whose own domain is verified
+// (utils/brands.js): its mail comes from that domain.
 function buildFrom(storeName) {
+  const own = brandSender(storeName);
+  if (own) return own;
   const name = storeName ? `${storeName} on WhatTheFun` : SENDER_NAME;
   return { name, email: SENDER_EMAIL };
 }
@@ -45,21 +50,21 @@ function readDefaultChatEmail(fields = {}) {
   return validEmail(email);
 }
 
-// Store name and default chat email in one lookup. Never throws.
+// Store name, contact email and default chat email in one lookup. Never throws.
 async function fetchStoreEmailSettings(storeId) {
-  if (!storeId) return { name: null, defaultChatEmail: '' };
+  if (!storeId) return { name: null, contactEmail: '', defaultChatEmail: '' };
   try {
     const { AIRTABLE_PAT, BASE_ID } = process.env;
     const url = `https://api.airtable.com/v0/${BASE_ID}/Stores/${storeId}`;
     const res = await fetch(url, {
       headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` }
     });
-    if (!res.ok) return { name: null, defaultChatEmail: '' };
+    if (!res.ok) return { name: null, contactEmail: '', defaultChatEmail: '' };
     const store = await res.json();
-    return { name: store.fields?.Name || null, defaultChatEmail: readDefaultChatEmail(store.fields || {}) };
+    return { name: store.fields?.Name || null, contactEmail: validEmail(store.fields?.ContactEmail), defaultChatEmail: readDefaultChatEmail(store.fields || {}) };
   } catch (e) {
     console.warn('[email-config] Failed to fetch store settings:', e.message);
-    return { name: null, defaultChatEmail: '' };
+    return { name: null, contactEmail: '', defaultChatEmail: '' };
   }
 }
 

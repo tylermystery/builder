@@ -180,9 +180,16 @@ async function buildSourceFile() {
     const storeNames = await fetchStoreNames();
     generateAndWriteRedirects(shortcutItems, storeNames);
     await writeHomeDirectory();
+    // After the shortcuts: adds each brand domain's rules above them. A failure here
+    // stops the build, so the live brand sites are never replaced by a broken copy.
+    const { buildBrandSites } = await import('./tools/build-brand-sites.mjs');
+    buildBrandSites();
 
     console.log('\n✨ Build completed successfully! ✨');
 }
 
 // Run the build process
-buildSourceFile();
+buildSourceFile().catch(error => {
+    console.error('❌ Build failed:', error);
+    process.exitCode = 1;
+});

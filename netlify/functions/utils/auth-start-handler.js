@@ -2,6 +2,7 @@ const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const { createSignInRequest } = require('./email-sign-in');
 const { AUTH_FROM, fetchStoreName } = require('./email-config');
+const { brandSender } = require('./brands');
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY } = process.env;
 
 // Debug: Log environment variable availability at cold start
@@ -97,7 +98,7 @@ exports.handler = async (event) => {
 
         const msg = {
             to: normalizedEmail,
-            from: {
+            from: brandSender(storeName) || {
                 name: storeName ? `${storeName} on WhatTheFun` : AUTH_FROM.name,
                 email: AUTH_FROM.email
             },

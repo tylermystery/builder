@@ -11,6 +11,7 @@
 // Each idea carries one-tap reaction links (signed, no sign-in needed) that record a
 // community reaction under the recipient's account.
 
+import emailConfig from "./utils/email-config.js";
 import jwt from "jsonwebtoken";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/index.js";
@@ -126,7 +127,7 @@ export default async () => {
       try {
         await sg.send({
           to: u.email,
-          from: { name: `${storeName} on WhatTheFun`, email: "info@whatthefun.wtf" },
+          from: emailConfig.buildFrom(storeName),
           subject: somethingNew ? `New collab ideas at ${storeName}` : `Top collab ideas at ${storeName}`,
           html,
         });

@@ -38,6 +38,9 @@ import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOpt
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { paymentTotal } from './utils/paymentHistory.mjs';
 import { isCrawler } from './utils/crawler.js';
+import { appRoot, homeStoreId } from './utils/appRoot.js';
+import { syncBrandBar } from './utils/brandBar.js';
+import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -86,6 +89,7 @@ async function handlePendingInvite() {
                 if (!known.includes(state.session.user.id)) known.push(state.session.user.id);
                 state.session.loadedCollaborators = known;
                 state.session.isOwned = true;
+                rememberCurrentPlan(inviteSessionId);
                 void refreshPlanInviteRoster();
             }
         } catch (err) {
@@ -796,6 +800,27 @@ document.addEventListener('presentationViewHidden', () => {
     }, 0);
 });
 
+// Adding an item saves, and so creates, the plan by itself. Chats, comments and reactions
+// need the plan to exist first, so reaching for one of those creates it.
+function startPlanOnFirstUse() {
+    const start = () => {
+        if (state.session.id) return stop();
+        if (api.isAirtableOnline()) api.saveSessionToAirtable();
+    };
+    const engaged = event => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest('[class*="reaction"], [class*="collab"], [class*="comment"], [class*="rsvp"]') ||
+            (event.type === 'focusin' && target?.matches('textarea') && target.closest('#detail-modal-overlay'))) start();
+    };
+    const panel = event => { if (event.detail?.surface === 'right') start(); };
+    const stop = () => {
+        document.removeEventListener('workspace-panel-opening', panel);
+        for (const type of ['click', 'focusin']) document.removeEventListener(type, engaged, true);
+    };
+    document.addEventListener('workspace-panel-opening', panel);
+    for (const type of ['click', 'focusin']) document.addEventListener(type, engaged, true);
+}
+
 async function initialize() {
     console.log('[INIT DEBUG] ========== APP INITIALIZATION STARTED ==========');
     console.log('[INIT DEBUG] URL:', window.location.href);
@@ -1086,7 +1111,7 @@ async function initialize() {
     }
 
     const urlParams = new URLSearchParams(window.location.search);
-    const sessionId = urlParams.get('session');
+    let sessionId = urlParams.get('session');
     let shopId = urlParams.get('shopId');
     const shopSlug = urlParams.get('shop');
     let activeShop = null;
@@ -1133,9 +1158,22 @@ async function initialize() {
         log('Main', `Shop slug found in URL: ${shopSlug}. Found shop: ${!!activeShop}`);
     }
 
+    // Coming back to a brand's shop from another page of its website: carry on with the same plan.
+    const resuming = !sessionId && !isCrawler() && (!activeShop || activeShop.id === homeStoreId()) && !!currentPlanId();
+    if (resuming) {
+        sessionId = currentPlanId();
+        await api.loadSessionFromAirtable(sessionId, { resuming });
+        if (state.session.id !== sessionId) sessionId = null;
+        else if (!window.location.pathname.startsWith('/item/')) { // Item addresses stay clean for sharing
+            const url = new URL(window.location.href);
+            url.searchParams.set('session', sessionId);
+            history.replaceState(history.state, '', url.toString());
+        }
+    }
+
     if (sessionId) {
-         log('Main', `Session ID found in URL: ${sessionId}. Loading session...`);
-         await api.loadSessionFromAirtable(sessionId);
+         log('Main', `Session ID: ${sessionId}. Loading session...`);
+         if (!resuming) await api.loadSessionFromAirtable(sessionId);
          if (!activeShop && state.session.storeId) {
               activeShop = state.stores.all.find(s => s.id === state.session.storeId);
               log('Main', `Determined shop from loaded session: ${state.session.storeId}. Found shop: ${!!activeShop}`);
@@ -1263,6 +1301,9 @@ async function initialize() {
         }
     }
 
+    // A brand's own domain opens that brand's store, whatever was visited last.
+    if (!activeShop && homeStoreId()) activeShop = state.stores.all.find(s => s.id === homeStoreId());
+
     if (!activeShop) {
         const lastVisitedShopId = localStorage.getItem('lastVisitedShopId');
         if (lastVisitedShopId) {
@@ -1324,6 +1365,9 @@ async function initialize() {
                 log('Main', 'Direct item URL detected — skipping auto-session creation to keep share URL clean.');
             } else if (isCrawler()) {
                 log('Main', 'Crawler detected — skipping auto-session creation so crawling leaves no blank plans.');
+            } else if (homeStoreId()) {
+                log('Main', 'Brand website — the plan is created on first use, so looking around leaves no blank plans.');
+                startPlanOnFirstUse();
             } else if (isStylePreview()) {
                 log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
             } else if (api.isAirtableOnline()) {
@@ -1333,6 +1377,14 @@ async function initialize() {
                 log('Main', 'No session ID found, but Airtable is offline — skipping session creation.');
             }
         }
+
+        syncBrandBar(activeShop, () => {
+            const params = new URLSearchParams(getShopUrlParam(activeShop.id, state.stores.all));
+            if (state.session.id) params.set('session', state.session.id);
+            history.pushState({}, '', `${appRoot()}?${params}`);
+            syncUiWithUrl();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
 
         const titleElement = document.getElementById('main-shop-title');
         if (titleElement) {

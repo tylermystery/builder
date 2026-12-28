@@ -25,6 +25,7 @@ import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, 
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
 import { blockIfCannotManagePlan } from '../utils/planAccess.js';
+import { forgetCurrentPlan } from '../utils/currentPlan.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { balanceText } from '../utils/planPackageTotals.mjs';
 import { applyDiscount } from '../utils/packageInstances.mjs';
@@ -1318,6 +1319,7 @@ async function handleSaveAndNew() {
         log('Sidebar', 'Current session saved');
 
         // Go to a blank start. The new plan is only listed once something is added to it.
+        forgetCurrentPlan();
         window.location.href = storeRootUrl();
     } catch (error) {
         console.error('Error in Save & New:', error);
