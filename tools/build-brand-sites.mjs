@@ -43,6 +43,8 @@ export function brandRules(brand, site, api = []) {
         `${at}/item/* ${dir}/shop.html 200!`,
         `${at}/robots.txt ${dir}/robots.txt 200!`,
         `${at}/sitemap.xml ${dir}/sitemap.xml 200!`,
+        // The brand's items, listed from the live catalog.
+        `${at}/sitemap-activities.xml /.netlify/functions/sitemap?brand=${brand.slug} 200!`,
         `${at}/favicon.ico ${dir}/assets/favicon.webp 200!`,
         ...WTFUN_PAGES.map(from => `${at}${from} https://whatthefun.wtf${from.replace('*', ':splat')} 302!`),
         ...api.map(([from, to, status]) => `${at}${from} ${to} ${status}`),
@@ -74,7 +76,7 @@ export function shopPage(index, brand, site, css) {
     html = html.replace(/<meta (?:property|name)="(?:og|twitter):[^>]*>\s*/g, '').replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>\s*/g, '');
     // The header's dark colours are set on the page itself, for the header to inherit.
     const night = /:root\[data-theme="dark"\] \{[^}]*\}/.exec(css)?.[0] || '';
-    html = swap(html, /<\/head>/, `<style>${night}</style><meta property="og:site_name" content="${esc(brand.name)}"><meta property="og:title" content="${esc(title)}"><meta property="og:url" content="${base}/shop"><meta property="og:image" content="${base}${dir}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">\n</head>`);
+    html = swap(html, /<\/head>/, `<style>${night}</style><meta property="og:site_name" content="${esc(brand.name)}"><meta property="og:title" content="${esc(title)}"><meta property="og:url" content="${base}/shop"><meta property="og:image" content="${base}${dir}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">${site.visitSourceScript}\n</head>`);
     html = html.replace(/<!-- home-directory:start -->[\s\S]*?<!-- home-directory:end -->/, '');
     // A shadow root keeps the site's styles and the app's from affecting each other.
     const styles = css.replace(/url\(assets\//g, `url(${dir}/assets/`).replace(/<\//g, '<\\/');
@@ -98,7 +100,7 @@ export function withBrandRules(current, rules) {
 export function renderSite(brand, site) {
     const base = `https://${brand.host}`;
     const files = Object.fromEntries(site.pages.map(page => [`${page.path || 'index'}.html`, site.render(page, brand, base)]));
-    files['robots.txt'] = `User-agent: *\nAllow: /\n\nSitemap: ${base}/sitemap.xml\n`;
+    files['robots.txt'] = `User-agent: *\nAllow: /\n\nSitemap: ${base}/sitemap.xml\nSitemap: ${base}/sitemap-activities.xml\n`;
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${
         [...site.pages.filter(page => !page.noindex).map(page => page.path), 'shop'].map(path => `  <url><loc>${base}/${path}</loc></url>`).join('\n')}\n</urlset>\n`;
     return files;

@@ -51,6 +51,9 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { SHARE_BRANDS, WTFUN, brandDescription, shareBrand } from '../utils/shareBrand.mjs';
+import { homeStoreId } from '../utils/appRoot.js';
+import { priceNumber } from '../utils/itemPrice.mjs';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { applyDiscount } from '../utils/packageInstances.mjs';
 import { getPackageInstances, loadCatalogPackage, packageOfItem, packageRecords } from './packages/packageActions.js';
@@ -146,7 +149,7 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
 
     // Generate canonical URL with AI tags for SEO
     const slug = generateSlug(record.fields.Name, record.id, tags);
-    const canonicalUrl = new URL(`/item/${slug}`, SITE_URL);
+    const canonicalUrl = new URL(`/item/${slug}`, brandOf(record).siteUrl);
     if (!record.id?.startsWith('rec')) canonicalUrl.searchParams.set('openItem', record.id);
     setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: canonicalUrl.toString() });
 
@@ -155,7 +158,7 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
     setMetaTag('meta[property="og:title"]', { property: 'og:title', content: title });
     setMetaTag('meta[property="og:description"]', { property: 'og:description', content: description });
     setMetaTag('meta[property="og:url"]', { property: 'og:url', content: canonicalUrl.toString() });
-    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: 'WTFun' });
+    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: brandOf(record).name });
 
     if (imageUrl) {
         setMetaTag('meta[property="og:image"]', { property: 'og:image', content: imageUrl });
@@ -191,8 +194,8 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
     }
 }
 
-// The one public address search engines should index, whichever domain is open.
-const SITE_URL = 'https://whatthefun.wtf';
+// Whose name and public address an item carries, whichever domain is open.
+const brandOf = record => shareBrand(record.fields.Stores, record.fields.Categories);
 // The homepage description in index.html.
 const DEFAULT_DESCRIPTION = 'Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.';
 
@@ -235,10 +238,11 @@ function resetSeoMetadata() {
 
     // Back on the main page: keep a canonical address so search engines index one
     // homepage rather than every ?session= or ?shop= link to it.
-    setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: `${SITE_URL}/` });
+    const site = SHARE_BRANDS.find(brand => brand.storeId === homeStoreId()) || WTFUN;
+    setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: site.siteUrl + site.appPath });
 
     // Reset Open Graph site name
-    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: 'WTFun' });
+    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: site.name });
 }
 
 /**
@@ -415,8 +419,8 @@ function updateSchema(record) {
             },
             'organizer': {
                 '@type': 'Organization',
-                'name': 'WTFun',
-                'url': window.location.origin
+                'name': brandOf(record).name,
+                'url': brandOf(record) === WTFUN ? window.location.origin : brandOf(record).siteUrl
             }
         };
 
@@ -449,7 +453,7 @@ function updateSchema(record) {
             },
             'brand': {
                 '@type': 'Organization',
-                'name': 'WTFun'
+                'name': brandOf(record).name
             }
         };
 
@@ -7353,7 +7357,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // --- SEO: Update page title, meta description, schema markup, OG tags, etc. ---
     const itemName = record.fields.Name || 'Untitled';
-    const seoTitle = `${itemName} | WTFun`;
+    const itemBrand = brandOf(record);
+    const seoTitle = `${itemName} | ${itemBrand.name}`;
     let seoDescription = record.fields.Description || '';
 
     // Extract AI-generated tags for SEO (keywords, URL slug, etc.)
@@ -7379,7 +7384,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     }
 
     // Truncate to 160 characters for SEO best practices
-    if (seoDescription.length > 160) {
+    if (itemBrand !== WTFUN) {
+        // The same words as the share preview (netlify/edge-functions/seo-prerender.ts).
+        seoDescription = brandDescription(itemBrand, { name: itemName, description: record.fields.Description, price: priceNumber(record.fields.Price), pricingType: record.fields['Pricing Type'] });
+    } else if (seoDescription.length > 160) {
         seoDescription = seoDescription.substring(0, 157) + '...';
     }
 
@@ -8718,10 +8726,12 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Share button click handler with Web Share API for mobile and clipboard fallback
     shareBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const shareUrl = buildItemShareUrl(record).toString();
+        const brand = brandOf(record);
+        // On a brand's website the link says it was shared, so an inquiry it leads to can be counted.
+        const shareUrl = buildItemShareUrl(record, homeStoreId() ? { utm_source: 'shared-link' } : {}).toString();
         const shareData = {
             title: record.fields?.Name || 'WTFun Experience',
-            text: `Check out ${record.fields?.Name || 'this experience'} on WhatTheFun!`,
+            text: `Check out ${record.fields?.Name || 'this experience'} ${brand === WTFUN ? 'on WhatTheFun' : `with ${brand.name}`}!`,
             url: shareUrl
         };
 

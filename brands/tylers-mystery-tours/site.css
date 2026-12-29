@@ -93,7 +93,7 @@ form { display: grid; gap: 20px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 form label { display: block; }
 form small { display: block; font-size: .85em; opacity: .85; line-height: 1.4; margin: 2px 0 6px; }
-form input:not([type=radio]), form textarea { display: block; width: 100%; padding: 14px; border: 1px solid var(--ink); border-radius: 0; background: var(--night-field, #fafafa); color: var(--ink); font: inherit; }
+form input:not([type=radio]), form textarea, form select { display: block; width: 100%; padding: 14px; border: 1px solid var(--ink); border-radius: 0; background: var(--night-field, #fafafa); color: var(--ink); font: inherit; }
 form textarea { resize: vertical; }
 fieldset { border: 0; margin: 0; padding: 0; }
 fieldset .choice { display: flex; align-items: center; gap: 12px; padding: 7px 0; }

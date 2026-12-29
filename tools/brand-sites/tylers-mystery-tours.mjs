@@ -1,5 +1,7 @@
 // Website content for www.tylersmysterytours.com, carried over from its Squarespace site.
 // Built by tools/build-brand-sites.mjs; styles are in brands/tylers-mystery-tours/site.css.
+import { fillVisitSource, visitSourceScript } from './visit-source.mjs';
+
 const DIR = '/brands/tylers-mystery-tours';
 const SHOP = 'shop'; // the WTFun app under this site's header (tools/build-brand-sites.mjs)
 // The shop's name. `showShopLabel` and site.js replace it with the store dashboard's "Shop type label".
@@ -97,6 +99,7 @@ const about = `
   <p>- Joey Nunez, TMT Chieftain of Hype</p></div></div></section>`;
 
 const FORM_ERROR = `Sorry, that didn’t send. Please try again, or call or text us at ${PHONE}.`;
+const HEARD_FROM = ['I’ve been to one of your events', 'Friend or coworker', 'Google or another search', 'Yelp', 'Instagram or Facebook', 'LinkedIn', 'AI assistant, such as ChatGPT', 'Somewhere else'];
 const contact = `
 <section class="navy"><div class="split contact"><div class="contact-intro"><h1>Hosting an Event?</h1>
   <p>Call or text us now: <a href="${TEL}">415-484-5202</a></p>
@@ -106,6 +109,7 @@ const contact = `
   <h2 class="center">Let us plan your ideal team-building or social event!</h2></div>
   <form name="tylers-mystery-tours-contact" method="POST" action="${DIR}/thanks" data-netlify="true" netlify-honeypot="company_site">
     <input type="hidden" name="form-name" value="tylers-mystery-tours-contact"><input type="hidden" name="brand" value="tylers-mystery-tours">
+    <input type="hidden" name="source"><input type="hidden" name="campaign"><input type="hidden" name="first_page">
     <p hidden><label>Leave this empty <input name="company_site" tabindex="-1" autocomplete="off"></label></p>
     <div class="pair"><label>First name <input name="first_name" autocomplete="given-name" maxlength="80" required></label>
     <label>Last name <input name="last_name" autocomplete="family-name" maxlength="80" required></label></div>
@@ -115,7 +119,9 @@ const contact = `
       ${['Phone', 'Email', 'Either works!'].map(value => `<label class="choice"><input type="radio" name="preferred_contact" value="${value}" required> ${value}</label>`).join('')}</fieldset>
     <label>Please let us know why you are reaching out. <small id="message-help">If contacting for a group event, please tell us about your group and any goals you have in mind</small>
     <textarea name="message" rows="5" maxlength="5000" aria-describedby="message-help" required></textarea></label>
-    <p class="note">All fields are required.</p>
+    <label>How did you hear about us? (optional)
+    <select name="heard_from"><option value="">Choose one</option>${HEARD_FROM.map(value => `<option>${value}</option>`).join('')}</select></label>
+    <p class="note">All fields are required unless marked optional.</p>
     <p class="form-error" role="alert" hidden>${FORM_ERROR}</p>
     <button class="button" type="submit">Submit</button>
   </form></div></section>
@@ -124,6 +130,7 @@ document.forms[0].addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target, button = form.querySelector('button'), error = form.querySelector('.form-error');
   button.disabled = true; button.textContent = 'Sending…'; error.hidden = true;
+  (${fillVisitSource})(form);
   try {
     const response = await fetch(form.getAttribute('action'), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(new FormData(form)).toString() });
     if (!response.ok) throw new Error(response.status);
@@ -137,22 +144,22 @@ const pages = [
     { path: 'about', title: `About — ${NAME}`, description: `Meet the people behind ${NAME}, crafting team-building and special events in the Bay Area since 2013, and read our FAQ.`, body: about },
     { path: 'contact', title: `Contact — ${NAME}`, description: `Plan a team-building or social event with ${NAME}. Call or text ${PHONE}, or send us a message.`, body: contact },
     { path: 'thanks', title: `Thank you — ${NAME}`, noindex: true, body: `<section class="navy tall"><div class="narrow center"><h1>Thank you!</h1><p>Your message is on its way. We’ll get back to you with ideas for your event.</p><p>In a hurry? Call or text <a href="${TEL}">${PHONE}</a>.</p><p><a class="button" href="${SHOP}">Browse the ${BUILDER}</a></p></div></section>` },
-    { path: 'murder-mystery', title: `Murder Mystery — ${NAME}`, description: 'An interactive murder mystery with embedded actors, guest roles and puzzles, in person or virtual. A challenging, collaborative team-building or social event.',
+    { path: 'murder-mystery', photo: 'murder-mystery', title: `Murder Mystery — ${NAME}`, description: 'An interactive murder mystery with embedded actors, guest roles and puzzles, in person or virtual. A challenging, collaborative team-building or social event.',
         body: activity({ photo: img('murder-mystery', 'A big group playfully striking dramatic poses at a murder mystery party', 'fetchpriority="high"'), title: 'Murder Mystery', body: `
         <h2>The perfect team-building or social event: challenging, collaborative, competitive, and drinking-friendly!</h2>
         <p><strong>Murder Mystery IRL</strong> (2 hours) – An interactive murder mystery puzzle with:</p>${list(['Embedded actors', 'Guest roles and dossiers', 'Simple to complex social logic puzzles', 'Physical interactive components (similar to escape rooms)', 'Surprises along the way!'])}
         <p>Guests can get as involved as they’d like, or just sit back and enjoy the party — our Murder Mystery is easily customizable for your group. Add-ons can include an integrated meal, cocktail bar, and prizes.</p>
         <p><strong>Virtual Murder Mystery</strong> (75 minutes) – A virtual variant of our Murder Mystery, comprised of:</p>${list(['Team collaboration', 'Simple to complex social logic puzzles', 'Physical clues throughout a virtual mansion', 'An unfolding storyline with embedded actors'])}` }) },
-    { path: 'fort-battles', title: `Fort Battles — ${NAME}`, description: 'Dodgeball with a purpose: teams build cardboard forts, then try to knock down the other side’s. Team building, strategy and friendly competition for dozens of players.',
+    { path: 'fort-battles', photo: 'fort-battles-still', title: `Fort Battles — ${NAME}`, description: 'Dodgeball with a purpose: teams build cardboard forts, then try to knock down the other side’s. Team building, strategy and friendly competition for dozens of players.',
         body: activity({ photo: animated('fort-battles', 'Teams defending cardboard box forts on a sports field', 'fetchpriority="high"'), title: 'Fort Battles', body: `
         <h2>The General Idea</h2><p>Dodgeball with a purpose! This game is a fun — and almost unreasonably entertaining — combination of:</p>${list(['Team Building and Collaboration', 'Planning and Real-time Strategy', 'Friendly Competition'])}
         <h2>Playing the Game</h2><p>Here’s how it goes:</p><ul><li>Groups divide into two or more teams - great for dozens of participants!</li><li>Each team builds a fort out of cardboard boxes.</li><li>Your objective: Destroy the other team’s fort with dodge balls!${list(['Send your opponents to “jail” by hitting them with a dodge ball.', 'Look out, cause if your opponents catch a ball you throw, you’re the one going to jail!', 'Players can be freed from jail when tagged by a teammate.'])}</li><li>The team with the tallest structure at the end of the battle wins!</li></ul><p><strong>Ready to play?!</strong></p>` }) },
-    { path: 'archery-tag', title: `Archery Tag — ${NAME}`, description: 'Archery Tag is like paintball or dodgeball without the pain, played with soft-tipped arrows. A fun, accessible team game for most age groups.',
+    { path: 'archery-tag', photo: 'archery-tag', title: `Archery Tag — ${NAME}`, description: 'Archery Tag is like paintball or dodgeball without the pain, played with soft-tipped arrows. A fun, accessible team game for most age groups.',
         body: activity({ photo: img('archery-tag', 'A large group posing with bows on a lawn', 'fetchpriority="high"'), title: 'Archery Tag', body: `
         <h2>The Game</h2><p>Archery Tag is a competitive team sport similar to paintball or dodgeball (but without the pain!) — that incorporates archery skills as well.</p><p>Players use specially-designed bows and arrows (with soft marshmallow tips) to shoot at the opposing team. Strike an opposing player, and they’re out!</p>
         <h2>Objective</h2><p>Eliminate the other team by getting them all “out” — or knock down their “domino circle.” Last team standing, with their circle intact, wins!</p>
         <p>Archery Tag is:</p>${list(['A fun, accessible game - perfect for most age groups', 'A new twist on a classic team sport', 'A competition that incorporates unique skills'])}<p><strong>Ready to play?!</strong></p>` }) },
-    { path: 'segway-polo', title: `Segway Polo — ${NAME}`, description: 'Polo on Segways: a fun, accessible team-building game for all fitness levels, with driving practice, equipment and match instruction included.',
+    { path: 'segway-polo', photo: 'segway-polo', title: `Segway Polo — ${NAME}`, description: 'Polo on Segways: a fun, accessible team-building game for all fitness levels, with driving practice, equipment and match instruction included.',
         body: activity({ photo: img('segway-polo', 'Players in helmets lined up on Segways holding mallets', 'fetchpriority="high"'), title: 'Segway Polo', body: `
         <p>Segway Polo is a fun and exciting team-building offering on the forefront of the new, alternative sports sector: Super-accessible and perfect for participants of all fitness levels! The sport incorporates Segway technology into a competitive game similar to traditional polo or hockey - but in “3D.” Each event includes:</p>${list(['Intro to driving a Segway and practice time for beginners to “get up to speed”', 'Match instructions / rules and equipment', 'Fun, unique team experience'])}
         <p>Segways provide a balanced playing field for the ultimate evenly-matched, competitive adventure.</p><p>Interested in league play? See our <a href="https://www.segwaypolo.wtf">Segway Polo League</a> for more info.</p>` }) },
@@ -216,6 +223,9 @@ function header(current, link = path => path || './') {
 <nav aria-label="Main">${nav('', 'Home')}${nav('shop', BUILDER)}${nav('about', 'About')}${nav('contact', 'Contact')}</nav></header>`;
 }
 
+// The picture shown when a page is shared: the activity's own photo, cropped to size.
+const shareImage = (page, base) => page.photo ? `${base}/.netlify/images?url=${DIR}/assets/${page.photo}.webp&w=1200&h=630&fit=cover&fm=jpg` : `${base}${DIR}/assets/share.jpg`;
+
 function render(page, brand, base) {
     const url = `${base}/${page.path}`;
     const schema = page.path === '' ? `<script type="application/ld+json">${JSON.stringify({
@@ -228,11 +238,11 @@ function render(page, brand, base) {
 <title>${attr(page.title)}</title>${page.description ? `<meta name="description" content="${attr(page.description)}">` : ''}
 ${page.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${url}">`}
 <meta property="og:type" content="website"><meta property="og:site_name" content="${attr(brand.name)}"><meta property="og:title" content="${attr(page.title)}"><meta property="og:url" content="${url}">${page.description ? `<meta property="og:description" content="${attr(page.description)}">` : ''}
-<meta property="og:image" content="${base}${DIR}/assets/share.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="${attr(shareImage(page, base))}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/webp" href="${DIR}/assets/favicon.webp"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@300;400;700&family=Open+Sans:ital,wght@0,600;0,700;1,700&family=Poppins:wght@500&display=swap">
 <script src="/theme.js"></script><link rel="stylesheet" href="${DIR}/site.css">
-<script>document.documentElement.classList.add('reveal')</script><script type="module" src="${DIR}/site.js" onerror="document.documentElement.classList.remove('reveal')"></script>${schema}${page.path === '' ? forwardAppLinks : ''}</head>
+<script>document.documentElement.classList.add('reveal')</script><script type="module" src="${DIR}/site.js" onerror="document.documentElement.classList.remove('reveal')"></script>${visitSourceScript}${schema}${page.path === '' ? forwardAppLinks : ''}</head>
 <body><a class="skip" href="#main">Skip to content</a>
 ${header(page.path)}
 <main id="main">${page.body}
@@ -252,4 +262,4 @@ const shop = {
     fonts: 'https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400&display=swap',
 };
 
-export default { pages, redirects, render, header, shop, showShopLabel };
+export default { pages, redirects, render, header, shop, showShopLabel, visitSourceScript };

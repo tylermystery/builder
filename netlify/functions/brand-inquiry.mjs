@@ -24,6 +24,7 @@ export function inquiryEmail(data = {}, contactEmail = '') {
         ['Phone', text(data.phone, 60)],
         ['Preferred contact', text(data.preferred_contact, 40)],
         ['Message', text(data.message, 5000)],
+        ['Heard about us from', text(data.heard_from, 80)],
     ].filter(([, value]) => value);
     return {
         to: everyone,

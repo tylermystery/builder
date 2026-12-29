@@ -16,6 +16,8 @@ type PreviewItem = {
   status: string;
   itemType: string;
   startDate: string | null;
+  storeIds: string[];
+  pricingType: string;
 };
 
 const DEFAULT_DESCRIPTION =
@@ -201,6 +203,8 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),
+    storeIds: stringList(fields.Stores),
+    pricingType: String(fields["Pricing Type"] || ""),
     status: String(fields.Status || "Available"),
     itemType: String(fields["Item Type"] || "Product"),
     startDate: fields["Start Date"] || fields["Event Date"] || fields.Date
@@ -245,6 +249,8 @@ async function fetchPublicItem(itemId: string): Promise<PreviewItem | null> {
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),
+    storeIds: [row.storeId],
+    pricingType: String(fields["Pricing Type"] || ""),
     status: String(fields.Status || "Available"),
     itemType: String(fields["Item Type"] || "Product"),
     startDate: fields["Start Date"] || fields["Event Date"] || fields.Date

@@ -1,7 +1,7 @@
 import type { Context, Config } from "@netlify/edge-functions";
+import { WTFUN, brandDescription, shareBrand, shareCardUrl } from "../../utils/shareBrand.mjs";
 
 const SITE_NAME = "WTFun";
-const SITE_URL = "https://whatthefun.wtf";
 const DEFAULT_IMAGE =
   "https://res.cloudinary.com/daedqizre/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/ww71meppejsewxsxr4x7.jpg";
 const DEFAULT_DESCRIPTION =
@@ -18,7 +18,11 @@ type PreviewItem = {
   status: string;
   itemType: string;
   startDate: string | null;
+  storeIds: string[];
+  pricingType: string;
 };
+
+type Brand = ReturnType<typeof shareBrand>;
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -66,16 +70,16 @@ async function fetchPreviewItem(origin: string, itemId: string): Promise<Preview
   }
 }
 
-function canonicalUrlFor(requestUrl: URL, itemId: string): string {
-  // The same page also answers on the netlify.app address; only one should be indexed.
-  const canonical = new URL(requestUrl.pathname, SITE_URL);
+function canonicalUrlFor(requestUrl: URL, itemId: string, brand: Brand): string {
+  // The same page answers on every address of this project; only the brand's own should be indexed.
+  const canonical = new URL(requestUrl.pathname, brand.siteUrl);
   if (!/^rec[A-Za-z0-9]{14}$/.test(itemId)) {
     canonical.searchParams.set("openItem", itemId);
   }
   return canonical.toString();
 }
 
-function generateStructuredData(item: PreviewItem, canonicalUrl: string, image: string): string {
+function generateStructuredData(item: PreviewItem, canonicalUrl: string, image: string, brand: Brand): string {
   const common = {
     "@context": "https://schema.org",
     name: item.name,
@@ -89,71 +93,26 @@ function generateStructuredData(item: PreviewItem, canonicalUrl: string, image: 
       "@type": "Event",
       startDate: item.startDate,
       eventStatus: "https://schema.org/EventScheduled",
-      organizer: { "@type": "Organization", name: SITE_NAME },
+      organizer: { "@type": "Organization", name: brand.name },
     }).replace(/</g, "\\u003c");
   }
   return JSON.stringify({
     ...common,
     "@type": "Product",
-    brand: { "@type": "Organization", name: SITE_NAME },
+    brand: { "@type": "Organization", name: brand.name },
     category: item.categories.join(" > ") || undefined,
-    offers: {
-      "@type": "Offer",
-      price: item.price,
-      priceCurrency: "USD",
-      availability: item.status === "Available" || item.status === "Featured"
-        ? "https://schema.org/InStock"
-        : "https://schema.org/OutOfStock",
-    },
+    // An item without a price is not free: leave the offer out.
+    offers: item.price > 0
+      ? {
+        "@type": "Offer",
+        price: item.price,
+        priceCurrency: "USD",
+        availability: item.status === "Available" || item.status === "Featured"
+          ? "https://schema.org/InStock"
+          : "https://schema.org/OutOfStock",
+      }
+      : undefined,
   }).replace(/</g, "\\u003c");
-}
-
-function buildDynamicSocialCardUrl(
-  rawImageUrl: string | null,
-  itemName: string,
-  price: number,
-  categories: string[] = [],
-): string {
-  const baseImage = rawImageUrl || DEFAULT_IMAGE;
-  if (!baseImage.includes("res.cloudinary.com") || !baseImage.includes("/upload/")) {
-    return baseImage;
-  }
-
-  const [prefix, suffix] = baseImage.split("/upload/", 2);
-  if (!prefix || !suffix) return baseImage;
-
-  const parts = suffix.split("/");
-  while (
-    parts.length > 1 &&
-    /^(?:[a-z]{1,3}_[^/]+)(?:,[a-z]{1,3}_[^/]+)*$/i.test(parts[0])
-  ) {
-    parts.shift();
-  }
-  const publicPath = parts.join("/");
-
-  // Clean title for Cloudinary text overlay (no commas, slashes, or special delimiter chars)
-  const cleanTitle = encodeURIComponent(
-    itemName
-      .replace(/[^a-zA-Z0-9\s!?-]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 36)
-  );
-
-  const priceTag = price > 0 ? `$${Math.round(price)}` : "Free Experience";
-  const catTag = categories && categories[0] ? `${categories[0].replace(/[^a-zA-Z0-9\s-]/g, "")} - ` : "";
-  const subtitle = encodeURIComponent(
-    `${catTag}${priceTag} - Community Ideas Variations and Voting`.replace(/[^a-zA-Z0-9\s!?-]/g, "").slice(0, 48)
-  );
-
-  const transforms = [
-    "c_fill,g_auto,w_1200,h_630,f_jpg,q_auto",
-    "e_gradient_fade,y_-0.45,b_rgb:0e1117",
-    `l_text:Arial_48_bold:${cleanTitle},co_rgb:ffffff,g_south_west,x_60,y_92`,
-    `l_text:Arial_24:${subtitle},co_rgb:ffd166,g_south_west,x_60,y_46`,
-  ].join("/");
-
-  return `${prefix}/upload/${transforms}/${publicPath}`;
 }
 
 // Events saved before anyone named them have nothing to show in search results.
@@ -162,7 +121,10 @@ function isPlaceholder(item: PreviewItem): boolean {
 }
 
 // The item in plain HTML, for crawlers that do not run the app's JavaScript.
-function generateSummary(item: PreviewItem): string {
+function generateSummary(item: PreviewItem, brand: Brand): string {
+  const links = brand === WTFUN
+    ? `<a href="/site-index">See every shop and offering</a> · <a href="/shops/">Explore local businesses</a> · <a href="/">WTFun home</a>`
+    : `<a href="${brand.siteUrl}/contact">Plan an event with ${escapeHtml(brand.name)}</a> · <a href="${brand.siteUrl}${brand.appPath}">See every activity</a> · <a href="${brand.siteUrl}/">${escapeHtml(brand.name)} home</a>`;
   return `<noscript id="page-summary">
         <h1>${escapeHtml(item.name)}</h1>
         ${item.imageUrl ? `<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" width="600">` : ""}
@@ -170,16 +132,21 @@ function generateSummary(item: PreviewItem): string {
         ${item.startDate ? `<p>Date: ${escapeHtml(item.startDate)}</p>` : ""}
         ${item.price > 0 ? `<p>Price: from $${escapeHtml(item.price)}</p>` : ""}
         ${item.categories.length ? `<p>Categories: ${escapeHtml(item.categories.join(", "))}</p>` : ""}
-        <p><a href="/site-index">See every shop and offering</a> · <a href="/shops/">Explore local businesses</a> · <a href="/">WTFun home</a></p>
+        <p>${links}</p>
     </noscript>`;
 }
 
-function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
-  const title = `${item.name} | ${SITE_NAME} Community Experience`;
+function generateMetaTags(item: PreviewItem, canonicalUrl: string, brand: Brand): string {
+  const isWtfun = brand === WTFUN;
+  const title = isWtfun ? `${item.name} | ${SITE_NAME} Community Experience` : `${item.name} | ${brand.name}`;
   const cleanDesc = (item.description || DEFAULT_DESCRIPTION).replace(/\s+/g, " ").slice(0, 130);
-  const socialDescription = `${cleanDesc}... · Explore community ideas, suggest variations, add photos, and vote with democratic emoji reactions on ${SITE_NAME}.`;
-  const dynamicImage = buildDynamicSocialCardUrl(item.imageUrl, item.name, item.price, item.categories);
-  const imageAlt = `${item.name} on ${SITE_NAME} - Community Ideas & Collaborative Planning`;
+  const socialDescription = isWtfun
+    ? `${cleanDesc}... · Explore community ideas, suggest variations, add photos, and vote with democratic emoji reactions on ${SITE_NAME}.`
+    : brandDescription(brand, { ...item, description: item.description === DEFAULT_DESCRIPTION ? "" : item.description });
+  const dynamicImage = shareCardUrl(item.imageUrl || DEFAULT_IMAGE, item, brand);
+  const imageAlt = isWtfun
+    ? `${item.name} on ${SITE_NAME} - Community Ideas & Collaborative Planning`
+    : `${item.name} with ${brand.name}`;
   const ogType = item.itemType.toLowerCase() === "event" ? "event" : "product";
 
   return `
@@ -198,7 +165,7 @@ function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="${escapeHtml(imageAlt)}">
-    <meta property="og:site_name" content="${SITE_NAME}">
+    <meta property="og:site_name" content="${escapeHtml(brand.name)}">
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:url" content="${escapeHtml(canonicalUrl)}">
@@ -209,7 +176,7 @@ function generateMetaTags(item: PreviewItem, canonicalUrl: string): string {
 
     <meta name="robots" content="${isPlaceholder(item) ? "noindex" : "index"}, follow">
     ${item.categories.length ? `<meta name="keywords" content="${escapeHtml(item.categories.join(", "))}">` : ""}
-    <script type="application/ld+json">${generateStructuredData(item, canonicalUrl, dynamicImage)}</script>
+    <script type="application/ld+json">${generateStructuredData(item, canonicalUrl, dynamicImage, brand)}</script>
   `;
 }
 
@@ -293,14 +260,15 @@ export default async function handler(req: Request, context: Context): Promise<R
       : response;
   }
 
-  const canonicalUrl = canonicalUrlFor(requestUrl, itemId);
+  const brand = shareBrand(item.storeIds, item.categories);
+  const canonicalUrl = canonicalUrlFor(requestUrl, itemId, brand);
   const html = removeConflictingMetadata(await response.text());
   const modifiedHtml = html.replace(
     /<head([^>]*)>/i,
-    (_match, attributes) => `<head${attributes}>\n${generateMetaTags(item, canonicalUrl)}`,
+    (_match, attributes) => `<head${attributes}>\n${generateMetaTags(item, canonicalUrl, brand)}`,
   ).replace(
     /<noscript id="page-summary">.*?<\/noscript>/s,
-    () => generateSummary(item),
+    () => generateSummary(item, brand),
   ).replace(
     // The full directory belongs to the homepage; item pages keep the link to it.
     /<!-- home-directory:start -->.*?<!-- home-directory:end -->/s,

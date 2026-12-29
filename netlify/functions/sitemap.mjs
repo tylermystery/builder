@@ -1,11 +1,17 @@
-// /sitemap.xml: every public page, shop and item, for search engines.
+// /sitemap.xml: every public page, shop and item, for search engines. Items that belong to a
+// brand with its own website are listed there instead, at /sitemap-activities.xml, because
+// each page names that address as the one to index (utils/shareBrand.mjs).
 import { escapeHtml } from './business-pages.mjs';
 import { SITE_URL, loadPublicIndex } from './utils/public-index.mjs';
+import brands from './utils/brands.js';
+import { WTFUN } from '../../utils/shareBrand.mjs';
 
 const PAGES = ['/', '/site-index', '/shops/', '/start-a-plan.html', '/partner', '/privacy-policy.html', '/terms-of-service.html'];
 
-export function renderSitemap({ shops, items }) {
-    const urls = [...PAGES.map(path => SITE_URL + path), ...shops.map(shop => shop.url), ...items.map(item => item.url)];
+export function renderSitemap({ shops, items }, storeId = null) {
+    const urls = storeId
+        ? items.filter(({ brand }) => brand?.storeId === storeId).map(({ url, brand }) => brand.siteUrl + url.slice(SITE_URL.length))
+        : [...PAGES.map(path => SITE_URL + path), ...shops.map(shop => shop.url), ...items.filter(({ brand = WTFUN }) => brand === WTFUN).map(item => item.url)];
     // No <lastmod>: real edit times are not known here, and search engines stop
     // trusting a sitemap that claims every page changed today.
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -18,7 +24,9 @@ ${[...new Set(urls)].map(url => `  <url><loc>${escapeHtml(url)}</loc></url>`).jo
 export default async function handler(request) {
     if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
     try {
-        const xml = renderSitemap(await loadPublicIndex(new URL(request.url)));
+        const url = new URL(request.url);
+        const brand = brands.BRANDS.find(({ host, slug }) => host === url.host || slug === url.searchParams.get('brand'));
+        const xml = renderSitemap(await loadPublicIndex(url), brand?.storeId);
         return new Response(request.method === 'HEAD' ? null : xml, {
             headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
         });

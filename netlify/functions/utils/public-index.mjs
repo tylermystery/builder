@@ -3,6 +3,7 @@
 // so a new shop or item reaches crawlers without any of them being edited.
 import { listBusinesses } from '../business-pages.mjs';
 import { fetchPublishedCatalog } from './published-catalog.mjs';
+import { shareBrand } from '../../../utils/shareBrand.mjs';
 
 export const SITE_URL = 'https://whatthefun.wtf';
 export const SITE_SUMMARY = 'WTFun (whatthefun.wtf) brings together local shops and service providers offering unique, fun experiences and creative offerings that bring people together and strengthen community.';
@@ -61,7 +62,7 @@ export async function availableItems(extraFields = []) {
     return records;
 }
 
-export async function loadPublicIndex(url, { loadItems = () => availableItems(), loadShops = listBusinesses, loadPublished = fetchPublishedCatalog } = {}) {
+export async function loadPublicIndex(url, { loadItems = () => availableItems(['Categories']), loadShops = listBusinesses, loadPublished = fetchPublishedCatalog } = {}) {
     const [records, shops] = await Promise.all([loadItems(), loadShops(url)]);
     // One shop's published items being unavailable must not hide everything else.
     const published = await Promise.all(shops.map(shop => shop.id ? loadPublished(shop.id).catch(() => []) : []));
@@ -75,6 +76,7 @@ export async function loadPublicIndex(url, { loadItems = () => availableItems(),
             description: plainText(fields.Description),
             url: `${SITE_URL}/item/${itemSlug(fields.Name, id, itemTags(fields))}`,
             shopIds: Array.isArray(fields.Stores) ? fields.Stores : [],
+            brand: shareBrand(fields.Stores, fields.Categories),
         });
     }
     published.forEach((list, index) => {
@@ -90,6 +92,7 @@ export async function loadPublicIndex(url, { loadItems = () => availableItems(),
                 // Same address the item page declares as its canonical one.
                 url: `${SITE_URL}/item/${itemSlug(name, id)}?openItem=${id}`,
                 shopIds: [shops[index].id],
+                brand: shareBrand([shops[index].id]),
             });
         }
     });

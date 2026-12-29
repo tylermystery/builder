@@ -104,3 +104,9 @@ The reaction system uses a multi-emoji democratic model where each user can sele
 Key functions: `computeDemocraticAverage()` (config.js), `convertMessageReactions()` (config.js), `getItemSummaryEmoji()` (presentation.js), `getThreadSummaryEmoji()` (forumPanel.js), `getComponentMessageReactions()` (forumPanel.js), `broadcastReactionUpdate()` (presentation.js).
 
 Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` console log prefixes.
+
+## Sharing, Brands and Inquiry Sources
+
+- **Whose name an item carries:** `utils/shareBrand.mjs` decides, for share previews (`seo-prerender.ts`), the app's own page metadata (`components/modal.js`) and the sitemaps. An item sold only by a brand, or shared with other shops but in the "Activities" category, uses the brand's name and web address; everything else stays WTFun's. Its brand list must match `netlify/functions/utils/brands.js` (tested).
+- **Sitemaps:** a brand's items are listed at `/sitemap-activities.xml` on its own domain and left out of WTFun's `/sitemap.xml`.
+- **Inquiry sources:** `tools/brand-sites/visit-source.mjs` keeps how a visitor arrived in their browser for 90 days and sends it with the contact form as `source`, `campaign` and `first_page`. Links can name themselves with `?utm_source=instagram&utm_campaign=fort-battle`.
