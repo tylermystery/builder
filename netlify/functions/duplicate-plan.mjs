@@ -12,6 +12,7 @@ import { airtable, listRecords } from './utils/task-plan-access.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
 import { canLinkPlans, readRecords } from './utils/plan-packages.mjs';
 import { sharedPackageLinks } from './utils/shared-package-links.mjs';
+import { addGuests, readGuestIds } from './utils/plan-guests.mjs';
 import { uuid } from './utils/plan-replay.mjs';
 import { readHistoryAccess, withPlanHistory } from './plan-write.mjs';
 import { activeTasks, duplicatePlanData, duplicateTaskFields, hasPlanDates, planPeople } from './utils/plan-duplicate-data.mjs';
@@ -46,11 +47,10 @@ async function createInBatches(table, rows, load) {
     return created;
 }
 
-// Everyone is added in one write, after the viewers' roles exist: without a recorded
-// role, a collaborator counts as an editor.
-async function shareCopy(copy, data, actor, people, names, load) {
-    const viewers = people.filter(person => person.role === 'viewer');
-    await createInBatches('Collaborator_Permissions', viewers.map(person => ({ ProjectId: [copy.id], UserId: [person.id], Role: 'Viewer' })), load);
+// Everyone is added in one write, after the guests are recorded: without a guest
+// record, someone on the plan counts as an editor.
+async function shareCopy(copy, data, actor, people, names, load, pool) {
+    await addGuests(copy.id, people.filter(person => person.role === 'viewer').map(person => person.id), pool);
     const shared = { ...data, userProfiles: { ...data.userProfiles, ...Object.fromEntries(people.map(person => [person.id, names.get(person.id)])) } };
     await load(`Sessions/${copy.id}`, { method: 'PATCH', body: JSON.stringify({ fields: {
         Collaborators: [actor.id, ...people.map(person => person.id)],
@@ -156,14 +156,15 @@ export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool,
             const access = await readAccess(actor, planId);
             if (!access) return json(404, { error: 'This plan is no longer available.' });
             const { plan } = access;
-            const permissions = await listPlanRecords('Collaborator_Permissions', planId);
+            pool = getPool();
+            const permissions = [...await listPlanRecords('Collaborator_Permissions', planId),
+                ...(await readGuestIds(planId, pool)).map(userId => ({ fields: { ProjectId: [planId], UserId: [userId], Role: 'Viewer' } }))];
             const viewer = !access.owner && permissions.some(row => row.fields?.UserId?.includes(actor.id) && String(row.fields.Role).toLowerCase() === 'viewer');
             if (!access.editor || viewer) return json(403, { error: 'Only owners and editors can duplicate this plan.' });
             let data;
             try { data = JSON.parse(plan.fields?.['Items with Variations'] || '{}') || {}; }
             catch { return json(409, { error: 'This plan could not be read, so it was not duplicated.' }); }
             const people = planPeople(plan, data, permissions, actor.id);
-            pool = getPool();
             await packageLinks?.sync(pool); // links made in other releases
 
             if (listing) {
@@ -225,7 +226,7 @@ export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool,
             let shared = [];
             if (joining.length) {
                 try {
-                    await shareCopy(copy, copyData, actor, joining, names, load);
+                    await shareCopy(copy, copyData, actor, joining, names, load, pool);
                     shared = joining;
                 } catch (error) {
                     console.error('duplicate-plan sharing failed:', error?.message || error);

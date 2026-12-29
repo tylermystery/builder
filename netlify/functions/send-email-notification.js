@@ -3,6 +3,7 @@ const sgMail = require('@sendgrid/mail');
 const { buildFrom, fetchStoreEmailSettings } = require('./utils/email-config');
 const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./utils/plan-snapshot-email');
 const { escapeHtml } = require('./utils/checkout-emails');
+const { loadPlanGuests } = require('./utils/plan-guests-loader');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -73,24 +74,30 @@ const NOTIFICATION_TEMPLATES = {
   }
 };
 
+async function findMessage(id) {
+  const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/Messages/${id}`, { headers: { Authorization: `Bearer ${AIRTABLE_PAT}` } });
+  return response.ok ? response.json() : null;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }
 
   try {
+    const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests();
     const body = JSON.parse(event.body);
     const { recordId, notificationType, sessionId: directSessionId, senderName: directSenderName, senderId: directSenderId, content: directContent, rsvpType, taskAction } = body;
 
     // Support both the old recordId-based flow and a new direct notification flow
-    let Content, SenderName, SenderID, sessionId, sessionName;
+    let Content, SenderName, SenderID, sessionId, sessionName, message = null;
 
     if (recordId) {
       // Legacy flow: fetch message from Airtable
       const messageUrl = `https://api.airtable.com/v0/${BASE_ID}/Messages/${recordId}`;
       const messageResponse = await fetch(messageUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
       if (!messageResponse.ok) throw new Error('Failed to fetch message from Airtable.');
-      const message = await messageResponse.json();
+      message = await messageResponse.json();
       Content = message.fields.Content || '';
       SenderName = message.fields.SenderName;
       SenderID = message.fields.SenderID;
@@ -143,8 +150,13 @@ exports.handler = async (event) => {
     const baseUrl = SITE_URL || URL;
     const viewPlanUrl = `${baseUrl}/?session=${sessionId}`;
 
+    // Guests hear only about conversations they can see.
+    const guests = new Set(users.length ? await readGuestIds(sessionId) : []);
+    const guestsMayRead = !guests.size || (message ? await guestCanSeeMessage(message, {
+      shared: await readSharedIds(sessionId), selfId: null, find: findMessage
+    }) : type === 'plan_updated');
     const recipients = users.filter(user =>
-      user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && user.id !== SenderID
+      (guestsMayRead || !guests.has(user.id)) && user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && user.id !== SenderID
     );
     // The store's default chat email is its default collaborator: it hears about
     // plan activity only when no collaborator would get a real-time email, and
@@ -154,8 +166,11 @@ exports.handler = async (event) => {
       recipients.push({ id: null, isStoreDefault: true, fields: { Name: storeName ? `${storeName} team` : 'there', Email: defaultChatEmail } });
     }
     // Fetch once per email batch, even if the sender never opened item/task panels.
-    const snapshot = recipients.length ? buildSnapshotEmailParts(await loadPlanSnapshot(session)) : null;
+    const planSnapshot = recipients.length ? await loadPlanSnapshot(session) : null;
+    const snapshots = planSnapshot && { member: buildSnapshotEmailParts(planSnapshot),
+      guest: guests.size ? buildSnapshotEmailParts(planSnapshot, { guest: true }) : null };
     const notificationsToSend = recipients.map(user => {
+      const snapshot = guests.has(user.id) ? snapshots.guest : snapshots.member;
       const templateData = {
         recipientName: user.fields.Name || 'there', senderName: SenderName, sessionName,
         content: cleanContent, viewPlanUrl, rsvpType: rsvpType || 'Yes', taskAction: taskAction || 'updated a task'

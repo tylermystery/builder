@@ -1,45 +1,45 @@
 // In netlify/functions/pusher-auth.js
+// Signs realtime channel subscriptions. Channels that carry a plan's private chats and
+// tasks are for its collaborators only; guests use the plan's presence channel.
+import Pusher from 'pusher';
+import invites from './utils/plan-email-invites.mjs';
+import { readPlan, readPlanRole } from './utils/plan-guests.mjs';
 
-const Pusher = require("pusher");
+const TEAM_CHANNEL = /^private-(?:plan-team|project)-(rec[A-Za-z0-9]{10,20})$/;
 
-const pusher = new Pusher({
-    appId: process.env.PUSHER_APP_ID,
-    key: process.env.PUSHER_KEY,
-    secret: process.env.PUSHER_SECRET,
-    cluster: process.env.PUSHER_CLUSTER,
-    useTLS: true,
-});
-
-exports.handler = async (event) => {
-    if (event.httpMethod !== 'POST') {
-        return { statusCode: 405, body: 'Method Not Allowed' };
-    }
-
-    // Use URLSearchParams to parse the form data from the event body
-    const params = new URLSearchParams(event.body);
-    const socketId = params.get('socket_id');
-    const channel = params.get('channel_name');
-
-    // The user data is passed directly from the client's auth config
-    const presenceData = {
-        user_id: params.get('user_id'),
-        user_info: {
-            name: params.get('user_name'),
-            role: params.get('user_role') || 'viewer',
-        },
-    };
-
-    try {
-        const authResponse = pusher.authorizeChannel(socketId, channel, presenceData);
-        return {
-            statusCode: 200,
-            body: JSON.stringify(authResponse),
-        };
-    } catch (error) {
-        console.error(error);
-        return {
-            statusCode: 500,
-            body: JSON.stringify({ msg: 'Pusher authentication failed' }),
-        };
-    }
+let pusher;
+const authorizeChannel = (...args) => {
+    pusher ||= new Pusher({
+        appId: process.env.PUSHER_APP_ID,
+        key: process.env.PUSHER_KEY,
+        secret: process.env.PUSHER_SECRET,
+        cluster: process.env.PUSHER_CLUSTER,
+        useTLS: true,
+    });
+    return pusher.authorizeChannel(...args);
 };
+
+export function createPusherAuthHandler({ authorize = authorizeChannel, load = readPlan, readRole = readPlanRole } = {}) {
+    return async request => {
+        if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+        const params = new URLSearchParams(await request.text());
+        const channel = params.get('channel_name') || '';
+        try {
+            const planId = channel.match(TEAM_CHANNEL)?.[1];
+            if (planId) {
+                const plan = await load(planId);
+                if (!plan || await readRole(invites.getActor(request), plan) === 'guest') return Response.json({ msg: 'Collaborators only' }, { status: 403 });
+            } else if (/^private-(?:plan-team|project)-/.test(channel)) return Response.json({ msg: 'Unknown plan' }, { status: 403 });
+            // The user data is passed directly from the client's auth config
+            return Response.json(authorize(params.get('socket_id'), channel, {
+                user_id: params.get('user_id'),
+                user_info: { name: params.get('user_name'), role: params.get('user_role') || 'viewer' },
+            }));
+        } catch (error) {
+            console.error('pusher-auth failed:', error?.message || error);
+            return Response.json({ msg: 'Pusher authentication failed' }, { status: 500 });
+        }
+    };
+}
+
+export default createPusherAuthHandler();

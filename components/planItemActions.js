@@ -3,7 +3,7 @@
 // "…" menu, its "Quantity is 0" prompt and the action menu, so all of them do the same things.
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
 import { planText } from '../utils/planWording.js';
-import { blockIfReadOnly } from '../utils/planAccess.js';
+import { blockIfCannotEditPlan } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { applyPlanItemRemoval, applyPlanItemStatus, getPlanItemStatus, isAdditionalInstance } from '../utils/planItemStatus.js';
 import { log } from '../utils/debug.js';
@@ -89,10 +89,10 @@ async function finish(effects, recordId, record, { moved, removed = false, toast
  * `add` lets Confirmed also bring in an item that isn't in the plan yet.
  */
 export async function setPlanItemStatus(recordId, status, { add = false } = {}) {
-    if (!recordId || !VERBS[status] || blockIfReadOnly(VERBS[status])) return false;
+    if (!recordId || !VERBS[status] || blockIfCannotEditPlan(VERBS[status])) return false;
     const effects = await loadEffects();
     await ensureGuestNameConfirmed({ action: VERBS[status] });
-    if (blockIfReadOnly(VERBS[status])) return false;
+    if (blockIfCannotEditPlan(VERBS[status])) return false;
     const record = getRecordById(recordId);
     const current = getPlanItemStatus(state, recordId);
     const say = (message) => { effects.ui.showToast(message, 3000, 'info'); return false; };
@@ -114,7 +114,7 @@ export const movePlanItemToIdeas = (recordId) => setPlanItemStatus(recordId, 'id
  * just been asked. Resolves to true when it was removed.
  */
 export async function removePlanItem(recordId, { confirmed = false } = {}) {
-    if (!recordId || blockIfReadOnly('remove an item')) return false;
+    if (!recordId || blockIfCannotEditPlan('remove an item')) return false;
     if (packageOfItem(recordId)) {
         (await import('../ui.js')).showToast(packageBlock(recordId), 4500, 'info');
         return false;
@@ -124,7 +124,7 @@ export async function removePlanItem(recordId, { confirmed = false } = {}) {
     if (!confirmed && !window.confirm(`Are you sure you want to remove "${name}" from the ${planText('{plan}')}?`)) return false;
     const effects = await loadEffects();
     await ensureGuestNameConfirmed({ action: 'remove an item' });
-    if (blockIfReadOnly('remove an item') || !getPlanItemStatus(state, recordId)) return false;
+    if (blockIfCannotEditPlan('remove an item') || !getPlanItemStatus(state, recordId)) return false;
     record = getRecordById(recordId) || record;
 
     const wasConfirmed = applyPlanItemRemoval(state, recordId);

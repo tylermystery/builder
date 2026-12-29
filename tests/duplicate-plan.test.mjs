@@ -49,7 +49,7 @@ test('the copy keeps plan content and leaves the original’s activity behind', 
 function setup({ editorAccess = true, roles = [], failOn = () => false, packageLinks } = {}) {
     const plan = { id: planId, fields: { Name: 'Old', Collaborators: [editor, me, viewer, gone, muted], Stores: [id(20)], Date: '2026-01-02',
         'Amount Received': 500, PaymentHistory: '[]', LinkedEvent: [id(21)], 'Items with Variations': JSON.stringify(saved()) } };
-    const permissions = [{ fields: { ProjectId: [planId], UserId: [viewer], Role: 'Viewer' } }, ...roles];
+    const permissions = [...roles];
     const task = (number, fields) => ({ id: id(number), fields: { ProjectId: [planId], Status: 'completed', ...fields } });
     const tasks = [task(40, { Name: 'Parent', DueDate: '2026-01-01', Assignee: [viewer, id(99)], LinkedItem: [id(30)] }),
         task(41, { Name: 'Child', ParentTask: [id(40)] }), task(42, { Name: 'Hidden', Status: 'archived' })];
@@ -59,6 +59,7 @@ function setup({ editorAccess = true, roles = [], failOn = () => false, packageL
     const emails = [];
     const operations = new Map();
     const links = [];
+    const guests = [];
     let next = 100;
     const load = async (path, options = {}) => {
         const table = path.split(/[/?]/)[0];
@@ -78,6 +79,12 @@ function setup({ editorAccess = true, roles = [], failOn = () => false, packageL
         if (sql.startsWith('SELECT fingerprint')) return { rows: [operations.get(params[0])] };
         if (sql.startsWith('UPDATE plan_replay_operations')) Object.assign(operations.get(params[0]), { outcome: 'committed', response_body: JSON.parse(params[2]) });
         if (sql.startsWith('DELETE FROM plan_replay_operations')) operations.delete(params[0]);
+        if (sql.startsWith('SELECT user_id FROM plan_guests')) return { rows: [{ user_id: viewer }] };
+        if (sql.startsWith('INSERT INTO plan_guests')) {
+            const error = failOn('plan_guests', 'INSERT');
+            if (error) throw error;
+            guests.push([params[0], params[1], writes.length]);
+        }
         if (sql.startsWith('INSERT INTO task_plan_item_links')) links.push(params);
         if (sql.startsWith('SELECT task_id')) return { rows: [{ task_id: id(41), item_id: 'manual-1' }] };
         if (sql.startsWith('SELECT count')) return { rows: [{ count: 0 }] };
@@ -89,7 +96,7 @@ function setup({ editorAccess = true, roles = [], failOn = () => false, packageL
         sendEmails: async details => { emails.push(details); return details.recipients.length; }, recordHistory: async () => {}, packageLinks });
     const post = body => handler(new Request('https://example.test/api/duplicate-plan', { method: 'POST', body: JSON.stringify({ planId, operationId: randomUUID(), name: 'New', ...body }) }));
     const get = headers => handler(new Request(`https://example.test/api/duplicate-plan?planId=${planId}`, { headers }));
-    return { post, get, writes, emails, links };
+    return { post, get, writes, emails, links, guests };
 }
 
 test('only signed-in owners and editors can duplicate', async () => {
@@ -122,19 +129,19 @@ test('without sharing, only the person duplicating is on the copy and nobody is 
 });
 
 test('sharing keeps viewers as viewers, copies tasks, and emails only when asked', async () => {
-    const { post, writes, emails, links } = setup();
+    const { post, writes, emails, links, guests } = setup();
     const result = await (await post({ share: true, notify: true, tasks: true, dates: true })).json();
     assert.deepEqual([result.shared, result.emailed, result.emailOff, result.tasks, result.warnings], [3, 2, 1, 2, []]);
     assert.deepEqual(writes.map(write => `${write.method} ${write.path.split('/')[0]}`),
-        ['POST Sessions', 'POST Collaborator_Permissions', 'PATCH Sessions', 'POST Tasks', 'PATCH Tasks']);
-    assert.deepEqual(writes[1].body.records, [{ fields: { ProjectId: [result.id], UserId: [viewer], Role: 'Viewer' } }]);
-    assert.deepEqual(writes[2].body.fields.Collaborators, [me, editor, viewer, muted]);
-    assert.deepEqual(Object.keys(JSON.parse(writes[2].body.fields['Items with Variations']).userProfiles), [me, editor, viewer, muted]);
-    const [parent, child] = writes[3].body.records;
+        ['POST Sessions', 'PATCH Sessions', 'POST Tasks', 'PATCH Tasks']);
+    assert.deepEqual(guests, [[result.id, [viewer], 1]], 'guests are recorded before anyone is added');
+    assert.deepEqual(writes[1].body.fields.Collaborators, [me, editor, viewer, muted]);
+    assert.deepEqual(Object.keys(JSON.parse(writes[1].body.fields['Items with Variations']).userProfiles), [me, editor, viewer, muted]);
+    const [parent, child] = writes[2].body.records;
     assert.deepEqual([parent.fields.Assignee, parent.fields.DueDate, child.fields.LinkedItem], [[viewer], '2026-01-01', undefined]);
     assert.equal(links.length, 1);
     assert.equal(links[0][1], 'manual-1');
-    assert.equal(writes[4].body.records[0].fields.ParentTask.length, 1);
+    assert.equal(writes[3].body.records[0].fields.ParentTask.length, 1);
     assert.deepEqual(emails[0].recipients.map(person => person.email), ['Ed@example.test', 'Vi@example.test']);
 
     const quiet = setup();
@@ -143,7 +150,7 @@ test('sharing keeps viewers as viewers, copies tasks, and emails only when asked
 });
 
 test('nobody is added when viewers’ roles cannot be saved', async () => {
-    const { post, writes, emails } = setup({ failOn: table => table === 'Collaborator_Permissions' && Object.assign(new Error('no'), { status: 422 }) });
+    const { post, writes, emails } = setup({ failOn: table => table === 'plan_guests' && Object.assign(new Error('no'), { status: 422 }) });
     const result = await (await post({ share: true, notify: true })).json();
     assert.equal(result.shared, 0);
     assert.equal(result.warnings.length, 1);

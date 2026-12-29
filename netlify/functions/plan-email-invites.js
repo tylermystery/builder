@@ -1,4 +1,5 @@
 import roster from './utils/plan-email-invites.mjs';
+import { readGuestIds } from './utils/plan-guests.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
     status,
@@ -25,7 +26,10 @@ export default async req => {
     }
 
     try {
-        return json(200, { invitees: await roster.readInviteRoster(body.sessionId, actor) });
+        const invitees = await roster.readInviteRoster(body.sessionId, actor);
+        // Who else was invited, and their email addresses, is for collaborators.
+        const guest = invitees.length > 0 && (await readGuestIds(body.sessionId)).includes(actor.id);
+        return json(200, { invitees: guest ? [] : invitees });
     } catch {
         return json(500, { error: 'Could not load plan invitations.' });
     }

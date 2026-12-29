@@ -6,6 +6,7 @@ import { state, setState } from '../state.js';
 import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast, showEventPlanNotification } from '../ui.js';
+import { blockIfCannotEditPlan } from '../utils/planAccess.js';
 import { planHtml, planText } from '../utils/planWording.js';
 import { broadcastItemAdded } from '../utils/realtimeUpdates.js';
 
@@ -307,6 +308,7 @@ async function addItemToProject(recordId, record, projectId) {
         // Add to current project - trigger the normal add flow
         showToast(`Adding "${itemName}" to ${planText('current {plan}')}...`, 2000);
 
+        if (blockIfCannotEditPlan('add an item')) return;
         // Fire the existing add-to-plan logic by simulating a click
         // Or directly manipulate the cart
         if (state.cart.lockedItems.has(recordId)) {

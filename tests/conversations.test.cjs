@@ -17,7 +17,7 @@ function harness(records, tasks = [], links = {}, community = []) {
         tasks: { all: new Map(tasks.map(t => [t.id, t])), byProject: new Map([['plan-a', tasks]]) }
     };
     const context = vm.createContext({
-        state, window: target, document: target, setTimeout, clearTimeout, getProjectTaskLoadState: () => ({ loaded: true }), isPlanReadOnly: () => false,
+        state, window: target, document: target, setTimeout, clearTimeout, getProjectTaskLoadState: () => ({ loaded: true }), isPlanReadOnly: () => false, cannotEditPlan: () => false,
         CustomEvent: class { constructor(type, o = {}) { this.type = type; this.detail = o.detail; } },
         getRecordById: (id) => ({ id }), communityCommentsForRecord: () => community
     });

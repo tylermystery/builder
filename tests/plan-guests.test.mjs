@@ -1,0 +1,180 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
+import { createPlanAccessHandler } from '../netlify/functions/plan-access.mjs';
+import { createPlanRsvpHandler, planEventData } from '../netlify/functions/plan-rsvp.mjs';
+import { createPusherAuthHandler } from '../netlify/functions/pusher-auth.js';
+
+process.env.JWT_SECRET = 'test-secret';
+const planId = 'recPlan1111111111', storeId = 'recStore111111111';
+const owner = 'recOwner111111111', editor = 'recEditor11111111', guest = 'recGuest111111111', visitor = 'recVisitor1111111', staff = 'recStaff111111111';
+const token = id => `Bearer ${jwt.sign({ userId: id, email: `${id}@example.test`.toLowerCase(), name: id }, 'test-secret')}`;
+const request = (path, method, body, user) => new Request(`https://example.test/api/${path}`, { method, headers: user ? { authorization: token(user) } : { 'x-plan-guest': 'user-1-abc' },
+    ...(method === 'GET' ? {} : { body: JSON.stringify(body) }) });
+
+/** A plan, and a small stand-in for the tables these endpoints use. */
+function world(context, { collaborators = [owner, editor, guest], invites = [] } = {}) {
+    const plan = { id: planId, fields: { Name: 'Picnic', Collaborators: collaborators, Stores: [storeId], 'Items with Variations': JSON.stringify({
+        lockedInItems: { recItem1111111111: { quantity: 1 } }, planActivity: collaborators.length ? { createdBy: owner } : undefined }) } };
+    const messages = { recOpen11111111111: { SessionID: [planId], Content: 'Open' }, recSecret11111111: { SessionID: [planId], Content: 'Secret' } };
+    const tables = { guests: new Map(collaborators.includes(guest) ? [[guest, null]] : []), shares: new Set(['recOpen11111111111']), open: false, rsvps: new Map() };
+    const log = [];
+    const query = async (sql, params = []) => {
+        const has = text => sql.includes(text);
+        if (has('INSERT INTO plan_guests')) { log.push('guest'); for (const id of params[1]) tables.guests.set(id, params[2]); }
+        else if (has('DELETE FROM plan_guests g')) { if (invites.includes(params[2]) && !tables.guests.get(params[1])) tables.guests.delete(params[1]); }
+        else if (has('DELETE FROM plan_guests')) tables.guests.delete(params[1]);
+        else if (has('SELECT plan_id FROM plan_guests')) return { rows: tables.guests.has(params[0]) ? [{ plan_id: planId }] : [] };
+        else if (has('SELECT user_id FROM plan_guests')) return { rows: [...tables.guests.keys()].map(user_id => ({ user_id })) };
+        else if (has('SELECT 1 FROM plan_guests')) return { rows: tables.guests.has(params[1]) ? [{}] : [] };
+        else if (has('FROM plan_email_invites')) return { rows: invites.includes(params[1]) ? [{}] : [] };
+        else if (has('INSERT INTO plan_guest_shares')) params[1].forEach(id => tables.shares.add(id));
+        else if (has('DELETE FROM plan_guest_shares')) params[1].forEach(id => tables.shares.delete(id));
+        else if (has('FROM plan_guest_shares')) return { rows: [...tables.shares].map(record_id => ({ record_id })) };
+        else if (has('INSERT INTO plan_rsvp_settings')) tables.open = params[1];
+        else if (has('FROM plan_rsvp_settings')) return { rows: [{ open: tables.open }] };
+        else if (has('INSERT INTO plan_rsvps')) tables.rsvps.set(params[1], { user_id: params[1], name: params[2], response: params[3], party_size: params[4] });
+        else if (has('DELETE FROM plan_rsvps')) tables.rsvps.delete(params[1]);
+        else if (has('SELECT response FROM plan_rsvps')) return { rows: [tables.rsvps.get(params[1])].filter(Boolean) };
+        else if (has('FROM plan_rsvps')) return { rows: [...tables.rsvps.values()] };
+        else if (has('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
+        return { rows: [] };
+    };
+    const pool = { query, connect: async () => ({ query, release() {} }) };
+    context.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+        const [table, id] = new URL(url).pathname.split('/').slice(3);
+        if (table === 'Collaborator_Permissions') return Response.json({ records: [] });
+        if (table === 'Stores') return Response.json({ id, fields: { PublishPermission: [staff] } });
+        if (table === 'Sessions') {
+            if (options.method === 'PATCH') { log.push('saved'); Object.assign(plan.fields, JSON.parse(options.body).fields); }
+            return Response.json(plan);
+        }
+        if (table === 'Messages' && options.method === 'POST') {
+            const { fields } = JSON.parse(options.body).records[0];
+            return Response.json({ records: [{ id: 'recNew11111111111', fields }] });
+        }
+        if (table === 'Messages') return Response.json({ id, fields: messages[id] });
+        return Response.json({}, { status: 404 });
+    });
+    const write = (method, body, user) => handlePlanWrite(request('plan-write', method, { operationId: randomUUID(), ...body }, user), pool);
+    const join = user => write('PATCH', { table: 'Sessions', record: planId, data: { fields: { Collaborators: [...plan.fields.Collaborators, user] } } }, user);
+    const say = (fields, user) => write('POST', { table: 'Messages', data: { records: [{ fields: { SessionID: [planId], Content: 'Hi', SenderID: user || 'user-1-abc', ...fields } }] } }, user);
+    return { plan, tables, log, pool, write, join, say };
+}
+
+test('joining by link makes a guest, recorded before they are added; editors by invitation and shop staff are not', async context => {
+    const link = world(context);
+    assert.equal((await link.join(visitor)).status, 200);
+    assert.deepEqual(link.log, ['guest', 'saved']);
+    assert.ok(link.tables.guests.has(visitor));
+
+    const invited = world(context, { invites: [`${visitor}@example.test`.toLowerCase()] });
+    assert.equal((await invited.join(visitor)).status, 200);
+    assert.equal(invited.tables.guests.has(visitor), false);
+    await invited.join(staff);
+    assert.equal(invited.tables.guests.has(staff), false);
+
+    // The first person to sign in to a plan made while signed out owns the work on it.
+    const fresh = world(context, { collaborators: [] });
+    assert.equal((await fresh.join(visitor)).status, 200);
+    assert.equal(fresh.tables.guests.size, 0);
+});
+
+test('a guest’s save keeps only their reactions, and they cannot touch tasks', async context => {
+    const { plan, write } = world(context);
+    const save = user => write('PATCH', { table: 'Sessions', record: planId, data: { fields: { Name: 'Hijacked',
+        'Items with Variations': JSON.stringify({ lockedInItems: {}, planActivity: { createdBy: owner }, itemReactions: { recItem1111111111: { [user]: ['🎉'], [owner]: ['🤢'] } } }) } } }, user);
+    assert.equal((await save(guest)).status, 200);
+    const saved = JSON.parse(plan.fields['Items with Variations']);
+    assert.equal(plan.fields.Name, 'Picnic');
+    assert.deepEqual(saved.lockedInItems, { recItem1111111111: { quantity: 1 } });
+    assert.deepEqual(saved.itemReactions, { recItem1111111111: { [guest]: ['🎉'] } });
+    assert.equal((await write('POST', { table: 'Tasks', data: { records: [{ fields: { Name: 'x', ProjectId: [planId] } }] } }, guest)).status, 403);
+    assert.equal((await save(editor)).status, 200);
+    assert.equal(plan.fields.Name, 'Hijacked');
+});
+
+test('a guest can leave a plan', async context => {
+    const { plan, write } = world(context);
+    const data = { ...JSON.parse(plan.fields['Items with Variations']), lockedInItems: {}, leftCollaborators: [guest] };
+    assert.equal((await write('PATCH', { table: 'Sessions', record: planId, data: { fields: { Collaborators: [owner, editor], 'Items with Variations': JSON.stringify(data) } } }, guest)).status, 200);
+    assert.deepEqual(plan.fields.Collaborators, [owner, editor]);
+    const saved = JSON.parse(plan.fields['Items with Variations']);
+    assert.deepEqual([saved.leftCollaborators, Object.keys(saved.lockedInItems)], [[guest], ['recItem1111111111']]);
+});
+
+test('what guests write is shared with guests; collaborators’ chats stay private; guests cannot answer private chats', async context => {
+    for (const user of [guest, null]) {
+        const { tables, say } = world(context);
+        assert.equal((await say({}, user)).status, 200);
+        assert.ok(tables.shares.has('recNew11111111111'));
+        assert.equal((await say({ ParentMessageID: 'recOpen11111111111' }, user)).status, 200);
+        assert.equal((await say({ ParentMessageID: 'recSecret11111111' }, user)).status, 403);
+    }
+    const { tables, say } = world(context);
+    assert.equal((await say({}, editor)).status, 200);
+    assert.equal(tables.shares.has('recNew11111111111'), false);
+    assert.equal((await say({ ParentMessageID: 'recSecret11111111' }, editor)).status, 200);
+});
+
+test('plan access: collaborators share, owners change roles, guests see only their role and who is on the plan', async context => {
+    const { tables, pool, plan } = world(context, { invites: [`${guest}@example.test`.toLowerCase()] });
+    const handler = createPlanAccessHandler({ getPool: async () => pool, load: async () => plan });
+    const call = async (body, user) => { const response = await handler(request('plan-access', 'POST', { sessionId: planId, ...body }, user)); return [response.status, await response.json()]; };
+    const asGuest = { role: 'guest', guests: [guest], members: [owner, editor, guest] };
+    assert.deepEqual(await call({}, visitor), [200, asGuest]);
+    assert.deepEqual(await call({}), [200, asGuest]);
+    assert.equal((await call({ action: 'share', ids: ['recSecret11111111'], shared: true }, visitor))[0], 403);
+    assert.deepEqual((await call({ action: 'share', ids: ['recSecret11111111'], shared: true }, editor))[1].shared, ['recOpen11111111111', 'recSecret11111111']);
+    assert.equal((await call({ action: 'set-role', userId: guest, guest: false }, editor))[0], 403);
+    // An editor invitation lifts a guest, but not once an owner has made them a guest.
+    assert.equal((await call({}, guest))[1].role, 'editor');
+    assert.deepEqual((await call({ action: 'set-role', userId: guest, guest: true }, owner))[1].guests, [guest]);
+    assert.equal((await call({}, guest))[1].role, 'guest');
+    assert.equal((await call({ action: 'set-role', userId: owner, guest: true }, owner))[0], 400);
+    assert.equal((await call({ action: 'set-role', userId: guest, guest: false }, owner))[0], 200);
+    assert.equal(tables.guests.size, 0);
+});
+
+test('plan RSVPs: owners open them, guests answer, and the reply says whether the email went out', async context => {
+    const { pool, plan } = world(context);
+    const emails = [];
+    let failing = false;
+    const handler = createPlanRsvpHandler({ getPool: async () => pool, load: async () => plan, sendEmail: async (_, actor, response) => { if (failing) throw new Error('no'); emails.push([actor.id, response]); return true; } });
+    const call = async (method, body, user) => { const response = await handler(request(`plan-rsvp${method === 'GET' ? `?sessionId=${planId}` : ''}`, method, { sessionId: planId, ...body }, user)); return [response.status, await response.json()]; };
+    context.mock.method(console, 'error', () => {});
+    assert.equal((await call('POST', { response: 'yes' }, guest))[0], 409);
+    assert.equal((await call('PUT', { open: true }, guest))[0], 403);
+    assert.equal((await call('PUT', { open: true }, owner))[1].open, true);
+    assert.equal((await call('POST', { response: 'yes' }))[0], 401);
+    const [, yes] = await call('POST', { response: 'yes', partySize: 3 }, guest);
+    assert.deepEqual([yes.counts, yes.mine, yes.emailed], [{ yes: 3, maybe: 0, no: 0 }, { response: 'yes', partySize: 3 }, true]);
+    assert.equal((await call('POST', { response: 'yes', partySize: 2 }, guest))[1].emailed, undefined);
+    failing = true;
+    const [status, maybe] = await call('POST', { response: 'maybe' }, guest);
+    assert.deepEqual([status, maybe.emailed, maybe.counts.maybe], [200, false, 1]);
+    assert.deepEqual(emails, [[guest, 'yes']]);
+    assert.deepEqual((await call('GET'))[1].responses, []);
+    assert.equal((await call('GET', {}, owner))[1].responses[0].name, guest);
+    assert.deepEqual((await call('POST', { response: null }, guest))[1].counts, { yes: 0, maybe: 0, no: 0 });
+});
+
+test('the confirmation email links to the plan', () => {
+    const data = planEventData({ id: planId, fields: { Name: 'Picnic', Date: '2026-12-30T00:00:00.000Z', 'Items with Variations': '{"eventDetails":{"startTime":"5:00 PM","duration":"3"}}' } }, 'https://example.test');
+    assert.deepEqual([data.date, data.time, data.duration, data.wtfLink], ['2026-12-30', '5:00 PM', 3, `https://example.test/?session=${planId}&view=present`]);
+});
+
+test('private realtime channels are for collaborators; the presence channel is unchanged', async () => {
+    let role = 'guest';
+    const handler = createPusherAuthHandler({ authorize: (_, channel) => ({ auth: channel }), load: async () => ({}), readRole: async () => role });
+    const ask = async channel => (await handler(new Request('https://example.test/', { method: 'POST', body: new URLSearchParams({ socket_id: '1.1', channel_name: channel }) }))).status;
+    assert.equal(await ask(`private-plan-team-${planId}`), 403);
+    assert.equal(await ask(`private-project-${planId}`), 403);
+    assert.equal(await ask('private-plan-team-other'), 403);
+    assert.equal(await ask(`presence-session-${planId}`), 200);
+    assert.equal(await ask('private-auth-abc'), 200);
+    role = 'editor';
+    assert.equal(await ask(`private-plan-team-${planId}`), 200);
+});

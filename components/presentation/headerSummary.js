@@ -13,6 +13,7 @@ import { formatEventTimeRange } from '../../utils.js';
 import { getCurrentUser } from '../../chat.js';
 import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
+import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { setCurrentPlanBalance } from './planPackages.js';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
@@ -28,6 +29,7 @@ let _deps = null;
  * @param {Function} deps.getPresState — returns the presState module
  */
 export function init(deps) {
+    if (!_deps) for (const event of ['plan-access-changed', 'plan-people-changed']) window.addEventListener(event, generateHeaderSummary);
     _deps = deps;
 }
 
@@ -218,7 +220,7 @@ export function generateHeaderSummary() {
     const ps = _deps.getPresState();
     const headerSummaryEl = ps.getHeaderSummaryEl();
     const dateValue = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DATE);
-    const collaboratorCount = state.session.userProfiles.size;
+    const { hosts, guests } = countPlanPeople();
 
     let datePart = '';
     if (dateValue) {
@@ -236,9 +238,8 @@ export function generateHeaderSummary() {
     if (datePart) {
         summaryParts.push(datePart);
     }
-    if (collaboratorCount > 0) {
-        const hostWord = collaboratorCount === 1 ? 'host' : 'hosts';
-        summaryParts.push(`<span class="summary-count">${collaboratorCount}</span> ${hostWord}`);
+    for (const [count, word] of [[hosts, 'host'], [guests, 'guest']]) {
+        if (count) summaryParts.push(`<span class="summary-count">${count}</span> ${word}${count === 1 ? '' : 's'}`);
     }
 
     const summary = summaryParts.join(' &bull; ') || 'Event details';

@@ -22,6 +22,7 @@ import { showToast, updateCardIcon } from '../../ui.js';
 import { publishItemToPublicLayer, saveGeneratedImageToPublicLayer } from '../publicCatalog.js';
 import { getKnownItemMaturity } from '../itemDraftPaper.js';
 import { refreshWtfFavorites } from '../wtfPlansPanel.js';
+import { blockIfCannotEditPlan } from '../../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from '../guestNamePrompt.js';
 
 // Module-level DOM element references
@@ -717,6 +718,7 @@ function createPresentationManualAddOption(searchTerm) {
     const nameInput = section.querySelector('.presentation-manual-add-input');
 
     addBtn.addEventListener('click', async () => {
+        if (blockIfCannotEditPlan('add an item')) return;
         const itemName = nameInput.value.trim();
         if (!itemName) {
             nameInput.focus();
@@ -1305,7 +1307,7 @@ function handleCardClick(record, isAI) {
  * Handles quick add button click
  */
 async function handleQuickAdd(record, button, isAI) {
-    if (button.classList.contains('added')) return;
+    if (button.classList.contains('added') || blockIfCannotEditPlan('add an item')) return;
 
     log('Presentation', `Quick adding: ${record.fields.Name}`);
 

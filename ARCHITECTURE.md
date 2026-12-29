@@ -19,9 +19,18 @@ Plans are stored in Airtable, which every release shares. Links between them are
 
 **Credit.** A plan's balance goes below zero when more was paid than it costs, and is shown as "$50.00 credit" (`balanceText` in `utils/planPackageTotals.mjs`). Linked balances are added up with their sign, so credit lowers the total of every plan above it. Checkout charges only the open plan's own balance: a linked plan's credit never changes what is charged.
 
+## Guests, Shared Chats and Plan RSVPs
+
+- **Roles:** the server decides (`readPlanRole` in `netlify/functions/utils/plan-guests.mjs`). A row in `plan_guests` makes someone a guest; anyone else on the plan is a collaborator, so people from before guests existed kept their access. Opening a plan's link and joining makes someone a guest. Collaborators are invited by email or promoted by an owner; an owner's own choice of role (`locked_at`) is not undone by an earlier invitation. A plan with no account on it yet is open to whoever has its link.
+- **What guests do:** view, chat, comment, react and RSVP. `plan-write.mjs` refuses or strips everything else, and the page mirrors that with `utils/planRole.js` and `utils/planAccess.js` (`blockIfCannotEditPlan` before any change to items, details or tasks).
+- **Who sees what:** chats and tasks are private to collaborators until shared. `plan_guest_shares` holds the first message of each shared chat, and each shared task; replies follow their first message. What a guest writes is shared from the start; collaborators’ pages read the sharing again when such a chat arrives (`lookUpGuestChats` in `utils/planRole.js`). Reads are filtered in `airtable-data.mjs`, and emails and texts skip guests for private content. Storewide community is separate and unchanged.
+- **Who is listed:** the plan header and people list show hosts (owners and editors) and guests separately (`isGuestMember` in `utils/planRole.js`); a plan without guests has no labels. Guests get their own plan status, worked out from the items and the chats they can see, never tasks (`getPlanConversationStatuses`).
+- **Realtime:** chat and task content goes to collaborators only, on `private-plan-team-<planId>`. The presence channel, which guests are on, carries only a signal to read again. Never send message or task content on the presence channel.
+- **RSVPs:** an owner opens RSVPs on any plan (`plan_rsvp_settings`) without publishing it. Answers are in `plan_rsvps`, through `/api/plan-rsvp`. A plan published as an event uses the event's RSVPs instead, merged with earlier answers. `send-rsvp-confirmation.js` sends the email.
+
 ## Duplicating a Plan
 
-`/api/duplicate-plan` (`netlify/functions/duplicate-plan.mjs`) copies a plan for an owner or editor, who owns the copy. `utils/plan-duplicate-data.mjs` lists the saved plan data that is copied; anything not listed (chats, payments, invitations, live streams) starts fresh, so new plan content that should be copied must be added there. Viewers' roles are created before anyone is added, because a collaborator without a recorded role counts as an editor. Each request carries an `operationId`, so retrying never makes a second copy.
+`/api/duplicate-plan` (`netlify/functions/duplicate-plan.mjs`) copies a plan for an owner or editor, who owns the copy. `utils/plan-duplicate-data.mjs` lists the saved plan data that is copied; anything not listed (chats, payments, invitations, live streams) starts fresh, so new plan content that should be copied must be added there. Guests are recorded before anyone is added, because someone on a plan without a guest record counts as an editor. Each request carries an `operationId`, so retrying never makes a second copy.
 
 The application is built on a modular architecture to ensure maintainability and scalability. Each JavaScript file has a distinct responsibility, separating concerns like data management, API communication, user interaction, and UI rendering.
 

@@ -2,6 +2,7 @@
 
 const fetch = require('node-fetch');
 const twilio = require('twilio');
+const { loadPlanGuests } = require('./utils/plan-guests-loader');
 const { 
   AIRTABLE_PAT, 
   BASE_ID, 
@@ -60,7 +61,18 @@ exports.handler = async (event) => {
     console.log(`[INFO] Fetched ${users.length} user records from the collaborators list.`);
 
     // 4. Filter for users who want real-time SMS and didn't send the message
+    // Guests hear only about conversations they can see.
+    const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests();
+    const guests = new Set(await readGuestIds(sessionId));
+    const guestsMayRead = !guests.size || await guestCanSeeMessage(message, {
+      shared: await readSharedIds(sessionId), selfId: null,
+      find: async id => {
+        const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/Messages/${id}`, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
+        return response.ok ? response.json() : null;
+      }
+    });
     const usersToNotify = users.filter(user => 
+        (guestsMayRead || !guests.has(user.id)) &&
         user.fields.NotificationFrequency === 'Real-Time' && 
         user.fields.PhoneNumber &&
         user.id !== SenderID

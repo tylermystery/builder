@@ -25,7 +25,7 @@ function network() {
     } };
 }
 
-function person(net, { records = [], tasks = [], user = 'me', stored = null } = {}) {
+function person(net, { records = [], tasks = [], user = 'me', stored = null, guest = false } = {}) {
     const listeners = {};
     const fired = [];
     const unread = [];
@@ -33,7 +33,7 @@ function person(net, { records = [], tasks = [], user = 'me', stored = null } = 
     const target = { visibilityState: 'visible', addEventListener: (type, fn) => (listeners[type] ||= []).push(fn), dispatchEvent: (e) => { fired.push(e.type); (listeners[e.type] || []).forEach(fn => fn(e)); } };
     const state = { session: { id: PLAN, user: {}, reactions: new Map() }, eventDetails: { combined: new Map() }, tasks: { all: new Map(tasks.map(t => [t.id, t])), byProject: new Map([[PLAN, tasks]]) } };
     const context = vm.createContext({
-        state, window: target, document: target, setTimeout, clearTimeout, TextEncoder, isPlanReadOnly: () => false, noteIncomingChat: (m) => unread.push(m.id),
+        state, window: target, document: target, setTimeout, clearTimeout, TextEncoder, isPlanReadOnly: () => false, cannotEditPlan: () => guest, isPlanGuest: () => guest, GUEST_REFRESH_EVENT: 'client-guest-refresh', noteIncomingChat: (m) => unread.push(m.id),
         CustomEvent: class { constructor(type, o = {}) { this.type = type; this.detail = o.detail; } }
     });
     const run = (code) => vm.runInContext(code, context);
@@ -168,4 +168,16 @@ test('after a lost connection, what was missed is read again', async () => {
     assert.equal(b.reads.length, 1);
     assert.equal(b.count(), 2);
     assert.ok(b.fired.includes('plan-messages-changed'));
+});
+
+test('told that something changed, a guest reads the plan again and a collaborator does not', async () => {
+    const net = network();
+    const guest = person(net, { records: [msg('recChat')], guest: true });
+    const other = person(net, { records: [msg('recChat')], user: 'other' });
+    const sender = net.connect();
+    guest.connect(); other.connect(); sender.subscribe();
+    sender.trigger('client-guest-refresh', { sessionId: PLAN });
+    await wait(3400); // reads are at least 3 s apart
+    assert.equal(guest.reads.length, 1);
+    assert.equal(other.reads.length, 0);
 });

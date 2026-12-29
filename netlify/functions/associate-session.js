@@ -2,6 +2,7 @@
 
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
+const { loadPlanGuests } = require('./utils/plan-guests-loader');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
 
 // Helper function to prevent duplicate IDs in an array
@@ -58,6 +59,12 @@ exports.handler = async (event) => {
       headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(updatedUserPayload)
     });
+
+    // Joining by link makes someone a guest, recorded before they are added (see plan-write.mjs).
+    if (!(sessionRecord.fields['Collaborators'] || []).includes(userId)) {
+      const { addGuests, isOpenPlan } = await loadPlanGuests();
+      if (!isOpenPlan(sessionRecord)) await addGuests(sessionId, [userId]);
+    }
 
     // 3. Update the Session record to link to the User (as a collaborator)
     const updatedSessionPayload = {

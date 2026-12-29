@@ -52,6 +52,9 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
         return;
     }
 
+    // Stored first: joining a plan is only accepted from someone who is signed in.
+    localStorage.setItem('jwt', payload.token);
+
     // Associate the current session with the logged-in user (if a session exists)
     if (state.session.id && associateSession) {
         console.log(`[LOGIN-ASSOC] Session ${state.session.id} exists, associating with user ${payload.user.id}...`);
@@ -67,8 +70,6 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
             console.log(`[LOGIN-ASSOC] No unsaved plan data. No session association needed at this time.`);
         }
     }
-
-    localStorage.setItem('jwt', payload.token);
 
     // Set user state
     const initialLikedItemIdsFromPayload = payload.user.likedItemIds || [];
@@ -130,6 +131,10 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
             log('Auth', `Flushing ${eventIds.length} pending guest RSVP(s)`);
             const flushPromises = eventIds.map(async (eventId) => {
                 const { rsvpType = 'yes', quantity = 1 } = tempRsvps[eventId] || {};
+                if (eventId.startsWith('plan:')) { // an RSVP to a plan (see rsvpSection.js)
+                    await api.answerPlanRsvp(rsvpType, quantity, eventId.slice(5));
+                    return;
+                }
                 await api.updateRsvpForEvent(eventId, state.session.user.id, rsvpType);
                 try { await api.saveEventRsvpQuantity(eventId, rsvpType, quantity); } catch (e) { /* party size is best-effort */ }
             });

@@ -2,9 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { createTaskMoveHandler } from '../netlify/functions/task-move.js';
+import { createTaskMoveHandler, readTaskPlanAccess } from '../netlify/functions/task-move.js';
 
-const handler = createTaskMoveHandler({ readAssignments: async () => [], saveAssignments: async () => {} });
+const readAccess = (user, planId) => readTaskPlanAccess(user, planId, { pool: { query: async () => ({ rows: [] }) } });
+
+const handler = createTaskMoveHandler({ readAssignments: async () => [], saveAssignments: async () => {},
+    readAccess });
 
 const userId = 'rec00000000000001';
 const sourcePlanId = 'rec00000000000002';
@@ -161,6 +164,7 @@ test('task moves enforce plan access and preserve converted chats, replies and r
     const assignmentRows = new Map([[sourcePlanId, ['invite:source']]]);
     const invitees = [];
     const handlerWithAssignments = createTaskMoveHandler({
+        readAccess,
         readAssignments: async (id, planId) => assignmentRows.get(planId) || [],
         saveAssignments: async (id, planId, refs) => { assignmentRows.set(planId, refs); },
         loadCollaborators: async plan => plan.id === sourcePlanId

@@ -9,6 +9,15 @@
 [functions."send-email-notification"]
   node_bundler = "esbuild"
 
+[functions."send-notification"]
+  node_bundler = "esbuild"
+
+[functions."associate-session"]
+  node_bundler = "esbuild"
+
+[functions."pusher-auth"]
+  node_bundler = "esbuild"
+
 [functions."send-invite"]
   node_bundler = "esbuild"
 
@@ -49,6 +58,7 @@
 
 # Scheduled function: Daily Digest emails at 9 AM UTC
 [functions."send-daily-digest"]
+  node_bundler = "esbuild"
   schedule = "0 9 * * *"
 
 # Scheduled function: Airtable backup to Netlify Blobs every 6 hours
@@ -97,6 +107,11 @@
 [[redirects]]
   from = "/api/send-notification"
   to = "/.netlify/functions/send-notification"
+  status = 200
+
+[[redirects]]
+  from = "/api/send-rsvp-confirmation"
+  to = "/.netlify/functions/send-rsvp-confirmation"
   status = 200
 
 [[redirects]]

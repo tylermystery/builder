@@ -128,7 +128,7 @@ export async function sendMoveInvite(actor, plan, { email, role }) {
 }
 
 async function handleTaskMove(request, { readAssignments = readTaskAssignments, saveAssignments = saveTaskAssignments,
-    loadCollaborators = loadTaskCollaborators, sendInvite = sendMoveInvite, recordMove }) {
+    loadCollaborators = loadTaskCollaborators, sendInvite = sendMoveInvite, recordMove, readAccess = readTaskPlanAccess }) {
     if (!['GET', 'POST'].includes(request.method)) return json(405, { error: 'Method not allowed' });
     const user = getUser(request);
     if (!user) return json(401, { error: 'Sign in to move tasks.' });
@@ -141,7 +141,7 @@ async function handleTaskMove(request, { readAssignments = readTaskAssignments, 
     }
 
     try {
-        const { plan: source, storeId, permissions } = await readTaskPlanAccess(user, sourcePlanId);
+        const { plan: source, storeId, permissions } = await readAccess(user, sourcePlanId);
         if (!canEditPlan(source, user.userId, storeId, permissions)) {
             return json(403, { error: 'You need edit access to the original plan.' });
         }

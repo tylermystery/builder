@@ -6,11 +6,13 @@
 import {
     initOpenConversations,
     getOpenConversationCounts,
+    getPlanConversationStatuses,
     describeOpenCounts,
     getOpenCountsForItems,
     scheduleOpenConversationsRefresh,
 } from '../../utils/openConversations.js';
 import { openUCPConversations } from '../unifiedChatPanel.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
 import { updateCompletionStatus } from './completionStatus.js';
 
 let initialized = false;
@@ -73,8 +75,13 @@ export function updateBadges() {
     const planBadge = document.getElementById('plan-open-convo-badge');
     if (planBadge) {
         const countEl = planBadge.querySelector('.plan-open-convo-count');
-        applyCount(planBadge, countEl, plan, 'No open chats or tasks');
-        if (countEl) countEl.textContent = String(plan.total);
+        let counts = plan;
+        if (isPlanGuest()) { // beside the plan status, which counts chats only for guests
+            const chats = getPlanConversationStatuses().entries.filter(entry => !entry.done).length;
+            counts = { ...plan, chats, tasks: 0, total: chats };
+        }
+        applyCount(planBadge, countEl, counts, isPlanGuest() ? 'No open chats' : 'No open chats or tasks');
+        if (countEl) countEl.textContent = String(counts.total);
     }
 
     document.querySelectorAll('.reaction-zone-comments-btn[data-record-id]').forEach(btn => {

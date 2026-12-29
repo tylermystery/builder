@@ -24,7 +24,7 @@ import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
-import { blockIfCannotManagePlan } from '../utils/planAccess.js';
+import { blockIfCannotManagePlan, isPlanGuest } from '../utils/planAccess.js';
 import { forgetCurrentPlan } from '../utils/currentPlan.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { balanceText } from '../utils/planPackageTotals.mjs';
@@ -1389,7 +1389,7 @@ function updatePlanManageMenu() {
         (state.session.loadedCollaborators || []).includes(user.id));
 
     if (archiveBtn) {
-        archiveBtn.style.display = isMember ? '' : 'none';
+        archiveBtn.style.display = isMember && !isPlanGuest() ? '' : 'none';
         const label = archiveBtn.querySelector('.plan-menu-label');
         const icon = archiveBtn.querySelector('.menu-item-icon');
         if (label) label.textContent = planText(state.session.archived ? 'Restore {Plan}' : 'Archive {Plan}');
@@ -1399,10 +1399,10 @@ function updatePlanManageMenu() {
             : 'Hide this {plan} from everyone\'s lists (you can restore it later)');
     }
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
-    if (linkPackageBtn) linkPackageBtn.style.display = signedIn ? '' : 'none';
+    if (linkPackageBtn) linkPackageBtn.style.display = signedIn && !isPlanGuest() ? '' : 'none';
     // Owners and editors can duplicate; the server checks again.
     const duplicateBtn = document.getElementById('plan-duplicate-btn');
-    if (duplicateBtn) duplicateBtn.style.display = isMember && !api.isViewer(state.permissions?.currentRole) ? '' : 'none';
+    if (duplicateBtn) duplicateBtn.style.display = isMember && !isPlanGuest() && !api.isViewer(state.permissions?.currentRole) ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
 
     const canManagePayments = Boolean(manualPaymentStoreId());
@@ -1793,11 +1793,11 @@ async function handleInvite() {
         if (response.ok) {
             void refreshPlanInviteRoster();
             statusEl.textContent = data.rosterUpdated === false
-                ? 'Invitation sent, but the collaborator list could not be updated.'
+                ? 'Invitation sent, but the list of people could not be updated.'
                 : 'Invitation sent!';
             statusEl.style.color = "var(--dk-t-28a745, #28a745)";
             emailInput.value = '';
-            if (roleSelect) roleSelect.value = 'editor';
+            if (roleSelect) roleSelect.value = 'viewer';
             if (data.rosterUpdated === false) {
                 btn.textContent = 'Send Invite';
                 btn.disabled = false;
@@ -1843,7 +1843,7 @@ async function updateInviteControls() {
         }
 
         inviteSection.innerHTML = `
-            <h4 style="margin-top: 0; color: var(--store-primary-strong-ink, var(--store-primary-strong, var(--dk-t-0056b3, #0056b3))); font-size: 1em; display: flex; align-items: center; gap: 5px;">&#128236; Invite Collaborator</h4>
+            <h4 style="margin-top: 0; color: var(--store-primary-strong-ink, var(--store-primary-strong, var(--dk-t-0056b3, #0056b3))); font-size: 1em; display: flex; align-items: center; gap: 5px;">&#128236; Invite a collaborator</h4>
             <p style="font-size: 0.85em; color: var(--store-muted, var(--dk-t-666666, #666)); margin-bottom: 10px; margin-top: 5px;">Share this plan with a friend. They'll sign in with this email.</p>
             <div style="display: flex; gap: 5px; margin-bottom: 10px;">
                 <input type="email" id="collab-email" placeholder="Friend's Email" style="flex: 1; padding: 8px; border: 1px solid var(--store-line, var(--dk-l-ced4da, #ced4da)); border-radius: 4px; font-size: 0.9em;" autocomplete="email">

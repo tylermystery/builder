@@ -5,6 +5,7 @@
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const { DEFAULT_FROM } = require('./utils/email-config');
+const { loadPlanGuests } = require('./utils/plan-guests-loader');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL: NETLIFY_URL } = process.env;
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -37,6 +38,7 @@ exports.handler = async (event) => {
             };
         }
 
+        const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests();
         let emailsSent = 0;
 
         // 2. Process each user
@@ -75,12 +77,21 @@ exports.handler = async (event) => {
                     const sessionName = session.fields.Name || 'Unnamed Plan';
                     const messagesUrl = `${AIRTABLE_BASE}/${MESSAGES_TABLE}?filterByFormula=${encodeURIComponent(
                         `AND({SessionID}='${session.id}', ${sinceFilter}, {SenderID}!='${user.id}', {SenderID}!='system')`
-                    )}&fields[]=Content&fields[]=SenderName&fields[]=SenderID&sort[0][field]=Timestamp&sort[0][direction]=desc&maxRecords=10`;
+                    )}&fields[]=Content&fields[]=SenderName&fields[]=SenderID&fields[]=ParentMessageID&sort[0][field]=Timestamp&sort[0][direction]=desc&maxRecords=10`;
 
                     const messagesResponse = await fetch(messagesUrl, { headers });
                     if (!messagesResponse.ok) continue;
 
-                    const { records: messages } = await messagesResponse.json();
+                    let { records: messages } = await messagesResponse.json();
+                    if (messages.length && (await readGuestIds(session.id)).includes(user.id)) { // guests see only what is shared
+                        const shared = await readSharedIds(session.id);
+                        const seen = await Promise.all(messages.map(message => guestCanSeeMessage(message, { shared, selfId: user.id,
+                            find: async id => {
+                                const response = await fetch(`${AIRTABLE_BASE}/${MESSAGES_TABLE}/${id}`, { headers });
+                                return response.ok ? response.json() : null;
+                            } })));
+                        messages = messages.filter((_, index) => seen[index]);
+                    }
 
                     if (messages.length > 0) {
                         // Count ideas vs regular messages

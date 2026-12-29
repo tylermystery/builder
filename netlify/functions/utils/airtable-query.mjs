@@ -61,6 +61,7 @@ const whole = (value, max) => /^\d{1,3}$/.test(value) && Number(value) >= 1 && N
  * @param {{ userId?: string|null, guestId?: string|null }} who - verified user, or this browser's guest id
  * @returns {{ status, error } | { path, clean, planId? }} `planId` means "return every
  *   record whose ProjectId holds this plan"; Airtable cannot filter linked ids itself.
+ *   `own` marks a person's own messages, and `planHint` the plan whose messages are read.
  */
 export function planAirtableRead(table, record, params, { userId = null, guestId = null } = {}) {
     const rules = Object.hasOwn(TABLES, table) ? TABLES[table] : null;
@@ -94,6 +95,8 @@ export function planAirtableRead(table, record, params, { userId = null, guestId
 
     const requested = params.getAll('fields[]');
     const fields = rules.only || requested.filter(name => !rules.hidden?.has(name));
+    // Needed to tell whether a guest may see each message (see onlyVisible in airtable-data.mjs).
+    if (table === 'Messages' && fields.length) for (const name of ['SessionID', 'ParentMessageID', 'SenderID', 'Content']) if (!fields.includes(name)) fields.push(name);
     if (fields.length > 60 || fields.some(name => name.length > 80) || (requested.length && !fields.length)) return refuse(400, 'Unsupported fields');
     if (planId && fields.length && !fields.includes('ProjectId')) fields.push('ProjectId');
     fields.forEach(name => query.append('fields[]', name));
@@ -116,5 +119,6 @@ export function planAirtableRead(table, record, params, { userId = null, guestId
         if (!/^[A-Za-z0-9/_-]{1,120}$/.test(offset)) return refuse(400, 'Unsupported page');
         query.set('offset', offset);
     }
-    return { path: `${table}?${query}`, clean, planId };
+    const own = Boolean(rules.sender && filter?.match(rules.sender));
+    return { path: `${table}?${query}`, clean, planId, own, planHint: planId || filter?.match(/FIND\('(rec[A-Za-z0-9]{10,20})', \{SessionID_Rollup\}\)/)?.[1] };
 }

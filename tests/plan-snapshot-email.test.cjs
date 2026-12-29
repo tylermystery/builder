@@ -143,7 +143,7 @@ test('long task descriptions are not truncated; a complete attachment protects a
   assert.ok(attachment.includes('Follow up on removed item'));
 });
 
-function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite, defaultChatEmail = '' } = {}) {
+function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite, defaultChatEmail = '', guests = [], shared = [] } = {}) {
   // send-invite's logic lives in a shared helper; the function only supplies the Blobs store.
   const isInvite = filename === 'send-invite';
   const path = isInvite ? 'netlify/functions/utils/send-invite-core.js' : `netlify/functions/${filename}.js`;
@@ -158,6 +158,8 @@ function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite
       if (name === local('plan-snapshot-email')) return { loadPlanSnapshot: input => loadPlanSnapshot(input, options(f)), buildSnapshotEmailParts, ...overrides };
       if (name === local('checkout-emails')) return { ...require('../netlify/functions/utils/checkout-emails'), loadCheckoutEmailDetails: async () => ({ sessionData: f.data, itemRecords: [f.record] }) };
       if (isInvite && name === './invite-tokens') return require('../netlify/functions/utils/invite-tokens');
+      if (name === './utils/plan-guests-loader') return { loadPlanGuests: async () => ({ ...await import('../netlify/functions/utils/plan-guests.mjs'),
+        readGuestIds: async () => guests, readSharedIds: async () => new Set(shared) }) };
       if (name === 'crypto') return require('node:crypto');
       throw new Error(`Unexpected test dependency: ${name}`);
     }
@@ -212,6 +214,18 @@ test('update notifications include the snapshot while preserving preferences and
   assert.ok(sent[0].html.includes('Book equipment'));
   assert.ok(sent[0].text.includes('Confirm budget'));
   assert.ok(!sent[0].html.includes('<script>'));
+});
+
+test('guests are emailed about conversations they can see, without the plan’s tasks', async () => {
+  const message = { id: 'recMessage', fields: { Content: 'Bring a coat', SenderID: 'recActor', SenderName: 'Owner', SessionID: ['recPlan'] } };
+  for (const [shared, expected] of [[[], 0], [['recMessage'], 1]]) {
+    const f = fixture(); const sent = [];
+    const normal = f.fetcher;
+    f.fetcher = async url => String(url).includes('/Messages/') ? { ok: true, json: async () => message } : normal(url);
+    await handler('send-email-notification', f, sent, {}, { guests: ['recRecipient'], shared })({ recordId: 'recMessage' });
+    assert.equal(sent.length, expected);
+    if (expected) assert.doesNotMatch(sent[0].html, /Book equipment/);
+  }
 });
 
 test('the store default chat email is notified only when no collaborator would get a real-time email', async () => {
@@ -271,10 +285,18 @@ test('invitations preserve their join link and role while including the saved sn
   assert.equal(inviteUrl.searchParams.get('view'), 'plan');
   assert.ok(inviteUrl.searchParams.get('invite_token'));
   assert.ok(sent[0].text.includes(inviteUrl.href));
-  assert.ok(sent[0].html.includes('Viewer'));
-  assert.ok(sent[0].html.includes('Book equipment'));
-  assert.ok(sent[0].text.includes('Plan-wide tasks'));
+  assert.ok(sent[0].html.includes('<strong>guest</strong>'));
   assert.ok(sent[0].subject.includes('Team <day>'));
+  assert.doesNotMatch(sent[0].subject + sent[0].text, /collaborate|editor/i);
+  // Tasks are private to collaborators.
+  assert.doesNotMatch(sent[0].html + sent[0].text, /Book equipment|Plan-wide tasks|Confirm budget/);
+
+  // The plan view sends the role capitalized; it is the same invitation.
+  await handler('send-invite', f, sent)({ sessionId: 'recPlan', email: 'invitee@example.test', role: 'Viewer' });
+  assert.ok(sent[1].html.includes('<strong>guest</strong>'));
+  await handler('send-invite', f, sent)({ sessionId: 'recPlan', email: 'invitee@example.test', role: 'Editor' });
+  assert.ok(sent[2].subject.includes('collaborate'));
+  assert.ok(sent[2].html.includes('Book equipment'));
 });
 
 test('presentation invitations open presentation and unsupported views fall back to the catalog plan', async () => {

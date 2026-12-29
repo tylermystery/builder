@@ -155,27 +155,27 @@ function taskHtml(tasks) {
   return `<ul style="padding-left:20px">${tasks.map(task => `<li style="margin:10px 0;white-space:pre-wrap">${taskLines(task).map(escapeHtml).join('<br>')}</li>`).join('')}</ul>`;
 }
 
-function buildSnapshotEmailParts(snapshot) {
+// Guests are not sent the plan's tasks: those are private until shared.
+function buildSnapshotEmailParts(snapshot, { guest = false } = {}) {
   const completed = snapshot.tasks.filter(task => task.fields?.Status === 'completed').length;
-  const counts = `${snapshot.items.filter(item => item.status === 'Included').length} included items · ${snapshot.items.filter(item => item.status === 'Idea').length} ideas · ${snapshot.tasks.length} tasks (${completed} completed, ${snapshot.tasks.length - completed} open) · ${snapshot.items.reduce((sum, item) => sum + item.reactionCount, 0)} reactions`;
+  const counts = `${snapshot.items.filter(item => item.status === 'Included').length} included items · ${snapshot.items.filter(item => item.status === 'Idea').length} ideas · ${guest ? '' : `${snapshot.tasks.length} tasks (${completed} completed, ${snapshot.tasks.length - completed} open) · `}${snapshot.items.reduce((sum, item) => sum + item.reactionCount, 0)} reactions`;
   const context = [snapshot.plan.goals && `Goals: ${snapshot.plan.goals}`, snapshot.plan.schedule && `Schedule: ${snapshot.plan.schedule}`].filter(Boolean);
   const itemSections = snapshot.items.map(item => {
     const details = [...item.optionLines, ...item.additionalDetails, item.schedule && `Schedule: ${item.schedule}`, item.rsvpType && `RSVP: ${item.rsvpType}`, item.note && `Notes: ${item.note}`, item.availabilityNote].filter(Boolean);
-    return `<section style="padding:16px 0;border-top:1px solid #ddd"><h3 style="margin:0 0 8px">${escapeHtml(item.name)}</h3><p>${escapeHtml(item.status)} · Quantity: ${item.quantity} · ${money(item.unitPrice * item.quantity)}</p>${item.description ? `<p style="white-space:pre-wrap">${escapeHtml(item.description)}</p>` : ''}${details.length ? `<p style="white-space:pre-wrap">${details.map(escapeHtml).join('<br>')}</p>` : ''}<p>Reactions: ${escapeHtml(item.reactions || 'No reactions yet')}</p><h4 style="margin-bottom:4px">Tasks</h4>${taskHtml(item.tasks)}</section>`;
+    return `<section style="padding:16px 0;border-top:1px solid #ddd"><h3 style="margin:0 0 8px">${escapeHtml(item.name)}</h3><p>${escapeHtml(item.status)} · Quantity: ${item.quantity} · ${money(item.unitPrice * item.quantity)}</p>${item.description ? `<p style="white-space:pre-wrap">${escapeHtml(item.description)}</p>` : ''}${details.length ? `<p style="white-space:pre-wrap">${details.map(escapeHtml).join('<br>')}</p>` : ''}<p>Reactions: ${escapeHtml(item.reactions || 'No reactions yet')}</p>${guest ? '' : `<h4 style="margin-bottom:4px">Tasks</h4>${taskHtml(item.tasks)}`}</section>`;
   }).join('');
-  const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:20px;background:#fff;color:#333;line-height:1.5;overflow-wrap:anywhere"><h2>Plan snapshot: ${escapeHtml(snapshot.plan.name || 'Your plan')}</h2><p style="font-size:12px;color:#666">Snapshot as of ${escapeHtml(snapshot.createdAt)}</p><p>${escapeHtml(counts)}</p>${context.map(line => `<p style="white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}${snapshot.summary ? `<p style="white-space:pre-wrap"><strong>Summary:</strong> ${escapeHtml(snapshot.summary)}</p>` : ''}${itemSections || '<p>No items yet.</p>'}<h3>Plan-wide tasks</h3>${snapshot.planTasks.length ? taskHtml(snapshot.planTasks) : '<p>No plan-wide tasks.</p>'}${snapshot.otherTasks.length ? `<h3>Tasks for items no longer in this plan</h3>${taskHtml(snapshot.otherTasks)}` : ''}<p><strong>Included items subtotal: ${money(snapshot.subtotal)}</strong></p><p style="font-size:12px;color:#666">This is the saved plan at the time of this email. Open the plan for its latest state. Task totals count each task once, including tasks linked to multiple items.</p></div>`;
+  const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:20px;background:#fff;color:#333;line-height:1.5;overflow-wrap:anywhere"><h2>Plan snapshot: ${escapeHtml(snapshot.plan.name || 'Your plan')}</h2><p style="font-size:12px;color:#666">Snapshot as of ${escapeHtml(snapshot.createdAt)}</p><p>${escapeHtml(counts)}</p>${context.map(line => `<p style="white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}${snapshot.summary ? `<p style="white-space:pre-wrap"><strong>Summary:</strong> ${escapeHtml(snapshot.summary)}</p>` : ''}${itemSections || '<p>No items yet.</p>'}${guest ? '' : `<h3>Plan-wide tasks</h3>${snapshot.planTasks.length ? taskHtml(snapshot.planTasks) : '<p>No plan-wide tasks.</p>'}${snapshot.otherTasks.length ? `<h3>Tasks for items no longer in this plan</h3>${taskHtml(snapshot.otherTasks)}` : ''}`}<p><strong>Included items subtotal: ${money(snapshot.subtotal)}</strong></p><p style="font-size:12px;color:#666">This is the saved plan at the time of this email. Open the plan for its latest state.${guest ? '' : ' Task totals count each task once, including tasks linked to multiple items.'}</p></div>`;
   const text = [
     `Plan snapshot: ${snapshot.plan.name || 'Your plan'}`, `Snapshot as of ${snapshot.createdAt}`, counts, ...context,
     snapshot.summary && `Summary: ${snapshot.summary}`,
     ...snapshot.items.map(item => [
       `${item.name} (${item.status}) — Quantity: ${item.quantity} — ${money(item.unitPrice * item.quantity)}`,
       item.description, ...item.optionLines, ...item.additionalDetails, item.schedule, item.note, item.rsvpType && `RSVP: ${item.rsvpType}`, item.availabilityNote,
-      `Reactions: ${item.reactions || 'No reactions yet'}`, 'Tasks:', ...item.tasks.map(task => taskLines(task).join('\n')),
-      !item.tasks.length && 'No tasks for this item.'
+      `Reactions: ${item.reactions || 'No reactions yet'}`, ...(guest ? [] : ['Tasks:', ...item.tasks.map(task => taskLines(task).join('\n')), !item.tasks.length && 'No tasks for this item.'])
     ].filter(Boolean).join('\n')),
-    'Plan-wide tasks:', ...snapshot.planTasks.map(task => taskLines(task).join('\n')), !snapshot.planTasks.length && 'No plan-wide tasks.',
-    snapshot.otherTasks.length && 'Tasks for items no longer in this plan:', ...snapshot.otherTasks.map(task => taskLines(task).join('\n')),
-    `Included items subtotal: ${money(snapshot.subtotal)}`, 'Open the plan for its latest state. Task totals count each task once.'
+    ...(guest ? [] : ['Plan-wide tasks:', ...snapshot.planTasks.map(task => taskLines(task).join('\n')), !snapshot.planTasks.length && 'No plan-wide tasks.',
+    snapshot.otherTasks.length && 'Tasks for items no longer in this plan:', ...snapshot.otherTasks.map(task => taskLines(task).join('\n'))]),
+    `Included items subtotal: ${money(snapshot.subtotal)}`, guest ? 'Open the plan for its latest state.' : 'Open the plan for its latest state. Task totals count each task once.'
   ].filter(Boolean).join('\n\n');
   const attachments = Buffer.byteLength(html, 'utf8') > 80000 ? [{ filename: 'complete-plan-snapshot.html', type: 'text/html', disposition: 'attachment', content: Buffer.from(`<!doctype html><meta charset="utf-8"><title>Plan snapshot</title>${html}`).toString('base64') }] : [];
   return { html, text, ...(attachments.length ? { attachments } : {}) };

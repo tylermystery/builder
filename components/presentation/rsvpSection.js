@@ -9,11 +9,138 @@ import * as api from '../../api.js';
 import { log } from '../../utils/debug.js';
 import { showToast } from '../../ui.js';
 import { getTempRsvps, setTempRsvps } from '../../utils.js';
+import { planHtml } from '../../utils/planWording.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../../utils/calendarExport.js';
 
 // Cache for the linked event record
 let linkedEventRecord = null;
+// RSVPs kept on the plan itself, for a plan that isn't published as an event (null when it
+// is, or while they are unknown). Answers given before publishing stay listed afterwards.
+let planRsvps = null;
+let planAnswers = [];
+let partySize = 1;
+let renderId = 0;
+
+const planKey = () => `plan:${state.session.id}`;
+const LABELS = { yes: "You're going!", maybe: 'Marked as maybe.', no: "Marked as can't go." };
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// The same heading as the plan status above it: a title, a line, and an action on the right.
+const heading = (title, line, action = '') => `<div class="presentation-rsvp-heading"><div class="presentation-rsvp-label"><strong>${title}</strong> <span>${line}</span></div>${action}</div>`;
+const isShowing = () => !!document.getElementById('presentation-modal-overlay')?.classList.contains('active');
+
+// An RSVP made anywhere (the catalog, this view, another device) shows here right away.
+window.addEventListener('event-rsvp-changed', ({ detail }) => {
+    if (!linkedEventRecord || linkedEventRecord.id !== detail.eventId) return;
+    for (const key of ['RSVPs', 'RSVPMaybe', 'RSVPNo']) linkedEventRecord.fields[key] = detail.record?.fields?.[key] || [];
+    void drawEventRsvps();
+});
+window.addEventListener('plan-rsvp-changed', ({ detail }) => {
+    if (detail.sessionId !== state.session.id || linkedEventRecord || !planRsvps) return;
+    planRsvps = detail.data;
+    drawPlanRsvps();
+});
+window.addEventListener('remote-plan-rsvp', async () => {
+    if (!isShowing()) return;
+    if (linkedEventRecord) {
+        const [fresh] = await api.fetchGhostItems([linkedEventRecord.id]).catch(() => []) || [];
+        if (fresh?.id !== linkedEventRecord?.id) return;
+        for (const key of ['RSVPs', 'RSVPMaybe', 'RSVPNo']) linkedEventRecord.fields[key] = fresh.fields?.[key] || [];
+        void drawEventRsvps();
+    } else void renderRsvpSection();
+});
+window.addEventListener('plan-access-changed', () => { if (isShowing()) void renderRsvpSection(); });
+document.addEventListener('userLoggedIn', () => { if (isShowing()) void renderRsvpSection(); });
+
+async function drawEventRsvps() {
+    const buttons = document.getElementById('presentation-rsvp-buttons');
+    const list = document.getElementById('presentation-rsvp-list');
+    if (buttons) renderRsvpButtons(buttons, linkedEventRecord);
+    if (list) await renderRsvpList(list, linkedEventRecord);
+}
+
+/** Draw the plan's own RSVPs. Guests see the section once an owner has opened it. */
+function drawPlanRsvps() {
+    const section = document.getElementById('presentation-rsvp-section');
+    const buttons = document.getElementById('presentation-rsvp-buttons');
+    const list = document.getElementById('presentation-rsvp-list');
+    if (!section || !buttons || !list) return;
+    const { open, canManage, counts, responses } = planRsvps || {};
+    section.style.display = open || canManage ? 'block' : 'none';
+    document.getElementById('presentation-calendar-export')?.replaceChildren();
+    if (!open && !canManage) return;
+
+    if (!open) {
+        buttons.innerHTML = `${heading('RSVPs', 'Is this an event?')}
+            <p class="plan-rsvp-note">${planHtml('Let everyone on this {plan} RSVP. It stays invite-only and isn’t listed in the catalog.')}</p>
+            <button type="button" class="plan-rsvp-toggle is-primary" data-plan-rsvp-open="true">Turn on RSVPs</button>`;
+    } else {
+        const pending = !state.session.user.isAuthenticated ? getTempRsvps()[planKey()] : null;
+        const mine = planRsvps.mine?.response || pending?.rsvpType || null;
+        partySize = planRsvps.mine?.partySize || pending?.quantity || partySize;
+        const button = (type, text, active) => `<button type="button" class="rsvp-btn rsvp-${type} ${mine === type ? 'active' : ''}" data-plan-rsvp="${type}" aria-pressed="${mine === type}">${mine === type ? active : text}</button>`;
+        buttons.innerHTML = `${heading('RSVP', 'Are you going?', canManage ? '<button type="button" class="plan-rsvp-toggle" data-plan-rsvp-open="false">Turn off RSVPs</button>' : '')}
+            <div class="rsvp-button-group">${button('yes', 'Yes', 'Going \u2705')}${button('maybe', 'Maybe', 'Maybe \u2753')}${button('no', 'No', "Can't Go \u274c")}</div>
+            <label class="plan-rsvp-party">How many people, including you?
+                <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
+            ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}`;
+    }
+
+    const groups = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"]].filter(([type]) => counts?.[type]);
+    list.innerHTML = groups.length ? groups.map(([type, label]) => {
+        const names = (responses || []).filter(r => r.response === type)
+            .map(r => escapeHtml(r.name) + (r.partySize > 1 ? ` (+${r.partySize - 1})` : '')).join(', ');
+        return `<div class="rsvp-list-group"><div class="rsvp-list-label">${label} (${counts[type]})</div>${names ? `<div class="rsvp-list-items">${names}</div>` : ''}</div>`;
+    }).join('') : (open ? '<div class="rsvp-empty-state">No responses yet</div>' : '');
+}
+
+async function handlePlanRsvpClick(target) {
+    const toggle = target.closest('[data-plan-rsvp-open]');
+    const answer = target.closest('[data-plan-rsvp]');
+    const button = toggle || answer;
+    const input = document.getElementById('plan-rsvp-party');
+    partySize = Math.min(Math.max(parseInt(input?.value, 10) || 1, 1), 99);
+    const type = answer?.dataset.planRsvp;
+    const remove = answer?.classList.contains('active');
+
+    // Signed out: held here, and sent when they sign in (see auth.js).
+    if (answer && !state.session.user.isAuthenticated) {
+        const temp = getTempRsvps();
+        if (remove) delete temp[planKey()];
+        else temp[planKey()] = { rsvpType: type, quantity: partySize };
+        setTempRsvps(temp);
+        drawPlanRsvps();
+        if (remove) { closeRsvpSignupPopup(); showToast('RSVP removed.'); return; }
+        showRsvpSignupPopup({ eventId: planKey(), rsvpType: type, eventRecord: { fields: { Name: state.eventDetails.combined.get('eventName') || 'this event' } }, needsAccount: true });
+        return;
+    }
+
+    button.disabled = true;
+    try {
+        if (toggle) {
+            const open = toggle.dataset.planRsvpOpen === 'true';
+            await api.setPlanRsvpsOpen(open);
+            showToast(open ? 'RSVPs are on. Invite guests or share the link.' : 'RSVPs are off. Answers so far are kept.', 3500, 'success');
+        } else {
+            await api.answerPlanRsvp(remove ? null : type, partySize);
+            if (remove) showToast('RSVP removed.');
+            else if (type === 'no') showToast(LABELS.no); // yes and maybe are confirmed with the email
+        }
+    } catch (error) {
+        showToast(error.message, 4000, 'error');
+        button.disabled = false;
+    }
+}
+
+function handlePartyChange(event) {
+    if (event.target.id !== 'plan-rsvp-party') return;
+    const active = document.querySelector('#presentation-rsvp-buttons [data-plan-rsvp].active')?.dataset.planRsvp;
+    partySize = Math.min(Math.max(parseInt(event.target.value, 10) || 1, 1), 99);
+    event.target.value = partySize;
+    if (!active) return;
+    if (!state.session.user.isAuthenticated) setTempRsvps({ ...getTempRsvps(), [planKey()]: { rsvpType: active, quantity: partySize } });
+    else api.answerPlanRsvp(active, partySize).then(() => showToast('RSVP updated.')).catch(error => showToast(error.message, 4000, 'error'));
+}
 
 /**
  * Fetches and renders the RSVP section for events.
@@ -28,6 +155,13 @@ export async function renderRsvpSection() {
         console.log('[Presentation] RSVP section elements not found');
         return;
     }
+    if (!rsvpSection._partyBound) {
+        rsvpSection._partyBound = true;
+        rsvpSection.addEventListener('change', handlePartyChange);
+    }
+    const run = ++renderId;
+    const sessionId = state.session.id;
+    const planRequest = sessionId ? api.fetchPlanRsvps().catch(() => null) : Promise.resolve(null);
 
     // Try to get eventId from URL first
     const urlParams = new URLSearchParams(window.location.search);
@@ -69,12 +203,19 @@ export async function renderRsvpSection() {
     }
 
     if (!eventRecord || eventRecord.fields['Item Type'] !== 'Event') {
-        rsvpSection.style.display = 'none';
+        const answers = await planRequest;
+        if (run !== renderId || sessionId !== state.session.id) return;
         linkedEventRecord = null;
+        planRsvps = answers;
+        drawPlanRsvps();
         return;
     }
+    const answers = await planRequest;
+    if (run !== renderId || sessionId !== state.session.id) return;
 
     linkedEventRecord = eventRecord;
+    planRsvps = null;
+    planAnswers = answers?.responses || [];
     rsvpSection.style.display = 'block';
 
     renderRsvpButtons(rsvpButtonsContainer, eventRecord);
@@ -126,7 +267,7 @@ function renderRsvpButtons(container, eventRecord) {
     }
 
     container.innerHTML = `
-        <div class="presentation-rsvp-label">Are you going?</div>
+        ${heading('RSVP', 'Are you going?')}
         <div class="rsvp-button-group">
             <button class="rsvp-btn rsvp-yes ${hasRsvpdYes ? 'active' : ''}"
                     data-record-id="${eventRecord.id}"
@@ -154,36 +295,42 @@ async function renderRsvpList(container, eventRecord) {
     const rsvpYes = eventRecord.fields.RSVPs || [];
     const rsvpMaybe = eventRecord.fields.RSVPMaybe || [];
     const rsvpNo = eventRecord.fields.RSVPNo || [];
+    // People who answered before the plan was published and haven't answered the event since.
+    const answered = new Set([...rsvpYes, ...rsvpMaybe, ...rsvpNo]);
+    const earlier = planAnswers.filter(r => !answered.has(r.userId));
+    const lists = { yes: [...rsvpYes], maybe: [...rsvpMaybe], no: [...rsvpNo] };
+    for (const { userId, response } of earlier) lists[response]?.push(userId);
+    const run = container._run = (container._run || 0) + 1;
 
-    if (rsvpYes.length === 0 && rsvpMaybe.length === 0 && rsvpNo.length === 0) {
+    if (lists.yes.length === 0 && lists.maybe.length === 0 && lists.no.length === 0) {
         container.innerHTML = '<div class="rsvp-empty-state">No responses yet</div>';
         return;
     }
 
     let html = '';
 
-    if (rsvpYes.length > 0) {
+    if (lists.yes.length > 0) {
         html += `
             <div class="rsvp-list-group">
-                <div class="rsvp-list-label">Going (${rsvpYes.length})</div>
+                <div class="rsvp-list-label">Going (${lists.yes.length})</div>
                 <div class="rsvp-list-items" data-rsvp-type="yes">Loading...</div>
             </div>
         `;
     }
 
-    if (rsvpMaybe.length > 0) {
+    if (lists.maybe.length > 0) {
         html += `
             <div class="rsvp-list-group">
-                <div class="rsvp-list-label">Maybe (${rsvpMaybe.length})</div>
+                <div class="rsvp-list-label">Maybe (${lists.maybe.length})</div>
                 <div class="rsvp-list-items" data-rsvp-type="maybe">Loading...</div>
             </div>
         `;
     }
 
-    if (rsvpNo.length > 0) {
+    if (lists.no.length > 0) {
         html += `
             <div class="rsvp-list-group">
-                <div class="rsvp-list-label">Can't Go (${rsvpNo.length})</div>
+                <div class="rsvp-list-label">Can't Go (${lists.no.length})</div>
                 <div class="rsvp-list-items" data-rsvp-type="no">Loading...</div>
             </div>
         `;
@@ -192,9 +339,11 @@ async function renderRsvpList(container, eventRecord) {
     container.innerHTML = html;
 
     // Fetch user names asynchronously
-    const allUserIds = [...rsvpYes, ...rsvpMaybe, ...rsvpNo];
+    const allUserIds = [...answered];
     try {
-        const userNameMap = await api.fetchUserNamesByIds(allUserIds);
+        const userNameMap = new Map(allUserIds.length ? await api.fetchUserNamesByIds(allUserIds) : []);
+        if (run !== container._run) return; // drawn again since
+        for (const { userId, name } of earlier) userNameMap.set(userId, name);
 
         const formatNames = (userIds) => {
             if (userIds.length === 0) return '';
@@ -203,13 +352,13 @@ async function renderRsvpList(container, eventRecord) {
         };
 
         const yesEl = container.querySelector('[data-rsvp-type="yes"]');
-        if (yesEl) yesEl.textContent = formatNames(rsvpYes) || 'Guest';
+        if (yesEl) yesEl.textContent = formatNames(lists.yes) || 'Guest';
 
         const maybeEl = container.querySelector('[data-rsvp-type="maybe"]');
-        if (maybeEl) maybeEl.textContent = formatNames(rsvpMaybe) || 'Guest';
+        if (maybeEl) maybeEl.textContent = formatNames(lists.maybe) || 'Guest';
 
         const noEl = container.querySelector('[data-rsvp-type="no"]');
-        if (noEl) noEl.textContent = formatNames(rsvpNo) || 'Guest';
+        if (noEl) noEl.textContent = formatNames(lists.no) || 'Guest';
     } catch (err) {
         console.error('[Presentation] Error fetching RSVP user names:', err);
         const items = container.querySelectorAll('.rsvp-list-items');
@@ -223,8 +372,17 @@ async function renderRsvpList(container, eventRecord) {
  * @param {HTMLElement} modal - The presentation modal element
  */
 export function handleRsvpClick(e, modal) {
+    // The section and the header around it both listen, as does the page (events.js). One
+    // click is one RSVP, and one email.
+    if (e.rsvpHandled || !modal?.classList.contains('active')) return;
+    if (e.target.closest('[data-plan-rsvp], [data-plan-rsvp-open]')) {
+        e.rsvpHandled = true;
+        void handlePlanRsvpClick(e.target);
+        return;
+    }
     const rsvpBtn = e.target.closest('.rsvp-btn');
     if (!rsvpBtn) return;
+    e.rsvpHandled = true;
 
     if (!modal || !modal.classList.contains('active')) return;
 
@@ -249,8 +407,7 @@ export function handleRsvpClick(e, modal) {
             showToast('RSVP removed.');
         } else {
             tempRsvps[recordId] = { ...(tempRsvps[recordId] || {}), rsvpType, quantity: tempRsvps[recordId]?.quantity || 1 };
-            const labels = { yes: "You're going!", maybe: 'Marked as maybe.', no: "Marked as can't go." };
-            showToast(labels[rsvpType] || 'RSVP updated!');
+            showToast(LABELS[rsvpType] || 'RSVP updated!');
             if (rsvpType === 'yes' || rsvpType === 'maybe') {
                 showRsvpSignupPopup({ eventId: recordId, rsvpType, eventRecord: linkedEventRecord });
             } else {
@@ -272,28 +429,13 @@ export function handleRsvpClick(e, modal) {
             const newRsvpType = currentlyActive ? null : rsvpType;
 
             const result = await api.updateRsvpForEvent(recordId, userId, newRsvpType);
+            // The party size is asked for in the catalog; from here it is one person.
+            if (result) await (newRsvpType ? api.saveEventRsvpQuantity(recordId, newRsvpType, 1) : api.clearEventRsvpQuantity(recordId));
 
             if (result) {
-                linkedEventRecord.fields.RSVPs = result.RSVPs || [];
-                linkedEventRecord.fields.RSVPMaybe = result.RSVPMaybe || [];
-                linkedEventRecord.fields.RSVPNo = result.RSVPNo || [];
-
-                const stateRecord = getRecordById(recordId);
-                if (stateRecord) {
-                    stateRecord.fields.RSVPs = result.RSVPs || [];
-                    stateRecord.fields.RSVPMaybe = result.RSVPMaybe || [];
-                    stateRecord.fields.RSVPNo = result.RSVPNo || [];
-                }
-
-                const rsvpButtonsContainer = document.getElementById('presentation-rsvp-buttons');
-                const rsvpListContainer = document.getElementById('presentation-rsvp-list');
-
-                if (rsvpButtonsContainer) {
-                    renderRsvpButtons(rsvpButtonsContainer, linkedEventRecord);
-                }
-                if (rsvpListContainer) {
-                    await renderRsvpList(rsvpListContainer, linkedEventRecord);
-                }
+                // api.js has announced the change, which redraws the section (see the top).
+                if (!newRsvpType) showToast('RSVP removed.');
+                else if (newRsvpType === 'no') showToast(LABELS.no);
 
                 log('Presentation', `RSVP updated: ${rsvpType} for event ${recordId}`);
             } else {
@@ -309,6 +451,9 @@ export function handleRsvpClick(e, modal) {
 }
 
 export function cleanup() {
+    renderId++;
     linkedEventRecord = null;
+    planRsvps = null;
+    planAnswers = [];
     closeRsvpSignupPopup();
 }

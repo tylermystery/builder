@@ -23,6 +23,7 @@ export default async req => {
         if (!plan || (writing ? !canEdit : !canEdit && !plan.fields?.Collaborators?.includes(actor.id))) {
             return json(403, { error: 'You do not have access to these task collaborators.' });
         }
+        if (!canEdit) return json(200, { options: [], assignments: {} }); // the roster is for collaborators
         const options = await loadTaskCollaborators(plan, actor, airtable);
         if (!writing) {
             // Only pending-invite assignments live here; plan members are on each task's Assignee field.

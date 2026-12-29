@@ -20,7 +20,8 @@ export function closeRsvpSignupPopup() {
     rsvpSignupPopup = null;
 }
 
-export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
+/** @param {boolean} needsAccount the RSVP only counts once they sign in */
+export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord, needsAccount = false }) {
     closeRsvpSignupPopup();
 
     const eventName = eventRecord?.fields?.Name || eventRecord?.fields?.Title || 'this event';
@@ -29,19 +30,21 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
     overlay.innerHTML = `
         <div class="rsvp-signup-modal" role="dialog" aria-modal="true" aria-labelledby="rsvp-signup-title">
             <button type="button" class="rsvp-signup-close" aria-label="Close">&times;</button>
-            <div class="rsvp-signup-kicker">${rsvpType === 'yes' ? 'RSVP saved as going' : 'RSVP saved as maybe'}</div>
-            <h3 id="rsvp-signup-title">Register or get updates</h3>
-            <p class="rsvp-signup-copy">Add an email for ${escapeHtml(eventName)}. You can save this RSVP to an account and receive event updates.</p>
+            <div class="rsvp-signup-kicker">${needsAccount ? 'One more step' : rsvpType === 'yes' ? 'RSVP saved as going' : 'RSVP saved as maybe'}</div>
+            <h3 id="rsvp-signup-title">${needsAccount ? 'Sign in to send your RSVP' : 'Register or get updates'}</h3>
+            <p class="rsvp-signup-copy">${needsAccount
+                ? `Enter your email and we’ll send you a sign-in link. Your answer for ${escapeHtml(eventName)} is sent as soon as you open it.`
+                : `Add an email for ${escapeHtml(eventName)}. You can save this RSVP to an account and receive event updates.`}</p>
             <form class="rsvp-signup-form">
                 <label class="rsvp-signup-field">
                     <span>Email</span>
                     <input type="email" name="email" autocomplete="email" placeholder="you@example.com">
                 </label>
-                <label class="rsvp-signup-check">
-                    <input type="checkbox" name="saveToAccount">
+                <label class="rsvp-signup-check"${needsAccount ? ' hidden' : ''}>
+                    <input type="checkbox" name="saveToAccount"${needsAccount ? ' checked' : ''}>
                     <span>Create and/or save to account</span>
                 </label>
-                <label class="rsvp-signup-check">
+                <label class="rsvp-signup-check"${needsAccount ? ' hidden' : ''}>
                     <input type="checkbox" name="receiveUpdates">
                     <span>Receive event updates</span>
                 </label>

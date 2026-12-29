@@ -41,6 +41,7 @@ import { isCrawler } from './utils/crawler.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
+import { initPlanRole, loadPlanRole } from './utils/planRole.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -57,8 +58,11 @@ window.triggerSave = triggerSave;
 window.updateEventPlanSection = (...args) => ui.updateEventPlanSection(...args);
 window.showToast = (...args) => ui.showToast(...args);
 initializePlanInviteRoster();
+initPlanRole();
 
 // ─── Invite Flow: Process pending invite after login ────────────────
+const isGuestRole = role => /^(viewer|guest|commenter)$/i.test(role || '');
+
 async function handlePendingInvite() {
     const pendingInviteStr = sessionStorage.getItem('pendingInvite');
     if (!pendingInviteStr) return;
@@ -75,11 +79,6 @@ async function handlePendingInvite() {
 
         log('Main', `Processing pending invite: session=${inviteSessionId}, role=${inviteRole}, user=${state.session.user.id}`);
 
-        // Create the permission record with the invited role
-        const role = inviteRole || 'editor';
-        await api.createPermissionRecord(inviteSessionId, state.session.user.id, role);
-        log('Main', `Permission record created: ${role} for user ${state.session.user.id} on session ${inviteSessionId}`);
-
         // Add the invitee to the plan's Collaborators so they show in the team list and plans panel.
         // Covers sign-in after landing, when the plan loaded before the user was authenticated.
         try {
@@ -88,7 +87,7 @@ async function handlePendingInvite() {
                 const known = state.session.loadedCollaborators || [];
                 if (!known.includes(state.session.user.id)) known.push(state.session.user.id);
                 state.session.loadedCollaborators = known;
-                state.session.isOwned = true;
+                state.session.isOwned = !isGuestRole(inviteRole);
                 rememberCurrentPlan(inviteSessionId);
                 void refreshPlanInviteRoster();
             }
@@ -98,8 +97,13 @@ async function handlePendingInvite() {
 
         // Show welcome toast
         const planName = state.eventDetails?.combined?.get?.('eventName') || state.eventDetails?.combined?.get?.('Event Name') || 'the plan';
-        const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
-        ui.showToast(`Welcome! You've joined "${planName}" as ${roleLabel}.`, 6000, 'success');
+        // The server knows the role: an invitation as a guest never takes editing away from a
+        // collaborator, and opening one as an editor lifts a guest.
+        const role = inviteSessionId === state.session.id ? await loadPlanRole(inviteSessionId, { fresh: true }) : null;
+        const asGuest = role ? role === 'guest' : isGuestRole(inviteRole);
+        ui.showToast(asGuest
+            ? `Welcome! You're a guest on "${planName}". You can comment, react and RSVP.`
+            : `Welcome! You've joined "${planName}" as a collaborator.`, 6000, 'success');
 
         // Clear the pending invite
         sessionStorage.removeItem('pendingInvite');
@@ -1243,7 +1247,9 @@ async function initialize() {
                             const signinMessage = document.getElementById('signin-message');
                             if (signinMessage) {
                                 signinMessage.style.color = 'var(--dk-t-667eea, #667eea)';
-                                signinMessage.textContent = `${inviter} invited you to collaborate on "${planName}"! Sign in to join.`;
+                                signinMessage.textContent = isGuestRole(result.role)
+                                    ? `${inviter} invited you to "${planName}"! Sign in to RSVP, comment and react.`
+                                    : `${inviter} invited you to collaborate on "${planName}"! Sign in to join.`;
                             }
                         }, 800);
                     } else {
@@ -1285,7 +1291,9 @@ async function initialize() {
                     const signinMessage = document.getElementById('signin-message');
                     if (signinMessage) {
                         signinMessage.style.color = 'var(--dk-t-667eea, #667eea)';
-                        signinMessage.textContent = `You've been invited to collaborate! Sign in with your email to join.`;
+                        signinMessage.textContent = isGuestRole(inviteRole)
+                            ? 'You\'re invited! Sign in with your email to RSVP, comment and react.'
+                            : 'You\'ve been invited to collaborate! Sign in with your email to join.';
                     }
                 }, 800);
             } else {
@@ -1601,7 +1609,7 @@ async function initialize() {
 
         initializeBiometricAuth(); // Initialize biometric/passkey authentication
         initializeWtfPlansPanel(); // Initialize WTF Plans panel
-        initializePlanSync(); // Keep this device on the latest plan; Plan History; view-only for signed-out visitors
+        initializePlanSync(); // Keep this device on the latest plan; Plan History; guests can't change it
         initLiveUpdates({ fetchMessages: api.fetchChatMessages, fetchTasks: api.fetchTasks, getUserId: () => getCurrentUser()?.id }); // Chats, reactions and tasks reach everyone in the plan
         initializeCollab(); // Store contributor on sign-in; send collab held while signed out
         initCollabControl(); // One collab interface: superscript summary + hover/tap collab menu

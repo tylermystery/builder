@@ -9,6 +9,7 @@
 import invites from './utils/plan-email-invites.mjs';
 import shared from './utils/airtable-public.js';
 import { ITEMS_TABLE, planAirtableRead } from './utils/airtable-query.mjs';
+import { guestCanSeeMessage, readPlan, readPlanRole, readSharedIds } from './utils/plan-guests.mjs';
 import { readHistoryAccess } from './plan-write.mjs';
 
 const { getActor, isRecordId } = invites;
@@ -40,13 +41,68 @@ async function upstream(path, options = {}) {
     return body;
 }
 
-async function read(table, record, params, who) {
+// Roles are kept for a few seconds, because opening a plan makes several of these reads.
+const ROLE_MS = 3000;
+const roles = new Map();
+
+function recentRole(who, planId, access) {
+    const key = `${who.actor?.id || ''}:${planId}`;
+    const known = roles.get(key);
+    if (known && known.until > Date.now()) return known.role;
+    if (roles.size > 500) roles.clear();
+    const role = access.role(who.actor, planId);
+    roles.set(key, { role, until: Date.now() + ROLE_MS });
+    role.catch(() => roles.delete(key));
+    return role;
+}
+
+/** Leave out the private chats and tasks of plans where this visitor is a guest. */
+async function onlyVisible(table, records, who, access) {
+    const planOf = row => ids(row.fields?.[table === 'Messages' ? 'SessionID' : 'ProjectId']);
+    const planIds = [...new Set(records.flatMap(planOf))];
+    const shared = new Map(await Promise.all(planIds.map(async id => [id,
+        await recentRole(who, id, access) === 'guest' ? await access.shared(id) : null])));
+    if (![...shared.values()].some(Boolean)) return records;
+    // A conversation is judged by its first message, which may not be among these records.
+    const known = new Map(records.map(row => [row.id, row]));
+    let missing = table === 'Messages' ? records : [];
+    while (missing.length) {
+        const wanted = [...new Set(missing.map(row => row.fields?.ParentMessageID))]
+            .filter(id => isRecordId(id) && !known.has(id) && ![...shared.values()].some(list => list?.has(id)));
+        for (const id of wanted) known.set(id, null);
+        missing = [];
+        for (let start = 0; start < wanted.length; start += 50) {
+            const query = new URLSearchParams({ filterByFormula: `OR(${wanted.slice(start, start + 50).map(id => `RECORD_ID()='${id}'`).join(',')})` });
+            missing.push(...(await upstream(`Messages?${query}`)).records);
+        }
+        for (const row of missing) known.set(row.id, row);
+    }
+    const find = id => known.get(id) || null;
+    const visible = await Promise.all(records.map(async row => {
+        for (const planId of planOf(row)) {
+            const list = shared.get(planId);
+            if (!list) return true;
+            if (table === 'Tasks' ? list.has(row.id) : await guestCanSeeMessage(row, { shared: list, selfId: who.userId || who.guestId, find })) return true;
+        }
+        return false;
+    }));
+    return records.filter((_, index) => visible[index]);
+}
+
+async function read(table, record, params, who, access) {
     const plan = planAirtableRead(table, record, params, who);
     if (plan.error) return json(plan.status, { error: plan.error });
-    if (record) return json(200, plan.clean(await upstream(plan.path)));
+    const restricted = (table === 'Messages' && !plan.own) || table === 'Tasks';
+    if (restricted && plan.planHint) recentRole(who, plan.planHint, access).catch(() => { /* reported when it is needed */ });
+    if (record) {
+        const row = await upstream(plan.path);
+        if (restricted && !(await onlyVisible(table, [row], who, access)).length) return json(403, { error: 'This is private to the plan’s collaborators' });
+        return json(200, plan.clean(row));
+    }
     if (!plan.planId) {
         const page = await upstream(plan.path);
-        return json(200, { records: page.records.map(plan.clean), ...(page.offset ? { offset: page.offset } : {}) });
+        const records = restricted ? await onlyVisible(table, page.records, who, access) : page.records;
+        return json(200, { records: records.map(plan.clean), ...(page.offset ? { offset: page.offset } : {}) });
     }
     const records = [];
     let offset;
@@ -54,7 +110,7 @@ async function read(table, record, params, who) {
         const page = await upstream(`${plan.path}${offset ? `&offset=${encodeURIComponent(offset)}` : ''}`);
         records.push(...page.records.filter(row => ids(row.fields?.ProjectId).includes(plan.planId)));
         offset = page.offset;
-        if (!offset) return json(200, { records });
+        if (!offset) return json(200, { records: restricted ? await onlyVisible(table, records, who, access) : records });
     }
     throw refuse(503, 'Too many records to search');
 }
@@ -125,7 +181,15 @@ async function writeItem(itemId, fields, actor, readAccess) {
     throw refuse(400, 'Unsupported change');
 }
 
-export async function handleAirtableData(request, { readAccess = readHistoryAccess } = {}) {
+const planAccess = {
+    role: async (actor, planId) => {
+        const plan = await readPlan(planId);
+        return plan ? readPlanRole(actor, plan) : 'guest';
+    },
+    shared: readSharedIds
+};
+
+export async function handleAirtableData(request, { readAccess = readHistoryAccess, access = planAccess } = {}) {
     const url = new URL(request.url);
     const [table, record = null, extra] = url.pathname.replace(/^\/api\/airtable-data\/?/, '').split('/').map(part => {
         try { return decodeURIComponent(part); } catch { return ''; }
@@ -133,14 +197,14 @@ export async function handleAirtableData(request, { readAccess = readHistoryAcce
     if (!table || extra !== undefined) return json(404, { error: 'Unknown data' });
     const actor = getActor(request);
     const guest = request.headers.get('x-plan-guest');
-    const who = { userId: actor?.id || null, guestId: guest && !isRecordId(guest) ? guest : null };
+    const who = { actor, userId: actor?.id || null, guestId: guest && !isRecordId(guest) ? guest : null };
     try {
-        if (request.method === 'GET') return await read(table, record, url.searchParams, who);
+        if (request.method === 'GET') return await read(table, record, url.searchParams, who, access);
         if (!['POST', 'PATCH'].includes(request.method)) return json(405, { error: 'Method not allowed' });
         const text = await request.text();
         if (text.length > MAX_BODY) return json(413, { error: 'Request is too large' });
         if (request.method === 'POST' && (request.headers.get('content-type') || '').startsWith('application/x-www-form-urlencoded')) {
-            return await read(table, record, new URLSearchParams(text), who);
+            return await read(table, record, new URLSearchParams(text), who, access);
         }
         if (table !== ITEMS_TABLE || (request.method === 'PATCH') !== isRecordId(record)) return json(400, { error: 'Unsupported change' });
         if (!actor) return json(401, { error: 'Sign in again to save changes' });
