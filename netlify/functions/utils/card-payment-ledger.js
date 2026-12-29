@@ -3,6 +3,7 @@
 // whichever arrives first records it and the other changes nothing.
 const fetch = require('node-fetch');
 const { paymentTotal } = require('../../../utils/paymentHistory.mjs');
+const { sharesAfterRefund } = require('../../../utils/linkedPlanBilling.mjs');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
 
 const DAY = 86400000;
@@ -29,7 +30,7 @@ function readLedger(record) {
   }];
 }
 
-/** Change a plan's payments while nothing else can. `change(history)` returns the new list, or null for no change. */
+/** Change a plan's payments while nothing else can. `change(history)` returns the new list, or null for no change. Resolves to the plan as it was. */
 async function changeLedger(sessionId, change, extraFields = {}) {
   const { AIRTABLE_PAT, BASE_ID } = process.env;
   const url = `https://api.airtable.com/v0/${BASE_ID}/Sessions/${encodeURIComponent(sessionId)}`;
@@ -37,11 +38,13 @@ async function changeLedger(sessionId, change, extraFields = {}) {
   return withPaymentLedgerLock(sessionId, async () => {
     const latest = await fetch(url, { headers, timeout: 8000 });
     if (!latest.ok) throw new Error('Could not load the payment ledger');
-    const history = change(readLedger(await latest.json()));
-    if (!history) return;
+    const plan = await latest.json();
+    const history = change(readLedger(plan));
+    if (!history) return plan;
     const fields = { 'Amount Received': paymentTotal(history), PaymentHistory: JSON.stringify(history, null, 2), ...extraFields };
     const saved = await fetch(url, { method: 'PATCH', headers, timeout: 8000, body: JSON.stringify({ fields }) });
     if (!saved.ok) throw new Error(`Could not save the payment ledger: ${saved.status}`);
+    return plan;
   });
 }
 
@@ -49,7 +52,7 @@ async function changeLedger(sessionId, change, extraFields = {}) {
  * Add or update an accepted payment. `payment` comes from describePayment. A bank payment that
  * already finished isn't set back to processing, and a refund isn't undone.
  */
-function recordPayment(sessionId, payment) {
+function recordPayment(sessionId, payment, label = payment.method) {
   return changeLedger(sessionId, history => {
     const at = history.findIndex(entry => entry.paymentIntentId === payment.paymentIntentId);
     const existing = history[at];
@@ -57,13 +60,62 @@ function recordPayment(sessionId, payment) {
       || (existing.status === 'succeeded' && payment.status === 'processing'))) return null;
     const date = existing?.date || payment.date || new Date().toISOString();
     const day = new Date(date).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles' });
-    const entry = { ...existing, ...payment, date, note: `${payment.method} on ${day}${payment.status === 'processing' ? ' (processing)' : ''}` };
+    const entry = { ...existing, ...payment, date, note: `${label} on ${day}${payment.status === 'processing' ? ' (processing)' : ''}` };
     return existing ? history.with(at, entry) : [...history, entry];
-  }, { StripePaymentIntentId: payment.paymentIntentId });
+  }, payment.paidTogether?.planId ? {} : { StripePaymentIntentId: payment.paymentIntentId });
+}
+
+/** Do the same for every plan a payment is divided between. One that fails doesn't stop the others. */
+async function eachPlan(shares, record) {
+  const failed = [];
+  for (const share of shares) {
+    try {
+      await record(share).catch(() => record(share));
+    } catch (error) {
+      console.error('[card-payment-ledger] Could not update a plan that was paid together with others.', { planId: share.planId, message: error.message });
+      failed.push(error);
+    }
+  }
+  if (failed.length) throw failed[0];
+}
+
+/**
+ * Record a payment on its plan, or each plan's part of it when it was for several.
+ * Safe to repeat: plans that already have their part don't change, so trying again after an
+ * interruption fills in the rest. Resolves to the payment, with the plans' names for its receipt.
+ */
+async function recordPlanPayment(sessionId, payment) {
+  const { shares, ...whole } = payment;
+  if (!shares) {
+    await recordPayment(sessionId, payment);
+    return payment;
+  }
+  const own = shares.find(share => share.planId === sessionId) || { planId: sessionId, cents: 0 };
+  const others = shares.filter(share => share.planId !== sessionId);
+  const { paymentIntentId, method, status, date } = payment;
+  const together = { charged: payment.amount, count: shares.length };
+  const { AIRTABLE_PAT, BASE_ID } = process.env;
+  const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/Sessions/${encodeURIComponent(sessionId)}`, { headers: { Authorization: `Bearer ${AIRTABLE_PAT}` }, timeout: 8000 });
+  if (!response.ok) throw new Error('Could not load the plan that was paid');
+  const name = (await response.json()).fields.Name || 'another plan';
+  const names = new Map([[sessionId, name]]);
+  let error;
+  await eachPlan(others, async ({ planId, cents }) => {
+    const plan = await recordPayment(planId, {
+      paymentIntentId, amount: cents / 100, planAmount: cents / 100, method, status, date,
+      paidTogether: { ...together, planId: sessionId, name },
+    }, cents < 0 ? `Credit moved to plans paid with “${name}”` : `${method}, paid with “${name}”,`);
+    names.set(planId, plan.fields.Name || 'Linked plan');
+  }).catch(failure => { error = failure; });
+  const named = shares.map(({ planId, cents }) => ({ planId, name: names.get(planId) || 'Linked plan', amount: cents / 100 }));
+  await recordPayment(sessionId, { ...whole, planAmount: own.cents / 100, paidTogether: { ...together, shares: named } });
+  if (error) throw error;
+  return { ...payment, shares: named };
 }
 
 /** A bank payment that didn't go through stops counting. A declined attempt that was never recorded is ignored. */
-function recordFailure(sessionId, paymentIntentId) {
+function recordFailure(sessionId, paymentIntentId, shares = null) {
+  if (shares) return eachPlan(shares, ({ planId }) => recordFailure(planId, paymentIntentId));
   return changeLedger(sessionId, history => {
     const at = history.findIndex(entry => entry.paymentIntentId === paymentIntentId);
     if (at < 0 || history[at].status !== 'processing') return null;
@@ -72,7 +124,17 @@ function recordFailure(sessionId, paymentIntentId) {
 }
 
 /** Take refunded money back off the plan. `refundedCents` is the total refunded so far. */
-function recordRefund(sessionId, { paymentIntentId, amount, refundedCents, date }) {
+function recordRefund(sessionId, { paymentIntentId, amount, refundedCents, date, shares = null }) {
+  if (shares) {
+    const after = new Map(sharesAfterRefund(shares, refundedCents, amount).map(share => [share.planId, share.cents]));
+    return eachPlan(shares, ({ planId, cents }) => changeLedger(planId, history => {
+      const at = history.findIndex(entry => entry.paymentIntentId === paymentIntentId);
+      const refundedAmount = (cents - after.get(planId)) / 100;
+      const status = refundedCents >= amount ? 'refunded' : history[at]?.status;
+      if (at < 0 || (history[at].refundedAmount === refundedAmount && history[at].status === status)) return null;
+      return history.with(at, { ...history[at], refundedAmount, status, note: `${history[at].note || ''} | ${refundedAmount < 0 ? 'Credit returned' : 'Refunded'} $${Math.abs(refundedAmount).toFixed(2)} by ${new Date().toLocaleDateString('en-US')}` });
+    }));
+  }
   return changeLedger(sessionId, history => {
     let at = history.findIndex(entry => entry.paymentIntentId === paymentIntentId);
     if (at < 0) {
@@ -95,4 +157,4 @@ function recordRefund(sessionId, { paymentIntentId, amount, refundedCents, date 
   });
 }
 
-module.exports = { readLedger, recordFailure, recordPayment, recordRefund };
+module.exports = { readLedger, recordFailure, recordPayment, recordPlanPayment, recordRefund };

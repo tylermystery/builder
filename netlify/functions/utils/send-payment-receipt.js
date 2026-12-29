@@ -4,7 +4,7 @@
 // plan all come from Stripe.
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
-const { recordPayment } = require('./card-payment-ledger');
+const { recordPlanPayment } = require('./card-payment-ledger');
 const { describePayment, sendPaymentReceipt } = require('./payment-receipts');
 
 const respond = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -36,10 +36,10 @@ exports.handleSendPaymentReceipt = async request => {
     const storeId = session.fields.Stores?.[0];
     const store = storeId ? await airtableRecord('Stores', storeId) : null;
 
-    const payment = { ...describePayment(paymentIntent, status), date: new Date(paymentIntent.created * 1000).toISOString() };
+    let payment = { ...describePayment(paymentIntent, status), date: new Date(paymentIntent.created * 1000).toISOString() };
     let recorded = true;
     try {
-      await recordPayment(session.id, payment);
+      payment = await recordPlanPayment(session.id, payment);
     } catch (error) {
       recorded = false; // the page saves it instead
       console.error('[send-payment-receipt] Could not record the payment:', error.message);

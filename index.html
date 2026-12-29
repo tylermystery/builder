@@ -7019,8 +7019,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             </div>
 
                             <div class="presentation-totals">
-                                <span id="presentation-bundle-total" role="status" title="Includes linked plans and any credit on them. Each plan is paid separately." hidden></span>
-                                <button id="presentation-header-total" class="presentation-header-total" title="View checkout for this plan only" aria-label="View checkout for this plan only"></button>
+                                <span id="presentation-bundle-total" role="status" title="Linked plans that are paid on their own, not at this checkout." hidden></span>
+                                <button id="presentation-header-total" class="presentation-header-total" title="View checkout for this plan" aria-label="View checkout for this plan"></button>
                             </div>
                         </div>
                         <!-- Hidden elements for logo/shop-title (kept for JS compatibility) -->
@@ -7795,6 +7795,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/collab/conversationList.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/duplicatePlanDialog.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/linkPlanDialog.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/linkedCheckout.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/linkedPlansSection.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/detailModalLayout.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/taskCollaborators.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/collab/taskCollab.js" fetchpriority="low">
@@ -7846,6 +7848,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/taskCollaboratorPicker.js" fetchpriority="low">
     <link rel="modulepreload" href="/pusher.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planPackagesApi.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/linkedPlanBalance.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planPackageTotals.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planItemStatus.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/liveStream.js" fetchpriority="low">

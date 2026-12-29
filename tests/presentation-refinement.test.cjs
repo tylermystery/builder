@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { packageDiscounts, applyDiscount } = require('../utils/packageInstances.mjs');
-const { activePaymentEntries } = require('../utils/paymentHistory.mjs');
+const { activePaymentEntries, balanceChange } = require('../utils/paymentHistory.mjs');
 const { balanceText, getPlanLineTotal, remainingCents } = require('../utils/planPackageTotals.mjs');
 
 function loadModule(path, globals) {
@@ -11,7 +11,7 @@ function loadModule(path, globals) {
         .replace(/^import .*;\n/gm, '')
         .replace(/^export /gm, '');
     const context = vm.createContext({ console: { log() {}, warn() {} },
-        COLLAB_REACTIONS: ['🚀', '🔥'], EMOJI_REACTIONS: ['🚀', '🔥'], registerCollabKind() {}, registerTaskCollab() {}, isPlanGuest: () => false, cannotEditPlan: () => false, guestVisibilityBadge: () => null, guestSharingAction: () => null, audienceNote: () => '', collabSupHTML: () => '', emojiUsersToMap: () => new Map(), ...globals });
+        COLLAB_REACTIONS: ['🚀', '🔥'], EMOJI_REACTIONS: ['🚀', '🔥'], registerCollabKind() {}, registerTaskCollab() {}, isPlanGuest: () => false, cannotEditPlan: () => false, guestVisibilityBadge: () => null, guestSharingAction: () => null, audienceNote: () => '', window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} }, CustomEvent: class {}, getLinkedPlanBalance: () => ({ cents: 0, count: 0, known: true }), collabSupHTML: () => '', emojiUsersToMap: () => new Map(), ...globals });
     vm.runInContext(source, context);
     return code => vm.runInContext(code, context);
 }
@@ -48,7 +48,7 @@ test('plan panel and presentation header price fractional quantities without rou
         cart: { lockedItems: new Map() },
         session: { id: 'recParentPlan', user: {} }
     };
-    let bundleBalance;
+    let linked = { cents: 0, count: 0, known: true };
     const globals = {
         state, applyDiscount, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems),
         getRecordById: () => ({ fields: { Price: 80 } }),
@@ -56,7 +56,8 @@ test('plan panel and presentation header price fractional quantities without rou
         getPlanLineTotal,
         remainingCents,
         balanceText,
-        setCurrentPlanBalance: (id, cents) => { bundleBalance = { id, cents }; },
+        getLinkedPlanBalance: () => linked,
+        balanceChange,
         backgroundEngine: {},
         activePaymentEntries,
         buildGoalBucket: () => ({}),
@@ -85,7 +86,6 @@ test('plan panel and presentation header price fractional quantities without rou
         assert.equal(elements['subtotal-cost'].textContent, subtotal);
         assert.equal(elements['total-cost'].textContent, total);
         assert.equal(elements['presentation-header-total'].textContent, paid ? `${total} due` : subtotal);
-        assert.deepEqual(bundleBalance, { id: 'recParentPlan', cents: Number(total.slice(1)) * 100 });
     }
 
     state.cart.lockedItems.set('item', { quantity: 1 });
@@ -94,7 +94,18 @@ test('plan panel and presentation header price fractional quantities without rou
     header('updatePresentationHeaderTotal()');
     assert.equal(elements['total-cost'].textContent, '$50.00 credit');
     assert.equal(elements['presentation-header-total'].textContent, '$50.00 credit');
-    assert.deepEqual(bundleBalance, { id: 'recParentPlan', cents: -5000 });
+
+    // Confirmed linked plans are part of the same total everywhere, and credit on them lowers it.
+    state.session.user.amountReceived = 30;
+    for (const [cents, total] of [[2500, '$75.00'], [-1000, '$40.00'], [-9000, '$40.00 credit']]) {
+        linked = { cents, count: 1, known: true };
+        sidebar('updateTotalCost()');
+        header('updatePresentationHeaderTotal()');
+        assert.equal(elements['total-cost'].textContent, total);
+        assert.equal(elements['presentation-header-total'].textContent, cents === -9000 ? total : `${total} due`);
+    }
+    linked = { cents: 0, count: 0, known: true };
+    state.session.user.amountReceived = 130;
 
     // Until every item has loaded, a plan only looks overpaid.
     globals.getRecordById = () => null;
@@ -103,7 +114,6 @@ test('plan panel and presentation header price fractional quantities without rou
     loading[1]('updatePresentationHeaderTotal()');
     assert.equal(elements['total-cost'].textContent, '—');
     assert.equal(elements['presentation-header-total'].textContent, '');
-    assert.equal(bundleBalance.cents, null);
 
     // Money on a plan with nothing in it yet is a credit too.
     state.cart.lockedItems.clear();
@@ -111,36 +121,24 @@ test('plan panel and presentation header price fractional quantities without rou
     assert.equal(elements['presentation-header-total'].textContent, '$130.00 credit');
 });
 
-test('presentation totals include linked balances without increasing the parent checkout amount', () => {
-    const state = {
-        cart: { lockedItems: new Map([['item', { quantity: 1 }]]) },
-        session: { id: 'parent', user: { amountReceived: 10 } }
-    };
-    const checkout = element();
-    const total = { parentElement: { classList: { toggle() {} } } };
-    const packages = loadModule('components/presentation/planPackages.js', { state, formatCents: cents => Number.isSafeInteger(cents) ? `$${(cents / 100).toFixed(2)}` : null });
-    packages("view = { id: 'parent', packages: [{ dueCents: 2250 }, { dueCents: 1500 }], linkedDueCents: 3750 }");
-    const bundleTotalSetter = packages('(node) => { total = node; }');
-    bundleTotalSetter(total);
-    const header = loadModule('components/presentation/headerSummary.js', {
-        state, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems), getRecordById: () => ({ fields: { Price: 60 } }), getPlanLineTotal, remainingCents, balanceText,
-        setCurrentPlanBalance: packages('setCurrentPlanBalance'), document: { getElementById: () => checkout }
+test('only confirmed linked plans paid here are in the total, and others are shown beside it', () => {
+    let saved;
+    const state = { session: { id: 'parent' } };
+    const run = loadModule('components/presentation/planPackages.js', {
+        state, formatCents: cents => Number.isSafeInteger(cents) ? `$${(cents / 100).toFixed(2)}` : null,
+        getLinkedPlanBalance: () => saved || {}, setLinkedPlanBalance: (id, balance) => { saved = balance; }, wireStatusControl() {}
     });
-
-    header('updatePresentationHeaderTotal()');
-    assert.equal(total.hidden, false);
-    assert.equal(total.textContent, 'Plan total: $87.50 due');
-    assert.equal(checkout.textContent, '$50.00 due');
-
-    packages('view.linkedDueCents = -3000; updateBalance()');
-    assert.equal(total.textContent, 'Plan total: $20.00 due');
-    packages('view.linkedDueCents = -8000; updateBalance()');
-    assert.equal(total.textContent, 'Plan total: $30.00 credit');
-    assert.equal(checkout.textContent, '$50.00 due');
-
-    packages('view.stale = true; updateBalance()');
-    assert.equal(total.textContent, 'Plan total unavailable');
-    assert.equal(checkout.textContent, '$50.00 due');
+    const total = {};
+    run('(node) => { total = node; }')(total);
+    run(`view = { id: 'parent', linkedDueCents: 3750, packages: [
+        { counts: true, dueCents: 3750 }, { counts: false, dueCents: 900 }, { counts: true, separate: 'store', dueCents: 1500 }] }`);
+    run('updateBalance()');
+    assert.deepEqual({ ...saved }, { cents: 3750, count: 1, known: true });
+    assert.equal(total.textContent, 'Paid separately: $15.00 due');
+    run('view.stale = true; updateBalance()');
+    assert.equal(saved.known, false);
+    run("view.stale = false; view.packages = [{ counts: false, dueCents: 900 }]; view.linkedDueCents = 0; updateBalance()");
+    assert.deepEqual([saved.count, saved.known, total.hidden], [0, true, true]);
 });
 
 test('a presentation with only a linked package shows that card instead of the empty board', async () => {

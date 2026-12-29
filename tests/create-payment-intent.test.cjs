@@ -34,3 +34,11 @@ test('the tip, chip-in and fee are charged but kept apart from what the plan is 
     assert.equal((await charge(context, { amount: 2000, chipInTotal: 2000 })).planAmountInCents, 0, 'only a chip-in');
     assert.equal((await charge(context, { amount: 2000, tip: 99999, chipInTotal: -5 })).planAmountInCents, 0, 'never below zero');
 });
+
+test('a split between plans never comes from the request, and an updated payment loses one it had', async context => {
+    const { sharesToMetadata } = await import('../utils/linkedPlanBilling.mjs');
+    const forged = { amount: 5000, planShares0: 'recPlan00000000000:999999', split: 'x' };
+    assert.equal((await charge(context, forged)).metadata.planShares0, undefined);
+    const updated = (await charge(context, { ...forged, paymentIntentId: 'pi_1' })).metadata;
+    for (const [key, value] of Object.entries(sharesToMetadata())) assert.equal(updated[key], value);
+});

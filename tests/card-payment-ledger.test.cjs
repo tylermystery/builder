@@ -68,3 +68,75 @@ test('refunds raise the balance again, including for payments saved without a St
     await recordPayment('recPlan', card);
     assert.equal(plan.fields['Amount Received'], 0);
 });
+
+function severalPlans() {
+    const plans = Object.fromEntries([['recPlan', 'Gordon', 100], ['recJune', 'June', 50], ['recJuly', 'July', 20]].map(([id, Name]) => [id, { id, fields: { Name } }]));
+    plans.recJuly.fields.PaymentHistory = JSON.stringify([{ amount: 35, method: 'Cash', manualPaymentId: 'm' }]);
+    const broken = new Set();
+    const fetch = async (url, options = {}) => {
+        const plan = plans[url.split('/').at(-1)];
+        if (options.method === 'PATCH') {
+            if (broken.has(plan.id)) return { ok: false, status: 503 };
+            Object.assign(plan.fields, JSON.parse(options.body).fields);
+        }
+        return { ok: true, json: async () => structuredClone(plan) };
+    };
+    const original = Module._load;
+    delete require.cache[path];
+    Module._load = function(request, ...rest) {
+        if (request === 'node-fetch') return fetch;
+        if (request === './payment-ledger-lock') return { withPaymentLedgerLock: (_, work) => work({}) };
+        return original.call(this, request, ...rest);
+    };
+    let ledger;
+    try { ledger = require(path); } finally { Module._load = original; }
+    return { ...ledger, plans, broken, received: () => Object.values(plans).map(plan => plan.fields['Amount Received']), entries: () => Object.values(plans).map(plan => JSON.parse(plan.fields.PaymentHistory || '[]').filter(entry => entry.paymentIntentId)) };
+}
+const shares = [{ planId: 'recPlan', cents: 10000 }, { planId: 'recJune', cents: 5000 }, { planId: 'recJuly', cents: -1500 }];
+const together = { ...card, amount: 139.22, planAmount: 135, processingFee: 4.22, customerEmail: 'pat@example.test', shares };
+
+test('a payment for several plans is recorded on each, with credit moved and nothing private shared', async () => {
+    const f = severalPlans();
+    const paid = await f.recordPlanPayment('recPlan', together);
+    assert.deepEqual(f.received(), [100, 50, 20]);
+    assert.deepEqual(paid.shares.map(share => [share.name, share.amount]), [['Gordon', 100], ['June', 50], ['July', -15]]);
+    const [[own], [june], [july]] = f.entries();
+    assert.equal(own.amount, 139.22);
+    assert.match(june.note, /paid with “Gordon”/);
+    assert.match(july.note, /Credit moved/);
+    assert.match(chargedNote(june), /part of \$139\.22 charged for 3 plans/);
+    assert.doesNotMatch(JSON.stringify([june, july]), /pat@example/);
+    assert.equal(f.plans.recJune.fields.StripePaymentIntentId, undefined);
+    await f.recordPlanPayment('recPlan', together);
+    assert.deepEqual(f.entries().map(list => list.length), [1, 1, 1]);
+});
+
+test('an interrupted save is finished by trying again, without counting anything twice', async context => {
+    context.mock.method(console, 'error', () => {});
+    const f = severalPlans();
+    f.broken.add('recJune');
+    await assert.rejects(f.recordPlanPayment('recPlan', together));
+    assert.deepEqual(f.received(), [100, undefined, 20]);
+    f.broken.clear();
+    await f.recordPlanPayment('recPlan', together);
+    assert.deepEqual(f.received(), [100, 50, 20]);
+    assert.deepEqual(f.entries().map(list => list.length), [1, 1, 1]);
+});
+
+test('refunds and failed bank payments go back to the same plans, and moved credit returns', async () => {
+    const f = severalPlans();
+    await f.recordPlanPayment('recPlan', { ...together, status: 'processing' });
+    await f.recordPlanPayment('recPlan', together);
+    const refund = refundedCents => f.recordRefund('recPlan', { paymentIntentId: 'pi_1', amount: 13922, refundedCents, shares });
+    await refund(6750); // half of the 135.00
+    assert.deepEqual(f.received(), [50, 25, 27.5]);
+    await refund(13922);
+    await refund(13922);
+    assert.deepEqual(f.received(), [0, 0, 35]);
+    assert.ok(f.entries().every(([entry]) => entry.status === 'refunded'));
+
+    const bank = severalPlans();
+    await bank.recordPlanPayment('recPlan', { ...together, status: 'processing' });
+    await bank.recordFailure('recPlan', 'pi_1', shares);
+    assert.deepEqual(bank.received(), [0, 0, 35]);
+});

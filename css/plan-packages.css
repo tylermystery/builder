@@ -9,9 +9,8 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
-.presentation-totals.has-bundle-total #presentation-header-total:not(:empty)::before { content: 'Checkout · '; }
 @media (max-width: 600px) {
-    .presentation-totals.has-bundle-total { flex-direction: column; align-items: flex-end; }
+    .presentation-totals:has(#presentation-bundle-total:not([hidden])) { flex-direction: column; align-items: flex-end; }
 }
 #presentation-bundle-total[hidden] { display: none; }
 .presentation-bundle-card { min-width: 0; }
@@ -236,3 +235,20 @@ button.package-carousel-card:hover { border-color: #5835a3; }
 /* Keep the photo collage inside its frame when the frame is short, as it is on phones. */
 #modal-main-image .package-collage-overlay { grid-auto-rows: minmax(0, 1fr); overflow: hidden; }
 #modal-main-image .package-collage-overlay > .package-collage-img { min-height: 0; }
+
+/* Linked plans: a status on the tile, and lines in the plan panel and at checkout. */
+.linked-plan-status.is-tile { position: absolute; inset-block-start: .5rem; inset-inline-start: .5rem; min-height: 26px; padding: 3px 9px; font-size: .7rem; }
+button.linked-plan-status.is-tile::after { content: ''; position: absolute; inset: -9px -8px; }
+.linked-plan-status:is(.lifecycle-locked, .lifecycle-completed) { background: #15803d; color: #fff; }
+.linked-plan-status.lifecycle-archived { background: #56606a; color: #fff; }
+.linked-plan-status.lifecycle-idea { border-color: var(--store-line, #d6c7f7); }
+.presentation-bundle-note { color: #ede4fa; font-size: .74rem; }
+.linked-plans-section { margin-top: .75rem; }
+.linked-plans-section h4 { display: flex; justify-content: space-between; gap: .5rem; margin: 0 0 .5rem; color: var(--store-ink, #2c2143); font-size: .95rem; }
+.linked-plans-section h4 small { color: var(--store-ink, #514763); font-weight: 500; }
+.linked-plan-contents { margin: 0 0 .5rem .25rem; padding: 0; list-style: none; color: var(--store-ink, #514763); font-size: .85rem; line-height: 1.5; }
+.linked-plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: 0 .25rem; }
+.linked-plan-actions .plan-package-group-open { margin: 0; }
+.checkout-linked-plan :is(button) { display: block; align-self: flex-start; width: fit-content; margin: .25rem 0 0; text-align: left; padding: .2rem 0; border: 0; background: none; color: var(--store-primary-strong-ink, #5835a3); font: inherit; font-size: .8rem; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.checkout-linked-notice { margin: .75rem 0; padding: .7rem .85rem; border: 1px solid #d9a441; border-radius: .5rem; background: var(--store-panel-2, #fff8e8); color: var(--store-ink, #4a3512); font-size: .9rem; }
+.checkout-linked-notice:empty { display: none; }

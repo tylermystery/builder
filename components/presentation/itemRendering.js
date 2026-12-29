@@ -932,7 +932,8 @@ export async function renderAllItems() {
     // Items in a package stay inside its tile.
     const locked = Array.from(state.cart.lockedItems).filter(([, info]) => !info?.packageInstance?.id).map(([id]) => ({ recordId: id, type: 'locked' }));
     const packages = [...getPackageInstances(), ...getPlanPackages(planId)];
-    const bundles = packages.map((pack, bundleIndex) => ({ recordId: `bundle:${pack.id}`, bundleIndex, type: 'locked' }));
+    const bundles = packages.map((pack, bundleIndex) => ({ recordId: `bundle:${pack.id}`, bundleIndex, type: pack.counts === false ? 'favorites' : 'locked',
+        linkedStatus: { done: 'completed', archived: 'archived' }[pack.status] }));
     let combinedList = [...locked, ...bundles, ...favorites];
 
     const archivedItems = state.session.archivedItems || new Set();
@@ -940,7 +941,8 @@ export async function renderAllItems() {
 
     combinedList = combinedList.map(item => {
         let itemStatus = 'active';
-        if (archivedItems.has(item.recordId)) itemStatus = 'archived';
+        if (item.linkedStatus) itemStatus = item.linkedStatus;
+        else if (archivedItems.has(item.recordId)) itemStatus = 'archived';
         else if (completedItems.has(item.recordId)) itemStatus = 'completed';
         return { ...item, itemStatus };
     });
@@ -973,8 +975,8 @@ export async function renderAllItems() {
         return originalIndex.get(a) - originalIndex.get(b);
     });
 
-    const archivedCount = archivedItems.size;
-    const completedCount = completedItems.size;
+    const archivedCount = archivedItems.size + bundles.filter(item => item.linkedStatus === 'archived').length;
+    const completedCount = completedItems.size + bundles.filter(item => item.linkedStatus === 'completed').length;
     updateStatusToggles(archivedCount, completedCount);
 
     // Collab board: the default when no plan is in progress, or when toggled on.

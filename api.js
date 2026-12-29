@@ -985,7 +985,13 @@ export async function settleRecordedPayment(payment, receiptRequest, onChange) {
         onChange();
     };
     show();
-    const { recorded } = await receiptRequest;
+    let { recorded } = await receiptRequest;
+    // A payment for several plans can only be divided by the server, so it gets a few more chances.
+    for (let attempt = 1; payment.paidTogether && !recorded && attempt <= 3; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+        ({ recorded } = await requestPaymentReceipt(payment.paymentIntentId));
+    }
+    if (payment.paidTogether) window.dispatchEvent(new CustomEvent('plan-packages-changed', { detail: { parentId: id } }));
     if (state.session.id !== id) return;
     try {
         await refreshSessionPayments(id);

@@ -54,7 +54,9 @@ function fixture({ useActualAuth = false } = {}) {
         if (sql.includes('FROM store_members')) return { rows: team.has(args[1]) ? [{}] : [] };
         if (sql.includes('FROM plan_package_links WHERE id')) return { rows: rows.filter(row => row.id === args[0]) };
         if (sql.includes('parent_plan_id = ANY')) return { rows: rows.filter(row => args[0].includes(row.parent_plan_id)) };
+        if (sql.includes('FOR UPDATE')) return { rows: rows.filter(row => row.parent_plan_id === args[0] && row.id === args[1]).map(row => ({ ...row })) };
         if (sql.startsWith('SELECT') && sql.includes('FROM plan_package_links')) return { rows: rows.filter(row => row.parent_plan_id === args[0]) };
+        if (sql.startsWith('UPDATE plan_package_links')) Object.assign(rows.find(row => row.id === args[0]), { status: args[1], counts: args[2] });
         return { rows: [] };
     };
     const messages = [];
@@ -98,7 +100,7 @@ test('people who are not on a private plan see its name and numbers, never what 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     const hidden = { id: link, name: 'Weekend trip', dueCents: 7700, ...quiet, private: true, items: [] };
-    assert.deepEqual(await response.json(), { canManage: false, linkedDueCents: 7700, packages: [hidden] });
+    assert.deepEqual(await response.json(), { canManage: false, linkedDueCents: 7700, packages: [{ ...hidden, status: 'confirmed', counts: true }] });
     assert.deepEqual(await (await request({ linkId: link, actor: guest })).json(), hidden);
     const authorized = await (await request({ actor: owner })).json();
     assert.equal(authorized.canManage, true);
@@ -120,7 +122,7 @@ test('stored links resolve the latest titles, contents and payments and flag una
     assert.deepEqual([overpaid.packages[0].dueCents, overpaid.linkedDueCents], [-2500, -2500]);
     plans.delete(child);
     const gone = await (await request()).json();
-    assert.deepEqual(gone.packages[0], { id: link, unavailable: true, items: [], dueCents: null });
+    assert.deepEqual(gone.packages[0], { id: link, unavailable: true, items: [], dueCents: null, status: 'confirmed', counts: true });
     assert.equal(gone.linkedDueCents, null);
 });
 
@@ -395,3 +397,32 @@ test('publishing checks the shop role, keeps team packages out of the catalog, a
     assert.deepEqual(writes.at(-1), ['PATCH', 'Available']);
 });
 
+
+test('only confirmed plans for the same store count, and editors choose which are confirmed', async () => {
+    const { request, plans, rows, publications } = fixture();
+    const [second, elsewhere, shared] = ['recSecond11111111', 'recElsewhere11111', 'recShared11111111'];
+    const costs = price => ({ lockedInItems: { a: { quantity: 1, overridePrice: price } } });
+    plans.set(second, plan(second, owner, costs(10)));
+    plans.set(elsewhere, plan(elsewhere, owner, costs(20), { Stores: ['recStore222222222'] }));
+    plans.set(shared, plan(shared, owner, costs(40)));
+    publish(publications, shared, 'team');
+    linkTo(rows, parent, second, 2);
+    linkTo(rows, parent, elsewhere, 3);
+    linkTo(rows, parent, shared, 4);
+    const read = async () => (await request({ actor: owner })).json();
+    let data = await read();
+    assert.equal(data.linkedDueCents, 8700); // 7700 + 1000
+    assert.deepEqual(data.packages.map(pack => pack.separate), [undefined, undefined, 'store', 'package']);
+
+    const change = (status, actor = owner, id = link) => request({ method: 'PATCH', actor, body: { id, status } });
+    assert.equal((await change('idea', null)).status, 401);
+    assert.equal((await change('idea', guest)).status, 403);
+    assert.equal((await change('paid')).status, 400);
+    assert.equal((await change('idea', owner, '00000000-0000-0000-0000-000000000099')).status, 404);
+    // Done and Archived leave whether it counts as it was, like items.
+    for (const [status, counts, due] of [['done', true, 8700], ['idea', false, 1000], ['archived', false, 1000], ['confirmed', true, 8700]]) {
+        assert.equal((await change(status)).status, 200);
+        data = await read();
+        assert.deepEqual([data.packages[0].status, data.packages[0].counts, data.linkedDueCents], [status, counts, due]);
+    }
+});

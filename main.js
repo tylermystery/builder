@@ -9,6 +9,7 @@ import { state, setState, getSavedManualFavorite } from './state.js';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY } from './config.js';
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { linkedPlansLoaded } from './components/presentation/planPackages.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log } from './utils/debug.js';
 import { getDayStatus, getAvailableSlotsForDay, AVAILABILITY_STATUS, getCombinedPlanStatus } from './availability.js';
@@ -303,7 +304,8 @@ async function handlePaymentRedirectReturn() {
                 date: new Date().toISOString(),
                 note: paymentNote,
                 paymentIntentId: paymentIntent.id,
-                planAmount: pendingCtx?.planAmount ?? amountPaid
+                planAmount: pendingCtx?.planAmount ?? amountPaid,
+                ...(pendingCtx?.linkedPlans && { paidTogether: { charged: amountPaid, count: 2 } }) // replaced by what the server saves
             };
 
             // The server records each payment once, however many times this page is loaded.
@@ -645,7 +647,7 @@ function syncUiWithUrl(event) {
             // Shared plan-checkout deep link: open the plan checkout once the
             // session has loaded and the plan actually has items. An empty plan
             // just lands on the plan (no forced modal).
-            if (state.cart.lockedItems.size > 0) {
+            if (state.cart.lockedItems.size > 0 || (await linkedPlansLoaded()).length > 0) {
                 try {
                     const shopSettings = ui.getShopSettings();
                     ui.showCheckoutModal(shopSettings);

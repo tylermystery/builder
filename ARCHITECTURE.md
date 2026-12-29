@@ -17,7 +17,14 @@ A brand can have its own website domain on this project; its shop is the WTFun a
 
 Plans are stored in Airtable, which every release shares. Links between them are in `plan_package_links`, and releases and previews can each run on their own copy of the database. `netlify/functions/utils/shared-package-links.mjs` keeps a site-wide record of links and removals in Netlify Blobs and brings the current database in step before links are read and after they are added. Like other plan edits, linking or unlinking in a preview therefore changes the real plan. Code that reads or writes `plan_package_links` in a new place should call `sync` first, and `remove` before deleting a link.
 
-**Credit.** A plan's balance goes below zero when more was paid than it costs, and is shown as "$50.00 credit" (`balanceText` in `utils/planPackageTotals.mjs`). Linked balances are added up with their sign, so credit lowers the total of every plan above it. Checkout charges only the open plan's own balance: a linked plan's credit never changes what is charged.
+**Credit.** A plan's balance goes below zero when more was paid than it costs, and is shown as "$50.00 credit" (`balanceText` in `utils/planPackageTotals.mjs`). Linked balances are added up with their sign, so credit lowers the total of every plan above it.
+
+**Status and paying together.** A link has a status (`status`, and `counts` for whether it is in the total); ideas don't count, and Done or Archived keep what they had. `utils/linkedPlanBilling.mjs` holds the money rules. Confirmed linked plans of the same store, including those inside them, are paid with the plan, once each. Published packages and other stores' plans are shown but paid separately. A plan whose price isn't known blocks checkout until it is fixed or made an idea.
+
+- **Checkout:** only a plan with such links uses `/api/linked-checkout`; every other plan still uses `/api/create-payment-intent`. The server works out the amount and the split again before each change to the Stripe payment, and answers 409 with new amounts, charging nothing, when a balance changed.
+- **Split:** the plan's own items first, then linked plans in the order they were linked. Credit moves only when it is used. The split is kept in the Stripe payment's metadata (`planShares0`…), because releases can use separate databases.
+- **Recording:** `card-payment-ledger.js` writes each plan's share to that plan's own `PaymentHistory`, linked plans first and the open plan last, with `paidTogether` naming the others. The payment ID keeps a repeat from adding it twice. Refunds go back to the same plans.
+- **Not yet split:** cash, Zelle and email payments are recorded only on the plan they are added to.
 
 ## Guests, Shared Chats and Plan RSVPs
 

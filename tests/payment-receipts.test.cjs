@@ -145,3 +145,10 @@ test('older records that are not a list are kept when a payment is added', async
     assert.deepEqual([history.length, history[0].amount, f.session.fields['Amount Received']], [2, 466.2, 566.2]);
     assert.match(history[0].note, /9\/21\/2025/);
 });
+
+test('the receipt for linked plans lists what went to each', async context => {
+    const f = fixture(context, { contactEmail: orders, metadata: { planAmountInCents: '10000', planShares0: 'recPlanAAAAAAAAAA:12000,recPlanBBBBBBBBBB:-2000' } });
+    f.session.fields.PaymentHistory = '[]';
+    assert.equal((await f.fromPage()).data.recorded, true);
+    assert.match(f.emails[0].html, /Paid towards[\s\S]*\$120\.00[\s\S]*\$20\.00 credit used/);
+});

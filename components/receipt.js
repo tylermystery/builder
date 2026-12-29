@@ -141,9 +141,18 @@ export function showReceiptModal(paymentIndex) {
     }
     
     const planAmount = Number.isFinite(payment.planAmount) ? payment.planAmount : payment.amount;
-    const extras = Math.round((payment.amount - planAmount) * 100) / 100; // fee, tip and chip-in
+    // With linked plans, one payment covers several. The rest is the fee, tip and chip-in.
+    const shares = payment.paidTogether?.shares || [];
+    const toPlans = shares.length ? shares.reduce((total, share) => total + share.amount, 0) : planAmount;
+    const extras = Math.round((payment.amount - toPlans) * 100) / 100;
+    const dollars = amount => `${amount < 0 ? '-' : ''}$${Math.abs(amount).toFixed(2)}`;
+    const shareRows = shares.filter(share => share.amount).map(share => `
+            <div class="receipt-total-row">
+                <span class="label">${escapeHtml(share.name)}:</span>
+                <span class="value">${share.amount < 0 ? `${dollars(-share.amount)} credit used` : dollars(share.amount)}</span>
+            </div>`).join('');
     const isFullPayment = planAmount >= itemsSubtotal;
-    const paymentTypeLabel = isFullPayment ? 'Full Payment' : 
+    const paymentTypeLabel = payment.paidTogether ? (planAmount < 0 ? 'Credit moved to linked plans' : 'Paid together with linked plans') : isFullPayment ? 'Full Payment' : 
                              (displayIndex === 0 ? 'Deposit (35%)' : 'Partial Payment');
     
     const receiptHtml = `
@@ -412,11 +421,12 @@ export function showReceiptModal(paymentIndex) {
                 <span class="value">$${(itemsSubtotal - previousPaymentsTotal).toFixed(2)}</span>
             </div>
             ` : ''}
-            ${extras > 0 ? `
+            ${shareRows}
+            ${extras > 0 ? `${shares.length ? '' : `
             <div class="receipt-total-row">
                 <span class="label">Paid Towards This Plan:</span>
                 <span class="value">$${planAmount.toFixed(2)}</span>
-            </div>
+            </div>`}
             <div class="receipt-total-row">
                 <span class="label">${payment.tip ? 'Processing Fee and Tip' : 'Processing Fee'}:</span>
                 <span class="value">$${extras.toFixed(2)}</span>
@@ -424,7 +434,7 @@ export function showReceiptModal(paymentIndex) {
             ` : ''}
             <div class="receipt-total-row payment-amount">
                 <span class="label">Payment Amount:</span>
-                <span class="value">$${payment.amount.toFixed(2)}</span>
+                <span class="value">${dollars(payment.amount)}</span>
             </div>
             ${payment.note ? `<div class="receipt-note">${escapeHtml(payment.note)}</div>` : ''}
             ${previousPayments.length > 0 ? `
@@ -438,7 +448,7 @@ export function showReceiptModal(paymentIndex) {
                     });
                     return `
                     <div class="previous-payment-item">
-                        <span>Payment ${idx + 1} - ${prevPaymentDate}: $${prevPayment.amount.toFixed(2)}</span>
+                        <span>Payment ${idx + 1} - ${prevPaymentDate}: ${dollars(prevPayment.amount)}</span>
                         <button class="view-receipt-link" onclick="openEarlierReceipt(${prevPayment.originalIndex})">View Receipt</button>
                     </div>`;
                 }).join('')}

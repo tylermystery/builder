@@ -488,6 +488,7 @@ async function handlePaymentFormSubmit(event) {
                 customerName,
                 customerEmail,
                 planAmount: ui.getCheckoutPlanAmount(),
+                linkedPlans: ui.isLinkedCheckout(),
                 paymentType: ui.getCurrentPaymentType ? ui.getCurrentPaymentType() : 'unknown'
             };
             // Save chip-in context if applicable
@@ -609,7 +610,8 @@ async function handlePaymentFormSubmit(event) {
                 date: new Date().toISOString(),
                 note: paymentNote,
                 paymentIntentId: paymentIntent.id,
-                planAmount: ui.getCheckoutPlanAmount() ?? amountPaid
+                planAmount: ui.getCheckoutPlanAmount() ?? amountPaid,
+                ...(ui.isLinkedCheckout() && { paidTogether: { charged: amountPaid, count: 2 } }) // replaced by what the server saves
             };
             void api.settleRecordedPayment(newPayment, receiptRequest, ui.updateTotalCost);
             document.getElementById('payment-form').style.display = 'none';

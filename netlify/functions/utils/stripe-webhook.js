@@ -1,6 +1,6 @@
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
-const { recordFailure, recordPayment, recordRefund } = require('./card-payment-ledger');
+const { recordFailure, recordPlanPayment, recordRefund } = require('./card-payment-ledger');
 const { recordPromotionRedemption } = require('./promotions-redeem');
 const {
   recordCrowdfundContribution,
@@ -123,11 +123,11 @@ async function handlePaymentIntentUpdate(paymentIntent, status) {
     return;
   }
 
-  const paymentEntry = {
+  let paymentEntry = {
     ...describePayment(paymentIntent, status),
     date: paymentIntent.created ? new Date(paymentIntent.created * 1000).toISOString() : new Date().toISOString(),
   };
-  await recordPayment(session.id, paymentEntry);
+  paymentEntry = await recordPlanPayment(session.id, paymentEntry);
 
   console.log(`[stripe-webhook] Updated session ${session.id} for intent ${paymentIntent.id}, status=${status}`);
 
@@ -184,7 +184,7 @@ async function handlePaymentIntentFailed(paymentIntent) {
   const session = await resolveSession(paymentIntent);
   if (!session) return;
 
-  await recordFailure(session.id, paymentIntent.id);
+  await recordFailure(session.id, paymentIntent.id, describePayment(paymentIntent, 'failed').shares);
   console.log(`[stripe-webhook] Recorded failed payment for session ${session.id}`);
 }
 
@@ -214,6 +214,7 @@ async function handleChargeRefunded(charge) {
 
   await recordRefund(session.id, {
     paymentIntentId, amount: charge.amount, refundedCents: charge.amount_refunded,
+    shares: describePayment(paymentIntent, 'refunded').shares,
     date: new Date(paymentIntent.created * 1000).toISOString(),
   });
   console.log(`[stripe-webhook] Recorded refund for session ${session.id}, amount=$${(charge.amount_refunded / 100).toFixed(2)}`);
