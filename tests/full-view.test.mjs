@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { TMT_FAQ, brandStory, fillWith, splitTraits } from '../utils/brandStory.mjs';
 import { SHARE_BRANDS, WTFUN } from '../utils/shareBrand.mjs';
-import { applyCloudinaryFitTransform } from '../utils/imageOptimizer.js';
+import { applyCloudinaryFitTransform, isVideoFile, playableClip } from '../utils/imageOptimizer.js';
 
 test('an activity’s own words come first and the website’s only fill the gaps', () => {
     const own = [{ text: 'general', general: true }, { text: 'about this', general: false }];
@@ -35,4 +35,19 @@ test('the item window shows a still of a video used as a photo', () => {
     const video = applyCloudinaryFitTransform('https://res.cloudinary.com/x/video/upload/v1/a.mov', 'w_1200,c_fit,f_auto');
     assert.match(video, /\/upload\/w_1200,c_fit,f_jpg\/v1\/a\.mov$/);
     assert.match(applyCloudinaryFitTransform('https://res.cloudinary.com/x/image/upload/v1/a.jpg', 'w_1200,c_fit,f_auto'), /f_auto/);
+});
+
+test('videos and animations have a playable version, photos don’t', () => {
+    const base = 'https://res.cloudinary.com/x';
+    assert.match(playableClip(`${base}/video/upload/c_fill,g_auto,w_600,h_520,f_jpg/v1/a.mov`), /\/video\/upload\/c_limit,[^/]*f_mp4\/v1\/a\.mov$/);
+    assert.match(playableClip(`${base}/image/upload/v1/a.gif`), /f_mp4\/v1\/a\.gif$/);
+    assert.equal(playableClip(`${base}/image/upload/v1/a.heic`), null);
+    assert.equal(playableClip('https://example.test/a.gif'), null);
+    assert.ok(isVideoFile({ type: 'video/quicktime' }) && isVideoFile({ filename: 'IMG_1.MOV' }) && !isVideoFile({ type: 'image/jpeg', filename: 'a.jpg' }));
+});
+
+test('files attached to an item add to its tagged library, and never replace it', () => {
+    const source = fs.readFileSync(new URL('../api.js', import.meta.url), 'utf8');
+    const step = source.slice(source.indexOf('// STEP 2: Try Curated Images'), source.indexOf('// STEP 3: Try Media Tags'));
+    assert.match(step, /fetchImagesByTags\(record\.fields\[CONSTANTS\.FIELD_NAMES\.MEDIA_TAGS\]\)/);
 });

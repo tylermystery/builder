@@ -5,7 +5,7 @@
 //
 // The address says whether it is open (?full=1), so it can be linked to, shared and reloaded.
 import { brandStory, fillWith, splitTraits } from '../utils/brandStory.mjs';
-import { getBaseCloudinaryUrl } from '../utils/imageOptimizer.js';
+import { getBaseCloudinaryUrl, playableClip } from '../utils/imageOptimizer.js';
 import { homeStoreId } from '../utils/appRoot.js';
 import { loadClientWords } from './clientQuotes.js';
 
@@ -109,12 +109,13 @@ function mount(record, { brand, ask, openPhoto }) {
 
     const lead = el('div', { className: 'fv-lead' });
     const gallery = el('div', { className: 'fv-gallery', hidden: true });
+    const clipToggle = el('button', { type: 'button', className: 'fv-clip-toggle', hidden: true });
     const quotes = el('div');
     const faqs = el('div');
     const included = story && section('What’s included', 'fv-included',
         el('ul', {}, ...story.included.map(text => el('li', { textContent: text }))),
         el('p', { className: 'fv-terms' }, `${story.terms.join(' ')} `, el('a', { textContent: 'Booking policy', href: site(story.policy), ...away })));
-    const main = el('div', { className: 'fv-story' }, lead, gallery, quotes, included, faqs);
+    const main = el('div', { className: 'fv-story' }, lead, gallery, clipToggle, quotes, included, faqs);
 
     const closing = el('footer', { className: 'fv-closing' },
         el('p', { className: 'fv-closing-line', textContent: 'Want to talk it through first?' }),
@@ -130,6 +131,20 @@ function mount(record, { brand, ask, openPhoto }) {
     card.tabIndex = -1;
 
     /* ---------- Photos ---------- */
+    // Clips play silently while they are on screen, unless the visitor prefers less motion or pauses them.
+    let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const onScreen = new Set();
+    const playClips = () => content.querySelectorAll('.fv-hero video, .fv-gallery video').forEach(video => {
+        if (playing && onScreen.has(video)) video.play().catch(() => {});
+        else video.pause();
+    });
+    const clips = new IntersectionObserver(entries => {
+        for (const { target, isIntersecting } of entries) onScreen[isIntersecting ? 'add' : 'delete'](target);
+        playClips();
+    }, { root: content, threshold: 0.25 });
+    const labelToggle = () => { clipToggle.textContent = playing ? 'Pause videos' : 'Play videos'; };
+    clipToggle.onclick = () => { playing = !playing; labelToggle(); playClips(); };
+    labelToggle();
     let photoKey = null;
     const showPhotos = async (urls, name) => {
         const own = urls.map(url => largePhoto(url));
@@ -143,13 +158,21 @@ function mount(record, { brand, ask, openPhoto }) {
         if (photoKey !== key || mounted?.recordId !== record.id) return;
         const picture = (url, label, first) => {
             const image = el('img', { src: url, alt: label, decoding: 'async' });
-            return el('button', { type: 'button', className: first ? 'fv-photo-button' : 'fv-gallery-photo', ariaLabel: `Enlarge photo: ${label}`, onclick: () => openPhoto(url, label) }, image);
+            const clip = playableClip(url, first ? 1280 : 960);
+            const button = el('button', { type: 'button', className: first ? 'fv-photo-button' : 'fv-gallery-photo', ariaLabel: `${clip ? 'Play video' : 'Enlarge photo'}: ${label}`, onclick: () => openPhoto(url, label) }, image);
+            if (clip) {
+                // The still stays underneath, so there is always something to see.
+                button.append(el('video', { muted: true, loop: true, playsInline: true, preload: 'none', src: clip, tabIndex: -1, ariaHidden: 'true' }));
+                clips.observe(button.lastChild);
+            }
+            return button;
         };
         heroPhoto.replaceChildren(...usable.slice(0, 1).map(url => picture(url, name, true)));
         hero.classList.toggle('fv-no-photo', !usable.length);
         const rest = usable.slice(1);
         gallery.replaceChildren(...rest.map((url, index) => picture(url, `${name}, photo ${index + 2}`)));
         gallery.hidden = !rest.length;
+        clipToggle.hidden = !hero.querySelector('video') && !gallery.querySelector('video');
     };
 
     /* ---------- Keep in step with the window ---------- */
@@ -193,6 +216,7 @@ function mount(record, { brand, ask, openPhoto }) {
         stop() {
             watcher.disconnect();
             inView.disconnect();
+            clips.disconnect();
             cancelAnimationFrame(queued);
             [hero, main, closing, bar].forEach(node => node.remove());
             card.classList.remove('fv-pointed');

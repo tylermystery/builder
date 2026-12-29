@@ -20,7 +20,7 @@ import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveI
 import { log } from '../utils/debug.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
-import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
+import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
 import { triggerSave, updateAllCardAvailabilityIcons, handleUmwAddition } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
@@ -3755,7 +3755,10 @@ async function replaceBrokenMainImage(element, imageUrl) {
 
 async function applyImageOrientationClass(element, imageUrl) {
     if (!element) return;
-    if (element.id === 'modal-main-image') void replaceBrokenMainImage(element, imageUrl);
+    if (element.id === 'modal-main-image') {
+        element.classList.toggle('is-video', imageUrl?.includes('/video/upload/') === true);
+        void replaceBrokenMainImage(element, imageUrl);
+    }
     element.classList.remove('image-portrait', 'image-landscape', 'image-square');
     const orientationClass = await getImageOrientationClass(imageUrl);
     if (extractBackgroundImageUrl(element) !== imageUrl) return;
@@ -3777,6 +3780,7 @@ function showImageLightbox(imageUrl, label = 'Item image') {
     const existing = document.querySelector('.image-lightbox-overlay');
     if (existing) existing.remove();
 
+    const clip = playableClip(imageUrl);
     const overlay = document.createElement('div');
     overlay.className = 'image-lightbox-overlay';
     overlay.setAttribute('role', 'dialog');
@@ -3784,7 +3788,9 @@ function showImageLightbox(imageUrl, label = 'Item image') {
     overlay.setAttribute('aria-label', label);
     overlay.innerHTML = `
         <button class="image-lightbox-close" type="button" aria-label="Close enlarged image">&times;</button>
-        <img class="image-lightbox-img" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}">
+        ${clip
+            ? `<video class="image-lightbox-img" src="${escapeHtml(clip)}" aria-label="${escapeHtml(label)}" controls autoplay loop muted playsinline></video>`
+            : `<img class="image-lightbox-img" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}">`}
     `;
 
     const close = () => {
@@ -8249,6 +8255,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             ? applyCloudinaryTransform(url, 'w_150,h_150,c_fill,f_auto,q_auto')
             : url;
         thumb.style.backgroundImage = `url('${optimizedThumb}')`;
+        thumb.classList.toggle('is-video', url.includes('/video/upload/'));
         if (index === currentPhotoIndex) thumb.classList.add('active');
         thumb.addEventListener('click', () => {
             currentPhotoIndex = index;

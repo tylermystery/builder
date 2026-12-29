@@ -466,3 +466,17 @@ export function handleImageError(img, options = {}) {
 export function attachImageErrorHandler(img, originalUrl, options = {}) {
   img.onerror = () => handleImageError(img, { originalUrl, ...options });
 }
+
+/** An attached file no browser shows as a photo, such as an iPhone video. */
+export const isVideoFile = file => /^video\//i.test(file?.type || '') || /\.(mov|mp4|m4v|avi|webm)$/i.test(file?.filename || '');
+
+/**
+ * An mp4 every browser plays, for a Cloudinary video or animation; null for a still photo.
+ * @param {string} url
+ * @param {number} [size] - longest side in pixels
+ */
+export function playableClip(url, size = 1280) {
+  if (!url?.includes('res.cloudinary.com') || !url.includes('/upload/')) return null;
+  if (!url.includes('/video/upload/') && !/\.gif(\?|$)/i.test(url)) return null;
+  return getBaseCloudinaryUrl(url).replace('/upload/', `/upload/c_limit,w_${size},h_${size},q_auto,vc_h264,f_mp4/`);
+}

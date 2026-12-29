@@ -278,7 +278,7 @@ function renderComponentCard(record, itemInfo) {
     // Get image URL
     let imageUrl = '';
     if (fields['Curated Images'] && fields['Curated Images'].length > 0) {
-        imageUrl = fields['Curated Images'][0].url;
+        imageUrl = (fields['Curated Images'].find(file => !/^video\//.test(file.type || '')) || {}).url || '';
     } else if (fields['Media Tags'] && fields['Media Tags'].length > 0) {
         imageUrl = fields['Media Tags'][0].url;
     }
