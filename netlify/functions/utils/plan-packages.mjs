@@ -278,10 +278,12 @@ async function loadPlans(planIds, pool, load, readShop, withComments = true) {
     }));
 }
 
-/** What is still due on each plan in cents, or null when an item's price is unknown. */
+/** What is still due on each plan and the linked plans paid with it, in cents, or null when an item's price is unknown. */
 export async function readPlansDue(planIds, pool, load = requestAirtable, readShop = readShopItems) {
-    const plans = await loadPlans(new Set(planIds), pool, load, readShop, false);
-    return new Map([...plans].map(([id, { dueCents }]) => [id, dueCents]));
+    const children = await readPackageTree(planIds, pool);
+    const plans = await loadPlans(new Set(planIds.flatMap(id => [...plansWithin(id, children)])), pool, load, readShop, false);
+    return new Map(planIds.filter(id => plans.has(id)).map(id => [id, amountsDue(plansPaidTogether(id, children, plans)
+        .map(row => ({ totalCents: plans.get(row.id)?.totalCents ?? null, dueCents: plans.get(row.id)?.dueCents ?? null }))).totalDueCents]));
 }
 
 /**

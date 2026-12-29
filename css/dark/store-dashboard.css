@@ -12,6 +12,8 @@
 [data-theme="dark"] .manual-payments-history output{color:#bdbbfd}
 [data-theme="dark"] .manual-payments-history li{border-bottom:1px solid var(--store-line, #3d3f44)}
 [data-theme="dark"] .manual-payments-badge{background:var(--store-panel-2, #272a2e);color:var(--store-ink, #c6c0df)}
+[data-theme="dark"] .manual-payments-divide{border:1px solid var(--store-line, #44464f)}
+[data-theme="dark"] .manual-payments-history li a{color:var(--store-primary-strong-ink, #bdbbfd)}
 [data-theme="dark"] .email-payments .is-error{color:#fda1a1}
 [data-theme="dark"] .email-payments small{color:#bbbed5}
 [data-theme="dark"] .email-payments-notice{border:1px solid #5b4908;background:#272214}

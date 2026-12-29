@@ -168,6 +168,8 @@ export function mountEmailPayments(container, { storeId } = {}) {
             el('summary', { textContent: 'Search further back, or connect a mailbox' }), rescan, connectForm('Connect Gmail')));
     }
 
+    const sharesText = shares => shares.filter(share => share.cents).map(share => (share.cents < 0 ? `${money(-share.cents)} credit used from ${share.name}` : `${money(share.cents)} on ${share.name}`)).join(', ');
+
     /** One plan and its share of the payment, with a search over every plan of the store. */
     function allocationRow(options, amountCents, onChange) {
         const select = el('select', { ariaLabel: 'Plan' });
@@ -185,8 +187,14 @@ export function mountEmailPayments(container, { storeId } = {}) {
         };
         select.onchange = onChange;
         const amount = el('input', { type: 'text', inputMode: 'decimal', ariaLabel: 'Amount for this plan', value: amountCents ? (amountCents / 100).toFixed(2) : '', placeholder: '0.00', oninput: onChange });
-        const row = el('div', { className: 'email-payments-allocation' }, select, search, el('span', { className: 'email-payments-amount' }, '$', amount));
-        return { row, select, read: () => ({ planId: select.value, amountCents: toCents(amount.value), name: select.selectedOptions[0]?.textContent }) };
+        const divide = el('input', { type: 'checkbox', checked: true, onchange: onChange });
+        const shares = el('small');
+        const divided = el('div', { className: 'email-payments-divide', hidden: true }, el('label', {}, divide, ' Divide with its linked plans'), shares);
+        divided.setAttribute('aria-live', 'polite');
+        const row = el('div', { className: 'email-payments-allocation' }, select, search, el('span', { className: 'email-payments-amount' }, '$', amount), divided);
+        const canDivide = () => data.parents?.includes(select.value);
+        return { row, select, showShares: text => { divided.hidden = !canDivide(); shares.textContent = text; },
+            read: () => ({ planId: select.value, amountCents: toCents(amount.value), divide: Boolean(canDivide() && divide.checked), name: select.selectedOptions[0]?.textContent }) };
     }
 
     function reviewControls(payment) {
@@ -201,8 +209,29 @@ export function mountEmailPayments(container, { storeId } = {}) {
         const left = el('small');
         const confirmButton = button('Add to plan', () => {
             const allocations = rows.map(row => row.read());
-            act(payment, 'confirm', { allocations: allocations.map(({ planId, amountCents }) => ({ planId, amountCents })) }, 'Adding the payment…', `${money(allocations.reduce((sum, row) => sum + row.amountCents, 0))} recorded.`);
+            act(payment, 'confirm', { allocations: allocations.map(({ planId, amountCents, divide }) => ({ planId, amountCents, divide })) }, 'Adding the payment…', `${money(allocations.reduce((sum, row) => sum + row.amountCents, 0))} recorded.`);
         }, 'btn-primary');
+        let asked = 0;
+        let timer;
+        /** Show what each linked plan would get, as the server works it out. */
+        const showDivision = (values, ready) => {
+            const turn = ++asked;
+            clearTimeout(timer);
+            for (const [index, row] of rows.entries()) row.showShares(values[index].divide && ready ? 'Working out what each plan gets…' : '');
+            if (!ready || !values.some(value => value.divide)) return;
+            timer = setTimeout(async () => {
+                let result;
+                let problem = '';
+                try {
+                    result = await request({ action: 'preview', paymentId: payment.id, allocations: values.map(({ planId, amountCents, divide }) => ({ planId, amountCents, divide })) });
+                } catch (error) { problem = error.message; }
+                if (turn !== asked) return;
+                for (const [index, row] of rows.entries()) {
+                    const { shares } = result?.allocations[index] || {};
+                    row.showShares(!values[index].divide ? '' : problem || (shares ? sharesText(shares) : 'Nothing is owed on its linked plans, so it all stays on this plan.'));
+                }
+            }, 400);
+        };
         const refresh = () => {
             const values = rows.map(row => row.read());
             const total = values.reduce((sum, value) => sum + (value.amountCents || 0), 0);
@@ -211,6 +240,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
             confirmButton.disabled = remaining < 0 || repeated || values.some(value => !value.planId || !value.amountCents);
             confirmButton.textContent = rows.length > 1 ? 'Add to plans' : 'Add to plan';
             left.textContent = repeated ? 'Choose each plan only once.' : remaining < 0 ? `${money(-remaining)} more than the payment.` : remaining > 0 ? `${money(remaining)} won’t be added to a plan.` : '';
+            showDivision(values, !confirmButton.disabled);
         };
         const add = (amountCents, choose) => {
             const row = allocationRow(suggestion?.options || [], amountCents, refresh);
@@ -253,7 +283,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
         if (tabOf(payment) === 'review') card.append(reviewControls(payment));
         else if (payment.status === 'matched') {
             const added = payment.allocations.some(row => !row.entryId);
-            card.append(el('ul', { className: 'email-payments-plans' }, ...payment.allocations.map(row => el('li', { textContent: `${money(row.amountCents)} on ${row.name}${row.entryId ? ' (recorded by hand)' : ''}${row.voided ? ' (voided on the plan)' : ''}` }))),
+            card.append(el('ul', { className: 'email-payments-plans' }, ...payment.allocations.map(row => el('li', { textContent: `${money(row.amountCents)} on ${row.name}${row.entryId ? ' (recorded by hand)' : ''}${row.voided ? ' (voided on the plan)' : ''}${row.shares ? `, divided: ${sharesText(row.shares)}` : ''}` }))),
                 el('div', { className: 'email-payments-actions' }, button('Undo', () => {
                     if (!added || confirm('Undo this match? The payment is voided on the plan and returns to the review list.')) act(payment, 'reopen', {}, 'Undoing…', 'Back in the review list.');
                 })));
@@ -265,7 +295,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
 
     function confirmLikely(likely) {
         const total = money(likely.reduce((sum, payment) => sum + payment.amount_cents, 0));
-        const lines = likely.slice(0, 15).map(payment => `${money(payment.amount_cents)} from ${payment.payer} → ${payment.suggestion.options[0].name}`);
+        const lines = likely.slice(0, 15).map(payment => `${money(payment.amount_cents)} from ${payment.payer} → ${payment.suggestion.options[0].name}${data.parents?.includes(payment.suggestion.options[0].planId) ? ' and its linked plans' : ''}`);
         if (likely.length > 15) lines.push(`…and ${likely.length - 15} more`);
         if (!confirm(`Add ${likely.length} likely matches (${total}) to these plans?\n\n${lines.join('\n')}`)) return;
         run('Adding payments…', async () => {
@@ -273,7 +303,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
             for (const payment of likely) {
                 say(`Adding ${count + 1} of ${likely.length}…`);
                 try {
-                    await request({ action: 'confirm', paymentId: payment.id, allocations: [{ planId: payment.suggestion.options[0].planId, amountCents: payment.amount_cents }] });
+                    await request({ action: 'confirm', paymentId: payment.id, allocations: [{ planId: payment.suggestion.options[0].planId, amountCents: payment.amount_cents, divide: Boolean(data.parents?.includes(payment.suggestion.options[0].planId)) }] });
                 } catch (error) {
                     throw new Error(`${count} of ${likely.length} payments were recorded before a problem: ${error.message}`);
                 }

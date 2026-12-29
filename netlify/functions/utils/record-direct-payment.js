@@ -3,7 +3,11 @@ const sgMail = require('@sendgrid/mail');
 const jwt = require('jsonwebtoken');
 const { randomUUID } = require('node:crypto');
 const { paymentTotal } = require('../../../utils/paymentHistory.mjs');
+const { getDatabase } = require('@netlify/database');
+const { readSyncedPlanBill } = require('./linked-plan-bill.mjs');
 const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = require('./manual-payments');
+const { divideReceived } = require('../../../utils/linkedPlanBilling.mjs');
+const { applyShares, createDividedPayments, shareNames, sharesOf, toCents } = require('./divided-payments');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
 const { orderNotificationEmail } = require('./email-config');
 const { buildGroupConfirmationEmail, buildReceiptEmail, buildMerchantNotificationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
@@ -39,6 +43,52 @@ async function airtable(path, options = {}) {
     fail(502, 'Could not access the payment records. Try again shortly.');
   }
   return options.method === 'PATCH' ? null : response.json();
+}
+
+const divided = createDividedPayments({
+  lock: withPaymentLedgerLock,
+  load: path => airtable(path),
+  save: (path, fields) => airtable(path, { method: 'PATCH', body: JSON.stringify({ fields }) }),
+});
+
+/** This plan and the linked plans paid with it, when they are for the store recording the payment. */
+async function readLinked(session, store, url) {
+  if (session.fields.Stores?.[0] !== store.id) return null;
+  return (await readSyncedPlanBill(session.id, getDatabase().pool, url))?.rows || null;
+}
+
+/** The same for the payments screen, which still works when balances can't be loaded. */
+async function linkedForScreen(session, store, url) {
+  try {
+    const rows = await readLinked(session, store, url);
+    return rows ? { linked: rows.map(({ id, name, dueCents }) => ({ id, name, dueCents })) } : {};
+  } catch (error) {
+    console.error('[record-direct-payment] Linked plans could not be loaded.', { name: error?.name });
+    return { linkedFailed: true };
+  }
+}
+
+/** Divide a payment being recorded or edited, or keep it on this plan. `expected` is what the publisher was shown. */
+async function divide({ session, store, url, previous, payment, wanted, expected }) {
+  const was = Boolean(previous?.paidTogether);
+  if (!was && !wanted) return;
+  let rows = [];
+  let shares = wanted ? null : [{ planId: session.id, cents: toCents(payment.amount) }];
+  if (wanted && was && toCents(previous.amount) === toCents(payment.amount)) shares = sharesOf(session.id, previous);
+  if (!shares) {
+    try {
+      rows = await readLinked(session, store, url) || [{ id: session.id, dueCents: 0 }];
+    } catch {
+      fail(503, 'The linked plans’ balances could not be loaded, so this payment can’t be divided right now. No changes were made.');
+    }
+    shares = divideReceived(rows, toCents(payment.amount), previous ? sharesOf(session.id, previous) : []);
+    if (!shares) fail(409, 'A linked plan has an item without a price, so this payment can’t be divided. Fix the price or move that plan to Ideas. No changes were made.');
+  }
+  const text = list => JSON.stringify(list.map(({ planId, cents }) => [planId, cents]));
+  if (Array.isArray(expected) && text(expected) !== text(shares)) {
+    fail(409, 'A balance changed, so this payment would be divided differently now. Reload the payments and check the amounts. No changes were made.');
+  }
+  applyShares(session.id, payment, shares, shareNames(previous, rows), previous);
 }
 
 const canPublish = (store, actorId) => Array.isArray(store?.fields?.PublishPermission) &&
@@ -105,14 +155,29 @@ exports.handleDirectPayment = async (request, requestId) => {
       fail(409, 'This plan has unreadable payment history. No changes were made.');
     }
     const storedTotal = !history.length ? Number(session.fields['Amount Received']) || 0 : 0;
-    if (action === 'list') return respond(200, { payments: manualPayments(history), newTotal: storedTotal || paymentTotal(history) });
+    const linkedPlans = () => linkedForScreen(session, store, request.url);
+    if (action === 'list') return respond(200, { payments: manualPayments(history), newTotal: storedTotal || paymentTotal(history), ...await linkedPlans() });
     if (storedTotal) fail(409, 'This plan has a payment balance but no payment history. No changes were made.');
     if (action === 'record' && sendReceipt && (typeof customerEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))) {
       fail(400, 'Enter a valid customer email to send a receipt.');
     }
 
+    const settle = paymentId => divided.settle(sessionId, entry => entry.manualPaymentId === paymentId, { storeId: store.id, actorId });
+    if (action === 'edit' && body.finish) {
+      stage = 'divide-payment';
+      await settle(body.paymentId).catch(() => fail(503, 'This payment still isn’t saved on every linked plan. Try again shortly; nothing is added twice.'));
+      const latest = JSON.parse((await airtable(sessionPath)).fields.PaymentHistory);
+      return respond(200, { newTotal: paymentTotal(latest), payments: manualPayments(latest), ...await linkedPlans() });
+    }
+
     stage = 'validate-payment';
     const { updated, previous, payment: newEntry } = changeManualPayment(history, action, body, actorId, store);
+    if (action === 'void') {
+      if (newEntry.paidTogether) applyShares(sessionId, newEntry, sharesOf(sessionId, previous), shareNames(previous), previous);
+    } else {
+      stage = 'divide-payment';
+      await divide({ session, store, url: request.url, previous, payment: newEntry, wanted: body.divide ?? Boolean(previous?.paidTogether), expected: body.shares });
+    }
     const newTotal = paymentTotal(updated);
     const auditId = randomUUID();
     stage = 'lock-ledger';
@@ -136,7 +201,11 @@ exports.handleDirectPayment = async (request, requestId) => {
       stage = 'commit-audit';
     });
     stage = 'complete-payment';
-    const result = { newTotal, payments: manualPayments(updated) };
+    if (newEntry.dividing) {
+      // The payment itself is saved. A linked plan that can't be is marked, and finished from the payments screen.
+      await settle(newEntry.manualPaymentId).then(() => { delete newEntry.dividing; }, () => {});
+    }
+    const result = { newTotal, payments: manualPayments(updated), ...await linkedPlans() };
     if (action !== 'record') return respond(200, result);
 
     const baseUrl = SITE_URL || NETLIFY_URL || 'https://whatthefun.wtf';
@@ -149,6 +218,7 @@ exports.handleDirectPayment = async (request, requestId) => {
       paymentDate: newEntry.paymentDate,
       customerEmail: typeof customerEmail === 'string' ? customerEmail : null,
       customerName: typeof customerName === 'string' ? customerName : null,
+      ...(newEntry.paidTogether && { shares: newEntry.paidTogether.shares }),
     };
     let emailDetails = {};
     try {

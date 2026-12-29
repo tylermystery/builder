@@ -1,4 +1,6 @@
 import { formatPaymentDate } from '../utils/paymentHistory.mjs';
+import { divideReceived } from '../utils/linkedPlanBilling.mjs';
+import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 
 const endpoint = '/api/record-direct-payment';
 const labels = { 'direct-cash': 'Cash', 'direct-check': 'Check', 'direct-etransfer': 'E-Transfer', 'direct-zelle': 'Zelle', 'direct-cashapp': 'Cash App', 'direct-ach': 'ACH', 'direct-other': 'Other' };
@@ -57,6 +59,11 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
                     <label>Method<select name="method">${Object.entries(labels).map(([key, value]) => `<option value="${key}">${value}</option>`).join('')}</select></label>
                 </div>
                 <label>Note <span>(optional)</span><textarea name="note" rows="2" placeholder="e.g., Cash payment at pickup"></textarea></label>
+                <div class="manual-payments-divide" hidden>
+                    <label class="manual-payments-check"><input name="divide" type="checkbox"> <span data-divide-label></span></label>
+                    <ul></ul>
+                    <p></p>
+                </div>
                 <div class="manual-payments-receipt">
                     <label class="manual-payments-check"><input name="sendReceipt" type="checkbox" ${sessionId ? '' : 'checked'}> Email a receipt to the customer</label>
                     <div class="manual-payments-fields">
@@ -91,6 +98,10 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
     const cancel = form.querySelector('[data-cancel]');
     const submit = form.querySelector('[type="submit"]');
     const receipt = form.querySelector('.manual-payments-receipt');
+    const divideBox = form.querySelector('.manual-payments-divide');
+    divideBox.querySelector('[data-divide-label]').textContent = `Divide between this ${planWord} and its linked ${planWord}s`;
+    let linked = null; // this plan and the linked plans paid with it, with what each owes
+    let linkedFailed = false;
     const recent = new Map();
     let selected = null;
     let editing = null;
@@ -106,6 +117,35 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
         reload.hidden = !error || !recordId.test(currentSession() || '');
     }
 
+    const cents = amount => Math.round(amount * 100);
+    const shareText = ({ name, amount }) => (amount < 0 ? `${money.format(-amount)} credit used from ${name}` : `${money.format(amount)} on ${name}`);
+
+    /** How the payment in the form would be divided: null when it stays on this plan, 'unknown' when it can't be worked out. */
+    function division() {
+        const amount = cents(fields.amount.valueAsNumber);
+        if (!fields.divide.checked || !(amount > 0)) return null;
+        const before = editing?.shares || (editing ? [{ planId: selected, amount: editing.amount }] : []);
+        const names = new Map([...before.map(share => [share.planId, share.name]), ...(linked || []).map(row => [row.id, row.name])]);
+        const had = before.map(({ planId, amount: part }) => ({ planId, cents: cents(part) }));
+        const shares = editing?.shares && cents(editing.amount) === amount ? had
+            : divideReceived((linked || [{ id: selected, dueCents: 0 }]), amount, had);
+        if (!shares) return 'unknown';
+        return shares.map(share => ({ ...share, amount: share.cents / 100, name: share.planId === selected ? `this ${planWord}` : names.get(share.planId) }));
+    }
+
+    function showDivision() {
+        divideBox.hidden = !linked && !linkedFailed && !editing?.shares;
+        fields.divide.closest('label').hidden = linkedFailed && !editing?.shares;
+        const result = division();
+        const shares = Array.isArray(result) ? result : [];
+        divideBox.querySelector('ul').replaceChildren(...shares.filter(share => share.cents).map(share => Object.assign(document.createElement('li'), { textContent: shareText(share) })));
+        const unpriced = (linked || []).filter(row => row.dueCents === null).map(row => `“${row.name}”`).join(', ');
+        divideBox.querySelector('p').textContent = linkedFailed ? `The linked ${planWord}s’ balances couldn’t be loaded, so a new payment stays on this ${planWord}. Reload to divide it.`
+            : result === 'unknown' ? `This can’t be divided because the balance of ${unpriced} isn’t known. Fix the missing price or move that ${planWord} to Ideas, or untick the box to keep the payment on this ${planWord}.`
+                : shares.length === 1 && shares[0].planId === selected ? `Nothing is owed on the linked ${planWord}s, so it stays on this ${planWord}.` : '';
+        submit.disabled = saving || result === 'unknown';
+    }
+
     function resetForm() {
         editing = null;
         form.reset();
@@ -115,6 +155,8 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
         cancel.hidden = true;
         formTitle.textContent = 'Record a payment';
         submit.textContent = 'Record payment';
+        fields.divide.checked = Boolean(linked);
+        showDivision();
     }
 
     function edit(payment) {
@@ -128,12 +170,18 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
         cancel.hidden = false;
         formTitle.textContent = 'Edit payment';
         submit.textContent = 'Save changes';
+        fields.divide.checked = Boolean(payment.shares);
+        showDivision();
         fields.amount.focus();
     }
 
-    function render({ payments, newTotal }, id) {
+    function render(result, id) {
+        const { payments, newTotal } = result;
         selected = id;
         total = newTotal;
+        linked = result.linked || null;
+        linkedFailed = Boolean(result.linkedFailed);
+        resetForm();
         history.querySelector('output').textContent = `${money.format(total)} received`;
         history.querySelector('[data-empty]').hidden = payments.length > 0;
         list.replaceChildren();
@@ -142,24 +190,40 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
             const detail = document.createElement('div');
             const title = document.createElement('strong');
             const date = formatPaymentDate(payment, { year: 'numeric', month: 'short', day: 'numeric' });
-            title.textContent = `${money.format(payment.amount)} · ${labels[payment.method]} · ${date}`;
+            title.textContent = `${payment.amount < 0 ? `${money.format(-payment.amount)} credit moved` : money.format(payment.amount)} · ${labels[payment.method]} · ${date}`;
             detail.append(title);
             if (payment.note) {
                 const note = document.createElement('p');
                 note.textContent = payment.note;
                 detail.append(note);
             }
+            const addNote = text => detail.append(Object.assign(document.createElement('p'), { textContent: text }));
+            if (payment.shares) addNote(`Divided: ${payment.shares.filter(share => share.amount).map(share => shareText({ ...share, name: share.planId === id ? `this ${planWord}` : share.name })).join(', ')}`);
+            if (payment.unfinished) {
+                addNote(`Not saved on every linked ${planWord} yet.`);
+                detail.lastChild.className = 'manual-payments-unfinished';
+            }
             row.append(detail);
+            if (payment.unfinished) {
+                const finish = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Finish saving' });
+                finish.addEventListener('click', () => save('PATCH', { paymentId: payment.id, finish: true }));
+                detail.append(finish);
+            }
             if (payment.status === 'voided') {
                 const badge = document.createElement('span');
                 badge.className = 'manual-payments-badge';
                 badge.textContent = 'Voided';
                 row.append(badge);
+            } else if (payment.partOf) {
+                const open = Object.assign(document.createElement('a'), {
+                    href: buildPlanShareUrl(window.location.origin, payment.partOf.planId, 'present'), textContent: `Change it on “${payment.partOf.name}”`,
+                });
+                row.append(open);
             } else {
                 const actions = document.createElement('div');
                 actions.className = 'manual-payments-actions';
                 for (const [label, handler] of [['Edit', () => edit(payment)], ['Void', () => {
-                    if (window.confirm(`Void this ${money.format(payment.amount)} payment? It stays in history but no longer counts toward the ${planWord} balance. This does not issue a refund.`)) {
+                    if (window.confirm(`Void this ${money.format(payment.amount)} payment? It stays in history but no longer counts toward the ${planWord} balance${payment.shares ? ` or the linked ${planWord}s it was divided between` : ''}. This does not issue a refund.`)) {
                         save('DELETE', { paymentId: payment.id, version: payment.version });
                     }
                 }]]) {
@@ -191,7 +255,6 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
         try {
             const result = await requestPayments('GET', payload(id));
             if (requestId !== loading || id !== currentSession()) return;
-            resetForm();
             render(result, id);
             setStatus('');
         } catch (error) {
@@ -210,10 +273,10 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
         setStatus('Saving payment…');
         try {
             const result = await requestPayments(method, { ...payload(id), ...values });
-            resetForm();
             render(result, id);
-            const message = method === 'POST' ? 'Payment recorded.' : method === 'PATCH' ? 'Payment updated.' : 'Payment voided.';
-            setStatus(message);
+            const message = values.finish ? 'Payment saved on every linked plan.' : method === 'POST' ? 'Payment recorded.' : method === 'PATCH' ? 'Payment updated.' : 'Payment voided.';
+            const unfinished = result.payments.some(payment => payment.unfinished);
+            setStatus(unfinished ? `${message} It isn’t on every linked ${planWord} yet. Choose “Finish saving” below; nothing is added twice.` : message, unfinished);
             await onChange?.(id, result);
         } catch (error) {
             setStatus(error.message, true);
@@ -223,20 +286,29 @@ export function mountManualPayments(container, { sessionId, storeId, onChange, p
             for (const button of list.querySelectorAll('button')) button.disabled = false;
             if (sessionInput) sessionInput.disabled = false;
             if (loadButton) loadButton.disabled = false;
+            showDivision();
         }
     }
 
     fields.sendReceipt.addEventListener('change', () => { fields.customerEmail.required = fields.sendReceipt.checked; });
+    fields.divide.addEventListener('change', showDivision);
+    fields.amount.addEventListener('input', showDivision);
     cancel.addEventListener('click', resetForm);
     form.addEventListener('submit', event => {
         event.preventDefault();
         if (!selected || saving) return;
         const amount = fields.amount.valueAsNumber;
         const values = { amount, method: fields.method.value, paymentDate: fields.paymentDate.value, note: fields.note.value };
+        const shares = division();
+        if (shares === 'unknown') return;
+        if (fields.divide.checked || editing?.shares) values.divide = fields.divide.checked;
+        if (shares) values.shares = shares.map(({ planId, cents: part }) => ({ planId, cents: part }));
+        const own = shares ? shares.find(share => share.planId === selected).amount : amount;
+        const parts = shares?.length > 1 ? `\n\n${shares.filter(share => share.cents).map(shareText).join('\n')}` : '';
         if (editing) {
             if (!editing.paymentDate && values.paymentDate === localDate(new Date(editing.date))) delete values.paymentDate;
             save('PATCH', { ...values, paymentId: editing.id, version: editing.version });
-        } else if (window.confirm(`Record ${money.format(amount)} by ${labels[values.method]}? New ${planWord} total: ${money.format(total + amount)} received.`)) {
+        } else if (window.confirm(`Record ${money.format(amount)} by ${labels[values.method]}? New ${planWord} total: ${money.format(total + own)} received.${parts}`)) {
             save('POST', { ...values, sendReceipt: fields.sendReceipt.checked, customerEmail: fields.customerEmail.value.trim(), customerName: fields.customerName.value.trim() });
         }
     });

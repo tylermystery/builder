@@ -24,7 +24,7 @@ Plans are stored in Airtable, which every release shares. Links between them are
 - **Checkout:** only a plan with such links uses `/api/linked-checkout`; every other plan still uses `/api/create-payment-intent`. The server works out the amount and the split again before each change to the Stripe payment, and answers 409 with new amounts, charging nothing, when a balance changed.
 - **Split:** the plan's own items first, then linked plans in the order they were linked. Credit moves only when it is used. The split is kept in the Stripe payment's metadata (`planShares0`…), because releases can use separate databases.
 - **Recording:** `card-payment-ledger.js` writes each plan's share to that plan's own `PaymentHistory`, linked plans first and the open plan last, with `paidTogether` naming the others. The payment ID keeps a repeat from adding it twice. Refunds go back to the same plans.
-- **Not yet split:** cash, Zelle and email payments are recorded only on the plan they are added to.
+- **Outside checkout:** cash, Zelle and email payments are divided the same way (`divideReceived`) when they are recorded, unless the publisher keeps them on one plan. `divided-payments.js` saves the whole payment on the plan it was recorded on, then each linked plan’s part under the same `manualPaymentId`. `dividing` on the first entry lists linked plans that may not match yet; `settle` brings them in step and is safe to repeat. Edits and voids are made on that first entry only. Payments recorded before this, and edits to them, stay undivided unless asked.
 
 ## Guests, Shared Chats and Plan RSVPs
 

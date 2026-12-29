@@ -81,6 +81,23 @@ export function splitPayment(rows, amountCents, { deposit = false } = {}) {
     return rows.map(({ id }) => ({ planId: id, cents: shares.get(id) })).filter((share, index) => index === 0 || share.cents !== 0);
 }
 
+/**
+ * Divide money received outside of checkout: cash, Zelle, or found in email. `rows` are the plans
+ * paid together. `before` is how this payment was divided until now, when its amount is corrected:
+ * that is taken back first, and those plans keep their place in the order.
+ * Null when a price is unknown. With nothing owed, all of it stays on the plan it was added to.
+ */
+export function divideReceived(rows, amountCents, before = []) {
+    const had = new Map(before.map(share => [share.planId, share.cents]));
+    const now = new Map(rows.map(row => [row.id, row.dueCents]));
+    const ids = new Set([rows[0].id, ...had.keys(), ...now.keys()]);
+    if (rows.some(row => !Number.isSafeInteger(row.dueCents))) return null;
+    // A plan that is no longer linked keeps at most what it was given.
+    const owed = [...ids].map(id => ({ id, dueCents: (now.get(id) || 0) + (had.get(id) || 0) }));
+    if (sum(owed, row => row.dueCents) <= 0) return [{ planId: rows[0].id, cents: amountCents }];
+    return splitPayment(owed, amountCents);
+}
+
 /** What each share is still worth after part of the payment was refunded. They add up to what is left. */
 export function sharesAfterRefund(shares, refundedCents, chargedCents) {
     const paid = sum(shares, share => share.cents);

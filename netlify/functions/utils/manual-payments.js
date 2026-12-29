@@ -41,6 +41,10 @@ function manualPayments(history) {
       id: identifier(payment, index), version: version(payment), method, amount: payment.amount, date: payment.date,
       paymentDate: payment.paymentDate, note: payment.note, status: payment.status,
       voidedAt: payment.voidedAt,
+      // Divided with linked plans: what each got, or for one of their parts, the plan it was recorded on.
+      ...(payment.paidTogether?.shares && { shares: payment.paidTogether.shares }),
+      ...(payment.paidTogether?.planId && { partOf: { planId: payment.paidTogether.planId, name: payment.paidTogether.name } }),
+      ...(payment.dividing && { unfinished: true }),
     }] : [];
   });
 }
@@ -51,6 +55,10 @@ function changeManualPayment(history, action, input, actorId, store, now = new D
   const previous = history[index];
   if (action !== 'record' && (!previous || previous.status === 'voided' || version(previous) !== input.version)) {
     fail(409, 'This payment changed or was already voided. Refresh the payment list and try again.');
+  }
+
+  if (previous?.paidTogether?.planId) {
+    fail(409, `This is part of a payment recorded on “${previous.paidTogether.name}”. Change it there.`);
   }
 
   const payment = { ...previous, manualPaymentId: previous?.manualPaymentId || randomUUID() };
@@ -93,8 +101,8 @@ function changeManualPayment(history, action, input, actorId, store, now = new D
 
 function auditFields(payment) {
   if (!payment) return null;
-  const { amount, date, paymentDate, method, status } = payment;
-  return { amount, date, paymentDate, method, status };
+  const { amount, planAmount, date, paymentDate, method, status } = payment;
+  return { amount, planAmount, date, paymentDate, method, status };
 }
 
 module.exports = { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError };

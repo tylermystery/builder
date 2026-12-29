@@ -581,6 +581,7 @@ export function initializeShareMenu() {
             sessionId, storeId, planWord: planText('{plan}'),
             onChange: async id => {
                 if (state.session.id !== id) return;
+                window.dispatchEvent(new CustomEvent('plan-packages-changed', { detail: { parentId: id } })); // linked plans may have been paid too
                 try {
                     if (await api.refreshSessionPayments(id)) {
                         updateTotalCost();

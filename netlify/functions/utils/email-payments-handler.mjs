@@ -1,7 +1,9 @@
 // The publisher API behind "Payments from email" on the store dashboard.
 import { randomUUID } from 'node:crypto';
 import { paymentTotal } from '../../../utils/paymentHistory.mjs';
+import { divideReceived } from '../../../utils/linkedPlanBilling.mjs';
 import manual from './manual-payments.js';
+import dividedPayments from './divided-payments.js';
 import { isRecordId, listRecords } from './plan-packages.mjs';
 import { sources } from './payment-email-parser.mjs';
 import { describePlan, historyId, isStillRecorded, suggestPlans } from './payment-email-matching.mjs';
@@ -9,6 +11,7 @@ import { withTryLock } from './payment-email-sync.mjs';
 import { localOnly } from './shared-email-payments.mjs';
 
 const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = manual;
+const { applyShares, createDividedPayments, shareNames, sharesOf } = dividedPayments;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MAX_PLANS = 12;
 const SYNC_TIME = 15000;
@@ -40,7 +43,8 @@ function readHistory(plan) {
 }
 
 export function createEmailPaymentsHandler(deps) {
-    const { authenticate, pool: getPool, load, save, lockLedger, readDue, sync, google, shared = localOnly } = deps;
+    const { authenticate, pool: getPool, load, save, lockLedger, readDue, sync, google, shared = localOnly, readBill = async () => null, readParents = async () => [] } = deps;
+    const divided = createDividedPayments({ lock: lockLedger, load, save });
 
     /** Change a payment in every release, unless another one changed it first. */
     async function update(pool, store, payment, sql, args) {
@@ -67,21 +71,52 @@ export function createEmailPaymentsHandler(deps) {
 
     const isOurs = payment => entry => entry.emailPaymentId === payment.id && entry.status !== 'voided';
 
-    const addToPlan = (payment, { planId, amountCents }, store, actorId) => changePlan(planId, store, actorId, 'record', history => {
+    /** Save each linked plan's part, including after an interruption. */
+    const settle = (payment, planId, store, actorId) => divided.settle(planId, entry => entry.emailPaymentId === payment.id, { storeId: store.id, actorId });
+
+    /**
+     * What each chosen plan and its linked plans get. Plans chosen on their own keep the amount
+     * typed for them. `chosen` rows with `divide: false` stay on the chosen plan.
+     */
+    async function divideAllocations(chosen, request) {
+        const picked = new Set(chosen.map(row => row.planId));
+        const given = new Map(); // so a plan inside two of the chosen plans isn't paid twice
+        const divisions = [];
+        for (const { divide, ...row } of chosen) {
+            let bill = null;
+            if (divide) {
+                try { bill = await readBill(row.planId, request.url); } catch { fail(503, 'The linked plans’ balances could not be loaded. Nothing was recorded. Try again shortly.'); }
+            }
+            const rows = (bill?.rows || []).filter(({ id }) => id === row.planId || !picked.has(id))
+                .map(item => ({ ...item, dueCents: item.dueCents === null ? null : item.dueCents - (given.get(item.id) || 0) }));
+            const shares = rows.length > 1 ? divideReceived(rows, row.amountCents) : null;
+            if (rows.length > 1 && !shares) fail(409, `A plan linked to “${rows[0].name}” has an item without a price, so this payment can’t be divided. Fix the price, move that plan to Ideas, or untick “Divide with its linked plans”.`);
+            for (const share of shares || []) given.set(share.planId, (given.get(share.planId) || 0) + share.cents);
+            const names = new Map(rows.map(({ id, name }) => [id, name]));
+            divisions.push({ ...row, ...(shares?.length > 1 && { shares: shares.map(share => ({ ...share, name: names.get(share.planId) })) }) });
+        }
+        return divisions;
+    }
+
+    const addToPlan = (payment, { planId, amountCents, shares }, store, actorId) => changePlan(planId, store, actorId, 'record', history => {
         if (history.some(isOurs(payment))) return null; // already added before an interruption
         const { label } = sources[payment.source] || { label: 'Email' };
         const note = [`${label} payment${payment.payer ? ` from ${payment.payer}` : ''}`, payment.memo && `“${payment.memo}”`, payment.reference && `#${payment.reference}`,
             amountCents < payment.amount_cents && `part of $${(payment.amount_cents / 100).toFixed(2)}`].filter(Boolean).join(' · ');
         const changed = changeManualPayment(history, 'record', { amount: amountCents / 100, method: payment.method, paymentDate: payment.received_on, note }, actorId, store);
         changed.payment.emailPaymentId = payment.id;
+        if (shares) applyShares(planId, changed.payment, shares, new Map(shares.map(share => [share.planId, share.name])));
         return changed;
-    });
+    }).then(() => settle(payment, planId, store, actorId));
 
     const removeFromPlan = (payment, planId, store, actorId) => changePlan(planId, store, actorId, 'void', history => {
         const entry = history.find(isOurs(payment));
         const current = entry && manualPayments(history).find(({ id }) => id === entry.manualPaymentId);
-        return current ? changeManualPayment(history, 'void', { paymentId: current.id, version: current.version }, actorId, store) : null;
-    });
+        if (!current) return null;
+        const changed = changeManualPayment(history, 'void', { paymentId: current.id, version: current.version }, actorId, store);
+        if (entry.paidTogether) applyShares(planId, changed.payment, sharesOf(planId, entry), shareNames(entry), entry);
+        return changed;
+    }).then(() => settle(payment, planId, store, actorId));
 
     async function overview(store, pool) {
         const [mailboxes, payments] = await Promise.all([
@@ -97,9 +132,10 @@ export function createEmailPaymentsHandler(deps) {
 
         const plans = (await storePlans(store, load)).map(record => describePlan(record, store.fields.PublishPermission));
         const byId = new Map(plans.map(plan => [plan.id, plan]));
-        const suggestions = await suggestPlans(payments.rows, plans, readDue);
+        const [suggestions, parents] = await Promise.all([suggestPlans(payments.rows, plans, readDue), readParents(plans.map(plan => plan.id))]);
         return {
             ...base,
+            parents, // plans with confirmed linked plans, which a payment can be divided between
             plans: plans.filter(plan => !plan.archived).map(({ id, name }) => ({ id, name })),
             payments: payments.rows.map(payment => ({
                 ...payment,
@@ -121,10 +157,10 @@ export function createEmailPaymentsHandler(deps) {
     function readAllocations(input, payment) {
         const rows = Array.isArray(input) ? input : [];
         if (!rows.length || rows.length > MAX_PLANS) fail(400, `Choose between 1 and ${MAX_PLANS} plans.`);
-        const allocations = rows.map(({ planId, amountCents } = {}) => {
+        const allocations = rows.map(({ planId, amountCents, divide } = {}) => {
             if (!isRecordId(planId)) fail(400, 'Choose a plan for each part of the payment.');
             if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 2147483647) fail(400, 'Enter a positive amount for each plan.');
-            return { planId, amountCents };
+            return { planId, amountCents, divide: divide === true };
         });
         if (new Set(allocations.map(row => row.planId)).size !== allocations.length) fail(400, 'Choose each plan only once.');
         const total = allocations.reduce((sum, row) => sum + row.amountCents, 0);
@@ -132,7 +168,18 @@ export function createEmailPaymentsHandler(deps) {
         return { allocations, total };
     }
 
-    async function confirm(payment, data, store, actorId, pool) {
+    /** What `confirm` would do with these amounts. Nothing is saved. */
+    async function preview(payment, data, store, actorId, pool, request) {
+        const { allocations } = readAllocations(data.allocations, payment);
+        for (const row of allocations) {
+            const stores = (await load(`Sessions/${row.planId}`))?.fields?.Stores;
+            if (!stores?.includes(store.id)) fail(403, 'Choose plans that belong to this store.');
+            row.divide &&= stores[0] === store.id;
+        }
+        return { allocations: await divideAllocations(allocations, request) };
+    }
+
+    async function confirm(payment, data, store, actorId, pool, request) {
         if (!['pending', 'recording'].includes(payment.status)) fail(409, 'This payment was already handled. Refresh the list.');
         let { allocations } = payment;
         // An interrupted payment finishes with the plans it started with.
@@ -140,11 +187,13 @@ export function createEmailPaymentsHandler(deps) {
             const read = readAllocations(data.allocations, payment);
             allocations = read.allocations;
             payment.amount_cents ||= read.total;
-            for (const { planId } of allocations) {
-                const plan = await load(`Sessions/${planId}`);
+            for (const row of allocations) {
+                const plan = await load(`Sessions/${row.planId}`);
                 if (!plan?.fields?.Stores?.includes(store.id)) fail(403, 'Choose plans that belong to this store.');
                 readHistory(plan);
+                row.divide &&= plan.fields.Stores[0] === store.id; // linked plans are paid to the plan's own store
             }
+            allocations = await divideAllocations(allocations, request);
             await update(pool, store, payment, `UPDATE email_payments SET status = 'recording', allocations = $2::jsonb, amount_cents = $3, resolved_by = $4, resolved_at = now() WHERE id = $1`,
                 [payment.id, JSON.stringify(allocations), payment.amount_cents, actorId]);
             payment.status = 'recording';
@@ -186,7 +235,7 @@ export function createEmailPaymentsHandler(deps) {
         await update(pool, store, payment, "UPDATE email_payments SET status = 'ignored', resolved_by = $2, resolved_at = now() WHERE id = $1", [payment.id, actorId]);
     }
 
-    const paymentActions = { confirm, link, reopen, ignore };
+    const paymentActions = { preview, confirm, link, reopen, ignore };
 
     async function readMailbox(data, store, pool) {
         if (!uuid.test(data.mailboxId || '')) fail(400, 'Choose a mailbox.');
@@ -209,13 +258,13 @@ export function createEmailPaymentsHandler(deps) {
 
             if (Object.hasOwn(paymentActions, data.action || '')) {
                 if (!uuid.test(data.paymentId || '')) fail(400, 'Choose a payment.');
-                const { locked } = await withTryLock(pool, `email-payment:${data.paymentId}`, async () => {
+                const { locked, value } = await withTryLock(pool, `email-payment:${data.paymentId}`, async () => {
                     const { rows: [payment] } = await pool.query(`SELECT ${paymentColumns} FROM email_payments WHERE id = $1 AND store_id = $2`, [data.paymentId, store.id]);
                     if (!payment) fail(404, 'That payment is no longer here.');
-                    await paymentActions[data.action](payment, data, store, actor.id, pool);
+                    return paymentActions[data.action](payment, data, store, actor.id, pool, request);
                 });
                 if (!locked) fail(409, 'Someone else is updating this payment. Refresh the list.');
-                return json(200, { ok: true });
+                return json(200, { ok: true, ...value });
             }
             if (data.action === 'connect') {
                 if (!google.isConfigured()) fail(503, 'Gmail isn’t set up for this site yet.');

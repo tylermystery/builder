@@ -58,7 +58,7 @@ export function chargedNote(payment) {
     if (payment.status === 'failed') return ' · payment failed';
     if (payment.paidTogether) {
         const { charged, count } = payment.paidTogether;
-        const part = payment.planAmount < 0 ? 'credit moved to plans it was paid with' : `part of ${dollars(charged)} charged for ${count} plans`;
+        const part = payment.planAmount < 0 ? 'credit moved to plans it was paid with' : `part of ${dollars(charged)} ${isManualPayment(payment) ? 'paid' : 'charged'} for ${count} plans`;
         return ` · ${part}${refunded ? ', refunded' : ''}`;
     }
     if (refunded) return ` · $${refunded.toFixed(2)} refunded`;

@@ -165,7 +165,7 @@ test('reads a long mailbox over several runs and keeps its place', async () => {
     assert.equal(mailbox.status, 'reconnect');
 });
 
-function api({ payment, plans = gordonPlans, failSave = 0 }) {
+function api({ payment, plans = gordonPlans, failSave = 0, readBill }) {
     const records = new Map(structuredClone(plans).map(item => [item.id, item]));
     const row = { ...payment };
     const audit = [];
@@ -198,6 +198,7 @@ function api({ payment, plans = gordonPlans, failSave = 0 }) {
         lockLedger: (id, work) => work({ query }),
         readDue: async ids => new Map(ids.map(id => [id, 180000])),
         google: { isConfigured: () => true },
+        ...(readBill && { readBill: id => readBill(id, records), readParents: async () => [gordonPlans[0].id] }),
     });
     const call = async (body, actor = publisher) => {
         const response = await handler(new Request(`https://example.test/api/email-payments?storeId=${store}`, {
@@ -259,6 +260,36 @@ test('ties an email to a payment typed in before without adding or voiding it', 
     assert.equal(row.status, 'matched');
     await call({ action: 'reopen' });
     assert.deepEqual(history('recGordonOct00001'), [manual]);
+});
+
+test('a payment for a plan with linked plans is divided between them, and undone on all of them', async () => {
+    const [september, october_, november] = gordonPlans.map(plan => plan.id);
+    const owed = { [september]: 100000, [october_]: 50000, [november]: 50000 };
+    const readBill = async (id, records) => (id === september ? { rows: Object.entries(owed).map(([planId, cents]) => ({
+        id: planId, name: records.get(planId).fields.Name, dueCents: cents - Math.round((records.get(planId).fields['Amount Received'] || 0) * 100) })) } : null);
+    const allocations = [{ planId: september, amountCents: 180000, divide: true }];
+    const { call, row, history, records } = api({ payment: paid('Gordon Kirkwood', 1800, '2026-10-19'), readBill, failSave: 3 });
+    const received = () => [september, october_, november].map(id => records.get(id).fields['Amount Received'] || 0);
+    const shown = await call({ action: 'preview', allocations });
+    assert.deepEqual(shown.data.allocations[0].shares.map(share => [share.name, share.cents]), [['Gordon September', 100000], ['Gordon October', 50000], ['Gordon November', 30000]]);
+    assert.deepEqual([row.status, received()], ['pending', [0, 0, 0]]);
+
+    // The third save fails: finishing fills in the rest with the same division.
+    assert.equal((await call({ action: 'confirm', allocations })).status, 503);
+    assert.equal((await call({ action: 'confirm' })).status, 200);
+    assert.deepEqual([received(), row.status, history(october_).length], [[1000, 500, 300], 'matched', 1]);
+    const listed = (await call()).data;
+    assert.deepEqual([listed.parents, listed.payments[0].allocations[0].shares.length], [[september], 3]);
+    assert.equal((await call({ action: 'reopen' })).status, 200);
+    assert.deepEqual([received(), history(november)[0].status, history(september)[0].dividing], [[0, 0, 0], 'voided', undefined]);
+
+    // Amounts typed for each plan are kept, and only the rest of the linked plans share the parent's part.
+    const both = [{ planId: september, amountCents: 120000, divide: true }, { planId: october_, amountCents: 60000 }];
+    assert.equal((await call({ action: 'confirm', allocations: both })).status, 200);
+    assert.deepEqual(received(), [1000, 600, 200]);
+    await call({ action: 'reopen' });
+    assert.equal((await call({ action: 'confirm', allocations: [{ planId: september, amountCents: 180000, divide: false }] })).status, 200);
+    assert.deepEqual(received(), [1800, 0, 0]);
 });
 
 test('the list says when a recorded payment was voided on its plan', async () => {
