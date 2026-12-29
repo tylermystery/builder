@@ -29,6 +29,26 @@
 [data-theme="dark"] .email-payments-badge.warn{background:#31280f;color:#e2bd7f}
 [data-theme="dark"] .email-insights textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
 [data-theme="dark"] .email-insights-preview{background:#23252a}
+[data-theme="dark"] .post-maker h4{color:#ced2d8}
+[data-theme="dark"] .post-maker small{color:#bbbed5}
+[data-theme="dark"] .post-maker .is-error{color:#fda1a1}
+[data-theme="dark"] .post-maker-hint{color:#bbbed5}
+[data-theme="dark"] .post-maker-notice{border:1px solid #5b4908;background:#272214}
+[data-theme="dark"] .post-maker select,[data-theme="dark"] .post-maker input[type=text],[data-theme="dark"] .post-maker textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
+[data-theme="dark"] .post-maker textarea[readonly]{background:#212428}
+[data-theme="dark"] .post-maker fieldset{border:0}
+[data-theme="dark"] .post-maker-photos img{background:#282b2f}
+[data-theme="dark"] .post-maker-photos input:checked ~ img{outline:4px solid #5a4fcf;outline-offset:-4px}
+[data-theme="dark"] .post-maker-photos input:focus-visible ~ img{outline:4px solid #1f6feb;outline-offset:-4px}
+[data-theme="dark"] .post-maker-badge{background:#5a4fcf;color:#fff}
+[data-theme="dark"] .post-maker-allowed{border:1px solid #574d79;background:#212328}
+[data-theme="dark"] .post-maker-card{border:1px solid #44464f}
+[data-theme="dark"] .post-maker-card summary span{color:#bbbed5}
+[data-theme="dark"] .post-maker-network img{background:#282b2f}
+[data-theme="dark"] .post-maker-checks li{background:#2b2514;color:#e2c288}
+[data-theme="dark"] .post-maker-checks .is-stop{background:#342628;color:#fdaead}
+[data-theme="dark"] .post-maker-use a{color:#acb0fe}
+[data-theme="dark"] .post-maker-shared{color:#98d7a5}
 [data-theme="dark"] .style-sample-card{background:var(--store-dock, #1b1d22c7);color:var(--store-dock-ink, #ced2d8);border:1px solid transparent}
 [data-theme="dark"] .style-sample-card p{color:var(--store-dock-muted, #bfc6ce)}
 [data-theme="dark"] .style-sample-button{background:var(--store-primary, #007bff);color:#fff;border:2px solid transparent}

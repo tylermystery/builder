@@ -39,6 +39,7 @@ import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOpt
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { isCrawler } from './utils/crawler.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
+import { openFullPageOnArrival } from './utils/arrival.mjs';
 import { loadPhotoChoices } from './utils/itemPhotos.mjs';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
@@ -620,6 +621,9 @@ function syncUiWithUrl(event) {
                 recordToOpen = findRecordToOpen();
             }
             recordToOpen ||= getSavedManualFavorite(openItemId);
+            // Publishers' edits of a catalog item load just after the catalog. Someone arriving
+            // from a link should see them, not the older details, but never wait long.
+            if (recordToOpen) await Promise.race([whenPublicIdeasLoaded(), new Promise(resolve => setTimeout(resolve, 3000))]);
             if (recordToOpen) {
                 if (!cssResult.loaded || !cssResult.rulesApplied) {
                     // Force a layout recalculation by triggering a reflow
@@ -817,6 +821,7 @@ async function initialize() {
     console.log('[INIT DEBUG] URL:', window.location.href);
     console.log('[INIT DEBUG] Timestamp:', performance.now().toFixed(2) + 'ms');
     log('Main', '1. Initialization started.');
+    openFullPageOnArrival(appRoot());
 
     // Early detection of presentation mode for optimized initialization
     const isDirectModalUrl = window.location.pathname.includes('/item/') ||

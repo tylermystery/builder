@@ -140,16 +140,6 @@ const pages = [
     { path: 'about', title: `About — ${NAME}`, description: `Meet the people behind ${NAME}, crafting team-building and special events in the Bay Area since 2013, and read our FAQ.`, body: about },
     { path: 'contact', title: `Contact — ${NAME}`, description: `Plan a team-building or social event with ${NAME}. Call or text ${PHONE}, or send us a message.`, body: contact },
     { path: 'thanks', title: `Thank you — ${NAME}`, noindex: true, body: `<section class="navy tall"><div class="narrow center"><h1>Thank you!</h1><p>Your message is on its way. We’ll get back to you with ideas for your event.</p><p>In a hurry? Call or text <a href="${TEL}">${PHONE}</a>.</p><p><a class="button" href="${SHOP}">Browse the ${BUILDER}</a></p></div></section>` },
-    { path: 'murder-mystery', photo: 'murder-mystery', title: `Murder Mystery — ${NAME}`, description: 'An interactive murder mystery with embedded actors, guest roles and puzzles, in person or virtual. A challenging, collaborative team-building or social event.',
-        body: activity({ photo: img('murder-mystery', 'A big group playfully striking dramatic poses at a murder mystery party', 'fetchpriority="high"'), title: 'Murder Mystery', body: `
-        <h2>The perfect team-building or social event: challenging, collaborative, competitive, and drinking-friendly!</h2>
-        <p><strong>Murder Mystery IRL</strong> (2 hours) – An interactive murder mystery puzzle with:</p>${list(['Embedded actors', 'Guest roles and dossiers', 'Simple to complex social logic puzzles', 'Physical interactive components (similar to escape rooms)', 'Surprises along the way!'])}
-        <p>Guests can get as involved as they’d like, or just sit back and enjoy the party — our Murder Mystery is easily customizable for your group. Add-ons can include an integrated meal, cocktail bar, and prizes.</p>
-        <p><strong>Virtual Murder Mystery</strong> (75 minutes) – A virtual variant of our Murder Mystery, comprised of:</p>${list(['Team collaboration', 'Simple to complex social logic puzzles', 'Physical clues throughout a virtual mansion', 'An unfolding storyline with embedded actors'])}` }) },
-    { path: 'fort-battles', photo: 'fort-battles-still', title: `Fort Battles — ${NAME}`, description: 'Dodgeball with a purpose: teams build cardboard forts, then try to knock down the other side’s. Team building, strategy and friendly competition for dozens of players.',
-        body: activity({ photo: animated('fort-battles', 'Teams defending cardboard box forts on a sports field', 'fetchpriority="high"'), title: 'Fort Battles', body: `
-        <h2>The General Idea</h2><p>Dodgeball with a purpose! This game is a fun — and almost unreasonably entertaining — combination of:</p>${list(['Team Building and Collaboration', 'Planning and Real-time Strategy', 'Friendly Competition'])}
-        <h2>Playing the Game</h2><p>Here’s how it goes:</p><ul><li>Groups divide into two or more teams - great for dozens of participants!</li><li>Each team builds a fort out of cardboard boxes.</li><li>Your objective: Destroy the other team’s fort with dodge balls!${list(['Send your opponents to “jail” by hitting them with a dodge ball.', 'Look out, cause if your opponents catch a ball you throw, you’re the one going to jail!', 'Players can be freed from jail when tagged by a teammate.'])}</li><li>The team with the tallest structure at the end of the battle wins!</li></ul><p><strong>Ready to play?!</strong></p>` }) },
     { path: 'archery-tag', photo: 'archery-tag', title: `Archery Tag — ${NAME}`, description: 'Archery Tag is like paintball or dodgeball without the pain, played with soft-tipped arrows. A fun, accessible team game for most age groups.',
         body: activity({ photo: img('archery-tag', 'A large group posing with bows on a lawn', 'fetchpriority="high"'), title: 'Archery Tag', body: `
         <h2>The Game</h2><p>Archery Tag is a competitive team sport similar to paintball or dodgeball (but without the pain!) — that incorporates archery skills as well.</p><p>Players use specially-designed bows and arrows (with soft marshmallow tips) to shoot at the opposing team. Strike an opposing player, and they’re out!</p>
@@ -195,9 +185,14 @@ const pages = [
     { path: '404', title: `Page not found — ${NAME}`, noindex: true, absoluteLinks: true, body: `<section class="navy tall"><div class="narrow center"><h1>This one’s a mystery</h1><p>We couldn’t find that page.</p><p><a class="button" href="./">Back to the homepage</a></p></div></section>` },
 ];
 
+const MURDER_MYSTERY = '/item/murder-mystery-recCJn77KnfVTRyt4';
+const FORT_BATTLE = '/item/fort-battle-recrhajsxbtfXqEsz';
+
 // Old addresses that no longer have a page. Targets starting with / stay on this site.
 const redirects = [
-    ['/home', '/'], ['/index.html', '/'], ['/book-us', '/contact'], ['/fort-battle-html-test', '/fort-battles'],
+    ['/home', '/'], ['/index.html', '/'], ['/book-us', '/contact'],
+    // These activities have their own pages in the shop now. The old pages' text is in archive/.
+    ['/murder-mystery', MURDER_MYSTERY], ['/fort-battles', FORT_BATTLE], ['/fort-battle-html-test', FORT_BATTLE],
     ['/mrsf', '/'], ['/test-gallery', '/'], ['/faq', '/about#faq'],
     ['/build', '/shop'], ['/test-album', '/shop'], ['/cart', '/shop'], ['/catalog', '/shop'], ['/catalog/*', '/shop'],
     // Shared WTFun links opened on this domain by mistake.

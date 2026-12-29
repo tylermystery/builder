@@ -35,6 +35,20 @@ test('all of the old site\'s addresses still lead somewhere', () => {
     for (const path of old) assert.ok(known.has(`/${path}`), path);
 });
 
+test('the archived activity pages send visitors to the activities\' own pages', () => {
+    const rules = brandRules(brand, site);
+    const at = `https://${brand.host}`;
+    const items = { '/fort-battles': 'recrhajsxbtfXqEsz', '/fort-battle-html-test': 'recrhajsxbtfXqEsz', '/murder-mystery': 'recCJn77KnfVTRyt4' };
+    for (const [from, id] of Object.entries(items)) {
+        const [rule, ...more] = rules.filter(line => line.startsWith(`${at}${from} `));
+        assert.match(rule, new RegExp(`^${at}${from} ${at}/item/[a-z-]+-${id} 301!$`));
+        assert.deepEqual(more, []);
+        assert.ok(!files[`${from.slice(1)}.html`], from);
+        assert.ok(!files['sitemap.xml'].includes(`${from}<`), from);
+        assert.ok(!Object.values(files).some(html => html.includes(`href="${from.slice(1)}"`)), `${from} is still linked`);
+    }
+});
+
 test('page links, images and styles resolve', () => {
     for (const [name, html] of Object.entries(files).filter(([name]) => name.endsWith('.html'))) {
         for (const [, link] of html.matchAll(/(?:href|src|srcset)="([^"]+)"/g)) {

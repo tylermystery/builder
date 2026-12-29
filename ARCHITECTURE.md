@@ -121,6 +121,16 @@ Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` co
 - **Whose name an item carries:** `utils/shareBrand.mjs` decides, for share previews (`seo-prerender.ts`), the app's own page metadata (`components/modal.js`) and the sitemaps. An item sold only by a brand, or shared with other shops but in the "Activities" category, uses the brand's name and web address; everything else stays WTFun's. Its brand list must match `netlify/functions/utils/brands.js` (tested).
 - **Sitemaps:** a brand's items are listed at `/sitemap-activities.xml` on its own domain and left out of WTFun's `/sitemap.xml`.
 - **Inquiry sources:** `tools/brand-sites/visit-source.mjs` keeps how a visitor arrived in their browser for 90 days and sends it with the contact form as `source`, `campaign` and `first_page`. Links can name themselves with `?utm_source=instagram&utm_campaign=fort-battle`.
+- **Arriving from outside:** `utils/arrival.mjs` adds `full=1` before the first render when someone opens an activity from another site, a message or a brand's website pages, so they see the full-screen view. Cards in the shop, reloads, the Back button and links that carry a plan, invitation, checkout or payment open as before.
+- **Retired brand pages:** Murder Mystery and Fort Battles redirect to their activities. Their text is kept, unpublished, in `tools/brand-sites/archive/`.
+
+## Weekly Post Maker
+
+- **What it is:** a store dashboard section (`components/marketingPosts.js`, `/api/marketing-posts`) that drafts a LinkedIn, Instagram and Facebook post from one activity. A publisher edits, approves, copies and posts by hand; nothing is sent to a network.
+- **What the writer sees:** only the activity's public details and a quote as `publicQuote` shows it (`utils/marketing-post-writer.mjs`). It marks where the quote goes and the server puts the exact words in. Claude writes, with `ai-provider.js` as the backup.
+- **Checks:** `utils/marketingPosts.mjs`, used by the page and the server. Invented quotes block approval; numbers and claims that aren't on the activity's page are pointed out. Approval also needs confirmation that people in the photos agreed, and that the quote is still on the site.
+- **Storage:** Netlify Blobs, one record per store (`marketing-posts`), so posts survive releases. Previews use `marketing-posts-practice`.
+- **Links** carry `utm_source`, `utm_medium=social` and `utm_campaign=<activity>-<date>`, which the contact form reports.
 
 ## Quotes & Questions from Email
 
