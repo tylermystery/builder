@@ -119,3 +119,9 @@ Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` co
 - **Trust rules:** a quote is saved only if the client's own message contains those exact words, and edits may only cut words (`utils/email-insights-text.mjs`). Whole emails are never stored. Rejected quotes and the client's details are erased after 7 days, keeping a fingerprint so they aren't suggested again.
 - **Pace and retries:** `utils/gmail-pace.mjs` keeps reading under Gmail's per-minute limit (a full conversation costs 120 of 6,000 units). A problem that may pass leaves the scan `running` with `last_error` set and its lease in the future; `email-insights-schedule.ts` restarts it. Only problems the publisher must fix, or ten failures in a row, pause it.
 - **On the site:** `/api/client-quotes` (`utils/client-quotes.mjs`) serves approved quotes to `components/clientQuotes.js`, except where the client declined. `utils/quoteIdentity.mjs` decides what visitors see: the client's name and company are replaced and `public_label` describes them, unless `permission = 'granted'`, when `credit` names them. Always go through `publicQuote`; never send a row's `text`, `credit` or client fields to visitors directly.
+
+## AI Services
+
+- **Private text** (client emails: the quote finder, CRM enrichment, `process-email.js`) goes through `askPrivately` in `netlify/functions/utils/private-ai.mjs`: Gemini first, OpenAI as the backup. It first confirms the Google key is on a paid plan, because Google may use free-tier content to improve its products. Never send client emails through `ai-provider.js`.
+- **Everything else** (item, plan and image tools) uses `utils/ai-provider.js`, which works on either plan.
+- Google retires models: a 404 in the logs means the model name at the top of these two files needs updating.

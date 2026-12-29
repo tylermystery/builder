@@ -34,10 +34,15 @@ console.log('[ai-provider] Module loaded. API key status:', {
 // Provider configuration
 // ---------------------------------------------------------------------------
 
+// gemini-2.0-flash was retired and returns 404. Thinking is kept minimal because it counts towards maxOutputTokens.
+const GEMINI_TEXT_MODEL = 'gemini-3.1-flash-lite';
+const GEMINI_THINKING = { thinkingLevel: 'minimal' };
+const geminiText = result => (result?.candidates?.[0]?.content?.parts || []).filter(part => !part.thought).map(part => part.text || '').join('');
+
 const TEXT_PROVIDERS = {
     gemini: {
         name: 'Google Gemini',
-        model: 'gemini-2.0-flash',
+        model: GEMINI_TEXT_MODEL,
         available: () => !!GEMINI_API_KEY,
     },
     openai: {
@@ -165,17 +170,18 @@ function shouldFallback(status, bodyText, providerKey) {
 
 async function callGeminiText(prompt, config) {
     const { temperature = 0.7, maxTokens = 1024 } = config;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
 
     const body = {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature, maxOutputTokens: maxTokens },
+        generationConfig: { temperature, maxOutputTokens: maxTokens, thinkingConfig: GEMINI_THINKING },
     };
 
     const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000), // a stuck request must not use up the function's time
     });
 
     if (!response.ok) {
@@ -184,7 +190,7 @@ async function callGeminiText(prompt, config) {
     }
 
     const result = await response.json();
-    const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const text = geminiText(result);
     if (!text) {
         return { ok: false, status: 500, errorText: 'No text in Gemini response' };
     }
@@ -272,7 +278,7 @@ const TEXT_CALLERS = {
 
 async function callGeminiVision(prompt, base64ImageData, config) {
     const { temperature, maxTokens = 1024 } = config;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
 
     const body = {
         contents: [{
@@ -284,7 +290,7 @@ async function callGeminiVision(prompt, base64ImageData, config) {
         }],
     };
     if (temperature !== undefined || maxTokens) {
-        body.generationConfig = {};
+        body.generationConfig = { thinkingConfig: GEMINI_THINKING };
         if (temperature !== undefined) body.generationConfig.temperature = temperature;
         if (maxTokens) body.generationConfig.maxOutputTokens = maxTokens;
     }
@@ -293,6 +299,7 @@ async function callGeminiVision(prompt, base64ImageData, config) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000), // a stuck request must not use up the function's time
     });
 
     if (!response.ok) {
@@ -301,7 +308,7 @@ async function callGeminiVision(prompt, base64ImageData, config) {
     }
 
     const result = await response.json();
-    const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const text = geminiText(result);
     if (!text) return { ok: false, status: 500, errorText: 'No text in Gemini vision response' };
     return { ok: true, text };
 }

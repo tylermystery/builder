@@ -1,19 +1,12 @@
 // The two AI steps of the finder: read conversations for quotes and questions, then combine
 // similar questions into one. Both return structured data that the caller checks.
-import OpenAI from 'openai';
+import { askPrivately } from './private-ai.mjs';
 
-const MODEL = 'gpt-5.4-mini';
 const nullable = type => ({ type: [type, 'null'] });
 const object = properties => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
 const array = items => ({ type: 'array', items });
 
-async function ask(name, schema, instructions, input) {
-    const response = await new OpenAI({ timeout: 90000, maxRetries: 5 }).responses.create({
-        model: MODEL, store: false, instructions, input: JSON.stringify(input),
-        text: { format: { type: 'json_schema', name, strict: true, schema } },
-    });
-    return JSON.parse(response.output_text);
-}
+const ask = (name, schema, instructions, input) => askPrivately({ name, schema, instructions, input });
 
 const itemList = items => items.map((item, index) => ({ number: index, name: item.name }));
 

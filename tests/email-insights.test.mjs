@@ -158,7 +158,7 @@ test('a search waits out passing problems and stops only for ones the publisher 
     assert.equal(wait({ source: 'gmail', status: 503 }, 10), 0);
     assert.equal(wait({ source: 'gmail', status: 403, reason: 'accessNotConfigured' }), 0);
     assert.equal(wait({ source: 'ai', status: 429, code: 'rate_limit_exceeded' }), 2);
-    const credit = problem({ source: 'ai', status: 429, code: 'credit_balance_exhausted', type: 'insufficient_quota' }, 40);
+    const credit = problem({ source: 'ai', status: 429, code: 'out_of_credit' }, 40);
     assert.equal(credit.wait, 30);
     assert.match(credit.message, /out of credit/);
 });

@@ -60,14 +60,13 @@ export async function regroupQuestions(pool, scan, { ai, items, storeName }) {
 export function problem(error, failures) {
     if (error.reconnect || (error.source === 'gmail' && error.status === 401)) return { wait: 0, reconnect: true, message: 'Google needs you to connect this mailbox again.' };
     if (error.source === 'gmail' && /accessNotConfigured|SERVICE_DISABLED|insufficientPermissions/i.test(error.reason || '')) return { wait: 0, message: 'Google isn’t letting this site read Gmail. Check that the Gmail API is on, then connect the mailbox again.' };
-    if (error.source === 'ai' && isOutOfCredit(error)) return { wait: 30, message: 'The site’s OpenAI account is out of credit. Add credit at platform.openai.com, under Billing.' };
-    if (error.source === 'ai' && [401, 403].includes(error.status)) return { wait: 0, message: 'OpenAI didn’t accept this site’s API key.' };
+    if (error.source === 'ai' && error.code === 'free_tier') return { wait: 30, message: 'Billing is off for this site’s Google AI key. On the free plan Google may use what it is sent, so client emails wait until billing is on. Turn it on at aistudio.google.com, under API keys.' };
+    if (error.source === 'ai' && error.code === 'out_of_credit') return { wait: 30, message: 'The site’s Google AI account is out of credit. Add credit at aistudio.google.com, under Billing.' };
+    if (error.source === 'ai' && [401, 403].includes(error.status)) return { wait: 0, message: 'Google didn’t accept this site’s AI key.' };
     const wait = failures < MAX_FAILURES ? Math.min(2 ** failures, 30) : 0;
     const what = error.source === 'gmail' ? (/ratelimit/i.test(error.reason || '') || error.status === 429 ? 'Gmail is limiting how fast it can be read' : 'Gmail couldn’t be read just now') : error.source === 'ai' ? 'The AI service is busy or unavailable' : 'The search was interrupted';
     return { wait, message: wait ? `${what}.` : `${what}, and trying again several times didn’t help. Continue to try again.` };
 }
-
-const isOutOfCredit = error => error.status === 429 && /insufficient_quota|credit|billing/i.test(`${error.code} ${error.type}`);
 
 /** Findings for each conversation. One the AI can't read is left out, so it can't hold up the whole search. */
 async function readBatch(ai, batch, store) {
