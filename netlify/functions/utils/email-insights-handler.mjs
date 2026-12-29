@@ -1,8 +1,9 @@
 // The publisher API behind "Quotes & questions from email" on the store dashboard. Everything
-// found is private to the store's publishers; nothing here publishes a quote or an answer.
+// found is private to the store's publishers. An approved quote also appears on the site (client-quotes.mjs).
 import manual from './manual-payments.js';
 import { isRecordId } from './plan-packages.mjs';
 import { isShortened } from './email-insights-text.mjs';
+import { withoutClient } from '../../../utils/quoteIdentity.mjs';
 
 const { fail, PaymentRequestError } = manual;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -10,7 +11,7 @@ const MAX_YEARS = 20;
 const UNDO_DAYS = 7;
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 
-const scanColumns = `id, mailbox_id, search_from, search_to, status, conversations_read, reached_at, last_error, updated_at,
+const scanColumns = `id, mailbox_id, search_from, search_to, status, conversations_read, reached_at, last_error, lease_until, updated_at,
     status = 'running' AND (lease_until IS NULL OR lease_until < now()) AND updated_at < now() - interval '30 seconds' AS stalled`;
 
 export function createEmailInsightsHandler({ authenticate, pool: getPool, load, loadItems, google, run }) {
@@ -21,12 +22,12 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
 
     async function overview(store, pool) {
         // A rejected quote can be brought back for a week; then the client's words and details are erased.
-        await pool.query(`UPDATE email_insights SET original_text = NULL, text = NULL, client_name = NULL, client_company = NULL, client_email = NULL, credit = NULL
+        await pool.query(`UPDATE email_insights SET original_text = NULL, text = NULL, client_name = NULL, client_company = NULL, client_email = NULL, credit = NULL, public_label = NULL
             WHERE store_id = $1 AND kind = 'quote' AND status = 'rejected' AND text IS NOT NULL AND resolved_at < now() - interval '${UNDO_DAYS} days'`, [store.id]);
         const [mailboxes, scans, insights, items] = await Promise.all([
             pool.query("SELECT id, email, status, find_payments FROM payment_mailboxes WHERE store_id = $1 AND status <> 'disconnected' ORDER BY created_at", [store.id]),
             latestScans(store, pool),
-            pool.query(`SELECT id, mailbox_id, kind, thread_id, item_id, original_text, text, answer, needs_check, client_name, client_company, client_email, said_at, times_asked, sources, status, permission, credit
+            pool.query(`SELECT id, mailbox_id, kind, thread_id, item_id, original_text, text, answer, needs_check, client_name, client_company, client_email, said_at, times_asked, sources, status, permission, credit, public_label
                 FROM email_insights WHERE store_id = $1 AND kind <> 'question' AND text IS NOT NULL ORDER BY kind, times_asked DESC, said_at DESC NULLS LAST, id`, [store.id]),
             loadItems(store.id),
         ]);
@@ -41,7 +42,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
             await run(scanId);
         } catch (error) {
             console.error('[email-insights] A search could not be started.', { name: error?.name });
-            await pool.query("UPDATE email_insight_scans SET status = 'paused', last_error = 'The search could not be started. Continue to try again.' WHERE id = $1", [scanId]);
+            await pool.query("UPDATE email_insight_scans SET last_error = 'The search could not be started.', lease_until = now() + interval '2 minutes' WHERE id = $1 AND status = 'running'", [scanId]);
         }
     };
 
@@ -61,7 +62,8 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
     async function changeScan(data, store, pool) {
         if (!uuid.test(data.scanId || '')) fail(400, 'Choose a search.');
         const stop = data.action === 'stop';
-        const { rows: [found] } = await pool.query(`UPDATE email_insight_scans SET status = $3, last_error = NULL, updated_at = now() WHERE id = $1 AND store_id = $2 AND status IN ('running', 'paused')
+        const { rows: [found] } = await pool.query(`UPDATE email_insight_scans SET status = $3, failures = 0, last_error = NULL, updated_at = now(),
+            lease_until = CASE WHEN last_error IS NULL THEN lease_until END WHERE id = $1 AND store_id = $2 AND status IN ('running', 'paused')
             AND NOT EXISTS (SELECT 1 FROM email_insight_scans other WHERE other.store_id = $2 AND other.id <> $1 AND other.status = 'running') RETURNING id`, [data.scanId, store.id, stop ? 'paused' : 'running']);
         if (!found) fail(409, 'That search already finished, or another one is running.');
         if (!stop) await startRun(found.id, pool);
@@ -90,7 +92,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
         const next = {};
         if ('text' in data) {
             next.text = text(data.text, 600, row.kind === 'quote' ? 'A quote can’t be empty.' : 'Write the question.');
-            if (row.kind === 'quote' && !isShortened(next.text, row.original_text)) fail(400, 'A quote can only be shortened, using the client’s own words. Mark a gap with “…”.');
+            if (row.kind === 'quote' && !isShortened(next.text, row.original_text)) fail(400, 'A quote can only be shortened, using the client’s own words. Mark a gap with “…”, or replace a name like [our host].');
         }
         if ('answer' in data && row.kind === 'faq') {
             next.answer = text(data.answer, 1500, 'Write an answer.');
@@ -110,6 +112,10 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
                 next.permission = data.permission;
             }
             if ('credit' in data) next.credit = text(data.credit, 120) || null;
+            if ('label' in data) {
+                next.public_label = text(data.label, 120) || null;
+                if (next.public_label && withoutClient(next.public_label, row) !== next.public_label) fail(400, 'That names the client. Describe them generally, or record their permission to name them.');
+            }
             // Agreement covers the words the client saw, so different words need asking again.
             if (next.text && next.text !== row.text && ['asked', 'granted'].includes(row.permission)) next.permission = 'not_asked';
             if ((next.permission ?? row.permission) === 'granted' && !(next.credit === undefined ? row.credit : next.credit)) fail(400, 'Add how the client wants to be named.');

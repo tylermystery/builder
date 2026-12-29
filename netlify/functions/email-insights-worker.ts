@@ -3,7 +3,7 @@ import { combineQuestions, readConversations } from "./utils/email-insights-ai.m
 import { runScan } from "./utils/email-insights-scan.mjs";
 import { insightGmail, storeForInsights } from "./utils/email-insights-store.js";
 
-const WORKING_TIME = 9 * 60 * 1000; // background functions stop after 15 minutes, and the last batch can take a few
+const WORKING_TIME = 7 * 60 * 1000; // background functions stop after 15 minutes, and the last batch can take several
 
 // Runs a search that a publisher started from the store dashboard. Calling this for any other
 // search does nothing: it must be marked running, and only one run at a time can hold it.

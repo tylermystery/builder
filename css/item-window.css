@@ -198,3 +198,12 @@
 @media (prefers-reduced-motion: reduce) { #detail-modal-overlay .modal-accordion-body { transition: none; } }
 /* The owner's style preview bar would cover the price; it moves above it too. */
 body.item-footer-showing #style-preview-bar { bottom: calc(var(--item-footer-clearance, 0px) + 10px); }
+
+/* ---------- What clients say ---------- */
+.modal-client-quotes { margin: 16px 0 12px; }
+.modal-client-quotes[hidden] { display: none; }
+#detail-modal-overlay .modal-client-quotes h3 { margin: 0 0 10px; font-size: 1em; }
+.modal-client-quotes ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.modal-client-quotes li[hidden] { display: none; }
+.modal-client-quotes blockquote { margin: 0; padding: 0; border: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.modal-client-quotes li p { margin: 2px 0 0; color: var(--store-muted, #5c636a); font-size: 0.88em; }

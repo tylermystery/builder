@@ -64,10 +64,10 @@ export function readConversation(thread, mailboxEmail) {
 
 const plain = value => String(value || '').replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** True when every part of `edited` (parts are separated by …) appears in `original`, in the same order. */
+/** True when every part of `edited` (parts are separated by … or a [replacement]) appears in `original`, in the same order. */
 export function isShortened(edited, original) {
     let rest = plain(original);
-    const parts = String(edited || '').split(/…|\.{3}/).map(plain).filter(Boolean);
+    const parts = String(edited || '').split(/…|\.{3}|\[[^\]]{1,60}\]/).map(plain).filter(Boolean);
     return parts.length > 0 && parts.every(part => {
         const at = rest.indexOf(part);
         if (at < 0) return false;

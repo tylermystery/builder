@@ -48,3 +48,4 @@
 .email-insights .email-payments-badge { flex: none; }
 .email-insights-setup { display: grid; gap: .75rem; }
 .email-insights-setup > * { margin: 0; }
+.email-insights-preview { padding: .5rem .75rem; border-radius: 6px; background: #f4f3fa; overflow-wrap: anywhere; }

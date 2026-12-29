@@ -1,11 +1,14 @@
 // "Quotes & questions from email" on the store dashboard: search a connected Gmail inbox for
-// client praise and common questions, then decide which to use. Nothing is published from here.
+// client praise and common questions, then decide which to use. An approved quote appears on its
+// activity's page, without naming the client unless they agreed.
+import { generalLabel, isOnSite, publicQuote } from '../utils/quoteIdentity.mjs';
+
 const endpoint = '/api/email-insights';
 const PAGE = 15;
 const YEARS = 5;
 const tabs = [
     ['quotes', 'Quotes to review', row => row.kind === 'quote' && row.status === 'suggested'],
-    ['approved', 'Approved quotes', row => row.kind === 'quote' && row.status === 'approved'],
+    ['approved', 'Quotes on the site', row => row.kind === 'quote' && row.status === 'approved'],
     ['questions', 'Questions to review', row => row.kind === 'faq' && row.status === 'suggested'],
     ['answers', 'Approved answers', row => row.kind === 'faq' && row.status === 'approved'],
     ['rejected', 'Not used', row => row.status === 'rejected'],
@@ -139,11 +142,13 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
         }
         const count = `${scan.conversations_read.toLocaleString()} conversations read${scan.reached_at ? `, back to ${day(scan.reached_at)}` : ''}`;
         const live = scan.status === 'running';
+        const waiting = live && scan.last_error;
+        const retry = waiting && new Date(scan.lease_until) > new Date() ? ` It tries again by itself at about ${new Date(scan.lease_until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ' It tries again by itself shortly.';
         return progressBox.replaceChildren(el('div', { className: 'email-payments-notice' },
-            el('strong', { textContent: live ? 'Searching…' : 'Search paused' }), ` ${count}. `,
-            live ? 'It keeps going if you close this page. New finds appear when you refresh the list.' : scan.last_error || '',
+            el('strong', { textContent: waiting ? 'Search waiting' : live ? 'Searching…' : 'Search paused' }), ` ${count}. `,
+            waiting ? `${scan.last_error}${retry}` : live ? 'About 40 conversations a minute, the most Gmail allows. You can close this page. New quotes appear when you refresh the list, and questions when the search finishes.' : scan.last_error || '',
             el('div', { className: 'email-payments-actions' }, ...(live
-                ? [button('Refresh the list', () => { say(''); load().catch(error => say(error.message, true)); }), button('Pause', () => run('Pausing…', { action: 'stop', scanId: scan.id }, 'Search paused.'))]
+                ? [button('Refresh the list', () => { say(''); load().catch(error => say(error.message, true)); }), waiting && button('Try now', () => run('Trying again…', { action: 'resume', scanId: scan.id })), button('Pause', () => run('Pausing…', { action: 'stop', scanId: scan.id }, 'Search paused.'))].filter(Boolean)
                 : [button('Continue', () => run('Continuing…', { action: 'resume', scanId: scan.id }), 'btn-primary')]))));
     }
 
@@ -174,7 +179,7 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
 
     function setup() {
         if (!data.configured) return el('p', { className: 'email-payments-notice' }, 'Gmail isn’t set up for this site yet. Its administrator needs to add the Google credentials, with this address as an authorized redirect: ', el('code', { textContent: data.callbackUrl }));
-        const intro = el('p', {}, 'Finds praise from past clients and the questions they often ask. It can read email but never sends or changes it. Matching conversations are read by an AI service, only what it finds is saved here, and nothing is published.');
+        const intro = el('p', {}, 'Finds praise from past clients and the questions they often ask. It can read email but never sends or changes it. Matching conversations are read by an AI service, only what it finds is saved here, and nothing goes on the site until you approve it.');
         if (!data.mailboxes.length) return el('div', {}, intro, button('Connect Gmail', connect, 'btn-primary'));
         const active = data.mailboxes.filter(item => item.status === 'active');
         const list = el('ul', { className: 'email-payments-mailboxes' }, ...data.mailboxes.map(mailbox => el('li', {},
@@ -204,7 +209,7 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
         const quote = row.kind === 'quote';
         const words = el('textarea', { value: row.text, rows: quote ? 4 : 2, maxLength: 600, required: true });
         const answer = quote ? null : el('textarea', { value: row.answer, rows: 4, maxLength: 1500, required: true });
-        const form = el('form', {}, el('label', {}, quote ? 'Quote' : 'Question', words), quote && el('small', { textContent: 'You can cut words but not change them. Mark a gap with “…”. Different words need the client’s permission again.' }), answer && el('label', {}, 'Answer', answer),
+        const form = el('form', {}, el('label', {}, quote ? 'Quote' : 'Question', words), quote && el('small', { textContent: 'You can cut words but not change them. Mark a gap with “…”, or replace a name like [our host]. If the client agreed to be named, different words need their permission again.' }), answer && el('label', {}, 'Answer', answer),
             el('div', { className: 'email-payments-actions' }, el('button', { type: 'submit', className: 'btn-primary', textContent: 'Save changes' }), quote && row.text !== row.original_text && button('Use the original', () => { words.value = row.original_text; })));
         form.onsubmit = event => {
             event.preventDefault();
@@ -218,31 +223,41 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
         const mailbox = data.mailboxes.find(item => item.id === row.mailbox_id);
         const { subject, body: message } = permissionEmail(row, storeName, itemName);
         const compose = `https://mail.google.com/mail/?${new URLSearchParams({ ...(mailbox ? { authuser: mailbox.email } : {}), view: 'cm', fs: '1', to: row.client_email || '', su: subject, body: message })}`;
+        const label = el('input', { type: 'text', maxLength: 120, value: row.public_label || '', placeholder: generalLabel(row) });
+        const general = el('form', { className: 'email-payments-connect' }, el('label', {}, 'Describe the client as', label), el('button', { type: 'submit', className: 'btn-secondary', textContent: 'Save' }));
+        general.onsubmit = event => {
+            event.preventDefault();
+            update(row, { label: label.value }, 'Saved.');
+        };
         const answer = el('select', {}, ...permissions.map(([value, label]) => el('option', { value, textContent: label })));
         answer.value = row.permission;
-        const credit = el('input', { type: 'text', maxLength: 120, value: row.credit || '', placeholder: 'Dana R., or HR lead, tech company' });
+        const credit = el('input', { type: 'text', maxLength: 120, value: row.credit || '', placeholder: 'Dana R., Acme Robotics' });
         const form = el('form', { className: 'email-payments-connect' }, el('label', {}, 'Client’s permission', answer), el('label', {}, 'Named as', credit), el('button', { type: 'submit', className: 'btn-secondary', textContent: 'Save' }));
         form.onsubmit = event => {
             event.preventDefault();
             update(row, { permission: answer.value, credit: credit.value }, 'Saved.');
         };
-        return el('div', {}, row.permission === 'granted' ? null : el('p', {}, el('a', { href: compose, target: '_blank', rel: 'noopener', textContent: 'Write the permission email in Gmail' }), ' (you check it and send it)'), form);
+        const named = row.permission === 'granted';
+        return el('div', {}, named ? null : general, el('details', { open: row.permission !== 'not_asked' }, el('summary', { textContent: named ? 'Named with permission' : 'Name the client instead' }), named ? null : el('p', {}, el('a', { href: compose, target: '_blank', rel: 'noopener', textContent: 'Write the permission email in Gmail' }), ' (you check it and send it)'), form));
     }
 
     function card(row) {
         const quote = row.kind === 'quote';
-        const badge = quote && row.status === 'approved' ? (row.permission === 'granted' ? ['Ready to use', 'good'] : row.permission === 'declined' ? ['Client said no', 'warn'] : ['Needs permission', ''])
+        const badge = quote && row.status === 'approved' ? (isOnSite(row) ? ['On the site', 'good'] : ['Client said no, not on the site', 'warn'])
             : !quote && row.times_asked > 1 ? [`Asked ${row.times_asked} times`, 'good'] : null;
         const who = [row.client_name, row.client_company].filter(Boolean).join(', ') || row.client_email;
         const links = quote ? [mailLink(row.mailbox_id, row.thread_id, 'Open email')] : row.sources.map((source, index) => mailLink(source.mailboxId, source.threadId, `Email ${index + 1}`));
         const facts = el('p', { className: 'email-payments-facts' }, [quote && who, row.said_at && day(row.said_at)].filter(Boolean).join(' · '), ...links.flatMap(link => [' · ', link]));
+        const seen = publicQuote(row);
+        const preview = quote && row.status !== 'rejected' && row.permission !== 'declined' && el('p', { className: 'email-insights-preview' }, el('strong', { textContent: row.status === 'approved' ? 'Visitors see: ' : 'Visitors would see: ' }), `“${seen.text}” – ${seen.credit}`);
         const decide = (label, value, message, className) => button(label, () => update(row, { status: value }, message), className);
         const actions = row.status === 'suggested'
-            ? [decide('Approve', 'approved', quote ? 'Approved. Next, ask the client for permission.' : 'Approved.', 'btn-primary'), decide('Don’t use', 'rejected', 'Moved to “Not used”.')]
-            : [decide('Move back to review', 'suggested', 'Back in the review list.')];
+            ? [decide(quote ? 'Approve and show' : 'Approve', 'approved', quote ? 'Approved. It’s on the site now, without naming the client.' : 'Approved.', 'btn-primary'), decide('Don’t use', 'rejected', 'Moved to “Not used”.')]
+            : [decide(quote && isOnSite(row) ? 'Take off the site' : 'Move back to review', 'suggested', 'Back in the review list.')];
         return el('li', { className: 'email-payments-card' },
             el('div', { className: 'email-payments-heading' }, el(quote ? 'blockquote' : 'strong', { textContent: quote ? `“${row.text}”` : row.text }), badge && el('span', { className: `email-payments-badge ${badge[1]}`, textContent: badge[0] })),
             !quote && el('p', { textContent: row.answer }), facts,
+            preview,
             row.needs_check && row.status !== 'rejected' && el('p', { className: 'is-error', textContent: `Check before using: ${row.needs_check}` }),
             row.status !== 'rejected' && el('div', { className: 'email-payments-connect' }, itemPicker(row)), row.status !== 'rejected' && editor(row),
             quote && row.status === 'approved' && permissionControls(row),
@@ -260,6 +275,7 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
                 item.setAttribute('aria-pressed', String(tab === key));
                 return item;
             })));
+            if (tab === 'quotes' && visible.length) parts.push(el('small', { textContent: 'The client’s name and company are taken out for you. Check for anyone else’s name before you approve.' }));
             if (tab === 'rejected' && visible.length) parts.push(el('small', { textContent: 'Unused quotes and the client’s details are erased after a week.' }));
             parts.push(visible.length ? el('ul', { className: 'email-payments-list' }, ...visible.slice(0, shown).map(card)) : el('p', { textContent: tab === 'questions' && running() ? 'Questions are grouped and listed when the search finishes.' : 'Nothing here right now.' }));
             if (visible.length > shown) parts.push(button(`Show more (${visible.length - shown} left)`, () => { shown += PAGE; render(); }));

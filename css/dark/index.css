@@ -2721,6 +2721,8 @@ html[data-theme="dark"].store-styled[data-store-frames="floating"] :is(#filter-c
 [data-theme="dark"] #detail-modal-overlay .modal-footer .donation-chip-in-btn.primary-action-btn{border:0;background:#c43d3d;color:#fff}
 [data-theme="dark"] #detail-modal-overlay .modal-footer .donation-chip-in-btn.primary-action-btn:hover{background:#a93232}
 [data-theme="dark"] .modal-footer .item-edit-save-container{border:0}
+[data-theme="dark"] .modal-client-quotes blockquote{border:0}
+[data-theme="dark"] .modal-client-quotes li p{color:var(--store-muted, #b4bcc4)}
 [data-theme="dark"] #home-directory details{background:#1b1d22eb;color:#ced2d8}
 [data-theme="dark"] #home-directory summary:focus-visible,[data-theme="dark"] #home-directory a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 [data-theme="dark"] #home-directory a{color:inherit}

@@ -7305,6 +7305,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     renderModalCollabSup(record.id, displayName);
     modalItemDescription.innerHTML = renderRichText(displayDescription);
     void renderSimilarOfferings(record);
+    const quotesSection = document.getElementById('modal-client-quotes');
+    if (quotesSection) {
+        quotesSection.hidden = true;
+        void import('./clientQuotes.js').then(({ renderClientQuotes }) => renderClientQuotes(quotesSection, record, () => modalOverlay.dataset.recordId === record.id)).catch(() => {});
+    }
     // Versions are shown only inside Edit Item (see enableItemEditMode).
     const variationsSection = document.getElementById('modal-item-variations');
     if (variationsSection) {
@@ -11074,6 +11079,8 @@ export async function showGroupDetailModal(group, allRecords) {
     if (modalQuantitySelector) modalQuantitySelector.innerHTML = '';
     if (modalNotesContainer) modalNotesContainer.style.display = 'none';
     if (modalActionsContainer) modalActionsContainer.style.display = 'none';
+    const quotesSection = document.getElementById('modal-client-quotes');
+    if (quotesSection) quotesSection.hidden = true;
     ['modal-item-time-container', 'modal-similar-offerings'].forEach(id => {
         const section = document.getElementById(id);
         if (section) section.style.display = 'none';

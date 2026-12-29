@@ -8,7 +8,7 @@ const object = properties => ({ type: 'object', additionalProperties: false, pro
 const array = items => ({ type: 'array', items });
 
 async function ask(name, schema, instructions, input) {
-    const response = await new OpenAI({ timeout: 90000, maxRetries: 2 }).responses.create({
+    const response = await new OpenAI({ timeout: 90000, maxRetries: 5 }).responses.create({
         model: MODEL, store: false, instructions, input: JSON.stringify(input),
         text: { format: { type: 'json_schema', name, strict: true, schema } },
     });

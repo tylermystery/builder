@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { insightSearch, isRealQuote, isShortened, ownWords, readConversation } from '../netlify/functions/utils/email-insights-text.mjs';
 import { createEmailInsightsHandler } from '../netlify/functions/utils/email-insights-handler.mjs';
-import { runScan } from '../netlify/functions/utils/email-insights-scan.mjs';
+import { createPace, gmailCost } from '../netlify/functions/utils/gmail-pace.mjs';
+import { clientQuotes } from '../netlify/functions/utils/client-quotes.mjs';
+import { publicQuote, withoutClient } from '../utils/quoteIdentity.mjs';
+import { problem, runScan } from '../netlify/functions/utils/email-insights-scan.mjs';
 import { nextSearch, permissionEmail } from '../components/emailInsights.js';
 
 const STORE = 'recStore0000000001';
@@ -33,6 +36,7 @@ test('accepts only the client’s own words as a quote', () => {
     assert.ok(isShortened('The team’s still talking… Best event', message.text));
     assert.ok(!isShortened('Best event … The team', message.text));
     assert.ok(!isShortened('…', message.text));
+    assert.ok(isShortened('[Our group] still talking about it', message.text));
 });
 
 test('offers five years first, then the five before that', () => {
@@ -96,8 +100,9 @@ test('a search saves real quotes, drops invented ones, and stops cleanly when Go
     const statuses = [];
     const pool = { query: async (sql, args) => {
         if (sql.startsWith('INSERT INTO email_insights')) saved.push(args);
-        if (/SET status = '(\w+)'/.test(sql)) statuses.push([RegExp.$1, args[1]]);
-        if (sql.includes('RETURNING *')) return { rows: [{ id: ID, store_id: STORE, mailbox_id: ID, search_from: '2021-01-01', search_to: '2026-01-01' }] };
+        if (/SET status = '(\w+)'/.test(sql)) statuses.push(RegExp.$1);
+        if (sql.includes('failures = $5')) statuses.push(args[3] > 0 ? 'waiting' : 'paused');
+        if (sql.includes('RETURNING *')) return { rows: [{ id: ID, failures: 0, store_id: STORE, mailbox_id: ID, search_from: '2021-01-01', search_to: '2026-01-01' }] };
         if (sql.includes('FROM payment_mailboxes')) return { rows: [{ id: ID, email: 'hello@shop.example', encrypted_refresh_token: 'x' }] };
         return { rows: sql.includes('RETURNING id') ? [{ id: ID }] : [] };
     } };
@@ -117,5 +122,84 @@ test('a search saves real quotes, drops invented ones, and stops cleanly when Go
     context.mock.method(console, 'error', () => {});
     options.gmail.listThreads = async () => { throw Object.assign(new Error('Gmail request failed'), { status: 401 }); };
     assert.equal(await runScan(ID, options), 'stopped');
-    assert.deepEqual(statuses.slice(-2).map(([status]) => status), ['paused', 'reconnect']);
+    assert.deepEqual(statuses.slice(-2), ['paused', 'reconnect']);
+
+    options.gmail.listThreads = async () => { throw Object.assign(new Error('Gmail request failed'), { status: 403, reason: 'rateLimitExceeded' }); };
+    assert.equal(await runScan(ID, options), 'waiting');
+    assert.equal(statuses.at(-1), 'waiting');
+});
+
+test('a conversation the AI can’t read is skipped instead of stopping the search', async context => {
+    context.mock.method(console, 'warn', () => {});
+    const saved = [];
+    const pool = { query: async (sql, args) => {
+        if (sql.startsWith('INSERT INTO email_insights')) saved.push(args[4]);
+        if (sql.includes('RETURNING *')) return { rows: [{ id: ID, failures: 0, store_id: STORE, mailbox_id: ID, search_from: '2021-01-01', search_to: '2026-01-01' }] };
+        if (sql.includes('FROM payment_mailboxes')) return { rows: [{ id: ID, email: 'hello@shop.example', encrypted_refresh_token: 'x' }] };
+        return { rows: sql.includes('RETURNING id') ? [{ id: ID }] : [] };
+    } };
+    const words = { a: 'Our whole team had a blast at the event.', b: 'BROKEN words that the service refuses.' };
+    const outcome = await runScan(ID, {
+        pool, deadline: Infinity, loadStore: async () => ({ storeName: 'Shop', items: [] }),
+        gmail: { accessToken: async () => 't', listThreads: async () => ({ threads: [{ id: 'a', historyId: '1' }, { id: 'b', historyId: '1' }] }), getThread: async (token, id) => ({ id, messages: [email('Pat <pat@client.example>', words[id]), email('hello@shop.example', 'Thanks')] }) },
+        ai: { readConversations: async batch => {
+            if (batch.some(({ id }) => id === 'b')) throw Object.assign(new Error('Bad request'), { status: 400 });
+            return batch.map((row, conversation) => ({ conversation, questions: [], quotes: [{ message: 0, text: words[row.id], activity: null, name: null, company: null }] }));
+        } },
+    });
+    assert.equal(outcome, 'done');
+    assert.equal(saved.length, 1);
+});
+
+test('a search waits out passing problems and stops only for ones the publisher must fix', () => {
+    const wait = (error, failures = 1) => problem(error, failures).wait;
+    assert.equal(wait({ source: 'gmail', status: 403, reason: 'rateLimitExceeded' }), 2);
+    assert.equal(wait({ source: 'gmail', status: 503 }, 9), 30);
+    assert.equal(wait({ source: 'gmail', status: 503 }, 10), 0);
+    assert.equal(wait({ source: 'gmail', status: 403, reason: 'accessNotConfigured' }), 0);
+    assert.equal(wait({ source: 'ai', status: 429, code: 'rate_limit_exceeded' }), 2);
+    const credit = problem({ source: 'ai', status: 429, code: 'credit_balance_exhausted', type: 'insufficient_quota' }, 40);
+    assert.equal(credit.wait, 30);
+    assert.match(credit.message, /out of credit/);
+});
+
+test('reading Gmail never spends more than its allowance in any minute, and waits out a refusal', async () => {
+    let clock = 1e6;
+    const spent = [];
+    const paced = createPace({ now: () => clock, sleep: async ms => { clock += ms; } });
+    for (let index = 0; index < 200; index++) await paced(gmailCost.thread, async () => {
+        spent.push(clock);
+        clock += index % 20 ? 200 : 9000; // the AI step between groups
+    });
+    const busiest = Math.max(...spent.map(start => spent.filter(at => at >= start && at < start + 60000).length * gmailCost.thread));
+    assert.ok(busiest <= 6000, String(busiest));
+    assert.ok(200 / ((clock - 1e6) / 60000) > 30, 'still reads at least 30 a minute');
+    let refusals = 3;
+    assert.equal(await paced(10, async () => { if (refusals-- > 0) throw Object.assign(new Error('x'), { status: 403, reason: 'userRateLimitExceeded' }); return 'read'; }), 'read');
+    await assert.rejects(paced(10, async () => { throw Object.assign(new Error('x'), { status: 403, reason: 'accessNotConfigured' }); }));
+});
+
+test('an unnamed quote never shows the client’s name or company', () => {
+    const row = { text: 'Dana here! Everyone at Acme Robotics loved it, and Acme will be back. Great events!', client_name: 'Dana Ruiz', client_company: 'Acme Robotics', client_email: 'dana@acme.example', permission: 'asked', credit: 'Dana Ruiz, Acme' };
+    assert.deepEqual(publicQuote(row), { text: '[name] here! Everyone at [our company] loved it, and [our company] will be back. Great events!', credit: 'Company client' });
+    assert.equal(publicQuote({ ...row, public_label: 'HR lead, tech company' }).credit, 'HR lead, tech company');
+    assert.deepEqual(publicQuote({ ...row, permission: 'granted' }), { text: row.text, credit: 'Dana Ruiz, Acme' });
+    assert.equal(withoutClient('Great events all round', { client_email: 'x@events.example' }), 'Great events all round');
+    assert.equal(publicQuote({ text: 'We will be back', client_name: 'Will', client_email: 'will@gmail.com' }).credit, 'Past client');
+});
+
+test('the public list gives visitors only the words and a description', async () => {
+    let asked;
+    const pool = { query: async (sql, args) => { asked = [sql, args]; return { rows: [{ item_id: null, text: 'Pat says it was the best day.', permission: 'not_asked', client_name: 'Pat Lee', client_email: 'pat@gmail.com' }] }; } };
+    const get = query => clientQuotes(new Request(`https://example.test/api/client-quotes?${query}`), pool);
+    assert.equal((await get('itemId=recItem00000000001')).status, 400);
+    assert.equal(asked, undefined);
+    assert.deepEqual(await (await get(`itemId=recItem00000000001&stores=${STORE}`)).json(), { quotes: [{ text: '[name] says it was the best day.', credit: 'Past client', general: true }] });
+    assert.match(asked[0], /status = 'approved' AND permission <> 'declined'/);
+});
+
+test('a general description can’t name the client', async () => {
+    const { post } = handler({ row: { id: ID, kind: 'quote', text: 'Loved it all', original_text: 'Loved it all', permission: 'not_asked', client_name: 'Pat Lee', client_company: 'Acme' } });
+    assert.equal((await post({ action: 'update', insightId: ID, label: 'Pat, HR lead' }))[0], 400);
+    assert.equal((await post({ action: 'update', insightId: ID, label: 'HR lead, tech company' }))[0], 200);
 });

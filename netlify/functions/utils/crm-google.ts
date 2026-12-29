@@ -110,6 +110,7 @@ export async function gmailRequest<T>(
   if (params) url.search = params.toString();
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
