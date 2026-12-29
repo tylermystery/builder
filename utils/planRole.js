@@ -2,6 +2,7 @@
 // Kept in state.planAccess: { planId, userId, role, canManage, guests: [userId], members: [userId], shared: Set }.
 // Who may do what with it is in utils/planAccess.js; the server checks every change again.
 import { state } from '../state.js';
+import { getPlanMessages } from './openConversations.js';
 import { isPlanGuest, knownPlanAccess, planHasSignedInMembers } from './planAccess.js';
 
 const WAIT_MS = 4000;
@@ -9,6 +10,8 @@ const hintKey = (planId, userId) => `planRole:${planId}:${userId}`;
 let loading = null;
 let visitorView = null;    // { planId, guests, members }: who is who, for someone signed out
 const lookedUp = new Set(); // people a role was asked again for, once each
+const chatLookUps = new Map(); // guests' chats sharing was asked again for, and how often
+let chatTimer = null;
 
 const token = () => { try { return localStorage.getItem('jwt'); } catch { return null; } };
 const currentUserId = () => (state.session.user?.isAuthenticated ? state.session.user.id : null);
@@ -154,6 +157,25 @@ export function lookUpNewPeople(ids) {
     void loadPlanRole(planId, { fresh: true });
 }
 
+// What a guest writes is shared by the server as it is saved. Read what is shared again when
+// such a chat turns up here, so it isn't listed as private. One a collaborator has since made
+// private looks the same, so each chat is only asked about a couple of times.
+function lookUpGuestChats() {
+    const access = knownPlanAccess();
+    if (!access || !['owner', 'editor'].includes(access.role)) return;
+    const unmarked = getPlanMessages().filter(({ id, fields = {} }) => String(id).startsWith('rec') && fields.SenderID && fields.SenderID !== 'system' &&
+        !fields.ParentMessageID && !fields.IsDeleted && !access.shared.has(id) && isGuestMember(fields.SenderID) && (chatLookUps.get(id) || 0) < 2);
+    if (!unmarked.length) return;
+    clearTimeout(chatTimer);
+    chatTimer = setTimeout(() => {
+        const current = knownPlanAccess();
+        const waiting = unmarked.filter(({ id }) => !current?.shared.has(id));
+        if (current?.planId !== access.planId || !waiting.length) return;
+        waiting.forEach(({ id }) => chatLookUps.set(id, (chatLookUps.get(id) || 0) + 1));
+        void loadPlanRole(access.planId, { fresh: true });
+    }, 300);
+}
+
 /** Keep the role current as people sign in and out. Call once at startup. */
 export function initPlanRole() {
     document.addEventListener('sessionReady', () => {
@@ -167,5 +189,6 @@ export function initPlanRole() {
         window.dispatchEvent(new CustomEvent('plan-access-changed', { detail: { planId: state.session.id, role: null, before: null } }));
     });
     window.addEventListener('plan-remote-applied', showPlanRole);
+    for (const event of ['open-conversations-updated', 'plan-access-changed']) window.addEventListener(event, lookUpGuestChats);
     window.addEventListener('remote-plan-roles', () => { void loadPlanRole(state.session.id, { fresh: true }); });
 }
