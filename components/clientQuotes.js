@@ -7,21 +7,31 @@ function el(tag, props = {}, ...children) {
     return node;
 }
 
+const loaded = new Map();
+
+/** Approved quotes and answers for an item: { quotes, faqs }. Never throws; the item is complete without them. */
+export function loadClientWords(record) {
+    const stores = (Array.isArray(record.fields?.Stores) ? record.fields.Stores : []).slice(0, 20);
+    if (!/^rec[A-Za-z0-9]{14}$/.test(record.id) || !stores.length) return Promise.resolve({ quotes: [], faqs: [] });
+    const saved = loaded.get(record.id);
+    if (saved && Date.now() - saved.at < 60000) return saved.words;
+    const words = fetch(`/api/client-quotes?${new URLSearchParams({ itemId: record.id, stores: stores.join(',') })}`)
+        .then(response => response.ok ? response.json() : Promise.reject(new Error(String(response.status))))
+        .then(({ quotes = [], faqs = [] }) => ({ quotes, faqs }))
+        .catch(() => {
+            loaded.delete(record.id);
+            return { quotes: [], faqs: [] };
+        });
+    loaded.set(record.id, { at: Date.now(), words });
+    return words;
+}
+
 /** Fill `section` with quotes about the item, or leave it hidden when there are none. */
 export async function renderClientQuotes(section, record, isCurrent) {
     section.hidden = true;
     section.replaceChildren();
-    const stores = (Array.isArray(record.fields?.Stores) ? record.fields.Stores : []).slice(0, 20);
-    if (!/^rec[A-Za-z0-9]{14}$/.test(record.id) || !stores.length) return;
-    let quotes;
-    try {
-        const response = await fetch(`/api/client-quotes?${new URLSearchParams({ itemId: record.id, stores: stores.join(',') })}`);
-        if (!response.ok) return;
-        ({ quotes } = await response.json());
-    } catch {
-        return; // the item is complete without them
-    }
-    if (!isCurrent() || !quotes?.length) return;
+    const { quotes } = await loadClientWords(record);
+    if (!isCurrent() || !quotes.length) return;
     const list = el('ul', {}, ...quotes.map(({ text, credit, general }, index) => el('li', { hidden: index >= FIRST },
         el('blockquote', { textContent: `“${text}”` }),
         el('p', { textContent: `${credit}${general ? ', about our events in general' : ''}` }))));

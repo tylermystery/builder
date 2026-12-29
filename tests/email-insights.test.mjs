@@ -190,11 +190,11 @@ test('an unnamed quote never shows the client’s name or company', () => {
 
 test('the public list gives visitors only the words and a description', async () => {
     let asked;
-    const pool = { query: async (sql, args) => { asked = [sql, args]; return { rows: [{ item_id: null, text: 'Pat says it was the best day.', permission: 'not_asked', client_name: 'Pat Lee', client_email: 'pat@gmail.com' }] }; } };
+    const pool = { query: async (sql, args) => { if (/kind = 'faq'/.test(sql)) { assert.match(sql, /status = 'approved'/); return { rows: [{ item_id: 'recItem00000000001', text: 'Indoors?', answer: 'Yes.' }] }; } asked = [sql, args]; return { rows: [{ item_id: null, text: 'Pat says it was the best day.', permission: 'not_asked', client_name: 'Pat Lee', client_email: 'pat@gmail.com' }] }; } };
     const get = query => clientQuotes(new Request(`https://example.test/api/client-quotes?${query}`), pool);
     assert.equal((await get('itemId=recItem00000000001')).status, 400);
     assert.equal(asked, undefined);
-    assert.deepEqual(await (await get(`itemId=recItem00000000001&stores=${STORE}`)).json(), { quotes: [{ text: '[name] says it was the best day.', credit: 'Past client', general: true }] });
+    assert.deepEqual(await (await get(`itemId=recItem00000000001&stores=${STORE}`)).json(), { quotes: [{ text: '[name] says it was the best day.', credit: 'Past client', general: true }], faqs: [{ question: 'Indoors?', answer: 'Yes.', general: false }] });
     assert.match(asked[0], /status = 'approved' AND permission <> 'declined'/);
 });
 

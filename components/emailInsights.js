@@ -1,6 +1,7 @@
 // "Quotes & questions from email" on the store dashboard: search a connected Gmail inbox for
 // client praise and common questions, then decide which to use. An approved quote appears on its
-// activity's page, without naming the client unless they agreed.
+// activity's page, without naming the client unless they agreed. An approved answer appears in the
+// activity's full-screen view.
 import { generalLabel, isOnSite, publicQuote } from '../utils/quoteIdentity.mjs';
 
 const endpoint = '/api/email-insights';
@@ -10,7 +11,7 @@ const tabs = [
     ['quotes', 'Quotes to review', row => row.kind === 'quote' && row.status === 'suggested'],
     ['approved', 'Quotes on the site', row => row.kind === 'quote' && row.status === 'approved'],
     ['questions', 'Questions to review', row => row.kind === 'faq' && row.status === 'suggested'],
-    ['answers', 'Approved answers', row => row.kind === 'faq' && row.status === 'approved'],
+    ['answers', 'Answers on the site', row => row.kind === 'faq' && row.status === 'approved'],
     ['rejected', 'Not used', row => row.status === 'rejected'],
 ];
 const permissions = [['not_asked', 'Not asked yet'], ['asked', 'Asked, waiting'], ['granted', 'Said yes'], ['declined', 'Said no']];
@@ -252,7 +253,7 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
         const preview = quote && row.status !== 'rejected' && row.permission !== 'declined' && el('p', { className: 'email-insights-preview' }, el('strong', { textContent: row.status === 'approved' ? 'Visitors see: ' : 'Visitors would see: ' }), `“${seen.text}” – ${seen.credit}`);
         const decide = (label, value, message, className) => button(label, () => update(row, { status: value }, message), className);
         const actions = row.status === 'suggested'
-            ? [decide(quote ? 'Approve and show' : 'Approve', 'approved', quote ? 'Approved. It’s on the site now, without naming the client.' : 'Approved.', 'btn-primary'), decide('Don’t use', 'rejected', 'Moved to “Not used”.')]
+            ? [decide('Approve and show', 'approved', quote ? 'Approved. It’s on the site now, without naming the client.' : 'Approved. It’s on the site now, in the full-screen view.', 'btn-primary'), decide('Don’t use', 'rejected', 'Moved to “Not used”.')]
             : [decide(quote && isOnSite(row) ? 'Take off the site' : 'Move back to review', 'suggested', 'Back in the review list.')];
         return el('li', { className: 'email-payments-card' },
             el('div', { className: 'email-payments-heading' }, el(quote ? 'blockquote' : 'strong', { textContent: quote ? `“${row.text}”` : row.text }), badge && el('span', { className: `email-payments-badge ${badge[1]}`, textContent: badge[0] })),

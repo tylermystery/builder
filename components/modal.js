@@ -1718,6 +1718,51 @@ function setupDonationMeter(record, paymentOptions, itemState) {
     if (customInput) customInput.style.display = 'flex';
 }
 
+/* ---------- Full-screen view (components/fullView.js) ---------- */
+const wantsFullView = () => new URLSearchParams(window.location.search).get('full') === '1';
+let fullViewRecord = null;
+
+/** Show the open item as a full page when the address asks for it. Pass null for what can't be one. */
+function syncFullView(record) {
+    fullViewRecord = record;
+    const on = Boolean(record) && wantsFullView();
+    modalOverlay.classList.toggle('full-view', on);
+    document.body.classList.toggle('item-full-view', on);
+    if (!on && !document.querySelector('.fv-hero')) return Promise.resolve();
+    return import('./fullView.js').then(({ openFullView, closeFullView }) => {
+        if (!modalOverlay.classList.contains('full-view') || !fullViewRecord) return closeFullView();
+        const shown = fullViewRecord;
+        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox });
+    }).catch(error => {
+        console.warn('[Modal] The full-screen view could not be loaded:', error);
+        modalOverlay.classList.remove('full-view');
+        document.body.classList.remove('item-full-view');
+    });
+}
+
+/** Switch between the item window and the full-screen view without adding a step to the Back button. */
+function setFullView(on) {
+    const url = new URL(window.location);
+    if (on) url.searchParams.set('full', '1');
+    else url.searchParams.delete('full');
+    history.replaceState(history.state, '', url);
+    void syncFullView(fullViewRecord).then(() => {
+        if (!wantsFullView()) fitDescription(); // it couldn't be measured while hidden
+    });
+    scrollDetailToTop();
+    modalOverlay.querySelector('.modal-content').scrollTop = 0;
+    const button = document.getElementById('modal-full-view-btn');
+    if (button) labelFullViewButton(button);
+}
+
+function labelFullViewButton(button) {
+    const on = modalOverlay.classList.contains('full-view');
+    const label = on ? 'Exit full screen' : 'Full screen';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}"/></svg>`;
+}
+
 function closeDetailModal() {
     updateUrl({ openItem: null });
     hideDetailModal();
@@ -3684,8 +3729,33 @@ function extractBackgroundImageUrl(element) {
     return match ? match[1] : '';
 }
 
+// Some catalog photos can't be shown (an iPhone video, a file too large to resize). Use a still
+// of it, or the brand's own website photo of the activity, instead of an empty space.
+async function replaceBrokenMainImage(element, imageUrl) {
+    const fails = url => new Promise(resolve => {
+        const image = new Image();
+        image.onload = () => resolve(false);
+        image.onerror = () => resolve(true);
+        image.src = url;
+    });
+    const recordId = modalOverlay.dataset.recordId;
+    if (!imageUrl || !await fails(imageUrl)) return;
+    const record = state.records.all.find(item => item.id === recordId);
+    const { brandStory } = await import('../utils/brandStory.mjs');
+    const spares = [
+        imageUrl.includes('res.cloudinary.com') && applyCloudinaryFitTransform(imageUrl, 'w_1200,h_1000,c_fit,f_jpg,q_auto'),
+        ...(record && brandStory(brandOf(record))?.photos?.[recordId] || [])
+    ].filter(url => url && url !== imageUrl);
+    for (const url of spares) {
+        if (await fails(url)) continue;
+        if (extractBackgroundImageUrl(element) === imageUrl) element.style.backgroundImage = `url('${url}')`;
+        return;
+    }
+}
+
 async function applyImageOrientationClass(element, imageUrl) {
     if (!element) return;
+    if (element.id === 'modal-main-image') void replaceBrokenMainImage(element, imageUrl);
     element.classList.remove('image-portrait', 'image-landscape', 'image-square');
     const orientationClass = await getImageOrientationClass(imageUrl);
     if (extractBackgroundImageUrl(element) !== imageUrl) return;
@@ -3960,6 +4030,7 @@ function renderModalIdeaLabel(record, nameEl) {
 
 function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
+    if (modalOverlay.classList.contains('full-view')) setFullView(false); // the form belongs to the item window
 
     // Store original values for cancel functionality
     const originalName = record.fields.Name || '';
@@ -6858,6 +6929,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const itemType = record.fields['Item Type'];
     const usesMinimum = !['Grouping', 'Package', 'Event', 'Donation'].includes(itemType);
     renderKeyFacts(record.fields, usesMinimum ? getEffectiveMinQuantity(record) : 1);
+    syncFullView(!draft && usesMinimum ? record : null);
     if (itemType !== 'Grouping' && itemType !== 'Package') {
         document.getElementById('modal-actions-container').style.display = '';
         showItemFooter(true);
@@ -8729,12 +8801,28 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     shareBtn.dataset.itemName = record.fields.Name || '';
     modalHeaderActions.appendChild(shareBtn);
 
+    if (fullViewRecord) {
+        const fullViewBtn = document.createElement('button');
+        fullViewBtn.type = 'button';
+        fullViewBtn.className = 'card-action-btn';
+        fullViewBtn.id = 'modal-full-view-btn';
+        labelFullViewButton(fullViewBtn);
+        fullViewBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            setFullView(!modalOverlay.classList.contains('full-view'));
+        });
+        modalHeaderActions.appendChild(fullViewBtn);
+    }
+
     // Share button click handler with Web Share API for mobile and clipboard fallback
     shareBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const brand = brandOf(record);
         // On a brand's website the link says it was shared, so an inquiry it leads to can be counted.
-        const shareUrl = buildItemShareUrl(record, homeStoreId() ? { utm_source: 'shared-link' } : {}).toString();
+        const shareUrl = buildItemShareUrl(record, {
+            ...(homeStoreId() ? { utm_source: 'shared-link' } : {}),
+            ...(modalOverlay.classList.contains('full-view') ? { full: '1' } : {})
+        }).toString();
         const shareData = {
             title: record.fields?.Name || 'WTFun Experience',
             text: `Check out ${record.fields?.Name || 'this experience'} ${brand === WTFUN ? 'on WhatTheFun' : `with ${brand.name}`}!`,
@@ -11066,6 +11154,7 @@ export async function showGroupDetailModal(group, allRecords) {
     scrollDetailToTop();
 
     // Set the group name and description
+    syncFullView(null);
     modalItemName.textContent = group.name || 'Options';
     renderModalCollabSup(null); // a group of options isn't a single item to collab on
     modalItemDescription.textContent = group.description || 'Choose from the available options below.';
@@ -11364,6 +11453,7 @@ export async function showGroupDetailModal(group, allRecords) {
 
 export function hideDetailModal() {
     planInstanceDraft = null;
+    syncFullView(null);
     console.log('[MODAL DEBUG] hideDetailModal called.', {
         wasActive: !!modalOverlay && modalOverlay.classList.contains('active'),
         recordId: modalOverlay?.dataset?.recordId || null,
@@ -12945,7 +13035,7 @@ function buildModalHeaderMenu(container, extraItems = []) {
     _headerMenuKeyHandler = null;
     if (!container) return;
 
-    const keep = new Set(['modal-heart-btn', 'modal-share-btn']);
+    const keep = new Set(['modal-heart-btn', 'modal-share-btn', 'modal-full-view-btn']);
     const movable = [...container.children].filter(el => el.tagName === 'BUTTON' && !keep.has(el.id));
     const items = [...movable, ...extraItems];
     if (!items.length) return;

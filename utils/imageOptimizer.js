@@ -75,7 +75,8 @@ export function applyCloudinaryTransform(url, transformations) {
 export function applyCloudinaryFitTransform(url, transformations) {
   if (!url || !url.includes('cloudinary') || !url.includes('/upload/')) return url;
   const cleanUrl = getBaseCloudinaryUrl(url);
-  const transformedUrl = applyCloudinaryTransform(cleanUrl, transformations);
+  // A video used as a photo is shown as a still: f_auto would send the video itself.
+  const transformedUrl = applyCloudinaryTransform(cleanUrl, cleanUrl.includes('/video/upload/') ? transformations.replace('f_auto', 'f_jpg') : transformations);
   if (hasCloudinaryTransformations(url) && typeof console !== 'undefined') {
     console.debug('[ImageFit DEBUG] Stripped existing Cloudinary transforms before fit display', {
       originalUrl: url,

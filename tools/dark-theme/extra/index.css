@@ -3,3 +3,8 @@
 [data-theme="dark"] .presentation-bg-canvas.presentation-bg-canvas{filter:brightness(calc(var(--store-plan-dim,1)*.42))}
 /* Sections of the original look brighten whatever is behind them. A store's own palette sets its own. */
 html[data-theme="dark"]:not(.store-styled) :is(.grouping-carousel-section,.itinerary-section:not(.itinerary-add-section)){background-color:rgba(18,20,27,.62)}
+/* The full-screen view is already dark at the top; its bright accent and buttons stay as they are, and the booking card is lifted off the page. */
+[data-theme="dark"] #detail-modal-overlay[data-look]{--fv-accent:#f4f6f7;--fv-accent-l:#f4f6f7;--fv-on-accent-t:#1f2a33;--fv-on-deep:#f4f6f7;--fv-on-deep-l:#f4f6f7;--fv-tick:#4cc38a}
+[data-theme="dark"] #detail-modal-overlay[data-look="tmt"]{--fv-accent:#f8af31;--fv-accent-l:#f8af31;--fv-on-accent-t:#00303f}
+[data-theme="dark"] #detail-modal-overlay .fv-button:not(.fv-button-main):hover{color:var(--fv-deep)}
+[data-theme="dark"] #detail-modal-overlay.full-view .modal-sidebar-column{box-shadow:0 0 0 1px var(--fv-line), 0 18px 48px rgba(0,0,0,.5)}
