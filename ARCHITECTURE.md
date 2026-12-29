@@ -110,3 +110,11 @@ Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` co
 - **Whose name an item carries:** `utils/shareBrand.mjs` decides, for share previews (`seo-prerender.ts`), the app's own page metadata (`components/modal.js`) and the sitemaps. An item sold only by a brand, or shared with other shops but in the "Activities" category, uses the brand's name and web address; everything else stays WTFun's. Its brand list must match `netlify/functions/utils/brands.js` (tested).
 - **Sitemaps:** a brand's items are listed at `/sitemap-activities.xml` on its own domain and left out of WTFun's `/sitemap.xml`.
 - **Inquiry sources:** `tools/brand-sites/visit-source.mjs` keeps how a visitor arrived in their browser for 90 days and sends it with the contact form as `source`, `campaign` and `first_page`. Links can name themselves with `?utm_source=instagram&utm_campaign=fort-battle`.
+
+## Quotes & Questions from Email
+
+- **What it is:** a store dashboard section (`components/emailInsights.js`) that searches a connected Gmail inbox for client praise and common questions. Publishers approve, shorten or reject each one; nothing is published from here yet.
+- **Mailboxes** are shared with Payments from Email (`payment_mailboxes`, same Google return address). `find_payments = false` marks one connected only for quotes, so it is never searched for payments.
+- **Searching:** `email-insights-worker.ts` (background) runs `utils/email-insights-scan.mjs`. The scan's database row keeps its place and a lease, so a search continues across runs, and conversations already read (same Gmail `historyId`) are skipped when searching again or further back.
+- **Trust rules:** a quote is saved only if the client's own message contains those exact words, and edits may only cut words (`utils/email-insights-text.mjs`). Whole emails are never stored. Rejected quotes and the client's details are erased after 7 days, keeping a fingerprint so they aren't suggested again.
+- **Before showing a quote publicly,** require `status = 'approved'` and `permission = 'granted'`, and name the client only as `credit`.

@@ -152,7 +152,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
             return el('li', {}, el('div', {}, el('strong', { textContent: mailbox.email }), el('small', { className: mailbox.last_error ? 'is-error' : '', textContent: `${checked} · Looking back to ${from}` })),
                 el('div', { className: 'email-payments-actions' }, reconnect ? null : button('Check now', () => check()),
                     button('Disconnect', () => {
-                        if (confirm(`Disconnect ${mailbox.email}? Payments already found stay here, but new ones won’t be added.`)) run('Disconnecting…', () => request({ action: 'disconnect', mailboxId: mailbox.id }), 'Mailbox disconnected.');
+                        if (confirm(`Disconnect ${mailbox.email}? Payments already found stay here, but new ones won’t be added. Quotes & Questions from Email can’t search it either until you connect it again.`)) run('Disconnecting…', () => request({ action: 'disconnect', mailboxId: mailbox.id }), 'Mailbox disconnected.');
                     })));
         }));
         const start = el('input', { type: 'date', value: defaultStart(), max: new Date().toISOString().slice(0, 10), required: true });

@@ -3964,7 +3964,8 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     // Store original values for cancel functionality
     const originalName = record.fields.Name || '';
     const originalDescription = record.fields.Description || '';
-    const originalPrice = record.fields.Price || 0;
+    // The catalog may store "$91.00", which a number box shows as empty and would save as free.
+    const originalPrice = priceNumber(record.fields.Price);
     const originalPricingType = record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || 'flat rate';
 
     // Replace name element with editable input
@@ -4927,7 +4928,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const sameLines = (a, b) => a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
         const otherDetailsUnchanged = newName === originalName.trim() && sameLines(newDesc, originalDescription) &&
-            newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
+            newPrice === originalPrice && newPricingType === initialPricingType &&
             !galleryChanged() &&
             !categorizationChanged && !extraDetailsChanged && !calendarChanged && !availabilityStatusChanged;
         // Adding the idea to the catalog happens last, once its edits are saved.
@@ -11145,7 +11146,7 @@ export async function showGroupDetailModal(group, allRecords) {
             const name = record.fields.Name || 'Untitled';
             const desc = record.fields.Description || '';
             const truncDesc = desc.length > 80 ? desc.substring(0, 80) + '...' : desc;
-            const price = record.fields.Price ? `$${parseFloat(record.fields.Price).toFixed(2)}` : '';
+            const price = record.fields.Price ? `$${priceNumber(record.fields.Price).toFixed(2)}` : '';
             const imgUrl = imageUrls[idx] || '';
             const imgStyle = imgUrl ? `background-image: url('${imgUrl}');` : '';
 

@@ -1,5 +1,6 @@
 import { mountManualPayments } from './components/manualPayments.js';
 import { mountEmailPayments } from './components/emailPayments.js';
+import { mountEmailInsights } from './components/emailInsights.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
 
@@ -216,6 +217,9 @@ async function initializeDashboard() {
         const emailSection = document.getElementById('email-payments-section');
         emailSection.hidden = false;
         mountEmailPayments(emailSection.querySelector('[data-email-payments]'), { storeId: store.id });
+        const insightsSection = document.getElementById('email-insights-section');
+        insightsSection.hidden = false;
+        mountEmailInsights(insightsSection.querySelector('[data-email-insights]'), { storeId: store.id, storeName: store.fields?.Name });
 
     } catch (error) {
         document.body.innerHTML = `<h1>Error: ${error.message}</h1>`;
