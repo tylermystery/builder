@@ -2,7 +2,7 @@
 
 import { normalizeCalendarUrl } from './utils/itemCalendar.js';
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
-import { paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
+import { creditedAmount, paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
 import { isLocalManualItem } from './utils/storeTaxonomy.mjs';
 import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
 import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
@@ -950,9 +950,9 @@ export async function refreshSessionPayments(sessionId) {
 }
 
 /**
- * Asks the server to email the receipt for an accepted payment to the purchaser
- * and the store. Never throws: the payment stands even if the email fails.
- * @returns {Promise<{customerEmailed?: boolean, storeEmailed?: boolean}>}
+ * Asks the server to record an accepted payment on its plan and email the receipt to
+ * the purchaser and the store. Never throws: the payment stands even if the email fails.
+ * @returns {Promise<{recorded?: boolean, customerEmailed?: boolean, storeEmailed?: boolean}>}
  */
 export async function requestPaymentReceipt(paymentIntentId) {
     try {
@@ -968,6 +968,34 @@ export async function requestPaymentReceipt(paymentIntentId) {
         console.error('Could not request the payment receipt:', error.message);
         return {};
     }
+}
+
+/**
+ * Shows an accepted payment on the open plan right away, then what the server saved. If the
+ * server couldn't save it, it is saved from here. `receiptRequest` comes from requestPaymentReceipt.
+ */
+export async function settleRecordedPayment(payment, receiptRequest, onChange) {
+    const { id } = state.session;
+    const isKnown = () => state.session.user.paymentHistory.some(entry => entry.paymentIntentId === payment.paymentIntentId);
+    const show = () => {
+        if (!isKnown()) {
+            state.session.user.paymentHistory = [...state.session.user.paymentHistory, payment];
+            state.session.user.amountReceived = (state.session.user.amountReceived || 0) + creditedAmount(payment);
+        }
+        onChange();
+    };
+    show();
+    const { recorded } = await receiptRequest;
+    if (state.session.id !== id) return;
+    try {
+        await refreshSessionPayments(id);
+    } catch (error) {
+        console.error('Could not reload the plan’s payments:', error.message);
+        if (!recorded) return show();
+    }
+    if (state.session.id !== id) return;
+    if (!recorded && !isKnown()) await updatePaymentHistory(id, [...state.session.user.paymentHistory, payment]);
+    if (state.session.id === id) show();
 }
 
 export async function updatePaymentHistory(sessionId, paymentHistory) {

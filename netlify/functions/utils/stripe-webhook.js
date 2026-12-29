@@ -1,7 +1,6 @@
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
-const { paymentTotal, preserveManualPayments } = require('../../../utils/paymentHistory.mjs');
-const { withPaymentLedgerLock } = require('./payment-ledger-lock');
+const { recordFailure, recordPayment, recordRefund } = require('./card-payment-ledger');
 const { recordPromotionRedemption } = require('./promotions-redeem');
 const {
   recordCrowdfundContribution,
@@ -36,26 +35,6 @@ async function getStoreRecord(storeId) {
   const res = await fetch(url, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
   if (!res.ok) return null;
   return res.json();
-}
-
-async function updateSessionPayment(sessionId, paymentHistory, extraFields = {}) {
-  const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE}/${sessionId}`;
-  return withPaymentLedgerLock(sessionId, async () => {
-    const headers = { Authorization: `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' };
-    const latestResponse = await fetch(url, { headers, timeout: 8000 });
-    if (!latestResponse.ok) throw new Error('Could not reload the payment ledger');
-    const latest = await latestResponse.json();
-    const latestHistory = JSON.parse(latest.fields.PaymentHistory || '[]');
-    const historyArray = preserveManualPayments(paymentHistory, latestHistory);
-    const fields = {
-      'Amount Received': paymentTotal(historyArray),
-      PaymentHistory: JSON.stringify(historyArray, null, 2),
-      ...extraFields,
-    };
-    const response = await fetch(url, { method: 'PATCH', headers, timeout: 8000, body: JSON.stringify({ fields }) });
-    if (!response.ok) throw new Error(`Failed to update session ${sessionId}: ${response.status}`);
-    return response.json();
-  });
 }
 
 exports.handleStripeWebhook = async (request) => {
@@ -144,31 +123,11 @@ async function handlePaymentIntentUpdate(paymentIntent, status) {
     return;
   }
 
-  let paymentHistory = [];
-  try {
-    paymentHistory = JSON.parse(session.fields.PaymentHistory || '[]');
-  } catch (e) {
-    paymentHistory = [];
-  }
-
-  const existingIdx = paymentHistory.findIndex(p => p.paymentIntentId === paymentIntent.id);
-
-  const details = describePayment(paymentIntent, status);
   const paymentEntry = {
-    ...details,
-    date: new Date().toISOString(),
-    note: `${details.method} on ${new Date().toLocaleDateString()}${status === 'processing' ? ' (processing)' : ''}`,
+    ...describePayment(paymentIntent, status),
+    date: paymentIntent.created ? new Date(paymentIntent.created * 1000).toISOString() : new Date().toISOString(),
   };
-
-  if (existingIdx >= 0) {
-    paymentHistory[existingIdx] = { ...paymentHistory[existingIdx], ...paymentEntry };
-  } else {
-    paymentHistory.push(paymentEntry);
-  }
-
-  await updateSessionPayment(session.id, paymentHistory, {
-    'StripePaymentIntentId': paymentIntent.id,
-  });
+  await recordPayment(session.id, paymentEntry);
 
   console.log(`[stripe-webhook] Updated session ${session.id} for intent ${paymentIntent.id}, status=${status}`);
 
@@ -225,30 +184,7 @@ async function handlePaymentIntentFailed(paymentIntent) {
   const session = await resolveSession(paymentIntent);
   if (!session) return;
 
-  let paymentHistory = [];
-  try {
-    paymentHistory = JSON.parse(session.fields.PaymentHistory || '[]');
-  } catch (e) {
-    paymentHistory = [];
-  }
-
-  const existingIdx = paymentHistory.findIndex(p => p.paymentIntentId === paymentIntent.id);
-  const failEntry = {
-    paymentIntentId: paymentIntent.id,
-    amount: 0,
-    date: new Date().toISOString(),
-    note: `Payment failed on ${new Date().toLocaleDateString()}`,
-    method: paymentIntent.payment_method_types?.[0] || 'unknown',
-    status: 'failed',
-  };
-
-  if (existingIdx >= 0) {
-    paymentHistory[existingIdx] = { ...paymentHistory[existingIdx], ...failEntry };
-  } else {
-    paymentHistory.push(failEntry);
-  }
-
-  await updateSessionPayment(session.id, paymentHistory);
+  await recordFailure(session.id, paymentIntent.id);
   console.log(`[stripe-webhook] Recorded failed payment for session ${session.id}`);
 }
 
@@ -268,38 +204,17 @@ async function handleChargeRefunded(charge) {
     }
   }
 
-  const session = await findSessionByPaymentIntentId(paymentIntentId);
+  // The plan's own id is on the payment; its latest-payment field only finds the last one.
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+  const session = await resolveSession(paymentIntent);
   if (!session) {
     console.warn(`[stripe-webhook] No session found for refunded charge, pi=${paymentIntentId}`);
     return;
   }
 
-  let paymentHistory = [];
-  try {
-    paymentHistory = JSON.parse(session.fields.PaymentHistory || '[]');
-  } catch (e) {
-    paymentHistory = [];
-  }
-
-  const existingIdx = paymentHistory.findIndex(p => p.paymentIntentId === paymentIntentId);
-  const refundedAmount = charge.amount_refunded / 100;
-
-  if (existingIdx >= 0) {
-    paymentHistory[existingIdx].status = 'refunded';
-    paymentHistory[existingIdx].refundedAmount = refundedAmount;
-    paymentHistory[existingIdx].note += ` | Refunded $${refundedAmount.toFixed(2)} on ${new Date().toLocaleDateString()}`;
-  } else {
-    paymentHistory.push({
-      paymentIntentId,
-      amount: 0,
-      refundedAmount,
-      date: new Date().toISOString(),
-      note: `Refund of $${refundedAmount.toFixed(2)} on ${new Date().toLocaleDateString()}`,
-      method: 'refund',
-      status: 'refunded',
-    });
-  }
-
-  await updateSessionPayment(session.id, paymentHistory);
-  console.log(`[stripe-webhook] Recorded refund for session ${session.id}, amount=$${refundedAmount.toFixed(2)}`);
+  await recordRefund(session.id, {
+    paymentIntentId, amount: charge.amount, refundedCents: charge.amount_refunded,
+    date: new Date(paymentIntent.created * 1000).toISOString(),
+  });
+  console.log(`[stripe-webhook] Recorded refund for session ${session.id}, amount=$${(charge.amount_refunded / 100).toFixed(2)}`);
 }

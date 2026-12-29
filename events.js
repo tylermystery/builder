@@ -2,7 +2,6 @@
 console.log('[MODULE DEBUG] events.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
 import { state, setState, invalidateRecordsIndex, getSavedManualFavorite } from './state.js';
-import { paymentTotal } from './utils/paymentHistory.mjs';
 import { getStoreCategoryNames, getStoreCategoryTree, storeSearchPlaceholderFor } from './utils/storeTaxonomy.mjs';
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
@@ -488,6 +487,7 @@ async function handlePaymentFormSubmit(event) {
                 timestamp: Date.now(),
                 customerName,
                 customerEmail,
+                planAmount: ui.getCheckoutPlanAmount(),
                 paymentType: ui.getCurrentPaymentType ? ui.getCurrentPaymentType() : 'unknown'
             };
             // Save chip-in context if applicable
@@ -608,16 +608,10 @@ async function handlePaymentFormSubmit(event) {
                 amount: amountPaid,
                 date: new Date().toISOString(),
                 note: paymentNote,
-                paymentIntentId: paymentIntent.id
+                paymentIntentId: paymentIntent.id,
+                planAmount: ui.getCheckoutPlanAmount() ?? amountPaid
             };
-            const updatedPaymentHistory = [...state.session.user.paymentHistory, newPayment];
-
-            if (!await api.updatePaymentHistory(state.session.id, updatedPaymentHistory)) {
-                state.session.user.paymentHistory = updatedPaymentHistory;
-                state.session.user.amountReceived = paymentTotal(updatedPaymentHistory);
-            }
-
-            ui.updateTotalCost();
+            void api.settleRecordedPayment(newPayment, receiptRequest, ui.updateTotalCost);
             document.getElementById('payment-form').style.display = 'none';
             document.getElementById('checkout-summary-details').style.display = 'none';
             document.querySelector('.checkout-total-deposit-section').style.display = 'none';

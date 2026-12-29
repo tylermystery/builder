@@ -363,6 +363,7 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
 
   const feeStr = payment.processingFee ? money(payment.processingFee) : null;
   const baseAmountStr = payment.baseAmount ? money(payment.baseAmount) : null;
+  const tipStr = payment.tip ? money(payment.tip) : null;
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 0;">
@@ -391,8 +392,11 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
 
           ${baseAmountStr && feeStr ? `
           <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #eee; font-size: 14px; color: #555;">
-            <span>Subtotal</span><span>${baseAmountStr}</span>
+            <span>Subtotal</span><span>${tipStr ? money(payment.baseAmount - payment.tip) : baseAmountStr}</span>
           </div>
+          ${tipStr ? `<div style="display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; color: #555;">
+            <span>Tip</span><span>${tipStr}</span>
+          </div>` : ''}
           <div style="display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; color: #555;">
             <span>Processing fee</span><span>${feeStr}</span>
           </div>

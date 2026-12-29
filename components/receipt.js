@@ -3,7 +3,7 @@ import { planHtml, planText } from '../utils/planWording.js';
 import { CONSTANTS } from '../config.js';
 import { getRecordPrice, getEffectiveMinQuantity, parseOptions, flattenOptionGroups, renderRichText, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
-import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
+import { activePaymentEntries, creditedAmount, formatPaymentDate } from '../utils/paymentHistory.mjs';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { applyDiscount } from '../utils/packageInstances.mjs';
 
@@ -136,11 +136,13 @@ export function showReceiptModal(paymentIndex) {
     let previousPaymentsTotal = 0;
     const previousPayments = [];
     for (let i = 0; i < displayIndex; i++) {
-        previousPaymentsTotal += sortedPayments[i].amount;
+        previousPaymentsTotal += creditedAmount(sortedPayments[i]);
         previousPayments.push(sortedPayments[i]);
     }
     
-    const isFullPayment = payment.amount >= itemsSubtotal;
+    const planAmount = Number.isFinite(payment.planAmount) ? payment.planAmount : payment.amount;
+    const extras = Math.round((payment.amount - planAmount) * 100) / 100; // fee, tip and chip-in
+    const isFullPayment = planAmount >= itemsSubtotal;
     const paymentTypeLabel = isFullPayment ? 'Full Payment' : 
                              (displayIndex === 0 ? 'Deposit (35%)' : 'Partial Payment');
     
@@ -408,6 +410,16 @@ export function showReceiptModal(paymentIndex) {
             <div class="receipt-total-row">
                 <span class="label">Subtotal After Previous Payments:</span>
                 <span class="value">$${(itemsSubtotal - previousPaymentsTotal).toFixed(2)}</span>
+            </div>
+            ` : ''}
+            ${extras > 0 ? `
+            <div class="receipt-total-row">
+                <span class="label">Paid Towards This Plan:</span>
+                <span class="value">$${planAmount.toFixed(2)}</span>
+            </div>
+            <div class="receipt-total-row">
+                <span class="label">${payment.tip ? 'Processing Fee and Tip' : 'Processing Fee'}:</span>
+                <span class="value">$${extras.toFixed(2)}</span>
             </div>
             ` : ''}
             <div class="receipt-total-row payment-amount">

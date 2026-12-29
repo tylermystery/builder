@@ -39,7 +39,7 @@ function fixture(context, { contactEmail, status = 'succeeded', metadata = {}, f
     const originalSecret = process.env.STRIPE_WEBHOOK_SECRET;
     process.env.STRIPE_WEBHOOK_SECRET = 'test-only';
     const original = Module._load;
-    for (const name of ['payment-receipts', 'send-payment-receipt', 'stripe-webhook', 'checkout-emails']) delete require.cache[require.resolve(utils + name)];
+    for (const name of ['payment-receipts', 'card-payment-ledger', 'send-payment-receipt', 'stripe-webhook', 'checkout-emails']) delete require.cache[require.resolve(utils + name)];
     Module._load = function(request, parent, isMain) {
         if (request === 'stripe') return () => stripe;
         if (request === 'node-fetch') return fetch;
@@ -72,7 +72,7 @@ test('a card payment sends one group email to the purchaser and the store’s or
     const f = fixture(context, { contactEmail: orders });
     // Browser-supplied recipients and amounts are ignored.
     const result = await f.fromPage({ paymentIntentId: intentId, customerEmail: 'other@example.test', amount: 1 });
-    assert.deepEqual(result, { status: 200, data: { customerEmailed: true, storeEmailed: true } });
+    assert.deepEqual(result, { status: 200, data: { recorded: true, customerEmailed: true, storeEmailed: true } });
     assert.equal(f.emails.length, 1);
     const [mail] = f.emails;
     assert.deepEqual(mail.to, [customer, orders]);
@@ -95,7 +95,7 @@ test('a store without a notification email falls back to the platform’s', asyn
 
 test('without a usable purchaser address the store is still notified', async context => {
     const f = fixture(context, { contactEmail: orders, metadata: { customerEmail: '' } });
-    assert.deepEqual((await f.fromPage()).data, { customerEmailed: false, storeEmailed: true });
+    assert.deepEqual((await f.fromPage()).data, { recorded: true, customerEmailed: false, storeEmailed: true });
     assert.deepEqual(f.emails.map(m => m.to), [orders]);
 });
 
@@ -106,15 +106,16 @@ test('the page and the Stripe webhook together send one email and count the paym
     assert.equal(webhook.status, 200);
     await f.fromPage();
     assert.equal(f.emails.length, 1);
-    assert.equal(f.session.fields['Amount Received'], 103.3);
+    assert.equal(f.session.fields['Amount Received'], 100, 'the fee does not count towards the plan');
+    assert.equal(JSON.parse(f.session.fields.PaymentHistory).length, 1);
 });
 
 test('a failed receipt is reported and can be retried', async context => {
     const f = fixture(context, { contactEmail: orders, failing: true });
-    assert.deepEqual((await f.fromPage()).data, { customerEmailed: false, storeEmailed: false });
+    assert.deepEqual((await f.fromPage()).data, { recorded: true, customerEmailed: false, storeEmailed: false });
     assert.equal((await f.fromWebhook()).status, 500);
     f.failing = false;
-    assert.deepEqual((await f.fromPage()).data, { customerEmailed: true, storeEmailed: true });
+    assert.deepEqual((await f.fromPage()).data, { recorded: true, customerEmailed: true, storeEmailed: true });
     assert.equal(f.emails.length, 1);
 });
 
@@ -124,4 +125,23 @@ test('incomplete or invalid payments send nothing', async context => {
     assert.equal((await f.fromPage({ paymentIntentId: '../customers' })).status, 400);
     assert.equal((await f.fromPage(null)).status, 400);
     assert.equal(f.emails.length, 0);
+});
+
+test('the page records the payment without the webhook, leaving out the fee, tip and chip-in', async context => {
+    const f = fixture(context, { contactEmail: orders, metadata: { tipInCents: '1000', planAmountInCents: '8500' } });
+    f.session.fields.PaymentHistory = '';
+    assert.equal((await f.fromPage()).data.recorded, true);
+    const [entry] = JSON.parse(f.session.fields.PaymentHistory);
+    assert.deepEqual([entry.amount, entry.planAmount, entry.processingFee, entry.tip, entry.status, entry.paymentIntentId], [103.3, 85, 3.3, 10, 'succeeded', intentId]);
+    assert.equal(f.session.fields['Amount Received'], 85);
+    assert.match(f.emails[0].html, /Tip<\/span><span>\$10\.00/);
+});
+
+test('older records that are not a list are kept when a payment is added', async context => {
+    const f = fixture(context, { contactEmail: orders });
+    Object.assign(f.session.fields, { PaymentHistory: 'Payment of $466.20 made on 9/21/2025.', 'Amount Received': 466.2 });
+    await f.fromPage();
+    const history = JSON.parse(f.session.fields.PaymentHistory);
+    assert.deepEqual([history.length, history[0].amount, f.session.fields['Amount Received']], [2, 466.2, 566.2]);
+    assert.match(history[0].note, /9\/21\/2025/);
 });

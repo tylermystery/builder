@@ -4,7 +4,7 @@ console.log('[MODULE DEBUG] modal.js module starting to load...', performance.no
 import { storeEnabledFilters } from '../utils/storeSettingsFields.mjs';
 import { planHtml, planText } from '../utils/planWording.js';
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
-import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
+import { activePaymentEntries, chargedNote, creditedAmount, formatPaymentDate } from '../utils/paymentHistory.mjs';
 import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
@@ -523,6 +523,7 @@ let currentCheckoutIsFree = false; // True when the plan total is $0 — checkou
 // show the discount line. Zero/null here means "no deal" and checkout behaves
 // exactly as it did before promotions existed.
 let currentDiscountToken = null;
+let currentPlanAmountInCents = null; // set with every payment intent
 let currentDiscountInCents = 0;
 let currentDiscountName = 'Discount';
 
@@ -2049,6 +2050,7 @@ async function updateCheckoutDisplay() {
                     sessionId: state.session?.id || null,
                     customerEmail: document.getElementById('customer-email')?.value || null,
                     discountToken: currentDiscountToken || undefined,
+                    ...checkoutExtras(),
                     chipIn: buildChipInIntentPayload()
                 }),
             });
@@ -2058,6 +2060,7 @@ async function updateCheckoutDisplay() {
             const newClientSecret = intentData.clientSecret;
             const newProcessingFee = intentData.processingFeeInCents / 100;
             currentDiscountInCents = intentData.discountInCents || 0;
+            currentPlanAmountInCents = intentData.planAmountInCents ?? null;
 
             // Capture the PaymentIntent ID for future updates (avoids creating
             // new PIs when the user switches payment methods)
@@ -2165,6 +2168,7 @@ async function handlePaymentTypeChange(event) {
             sessionId: state.session?.id || null,
             customerEmail: document.getElementById('customer-email')?.value || null,
             discountToken: currentDiscountToken || undefined,
+            ...checkoutExtras(),
             chipIn: buildChipInIntentPayload()
         };
         if (currentPaymentIntentId) {
@@ -2204,6 +2208,7 @@ async function handlePaymentTypeChange(event) {
         // Update fee display
         currentProcessingFee = newProcessingFee;
         currentDiscountInCents = intentData.discountInCents || 0;
+        currentPlanAmountInCents = intentData.planAmountInCents ?? null;
         if (processingFeeEl) processingFeeEl.textContent = `$${newProcessingFee.toFixed(2)}`;
         renderCheckoutDiscountRow(currentDiscountInCents, currentDiscountName);
         if (finalChargeEl) finalChargeEl.textContent = `$${(currentBaseAmount - currentDiscountInCents / 100 + newProcessingFee).toFixed(2)}`;
@@ -12656,10 +12661,10 @@ export async function showCheckoutModal(shopSettings, scope = null) {
                 <div class="payment-receipt-row" style="display: flex; justify-content: space-between; align-items: center; margin: 8px 0; padding: 8px; background-color: var(--store-panel, var(--dk-b-ffffff, white)); border-radius: 4px;">
                     <div>
                         <strong>Payment ${displayIndex + 1}</strong>
-                        <small style="display: block; color: var(--store-muted, var(--dk-t-6c757d, #6c757d));">${paymentDate}</small>
+                        <small style="display: block; color: var(--store-muted, var(--dk-t-6c757d, #6c757d));">${paymentDate}${chargedNote(payment)}</small>
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px;">
-                        <span style="font-weight: bold;">$${payment.amount.toFixed(2)}</span>
+                        <span style="font-weight: bold;">$${creditedAmount(payment).toFixed(2)}</span>
                         <button class="receipt-btn" data-payment-index="${payment.originalIndex}" style="padding: 5px 10px; font-size: 0.85em; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Receipt</button>
                     </div>
                 </div>
@@ -12973,6 +12978,15 @@ export function crowdfundKeyFor(record) {
     return record.id;
 }
 
+// The parts of the charge that don't count towards the plan's balance, in cents.
+function checkoutExtras() {
+    const tip = parseFloat(document.getElementById('tip-amount')?.value) || 0;
+    return { tip: Math.max(0, Math.round(tip * 100)), chipInTotal: Math.max(0, Math.round(currentChipInAmount * 100)) };
+}
+
+/** What the open checkout's payment will take off the plan, in dollars, or null before it is known. */
+export const getCheckoutPlanAmount = () => (currentPlanAmountInCents === null ? null : currentPlanAmountInCents / 100);
+
 // The chip-in sent with every create-payment-intent request, so the Stripe
 // webhook can credit the item's crowdfund meter when the payment is submitted.
 function buildChipInIntentPayload() {
@@ -13015,6 +13029,7 @@ export async function syncCheckoutCustomerDetails(customerName, customerEmail) {
                 customerName: customerName || null,
                 paymentIntentId: currentPaymentIntentId,
                 discountToken: currentDiscountToken || undefined,
+                ...checkoutExtras(),
                 chipIn: buildChipInIntentPayload(),
             }),
         });

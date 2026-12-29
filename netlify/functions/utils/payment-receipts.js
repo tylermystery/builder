@@ -22,10 +22,16 @@ function describePayment(paymentIntent, status) {
     const cents = parseInt(metadata[key] || '0', 10);
     return cents > 0 ? cents / 100 : null;
   };
+  const baseAmount = dollars('baseAmountInCents');
+  // What counts towards the plan: the charge without its fee, tip or chip-in.
+  const planCents = parseInt(metadata.planAmountInCents ?? '', 10);
+  const planAmount = Number.isFinite(planCents) ? planCents / 100 : baseAmount ?? paymentIntent.amount / 100;
   return {
     paymentIntentId: paymentIntent.id,
     amount: paymentIntent.amount / 100,
-    baseAmount: dollars('baseAmountInCents'),
+    planAmount,
+    baseAmount,
+    tip: dollars('tipInCents'),
     processingFee: dollars('processingFeeInCents'),
     method: type === 'us_bank_account' ? 'ACH Bank Transfer' : type === 'cashapp' ? 'Cash App' : 'Card',
     status,

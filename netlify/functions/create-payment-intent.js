@@ -95,6 +95,8 @@ exports.handler = async (event) => {
     var customerName = body.customerName || null;
     existingPaymentIntentId = body.paymentIntentId || null;
     var discountToken = body.discountToken || null;
+    var tipAmount = Number(body.tip) || 0; // cents, already part of amount
+    var chipInTotal = Number(body.chipInTotal) || 0; // cents, already part of amount
     var chipIn = body.chipIn && typeof body.chipIn === 'object' ? body.chipIn : null;
   } catch (error) {
     console.error('[create-payment-intent] Error parsing request body:', error);
@@ -152,6 +154,12 @@ exports.handler = async (event) => {
       discountInCents: String(discountInCents),
     };
 
+    // Only what isn't a tip or chip-in counts towards the plan's balance.
+    const tipInCents = Math.min(Math.max(0, Math.round(tipAmount)), effectiveBaseInCents);
+    const givenInCents = Math.min(Math.max(0, Math.round(chipInTotal), Math.round(Number(chipIn?.amountCents) || 0)), effectiveBaseInCents - tipInCents);
+    promoMetadata.tipInCents = String(tipInCents);
+    promoMetadata.planAmountInCents = String(effectiveBaseInCents - tipInCents - givenInCents);
+
     // Crowdfund chip-in carried on the intent so the Stripe webhook can credit
     // the item's meter. Never more than what is actually being charged. Keys are
     // always written (blank when absent) so an updated intent drops a chip-in the
@@ -208,6 +216,7 @@ exports.handler = async (event) => {
           paymentIntentId: paymentIntent.id,
           processingFeeInCents: processingFeeInCents,
           discountInCents: discountInCents,
+          planAmountInCents: Number(promoMetadata.planAmountInCents),
           promotionId: discountInCents > 0 && promo.promotionId ? promo.promotionId : null,
       }),
     };

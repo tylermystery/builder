@@ -11,7 +11,7 @@ import { parseOptions, getRecordPrice, getEffectiveMinQuantity, flattenOptionGro
 import { log } from '../utils/debug.js';
 import * as backgroundEngine from './backgroundEngine.js';
 import { showReceiptModal } from './receipt.js';
-import { activePaymentEntries } from '../utils/paymentHistory.mjs';
+import { activePaymentEntries, creditedAmount } from '../utils/paymentHistory.mjs';
 import { mountManualPayments } from './manualPayments.js';
 import { showLinkPlanDialog } from './linkPlanDialog.js';
 import { showDuplicatePlanDialog } from './duplicatePlanDialog.js';
@@ -2128,7 +2128,7 @@ export function updateTotalCost() {
             sortedPayments.forEach((payment, displayIndex) => {
                 paymentsHtml += `<div class="payment-item">
                     <a href="#" class="receipt-link" data-payment-index="${payment.originalIndex}" title="View Receipt #${displayIndex + 1}">
-                        Payment ${displayIndex + 1}: -$${payment.amount.toFixed(2)}
+                        Payment ${displayIndex + 1}: -$${creditedAmount(payment).toFixed(2)}
                     </a>
                 </div>`;
             });
