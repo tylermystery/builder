@@ -198,3 +198,28 @@
 @media (prefers-reduced-motion: reduce) { #detail-modal-overlay .modal-accordion-body { transition: none; } }
 /* The owner's style preview bar would cover the price; it moves above it too. */
 body.item-footer-showing #style-preview-bar { bottom: calc(var(--item-footer-clearance, 0px) + 10px); }
+
+/* ---------- What clients say ---------- */
+.modal-client-quotes { margin: 16px 0 12px; }
+.modal-client-quotes[hidden] { display: none; }
+#detail-modal-overlay .modal-client-quotes h3 { margin: 0 0 10px; font-size: 1em; }
+.modal-client-quotes ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.modal-client-quotes li[hidden] { display: none; }
+.modal-client-quotes blockquote { margin: 0; padding: 0; border: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.modal-client-quotes li p { margin: 2px 0 0; color: var(--store-muted, #5c636a); font-size: 0.88em; }
+
+/* ---------- Full screen button ---------- */
+#detail-modal-overlay #modal-header-actions #modal-full-view-btn {
+    display: inline-grid; place-items: center; width: 40px; min-width: 40px; height: 40px; padding: 0;
+    border: 1px solid var(--store-line, #d5dae0); border-radius: 50%; background: var(--store-panel, #fff); color: var(--store-ink, #343a40); box-shadow: none;
+}
+#detail-modal-overlay #modal-header-actions #modal-full-view-btn:hover { background: var(--store-panel-2, #f1f3f5); }
+#detail-modal-overlay:has(.item-edit-save-container) #modal-full-view-btn { display: none !important; } /* the edit form belongs to the window */
+
+/* ---------- Videos among the photos: a still with a play mark; pressing it plays the video ---------- */
+#modal-main-image.is-video, .thumbnail-img.is-video { position: relative; }
+#modal-main-image.is-video::after, .thumbnail-img.is-video::after {
+    content: ''; position: absolute; left: 50%; top: 50%; width: var(--play-size, 72px); aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none;
+    background: rgba(17, 24, 39, 0.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6.5v11l9-5.5z' fill='white'/%3E%3C/svg%3E") center / 88% no-repeat;
+}
+.thumbnail-img.is-video { --play-size: 26px; }

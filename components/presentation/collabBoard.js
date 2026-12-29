@@ -14,7 +14,7 @@ import {
 } from '../publicCatalog.js';
 import { showDetailModal } from '../modal.js';
 import { collabSupHTML } from '../collab/collabControl.js';
-import { optimizeImageUrl } from '../../utils/imageOptimizer.js';
+import { isVideoFile, optimizeImageUrl } from '../../utils/imageOptimizer.js';
 import { applyItemDraftPaper } from '../itemDraftPaper.js';
 
 let showingBoard = false;      // board toggled on while the plan has items
@@ -43,7 +43,7 @@ function boardIdeas() {
 
 function imageFor(record) {
     const f = record.fields || {};
-    const curated = Array.isArray(f['Curated Images']) ? f['Curated Images'][0]?.url : null;
+    const curated = Array.isArray(f['Curated Images']) ? f['Curated Images'].find(file => !isVideoFile(file))?.url : null;
     const url = curated || record.publicImageUrl || f.imageUrl || null;
     if (!url) return null;
     try { return optimizeImageUrl(url, { width: 480 }) || url; } catch { return url; }

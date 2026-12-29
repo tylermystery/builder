@@ -104,3 +104,26 @@ The reaction system uses a multi-emoji democratic model where each user can sele
 Key functions: `computeDemocraticAverage()` (config.js), `convertMessageReactions()` (config.js), `getItemSummaryEmoji()` (presentation.js), `getThreadSummaryEmoji()` (forumPanel.js), `getComponentMessageReactions()` (forumPanel.js), `broadcastReactionUpdate()` (presentation.js).
 
 Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` console log prefixes.
+
+## Sharing, Brands and Inquiry Sources
+
+- **Whose name an item carries:** `utils/shareBrand.mjs` decides, for share previews (`seo-prerender.ts`), the app's own page metadata (`components/modal.js`) and the sitemaps. An item sold only by a brand, or shared with other shops but in the "Activities" category, uses the brand's name and web address; everything else stays WTFun's. Its brand list must match `netlify/functions/utils/brands.js` (tested).
+- **Sitemaps:** a brand's items are listed at `/sitemap-activities.xml` on its own domain and left out of WTFun's `/sitemap.xml`.
+- **Inquiry sources:** `tools/brand-sites/visit-source.mjs` keeps how a visitor arrived in their browser for 90 days and sends it with the contact form as `source`, `campaign` and `first_page`. Links can name themselves with `?utm_source=instagram&utm_campaign=fort-battle`.
+
+## Quotes & Questions from Email
+
+- **What it is:** a store dashboard section (`components/emailInsights.js`) that searches a connected Gmail inbox for client praise and common questions. Publishers approve, shorten or reject each one. Approved quotes show in the item window; approved answers aren't shown anywhere yet.
+- **Mailboxes** are shared with Payments from Email (`payment_mailboxes`, same Google return address). `find_payments = false` marks one connected only for quotes, so it is never searched for payments.
+- **Searching:** `email-insights-worker.ts` (background) runs `utils/email-insights-scan.mjs`. The scan's database row keeps its place and a lease, so a search continues across runs, and conversations already read (same Gmail `historyId`) are skipped when searching again or further back.
+- **Trust rules:** a quote is saved only if the client's own message contains those exact words, and edits may only cut words (`utils/email-insights-text.mjs`). Whole emails are never stored. Rejected quotes and the client's details are erased after 7 days, keeping a fingerprint so they aren't suggested again.
+- **Pace and retries:** `utils/gmail-pace.mjs` keeps reading under Gmail's per-minute limit (a full conversation costs 120 of 6,000 units). A problem that may pass leaves the scan `running` with `last_error` set and its lease in the future; `email-insights-schedule.ts` restarts it. Only problems the publisher must fix, or ten failures in a row, pause it.
+- **On the site:** `/api/client-quotes` (`utils/client-quotes.mjs`) serves approved quotes to `components/clientQuotes.js`, except where the client declined. `utils/quoteIdentity.mjs` decides what visitors see: the client's name and company are replaced and `public_label` describes them, unless `permission = 'granted'`, when `credit` names them. Always go through `publicQuote`; never send a row's `text`, `credit` or client fields to visitors directly.
+- **Full-screen view:** `?full=1` on an item's address, or the button in the item window, shows it as a page (`components/fullView.js`, `css/full-view.css`). `syncFullView` in `modal.js` decides from the address, so it can be linked and shared; events, packages, groups and donations never use it. The booking card is the item window's own sidebar, so booking changes need no second copy. It shows the item's approved quotes and answers (also from `/api/client-quotes`), then fills up from the brand's storewide words in `utils/brandStory.mjs`, which is also the brand website's FAQ.
+- **Item photos:** `fetchImagesForRecord` (`api.js`) shows files attached in Airtable ("Curated Images") first, then the Cloudinary files tagged for the item (`Media Tags`). Attachments add to the library and must never replace it. Cloudinary turns HEIC, MOV and GIF into formats every browser shows; `playableClip` (`utils/imageOptimizer.js`) gives the mp4. Attached videos are skipped, because Airtable can't convert them.
+
+## AI Services
+
+- **Private text** (client emails: the quote finder, CRM enrichment, `process-email.js`) goes through `askPrivately` in `netlify/functions/utils/private-ai.mjs`: Gemini first, OpenAI as the backup. It first confirms the Google key is on a paid plan, because Google may use free-tier content to improve its products. Never send client emails through `ai-provider.js`.
+- **Everything else** (item, plan and image tools) uses `utils/ai-provider.js`, which works on either plan.
+- Google retires models: a 404 in the logs means the model name at the top of these two files needs updating.

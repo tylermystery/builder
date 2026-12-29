@@ -16,6 +16,8 @@ type PreviewItem = {
   status: string;
   itemType: string;
   startDate: string | null;
+  storeIds: string[];
+  pricingType: string;
 };
 
 const DEFAULT_DESCRIPTION =
@@ -177,6 +179,23 @@ async function resolveImage(fields: Record<string, unknown>, fallback?: unknown)
   );
 }
 
+// A publisher's edits are saved as versions beside the catalog record; the app shows the
+// current one, so previews must too. The item's first shop decides when several offer it.
+async function publishedVersion(itemId: string, stores: string[]) {
+  try {
+    const rows = await db
+      .select({ storeId: publicItems.storeId, version: itemVariations })
+      .from(publicItems)
+      .innerJoin(itemVariations, eq(itemVariations.id, publicItems.currentVariationId))
+      .where(and(eq(publicItems.catalogItemId, itemId), eq(itemVariations.status, "approved"), eq(itemVariations.hidden, false)));
+    rows.sort((a, b) => stores.indexOf(a.storeId) - stores.indexOf(b.storeId));
+    return rows[0]?.version || null;
+  } catch (error) {
+    console.warn("[item-preview] Showing the catalog record without its latest edits:", (error as Error).message);
+    return null;
+  }
+}
+
 async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
   const pat = process.env.AIRTABLE_PAT;
   const baseId = process.env.BASE_ID;
@@ -192,7 +211,14 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
   if (!response.ok) return null;
   const row = (await response.json()) as { id: string; fields?: Record<string, unknown> };
   const fields = row.fields || {};
-  const imageUrl = await resolveImage(fields);
+  const version = await publishedVersion(row.id, stringList(fields.Stores));
+  if (version) {
+    if (version.name) fields.Name = version.name;
+    if (version.description) fields.Description = version.description;
+    if (version.price != null) fields.Price = version.price;
+    applyVersionData(fields, version.data);
+  }
+  const imageUrl = socialImageUrl(version?.imageUrl) || await resolveImage(fields);
   return {
     id: row.id,
     name: String(fields.Name || "WTFun item"),
@@ -201,6 +227,8 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),
+    storeIds: stringList(fields.Stores),
+    pricingType: String(fields["Pricing Type"] || ""),
     status: String(fields.Status || "Available"),
     itemType: String(fields["Item Type"] || "Product"),
     startDate: fields["Start Date"] || fields["Event Date"] || fields.Date
@@ -245,6 +273,8 @@ async function fetchPublicItem(itemId: string): Promise<PreviewItem | null> {
     imageUrl,
     imageType: imageTypeFor(imageUrl),
     categories: stringList(fields.Categories),
+    storeIds: [row.storeId],
+    pricingType: String(fields["Pricing Type"] || ""),
     status: String(fields.Status || "Available"),
     itemType: String(fields["Item Type"] || "Product"),
     startDate: fields["Start Date"] || fields["Event Date"] || fields.Date

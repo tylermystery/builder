@@ -2,6 +2,7 @@
 // WTF Plans Panel - Master view for all user's plans, RSVPs, favorites, and projects
 // Similar UX to chat lists with sorting by most recent
 
+import { priceNumber } from '../utils/itemPrice.mjs';
 import { state, setState, getFavoriteRecords } from '../state.js';
 import { log } from '../utils/debug.js';
 import { rememberCurrentPlan, forgetCurrentPlan } from '../utils/currentPlan.js';
@@ -896,7 +897,7 @@ function parsePlanItemsData(plan) {
                 // Get price - use override price if available, otherwise record price
                 let unitPrice = itemInfo.overridePrice;
                 if (unitPrice == null) {
-                    unitPrice = parseFloat(record.fields?.Price) || 0;
+                    unitPrice = priceNumber(record.fields?.Price);
                 }
 
                 const quantity = parseFloat(itemInfo.quantity) || 1;

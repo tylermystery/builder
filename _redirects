@@ -32,6 +32,7 @@ https://www.tylersmysterytours.com/shop /brands/tylers-mystery-tours/shop.html 2
 https://www.tylersmysterytours.com/item/* /brands/tylers-mystery-tours/shop.html 200!
 https://www.tylersmysterytours.com/robots.txt /brands/tylers-mystery-tours/robots.txt 200!
 https://www.tylersmysterytours.com/sitemap.xml /brands/tylers-mystery-tours/sitemap.xml 200!
+https://www.tylersmysterytours.com/sitemap-activities.xml /.netlify/functions/sitemap?brand=tylers-mystery-tours 200!
 https://www.tylersmysterytours.com/favicon.ico /brands/tylers-mystery-tours/assets/favicon.webp 200!
 https://www.tylersmysterytours.com/shops https://whatthefun.wtf/shops 302!
 https://www.tylersmysterytours.com/shops/* https://whatthefun.wtf/shops/:splat 302!
@@ -43,6 +44,7 @@ https://www.tylersmysterytours.com/start-a-plan.html https://whatthefun.wtf/star
 https://www.tylersmysterytours.com/start-a-plan https://whatthefun.wtf/start-a-plan 302!
 https://www.tylersmysterytours.com/api/update-user-prefs /.netlify/functions/update-user-prefs 200
 https://www.tylersmysterytours.com/api/send-notification /.netlify/functions/send-notification 200
+https://www.tylersmysterytours.com/api/send-rsvp-confirmation /.netlify/functions/send-rsvp-confirmation 200
 https://www.tylersmysterytours.com/api/send-email-notification /.netlify/functions/send-email-notification 200
 https://www.tylersmysterytours.com/api/auth-start /.netlify/functions/auth-start 200
 https://www.tylersmysterytours.com/api/auth-verify /.netlify/functions/auth-verify 200

@@ -20,7 +20,7 @@ import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveI
 import { log } from '../utils/debug.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
-import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
+import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
 import { triggerSave, updateAllCardAvailabilityIcons, handleUmwAddition } from '../events.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
@@ -51,6 +51,9 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { SHARE_BRANDS, WTFUN, brandDescription, shareBrand } from '../utils/shareBrand.mjs';
+import { homeStoreId } from '../utils/appRoot.js';
+import { priceNumber } from '../utils/itemPrice.mjs';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { applyDiscount } from '../utils/packageInstances.mjs';
 import { getPackageInstances, loadCatalogPackage, packageOfItem, packageRecords } from './packages/packageActions.js';
@@ -146,7 +149,7 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
 
     // Generate canonical URL with AI tags for SEO
     const slug = generateSlug(record.fields.Name, record.id, tags);
-    const canonicalUrl = new URL(`/item/${slug}`, SITE_URL);
+    const canonicalUrl = new URL(`/item/${slug}`, brandOf(record).siteUrl);
     if (!record.id?.startsWith('rec')) canonicalUrl.searchParams.set('openItem', record.id);
     setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: canonicalUrl.toString() });
 
@@ -155,7 +158,7 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
     setMetaTag('meta[property="og:title"]', { property: 'og:title', content: title });
     setMetaTag('meta[property="og:description"]', { property: 'og:description', content: description });
     setMetaTag('meta[property="og:url"]', { property: 'og:url', content: canonicalUrl.toString() });
-    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: 'WTFun' });
+    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: brandOf(record).name });
 
     if (imageUrl) {
         setMetaTag('meta[property="og:image"]', { property: 'og:image', content: imageUrl });
@@ -191,8 +194,8 @@ function updateFullSeoMetadata(record, title, description, tags = [], imageUrl =
     }
 }
 
-// The one public address search engines should index, whichever domain is open.
-const SITE_URL = 'https://whatthefun.wtf';
+// Whose name and public address an item carries, whichever domain is open.
+const brandOf = record => shareBrand(record.fields.Stores, record.fields.Categories);
 // The homepage description in index.html.
 const DEFAULT_DESCRIPTION = 'Find local shops and service providers offering unique, fun experiences and creative offerings. Plan something together and strengthen your community with WTFun.';
 
@@ -235,10 +238,11 @@ function resetSeoMetadata() {
 
     // Back on the main page: keep a canonical address so search engines index one
     // homepage rather than every ?session= or ?shop= link to it.
-    setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: `${SITE_URL}/` });
+    const site = SHARE_BRANDS.find(brand => brand.storeId === homeStoreId()) || WTFUN;
+    setLinkTag('link[rel="canonical"]', { rel: 'canonical', href: site.siteUrl + site.appPath });
 
     // Reset Open Graph site name
-    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: 'WTFun' });
+    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name', content: site.name });
 }
 
 /**
@@ -415,8 +419,8 @@ function updateSchema(record) {
             },
             'organizer': {
                 '@type': 'Organization',
-                'name': 'WTFun',
-                'url': window.location.origin
+                'name': brandOf(record).name,
+                'url': brandOf(record) === WTFUN ? window.location.origin : brandOf(record).siteUrl
             }
         };
 
@@ -449,7 +453,7 @@ function updateSchema(record) {
             },
             'brand': {
                 '@type': 'Organization',
-                'name': 'WTFun'
+                'name': brandOf(record).name
             }
         };
 
@@ -1712,6 +1716,51 @@ function setupDonationMeter(record, paymentOptions, itemState) {
 
     // Initialize - show custom input by default since "Custom" is active initially
     if (customInput) customInput.style.display = 'flex';
+}
+
+/* ---------- Full-screen view (components/fullView.js) ---------- */
+const wantsFullView = () => new URLSearchParams(window.location.search).get('full') === '1';
+let fullViewRecord = null;
+
+/** Show the open item as a full page when the address asks for it. Pass null for what can't be one. */
+function syncFullView(record) {
+    fullViewRecord = record;
+    const on = Boolean(record) && wantsFullView();
+    modalOverlay.classList.toggle('full-view', on);
+    document.body.classList.toggle('item-full-view', on);
+    if (!on && !document.querySelector('.fv-hero')) return Promise.resolve();
+    return import('./fullView.js').then(({ openFullView, closeFullView }) => {
+        if (!modalOverlay.classList.contains('full-view') || !fullViewRecord) return closeFullView();
+        const shown = fullViewRecord;
+        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox });
+    }).catch(error => {
+        console.warn('[Modal] The full-screen view could not be loaded:', error);
+        modalOverlay.classList.remove('full-view');
+        document.body.classList.remove('item-full-view');
+    });
+}
+
+/** Switch between the item window and the full-screen view without adding a step to the Back button. */
+function setFullView(on) {
+    const url = new URL(window.location);
+    if (on) url.searchParams.set('full', '1');
+    else url.searchParams.delete('full');
+    history.replaceState(history.state, '', url);
+    void syncFullView(fullViewRecord).then(() => {
+        if (!wantsFullView()) fitDescription(); // it couldn't be measured while hidden
+    });
+    scrollDetailToTop();
+    modalOverlay.querySelector('.modal-content').scrollTop = 0;
+    const button = document.getElementById('modal-full-view-btn');
+    if (button) labelFullViewButton(button);
+}
+
+function labelFullViewButton(button) {
+    const on = modalOverlay.classList.contains('full-view');
+    const label = on ? 'Exit full screen' : 'Full screen';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}"/></svg>`;
 }
 
 function closeDetailModal() {
@@ -3680,8 +3729,36 @@ function extractBackgroundImageUrl(element) {
     return match ? match[1] : '';
 }
 
+// Some catalog photos can't be shown (an iPhone video, a file too large to resize). Use a still
+// of it, or the brand's own website photo of the activity, instead of an empty space.
+async function replaceBrokenMainImage(element, imageUrl) {
+    const fails = url => new Promise(resolve => {
+        const image = new Image();
+        image.onload = () => resolve(false);
+        image.onerror = () => resolve(true);
+        image.src = url;
+    });
+    const recordId = modalOverlay.dataset.recordId;
+    if (!imageUrl || !await fails(imageUrl)) return;
+    const record = state.records.all.find(item => item.id === recordId);
+    const { brandStory } = await import('../utils/brandStory.mjs');
+    const spares = [
+        imageUrl.includes('res.cloudinary.com') && applyCloudinaryFitTransform(imageUrl, 'w_1200,h_1000,c_fit,f_jpg,q_auto'),
+        ...(record && brandStory(brandOf(record))?.photos?.[recordId] || [])
+    ].filter(url => url && url !== imageUrl);
+    for (const url of spares) {
+        if (await fails(url)) continue;
+        if (extractBackgroundImageUrl(element) === imageUrl) element.style.backgroundImage = `url('${url}')`;
+        return;
+    }
+}
+
 async function applyImageOrientationClass(element, imageUrl) {
     if (!element) return;
+    if (element.id === 'modal-main-image') {
+        element.classList.toggle('is-video', imageUrl?.includes('/video/upload/') === true);
+        void replaceBrokenMainImage(element, imageUrl);
+    }
     element.classList.remove('image-portrait', 'image-landscape', 'image-square');
     const orientationClass = await getImageOrientationClass(imageUrl);
     if (extractBackgroundImageUrl(element) !== imageUrl) return;
@@ -3703,6 +3780,7 @@ function showImageLightbox(imageUrl, label = 'Item image') {
     const existing = document.querySelector('.image-lightbox-overlay');
     if (existing) existing.remove();
 
+    const clip = playableClip(imageUrl);
     const overlay = document.createElement('div');
     overlay.className = 'image-lightbox-overlay';
     overlay.setAttribute('role', 'dialog');
@@ -3710,7 +3788,9 @@ function showImageLightbox(imageUrl, label = 'Item image') {
     overlay.setAttribute('aria-label', label);
     overlay.innerHTML = `
         <button class="image-lightbox-close" type="button" aria-label="Close enlarged image">&times;</button>
-        <img class="image-lightbox-img" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}">
+        ${clip
+            ? `<video class="image-lightbox-img" src="${escapeHtml(clip)}" aria-label="${escapeHtml(label)}" controls autoplay loop muted playsinline></video>`
+            : `<img class="image-lightbox-img" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}">`}
     `;
 
     const close = () => {
@@ -3956,11 +4036,13 @@ function renderModalIdeaLabel(record, nameEl) {
 
 function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     log('Modal', `Entering edit mode for item: ${record.id}`);
+    if (modalOverlay.classList.contains('full-view')) setFullView(false); // the form belongs to the item window
 
     // Store original values for cancel functionality
     const originalName = record.fields.Name || '';
     const originalDescription = record.fields.Description || '';
-    const originalPrice = record.fields.Price || 0;
+    // The catalog may store "$91.00", which a number box shows as empty and would save as free.
+    const originalPrice = priceNumber(record.fields.Price);
     const originalPricingType = record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || 'flat rate';
 
     // Replace name element with editable input
@@ -4923,7 +5005,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
         const categorizationChanged = !sameSet(selectedCategories, originalCategories) || !sameSet(selectedTags, originalTags);
         const sameLines = (a, b) => a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
         const otherDetailsUnchanged = newName === originalName.trim() && sameLines(newDesc, originalDescription) &&
-            newPrice === (parseFloat(originalPrice) || 0) && newPricingType === initialPricingType &&
+            newPrice === originalPrice && newPricingType === initialPricingType &&
             !galleryChanged() &&
             !categorizationChanged && !extraDetailsChanged && !calendarChanged && !availabilityStatusChanged;
         // Adding the idea to the catalog happens last, once its edits are saved.
@@ -6853,6 +6935,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const itemType = record.fields['Item Type'];
     const usesMinimum = !['Grouping', 'Package', 'Event', 'Donation'].includes(itemType);
     renderKeyFacts(record.fields, usesMinimum ? getEffectiveMinQuantity(record) : 1);
+    syncFullView(!draft && usesMinimum ? record : null);
     if (itemType !== 'Grouping' && itemType !== 'Package') {
         document.getElementById('modal-actions-container').style.display = '';
         showItemFooter(true);
@@ -7300,6 +7383,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     renderModalCollabSup(record.id, displayName);
     modalItemDescription.innerHTML = renderRichText(displayDescription);
     void renderSimilarOfferings(record);
+    const quotesSection = document.getElementById('modal-client-quotes');
+    if (quotesSection) {
+        quotesSection.hidden = true;
+        void import('./clientQuotes.js').then(({ renderClientQuotes }) => renderClientQuotes(quotesSection, record, () => modalOverlay.dataset.recordId === record.id)).catch(() => {});
+    }
     // Versions are shown only inside Edit Item (see enableItemEditMode).
     const variationsSection = document.getElementById('modal-item-variations');
     if (variationsSection) {
@@ -7353,7 +7441,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // --- SEO: Update page title, meta description, schema markup, OG tags, etc. ---
     const itemName = record.fields.Name || 'Untitled';
-    const seoTitle = `${itemName} | WTFun`;
+    const itemBrand = brandOf(record);
+    const seoTitle = `${itemName} | ${itemBrand.name}`;
     let seoDescription = record.fields.Description || '';
 
     // Extract AI-generated tags for SEO (keywords, URL slug, etc.)
@@ -7379,7 +7468,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     }
 
     // Truncate to 160 characters for SEO best practices
-    if (seoDescription.length > 160) {
+    if (itemBrand !== WTFUN) {
+        // The same words as the share preview (netlify/edge-functions/seo-prerender.ts).
+        seoDescription = brandDescription(itemBrand, { name: itemName, description: record.fields.Description, price: priceNumber(record.fields.Price), pricingType: record.fields['Pricing Type'] });
+    } else if (seoDescription.length > 160) {
         seoDescription = seoDescription.substring(0, 157) + '...';
     }
 
@@ -8163,6 +8255,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             ? applyCloudinaryTransform(url, 'w_150,h_150,c_fill,f_auto,q_auto')
             : url;
         thumb.style.backgroundImage = `url('${optimizedThumb}')`;
+        thumb.classList.toggle('is-video', url.includes('/video/upload/'));
         if (index === currentPhotoIndex) thumb.classList.add('active');
         thumb.addEventListener('click', () => {
             currentPhotoIndex = index;
@@ -8715,13 +8808,31 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     shareBtn.dataset.itemName = record.fields.Name || '';
     modalHeaderActions.appendChild(shareBtn);
 
+    if (fullViewRecord) {
+        const fullViewBtn = document.createElement('button');
+        fullViewBtn.type = 'button';
+        fullViewBtn.className = 'card-action-btn';
+        fullViewBtn.id = 'modal-full-view-btn';
+        labelFullViewButton(fullViewBtn);
+        fullViewBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            setFullView(!modalOverlay.classList.contains('full-view'));
+        });
+        modalHeaderActions.appendChild(fullViewBtn);
+    }
+
     // Share button click handler with Web Share API for mobile and clipboard fallback
     shareBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const shareUrl = buildItemShareUrl(record).toString();
+        const brand = brandOf(record);
+        // On a brand's website the link says it was shared, so an inquiry it leads to can be counted.
+        const shareUrl = buildItemShareUrl(record, {
+            ...(homeStoreId() ? { utm_source: 'shared-link' } : {}),
+            ...(modalOverlay.classList.contains('full-view') ? { full: '1' } : {})
+        }).toString();
         const shareData = {
             title: record.fields?.Name || 'WTFun Experience',
-            text: `Check out ${record.fields?.Name || 'this experience'} on WhatTheFun!`,
+            text: `Check out ${record.fields?.Name || 'this experience'} ${brand === WTFUN ? 'on WhatTheFun' : `with ${brand.name}`}!`,
             url: shareUrl
         };
 
@@ -11050,6 +11161,7 @@ export async function showGroupDetailModal(group, allRecords) {
     scrollDetailToTop();
 
     // Set the group name and description
+    syncFullView(null);
     modalItemName.textContent = group.name || 'Options';
     renderModalCollabSup(null); // a group of options isn't a single item to collab on
     modalItemDescription.textContent = group.description || 'Choose from the available options below.';
@@ -11063,6 +11175,8 @@ export async function showGroupDetailModal(group, allRecords) {
     if (modalQuantitySelector) modalQuantitySelector.innerHTML = '';
     if (modalNotesContainer) modalNotesContainer.style.display = 'none';
     if (modalActionsContainer) modalActionsContainer.style.display = 'none';
+    const quotesSection = document.getElementById('modal-client-quotes');
+    if (quotesSection) quotesSection.hidden = true;
     ['modal-item-time-container', 'modal-similar-offerings'].forEach(id => {
         const section = document.getElementById(id);
         if (section) section.style.display = 'none';
@@ -11135,7 +11249,7 @@ export async function showGroupDetailModal(group, allRecords) {
             const name = record.fields.Name || 'Untitled';
             const desc = record.fields.Description || '';
             const truncDesc = desc.length > 80 ? desc.substring(0, 80) + '...' : desc;
-            const price = record.fields.Price ? `$${parseFloat(record.fields.Price).toFixed(2)}` : '';
+            const price = record.fields.Price ? `$${priceNumber(record.fields.Price).toFixed(2)}` : '';
             const imgUrl = imageUrls[idx] || '';
             const imgStyle = imgUrl ? `background-image: url('${imgUrl}');` : '';
 
@@ -11346,6 +11460,7 @@ export async function showGroupDetailModal(group, allRecords) {
 
 export function hideDetailModal() {
     planInstanceDraft = null;
+    syncFullView(null);
     console.log('[MODAL DEBUG] hideDetailModal called.', {
         wasActive: !!modalOverlay && modalOverlay.classList.contains('active'),
         recordId: modalOverlay?.dataset?.recordId || null,
@@ -12927,7 +13042,7 @@ function buildModalHeaderMenu(container, extraItems = []) {
     _headerMenuKeyHandler = null;
     if (!container) return;
 
-    const keep = new Set(['modal-heart-btn', 'modal-share-btn']);
+    const keep = new Set(['modal-heart-btn', 'modal-share-btn', 'modal-full-view-btn']);
     const movable = [...container.children].filter(el => el.tagName === 'BUTTON' && !keep.has(el.id));
     const items = [...movable, ...extraItems];
     if (!items.length) return;

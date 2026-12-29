@@ -25,6 +25,8 @@
 [data-theme="dark"] .email-payments-badge{background:#272a2e;color:#c6c0df}
 [data-theme="dark"] .email-payments-badge.good{background:#212e25;color:#98d7a5}
 [data-theme="dark"] .email-payments-badge.warn{background:#31280f;color:#e2bd7f}
+[data-theme="dark"] .email-insights textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
+[data-theme="dark"] .email-insights-preview{background:#23252a}
 [data-theme="dark"] .style-sample-card{background:var(--store-dock, #1b1d22c7);color:var(--store-dock-ink, #ced2d8);border:1px solid transparent}
 [data-theme="dark"] .style-sample-card p{color:var(--store-dock-muted, #bfc6ce)}
 [data-theme="dark"] .style-sample-button{background:var(--store-primary, #007bff);color:#fff;border:2px solid transparent}

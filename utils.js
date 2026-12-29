@@ -762,6 +762,7 @@ export function updateUrl(paramsToUpdate, options = {}) {
             }
         }
 
+        searchParams.delete('full'); // the full-screen view belongs to the item that was open
         const queryString = searchParams.toString();
         const basePath = window.location.pathname.startsWith('/item/') ? appRoot() : url.pathname;
         const newUrl = queryString ? `${basePath}?${queryString}` : basePath;

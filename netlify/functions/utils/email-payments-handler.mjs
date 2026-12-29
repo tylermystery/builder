@@ -79,7 +79,7 @@ export function createEmailPaymentsHandler(deps) {
     async function overview(store, pool) {
         const [mailboxes, payments] = await Promise.all([
             pool.query(`SELECT id, email, status, history_from, scanned_through, last_checked_at, last_error, page_token IS NOT NULL OR scanned_through IS NULL AS unfinished
-                FROM payment_mailboxes WHERE store_id = $1 AND status <> 'disconnected' ORDER BY created_at`, [store.id]),
+                FROM payment_mailboxes WHERE store_id = $1 AND status <> 'disconnected' AND find_payments ORDER BY created_at`, [store.id]),
             pool.query(`SELECT ${paymentColumns} FROM email_payments WHERE store_id = $1 ORDER BY received_at DESC, id`, [store.id]),
         ]);
         const base = {
@@ -182,7 +182,7 @@ export function createEmailPaymentsHandler(deps) {
 
     async function readMailbox(data, store, pool) {
         if (!uuid.test(data.mailboxId || '')) fail(400, 'Choose a mailbox.');
-        const { rows: [mailbox] } = await pool.query("SELECT * FROM payment_mailboxes WHERE id = $1 AND store_id = $2 AND status <> 'disconnected'", [data.mailboxId, store.id]);
+        const { rows: [mailbox] } = await pool.query("SELECT * FROM payment_mailboxes WHERE id = $1 AND store_id = $2 AND status <> 'disconnected' AND find_payments", [data.mailboxId, store.id]);
         return mailbox || fail(404, 'That mailbox is no longer connected.');
     }
 

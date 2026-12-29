@@ -8,7 +8,7 @@ import { htmlToText } from "./payment-email-parser.mjs";
 import { syncMailbox } from "./payment-email-sync.mjs";
 
 type Mailbox = { id: string; email: string; encrypted_refresh_token: string; token_iv: string; token_tag: string };
-type State = { purpose: string; storeId: string; actorId: string; from: string; timeZone: string; nonce: string };
+type State = { use?: "insights"; purpose: string; storeId: string; actorId: string; from: string; timeZone: string; nonce: string };
 
 const CALLBACK = "/api/email-payments/google/callback";
 const COOKIE = "payment_mailbox_state";
@@ -26,7 +26,7 @@ export function mailboxRedirectUri(req: Request) {
   return `${sameSite ? main.origin : origin}${CALLBACK}`;
 }
 
-export function startConnection(req: Request, input: { storeId: string; actorId: string; from: string; timeZone: string }) {
+export function startConnection(req: Request, input: { storeId: string; actorId: string; from: string; timeZone: string; use?: "insights" }) {
   // The cookie ties the reply to this browser, so nobody can be sent a link that adds their mailbox to another store.
   const nonce = randomBytes(24).toString("base64url");
   const state = signCrmToken({ ...input, purpose: PURPOSE, nonce: hashValue(nonce) }, "15m");
@@ -51,12 +51,13 @@ export function connectionProblem(reason?: string) {
 export async function finishConnection(req: Request, pool: any) {
   const params = new URL(req.url).searchParams;
   let storeId = "";
+  let forInsights = false;
   let step = "check-request";
   const finish = (result: string) =>
     new Response(null, {
       status: 302,
       headers: {
-        Location: `/store-dashboard.html?${new URLSearchParams({ ...(storeId ? { storeId } : {}), mailbox: result })}#email-payments-section`,
+        Location: `/store-dashboard.html?${new URLSearchParams({ ...(storeId ? { storeId } : {}), [forInsights ? "quotes" : "mailbox"]: result })}#email-${forInsights ? "insights" : "payments"}-section`,
         "Set-Cookie": `${COOKIE}=; Path=${CALLBACK}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
         "Cache-Control": "no-store",
       },
@@ -66,6 +67,7 @@ export async function finishConnection(req: Request, pool: any) {
     const nonce = req.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`))?.[1] || "";
     if (state.purpose !== PURPOSE || !nonce || hashValue(nonce) !== state.nonce) return finish("expired");
     storeId = state.storeId;
+    forInsights = state.use === "insights";
     const code = params.get("code");
     if (!code) return finish("cancelled");
     step = "check-store";
@@ -80,11 +82,22 @@ export async function finishConnection(req: Request, pool: any) {
     const { emailAddress } = await gmailProfile(tokens.access_token);
     step = "save-mailbox";
     const { encrypted, iv, tag } = encryptSecret(tokens.refresh_token);
+    // Connected for quotes only: payments are not searched, and a payment search already set up keeps its place.
+    if (forInsights) {
+      await pool.query(
+        `INSERT INTO payment_mailboxes (store_id, email, encrypted_refresh_token, token_iv, token_tag, time_zone, history_from, scan_from, connected_by, find_payments)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, false)
+         ON CONFLICT (store_id, email) DO UPDATE SET encrypted_refresh_token = $3, token_iv = $4, token_tag = $5,
+           find_payments = payment_mailboxes.find_payments AND payment_mailboxes.status <> 'disconnected', status = 'active', last_error = NULL, updated_at = now()`,
+        [storeId, emailAddress.toLowerCase(), encrypted, iv, tag, state.timeZone, state.from, state.actorId],
+      );
+      return finish("connected");
+    }
     await pool.query(
       `INSERT INTO payment_mailboxes (store_id, email, encrypted_refresh_token, token_iv, token_tag, time_zone, history_from, scan_from, connected_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
        ON CONFLICT (store_id, email) DO UPDATE SET encrypted_refresh_token = $3, token_iv = $4, token_tag = $5, time_zone = $6,
-         history_from = $7, scan_from = $7, connected_by = $8, status = 'active', page_token = NULL, scan_started_at = NULL,
+         history_from = $7, scan_from = $7, connected_by = $8, find_payments = true, status = 'active', page_token = NULL, scan_started_at = NULL,
          scanned_through = NULL, last_error = NULL, updated_at = now()`,
       [storeId, emailAddress.toLowerCase(), encrypted, iv, tag, state.timeZone, state.from, state.actorId],
     );

@@ -5686,6 +5686,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/plan-guests.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
+    <link rel="stylesheet" href="/css/full-view.css">
     <link rel="stylesheet" href="/css/home-directory.css">
     </head>
 <body>
@@ -6379,6 +6380,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                 <p id="modal-item-description"></p>
                 <button type="button" id="modal-description-more" class="modal-description-more" aria-controls="modal-item-description" aria-expanded="false" hidden>Read more</button>
+
+                <section id="modal-client-quotes" class="modal-client-quotes" aria-label="What clients say" hidden></section>
 
                 <div id="modal-options-container"></div>
 
@@ -7801,6 +7804,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/vitality/vitalityEngine.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/packages/packageView.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/itemMaturity.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/shareBrand.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/itemPrice.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/itemCalendar.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/calendarUrl.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/promotions-client.js" fetchpriority="low">

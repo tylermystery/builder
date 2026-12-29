@@ -14,6 +14,7 @@
 //   - Top edge: Vitality analytics + tier selector
 //   - Magnetic cursor tracking with large selection zones
 
+import { priceNumber } from '../utils/itemPrice.mjs';
 import { state, getRecordById, getAggregateReactions } from '../state.js';
 import { EMOJI_TIERS, REACTION_SCORES, getModalZIndex, computeDemocraticAverage, scoreToAdjective } from '../config.js';
 import { requestVitalityRecalc, getNetEmoji } from '../vitality/vitalityEngine.js';
@@ -600,7 +601,7 @@ function buildCenterPanel(recordId, record) {
         fallback.className = 'vc2-fallback-card';
         const name = record?.fields?.Name || 'Item';
         const description = record?.fields?.Description || record?.fields?.Notes || '';
-        const price = parseFloat(record?.fields?.Price || record?.fields?.['Our Price'] || 0);
+        const price = priceNumber(record?.fields?.Price || record?.fields?.['Our Price']);
 
         fallback.innerHTML = `
             <h3 class="vc2-fallback-name">${escapeHtml(name)}</h3>

@@ -75,7 +75,8 @@ export function applyCloudinaryTransform(url, transformations) {
 export function applyCloudinaryFitTransform(url, transformations) {
   if (!url || !url.includes('cloudinary') || !url.includes('/upload/')) return url;
   const cleanUrl = getBaseCloudinaryUrl(url);
-  const transformedUrl = applyCloudinaryTransform(cleanUrl, transformations);
+  // A video used as a photo is shown as a still: f_auto would send the video itself.
+  const transformedUrl = applyCloudinaryTransform(cleanUrl, cleanUrl.includes('/video/upload/') ? transformations.replace('f_auto', 'f_jpg') : transformations);
   if (hasCloudinaryTransformations(url) && typeof console !== 'undefined') {
     console.debug('[ImageFit DEBUG] Stripped existing Cloudinary transforms before fit display', {
       originalUrl: url,
@@ -464,4 +465,18 @@ export function handleImageError(img, options = {}) {
  */
 export function attachImageErrorHandler(img, originalUrl, options = {}) {
   img.onerror = () => handleImageError(img, { originalUrl, ...options });
+}
+
+/** An attached file no browser shows as a photo, such as an iPhone video. */
+export const isVideoFile = file => /^video\//i.test(file?.type || '') || /\.(mov|mp4|m4v|avi|webm)$/i.test(file?.filename || '');
+
+/**
+ * An mp4 every browser plays, for a Cloudinary video or animation; null for a still photo.
+ * @param {string} url
+ * @param {number} [size] - longest side in pixels
+ */
+export function playableClip(url, size = 1280) {
+  if (!url?.includes('res.cloudinary.com') || !url.includes('/upload/')) return null;
+  if (!url.includes('/video/upload/') && !/\.gif(\?|$)/i.test(url)) return null;
+  return getBaseCloudinaryUrl(url).replace('/upload/', `/upload/c_limit,w_${size},h_${size},q_auto,vc_h264,f_mp4/`);
 }

@@ -17,6 +17,7 @@ import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
+import { isVideoFile } from './utils/imageOptimizer.js';
 import { debugLog } from './utils/debug-panel.js';
 import { serializeIterations, deserializeIterations } from './components/refinementHandler.js';
 // Conversations are components of a plan, so the background needs to know which ones exist.
@@ -2308,6 +2309,7 @@ export async function fetchCuratedImagesByRecord(record) {
                 return item;
             }
             if (item && typeof item === 'object') {
+                if (isVideoFile(item)) return item.thumbnails?.large?.url || null; // browsers can't show it as a photo
                 return item.url || item.thumbnails?.large?.url || item.thumbnails?.full?.url || null;
             }
             return null;
@@ -2648,6 +2650,11 @@ export async function fetchImagesForRecord(record, allRecords, imageCache) {
             if (isAIRecord) {
                 updateImageStatus(record.id, 'found_curated', 'Using curated image');
             }
+            // Files attached to the item add to the photos tagged for it in the media library.
+            const tagged = await fetchImagesByTags(record.fields[CONSTANTS.FIELD_NAMES.MEDIA_TAGS]);
+            const file = url => url.split('/').pop();
+            const known = new Set(imageUrls.map(file));
+            imageUrls = [...imageUrls, ...tagged.filter(url => !known.has(file(url)))];
         }
     }
 
