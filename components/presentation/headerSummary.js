@@ -15,7 +15,7 @@ import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
 import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
-import { setCurrentPlanBalance } from './planPackages.js';
+import { getLinkedPlanBalance } from '../../utils/linkedPlanBalance.js';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 
 // Dependencies injected via init()
@@ -152,8 +152,10 @@ export function updatePresentationHeaderTotal() {
     });
 
     const amountReceived = state.session.user.amountReceived || 0;
+    const linked = getLinkedPlanBalance();
+    subtotal += linked.cents / 100;
+    complete = complete && linked.known;
     const totalDue = subtotal - amountReceived;
-    setCurrentPlanBalance(state.session.id, complete ? remainingCents(subtotal, amountReceived) : null);
 
     if (remainingCents(subtotal, amountReceived) < 0) {
         totalEl.textContent = complete ? balanceText(totalDue) : '';
@@ -303,3 +305,5 @@ export function generateItemsSummary() {
         itemsSummaryEl.innerHTML = summary;
     }
 }
+
+window.addEventListener('linked-plans-balance', () => updatePresentationHeaderTotal());

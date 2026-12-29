@@ -5,6 +5,7 @@
 const sgMail = require('@sendgrid/mail');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
 const { buildGroupConfirmationEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
+const { sharesFromMetadata } = require('../../../utils/linkedPlanBilling.mjs');
 const { validEmail } = require('./email-config');
 
 const { SENDGRID_API_KEY } = process.env;
@@ -22,10 +23,18 @@ function describePayment(paymentIntent, status) {
     const cents = parseInt(metadata[key] || '0', 10);
     return cents > 0 ? cents / 100 : null;
   };
+  const baseAmount = dollars('baseAmountInCents');
+  // What counts towards the plan: the charge without its fee, tip or chip-in.
+  const planCents = parseInt(metadata.planAmountInCents ?? '', 10);
+  const planAmount = Number.isFinite(planCents) ? planCents / 100 : baseAmount ?? paymentIntent.amount / 100;
+  const shares = sharesFromMetadata(metadata, Math.round(planAmount * 100));
   return {
+    ...(shares && { shares }), // what each plan gets, when it was for several
     paymentIntentId: paymentIntent.id,
     amount: paymentIntent.amount / 100,
-    baseAmount: dollars('baseAmountInCents'),
+    planAmount,
+    baseAmount,
+    tip: dollars('tipInCents'),
     processingFee: dollars('processingFeeInCents'),
     method: type === 'us_bank_account' ? 'ACH Bank Transfer' : type === 'cashapp' ? 'Cash App' : 'Card',
     status,

@@ -79,7 +79,7 @@ function alreadyRecorded(payment, plans, scores, claimed) {
     for (const plan of plans) {
         const known = (scores.get(plan.id) || 0) > 0;
         for (const entry of plan.history) {
-            if (!isManualPayment(entry) || entry.status === 'voided' || entry.emailPaymentId || claimed.has(`${plan.id}|${historyId(entry)}`)) continue;
+            if (!isManualPayment(entry) || entry.status === 'voided' || entry.emailPaymentId || entry.paidTogether?.planId || claimed.has(`${plan.id}|${historyId(entry)}`)) continue;
             if (Math.round(Number(entry.amount) * 100) !== payment.amount_cents) continue;
             const days = (Date.parse(`${(entry.paymentDate || entry.date || '').slice(0, 10)}T00:00:00Z`) - Date.parse(`${payment.received_on}T00:00:00Z`)) / DAY;
             // Without a payment date, the entry only has the day someone typed it in, which can be much later.

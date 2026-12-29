@@ -11,7 +11,7 @@ import { parseOptions, getRecordPrice, getEffectiveMinQuantity, flattenOptionGro
 import { log } from '../utils/debug.js';
 import * as backgroundEngine from './backgroundEngine.js';
 import { showReceiptModal } from './receipt.js';
-import { activePaymentEntries } from '../utils/paymentHistory.mjs';
+import { activePaymentEntries, balanceChange } from '../utils/paymentHistory.mjs';
 import { mountManualPayments } from './manualPayments.js';
 import { showLinkPlanDialog } from './linkPlanDialog.js';
 import { showDuplicatePlanDialog } from './duplicatePlanDialog.js';
@@ -34,6 +34,8 @@ import { activityText, element, formatCents } from './packages/packageView.js';
 import { showPublishPackageDialog } from './packages/publishPackageDialog.js';
 import { applyPlanWording, planHtml, planText } from '../utils/planWording.js';
 import { getPlanPackages, openInstance } from './presentation/planPackages.js';
+import { getLinkedPlanBalance } from '../utils/linkedPlanBalance.js';
+import { renderLinkedPlans } from './linkedPlansSection.js';
 
 
 async function createFavoriteCardElement(record, itemInfo, imageCache) {
@@ -579,6 +581,7 @@ export function initializeShareMenu() {
             sessionId, storeId, planWord: planText('{plan}'),
             onChange: async id => {
                 if (state.session.id !== id) return;
+                window.dispatchEvent(new CustomEvent('plan-packages-changed', { detail: { parentId: id } })); // linked plans may have been paid too
                 try {
                     if (await api.refreshSessionPayments(id)) {
                         updateTotalCost();
@@ -1727,6 +1730,7 @@ export async function updateEventPlanSection() {
             // Append all items at once to minimize reflows
             container.appendChild(fragment);
         }
+        renderLinkedPlans(container);
 
         ui.observeLazyImages(container);
 
@@ -2101,6 +2105,11 @@ export function updateTotalCost() {
         subtotal += unitPrice * quantity;
     });
     
+    // Confirmed linked plans are lines in this plan, priced at what is still owed on them.
+    const linked = getLinkedPlanBalance();
+    subtotal += linked.cents / 100;
+    complete = complete && linked.known;
+
     const amountReceived = state.session.user.amountReceived || 0;
     const totalDue = subtotal - amountReceived;
     
@@ -2128,7 +2137,7 @@ export function updateTotalCost() {
             sortedPayments.forEach((payment, displayIndex) => {
                 paymentsHtml += `<div class="payment-item">
                     <a href="#" class="receipt-link" data-payment-index="${payment.originalIndex}" title="View Receipt #${displayIndex + 1}">
-                        Payment ${displayIndex + 1}: -$${payment.amount.toFixed(2)}
+                        Payment ${displayIndex + 1}: ${balanceChange(payment)}
                     </a>
                 </div>`;
             });
@@ -2146,15 +2155,15 @@ export function updateTotalCost() {
     }
 
     if (mobileItemCountEl && mobileTotalCostEl) {
-        const itemCount = state.cart.lockedItems.size;
+        const itemCount = state.cart.lockedItems.size + linked.count;
         mobileItemCountEl.textContent = `${itemCount} item${itemCount !== 1 ? 's' : ''}`;
         mobileTotalCostEl.textContent = balanceText(totalDue, complete);
     }
 
     // A plan is empty only if there are no locked items AND subtotal is 0
-    const isPlanEmpty = state.cart.lockedItems.size === 0 && subtotal === 0;
+    const isPlanEmpty = state.cart.lockedItems.size === 0 && linked.count === 0 && subtotal === 0;
     // Only consider fully paid if amount has actually been received
-    const isFullyPaid = totalDue <= 0.009 && amountReceived > 0;
+    const isFullyPaid = totalDue <= 0.009 && (amountReceived > 0 || (linked.count > 0 && complete));
 
     // Always show the mobile plan button so users can access event details and
     // other plan panel features regardless of plan state
@@ -2193,6 +2202,8 @@ export function updateTotalCost() {
     updateMobileSummaryBar();
 }
 
+
+window.addEventListener('linked-plans-balance', () => updateTotalCost());
 
 export function displayReservedStatus() {
     const checkoutBtn = document.getElementById('checkout-btn');

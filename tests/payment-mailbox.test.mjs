@@ -26,7 +26,7 @@ async function connect(context, { token = [200, { access_token: 'a', refresh_tok
     const saved = [];
     const queries = [];
     const state = jwt.sign({ use, purpose: 'payment_mailbox_oauth', storeId: 'recStore0000000001', actorId: 'recPublisher000001', from: '2026-01-01T00:00:00Z', timeZone: 'America/Los_Angeles', nonce: createHash('sha256').update('n').digest('hex') }, signing);
-    const response = await finishConnection(new Request(`https://example.test/api/email-payments/google/callback?code=c&state=${state}`, { headers: { cookie: 'payment_mailbox_state=n' } }), { query: async (sql, args) => { saved.push(args); queries.push(sql); return { rows: [] }; } });
+    const response = await finishConnection(new Request(`https://example.test/api/email-payments/google/callback?code=c&state=${state}`, { headers: { cookie: 'payment_mailbox_state=n' } }), { query: async (sql, args) => { saved.push(args); queries.push(sql); return { rows: [] }; } }, { change: (pool, storeId, work) => work(pool) });
     const location = new URL(response.headers.get('location'), 'https://example.test');
     return { result: location.searchParams.get('mailbox'), location, queries, saved, log: logs.calls[0]?.arguments[1] };
 }

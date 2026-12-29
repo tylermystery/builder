@@ -88,7 +88,7 @@ export async function ensureBaseline(client, planId, plan) {
     const native = await Promise.all([
         client.query('SELECT task_id AS id FROM task_archives WHERE task_id = ANY($1::text[])', [taskIds]),
         client.query('SELECT task_id AS id, assignees FROM task_collaborator_assignments WHERE plan_id = $1', [planId]),
-        client.query('SELECT id, child_plan_id FROM plan_package_links WHERE parent_plan_id = $1', [planId]),
+        client.query('SELECT id, child_plan_id, status, counts FROM plan_package_links WHERE parent_plan_id = $1', [planId]),
         client.query('SELECT id, role, inviter_id, sent_at, expires_at, joined_user_id FROM plan_email_invites WHERE session_id = $1', [planId])
     ]);
     for (const [index, table] of ['TaskArchives', 'TaskAssignments', 'PlanPackages', 'PlanInvites'].entries()) {

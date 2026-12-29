@@ -49,7 +49,7 @@ export function planStatusHTML(id, place) {
 
 /** Re-draw the status wherever it is showing (for one item, or all of them). */
 export function refreshPlanStatuses(id = null) {
-    document.querySelectorAll('.plan-status').forEach(el => {
+    document.querySelectorAll('.plan-status[data-plan-status-id]').forEach(el => {
         if (id && el.dataset.planStatusId !== id) return;
         const draft = document.createElement('template');
         draft.innerHTML = planStatusHTML(el.dataset.planStatusId, el.dataset.place);
@@ -113,7 +113,8 @@ export function initPlanStatusControl() {
     if (wired) return;
     wired = true;
     // Using the status never also opens the tile under it.
-    wireStatusControl('button.plan-status', openPlanStatusMenu);
+    // Linked plans have their own control, in presentation/planPackages.js.
+    wireStatusControl('button.plan-status[data-plan-status-id]', openPlanStatusMenu);
     document.addEventListener('planStateChanged', () => {
         refreshPlanStatuses();
         returnStatusFocus();

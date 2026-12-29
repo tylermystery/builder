@@ -16,6 +16,7 @@ function release(store) {
     let rows = [];
     const pool = { query: async (sql, args = []) => {
         if (sql.startsWith('DELETE')) rows = rows.filter(row => !args[0].includes(row.id));
+        else if (sql.startsWith('UPDATE')) Object.assign(rows.find(row => row.parent_plan_id === args[0] && row.child_plan_id === args[1]), { status: args[2], counts: args[3], status_at: new Date(args[4]) });
         else if (sql.startsWith('INSERT')) args[0].forEach((id, index) => {
             rows = rows.filter(row => row.parent_plan_id !== args[1][index] || row.child_plan_id !== args[2][index]);
             rows.push({ id, parent_plan_id: args[1][index], child_plan_id: args[2][index], created_at: new Date(args[3][index]) });
@@ -32,6 +33,8 @@ function release(store) {
             await shared.remove(pool, parent, id);
             rows = rows.filter(row => row.id !== id);
         },
+        setStatus: (child, status, counts, at) => Object.assign(rows.find(row => row.child_plan_id === child), { status, counts, status_at: new Date(at) }),
+        statuses: () => rows.map(row => [row.status || 'confirmed', row.counts ?? true]),
         children: () => rows.map(row => row.child_plan_id).sort(),
         ids: () => rows.map(row => row.id)
     };
@@ -87,4 +90,25 @@ test('without the shared record a release keeps its own links, and unlinking fai
     assert.deepEqual(only.children(), [plan(2)]);
     await assert.rejects(only.unlink(plan(2)));
     assert.deepEqual(only.children(), [plan(2)]);
+});
+
+test('the latest status of a linked plan reaches every release, and starts over when it is linked again', async () => {
+    const store = blobs();
+    const [first, next] = [release(store), release(store)];
+    first.link(plan(2), 1000);
+    await first.sync();
+    await next.sync();
+    first.setStatus(plan(2), 'idea', false, 2000);
+    await first.sync();
+    await next.sync();
+    assert.deepEqual(next.statuses(), [['idea', false]]);
+    next.setStatus(plan(2), 'archived', false, 3000);
+    await next.sync();
+    await first.sync();
+    assert.deepEqual(first.statuses(), [['archived', false]]);
+    await first.unlink(plan(2));
+    first.link(plan(2), 4000);
+    await first.sync();
+    await first.sync();
+    assert.deepEqual(first.statuses(), [['confirmed', true]]);
 });

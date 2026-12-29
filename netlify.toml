@@ -46,6 +46,10 @@
 [functions."task-archives"]
   node_bundler = "esbuild"
 
+# Shares the payment code with create-payment-intent.
+[functions."linked-checkout"]
+  node_bundler = "esbuild"
+
 [functions."update-user-prefs"]
   node_bundler = "esbuild"
 

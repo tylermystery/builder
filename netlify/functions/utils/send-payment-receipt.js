@@ -1,8 +1,10 @@
-// Called by the checkout page once Stripe accepts a payment. The browser supplies
+// Called by the checkout page once Stripe accepts a payment: records it on the plan
+// and emails the receipt. The browser supplies
 // only the PaymentIntent id: whether it was paid, how much, by whom and for which
 // plan all come from Stripe.
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const fetch = require('node-fetch');
+const { recordPlanPayment } = require('./card-payment-ledger');
 const { describePayment, sendPaymentReceipt } = require('./payment-receipts');
 
 const respond = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -34,12 +36,20 @@ exports.handleSendPaymentReceipt = async request => {
     const storeId = session.fields.Stores?.[0];
     const store = storeId ? await airtableRecord('Stores', storeId) : null;
 
+    let payment = { ...describePayment(paymentIntent, status), date: new Date(paymentIntent.created * 1000).toISOString() };
+    let recorded = true;
+    try {
+      payment = await recordPlanPayment(session.id, payment);
+    } catch (error) {
+      recorded = false; // the page saves it instead
+      console.error('[send-payment-receipt] Could not record the payment:', error.message);
+    }
+
     const { customerEmailed, storeEmailed } = await sendPaymentReceipt({
-      stripe, paymentIntentId, status, session, store,
-      payment: { ...describePayment(paymentIntent, status), date: new Date(paymentIntent.created * 1000).toISOString() },
+      stripe, paymentIntentId, status, session, store, payment,
       baseUrl: process.env.SITE_URL || process.env.URL || 'https://whatthefun.wtf',
     });
-    return respond(200, { customerEmailed, storeEmailed });
+    return respond(200, { recorded, customerEmailed, storeEmailed });
   } catch (error) {
     console.error('[send-payment-receipt] Could not send receipts:', error.message);
     return respond(502, { error: 'Could not send the receipt.' });

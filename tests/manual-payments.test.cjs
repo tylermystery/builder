@@ -5,7 +5,8 @@ const Module = require('node:module');
 const { randomUUID } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const loadPaymentEntry = require('./helpers/load-payment-entry.cjs');
-const { activePaymentEntries, formatPaymentDate, paymentTotal, preserveManualPayments } = require('../utils/paymentHistory.mjs');
+const { divideReceived } = require('../utils/linkedPlanBilling.mjs');
+const { activePaymentEntries, chargedNote, formatPaymentDate, paymentTotal, preserveManualPayments } = require('../utils/paymentHistory.mjs');
 
 const sessionId = 'recPlan00000000001';
 const storeId = 'recStore0000000001';
@@ -16,7 +17,7 @@ const unlinkedPublisher = 'recPublisher000002';
 const stripe = { paymentIntentId: 'pi_fixture', amount: 70, date: '2026-11-12T15:00:00Z', method: 'Card', status: 'succeeded' };
 const legacy = { paymentIntentId: null, amount: 25, date: '2026-11-20T19:18:00Z', method: 'Cash', status: 'succeeded', recordedBy: 'dashboard-fixture', recordedAt: '2026-11-20T19:18:00Z' };
 
-function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable = false } = {}) {
+function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable = false, linked = [], rows = null } = {}) {
     const signingKey = randomUUID();
     const previousKey = process.env.JWT_SECRET;
     process.env.JWT_SECRET = signingKey;
@@ -35,6 +36,14 @@ function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable 
     const fetch = async (url, options = {}) => {
         const target = new URL(url);
         const [table, id] = target.pathname.split('/').slice(-2);
+        const other = linked.find(plan => plan.id === id);
+        if (other) {
+            if (options.method === 'PATCH') {
+                if (other.offline) return { ok: false, status: 503 };
+                Object.assign(other.fields, JSON.parse(options.body).fields);
+            }
+            return { ok: true, json: async () => structuredClone(other) };
+        }
         if (id === 'Sessions') return { ok: true, json: async () => ({ records: [structuredClone(session)] }) };
         if (table === 'Sessions' && id === sessionId) {
             if (options.method === 'PATCH') Object.assign(session.fields, JSON.parse(options.body).fields);
@@ -45,7 +54,7 @@ function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable 
     };
     const originals = Module._load;
     delete require.cache[require.resolve('../netlify/functions/utils/record-direct-payment')];
-    delete require.cache[require.resolve('../netlify/functions/utils/payment-ledger-lock')];
+    for (const name of ['payment-ledger-lock', 'card-payment-ledger', 'divided-payments']) delete require.cache[require.resolve(`../netlify/functions/utils/${name}`)];
     Module._load = function(request, parent, isMain) {
         if (request === 'node-fetch') return fetch;
         if (request === '@sendgrid/mail') return { send: async mail => emails.push(mail), setApiKey() {} };
@@ -59,6 +68,7 @@ function fixture(context, initialHistory = [stripe, legacy], { auditUnavailable 
             },
             release() {},
         }) } }) };
+        if (request === './linked-plan-bill.mjs') return { readSyncedPlanBill: async () => (rows ? { rows: rows() } : null) };
         if (request === './checkout-emails') {
             const templates = originals.call(this, request, parent, isMain);
             return { ...templates, loadCheckoutEmailDetails: async () => ({}) };
@@ -203,4 +213,98 @@ test('checkout preserves current manual payments even when its snapshot predates
     assert.deepEqual(updated, [stripe, voided, other]);
     assert.equal(paymentTotal(updated), 85);
     assert.equal(formatPaymentDate({ paymentDate: '2026-11-08' }, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' }), 'November 8, 2026');
+});
+
+const june = 'recPlanJune0000001';
+const july = 'recPlanJuly0000001';
+/** A plan owing $100 with two linked plans: June owes $50 and July has $15 of credit. */
+function family(context, options = {}) {
+    const plan = (id, name) => ({ id, fields: { Name: name, Stores: [storeId], PaymentHistory: '', 'Amount Received': 0 } });
+    const linked = [plan(june, 'June'), plan(july, 'July')];
+    const costs = { [sessionId]: 100, [june]: 50, [july]: -15 };
+    const result = fixture(context, [], { linked, ...options, rows: () => [result.session, ...linked].map(record => ({
+        id: record.id, name: record.fields.Name, dueCents: record.unpriced ? null : Math.round((costs[record.id] - record.fields['Amount Received']) * 100),
+    })) });
+    const history = record => JSON.parse(record.fields.PaymentHistory || '[]');
+    const received = () => [result.session, ...linked].map(record => record.fields['Amount Received']);
+    return { ...result, linked, history, received };
+}
+
+test('a payment is divided between a plan and its linked plans, and follows edits and voids', async context => {
+    const { call, session, linked, history, received, audit, emails } = family(context);
+    const { data: screen } = await call();
+    assert.deepEqual(screen.linked.map(row => row.dueCents), [10000, 5000, -1500]);
+    const created = await call('POST', { amount: 120, method: 'direct-zelle', divide: true, sendReceipt: true, customerEmail: 'customer@example.test',
+        shares: [{ planId: sessionId, cents: 10000 }, { planId: june, cents: 3500 }, { planId: july, cents: -1500 }] });
+    assert.equal(created.status, 200);
+    assert.deepEqual(received(), [100, 35, -15]);
+    const [recorded] = created.data.payments;
+    assert.deepEqual([recorded.amount, recorded.unfinished, created.data.newTotal], [120, undefined, 100]);
+    assert.deepEqual(recorded.shares.map(share => [share.name, share.amount]), [['Plan', 100], ['June', 35], ['July', -15]]);
+    const [part] = history(linked[0]);
+    assert.deepEqual([part.manualPaymentId, part.note, part.paidTogether.name], [recorded.id, 'Zelle, paid with “Plan”', 'Plan']);
+    assert.equal(chargedNote(part), ' · part of $120.00 paid for 3 plans');
+    assert.match(emails[0].html, /Paid towards[\s\S]*June/);
+
+    // A note or date can change without moving money.
+    const noted = await call('PATCH', { paymentId: recorded.id, version: recorded.version, amount: 120, method: 'direct-check', note: 'Check 12' });
+    assert.deepEqual([received(), history(linked[0])[0].method], [[100, 35, -15], 'Check']);
+    const less = await call('PATCH', { paymentId: recorded.id, version: noted.data.payments[0].version, amount: 90, method: 'direct-check' });
+    assert.deepEqual(received(), [100, 5, -15]);
+    const kept = await call('PATCH', { paymentId: recorded.id, version: less.data.payments[0].version, amount: 90, method: 'direct-check', divide: false });
+    assert.deepEqual([received(), history(linked[0])[0].status], [[90, 0, 0], 'voided']);
+    const again = await call('PATCH', { paymentId: recorded.id, version: kept.data.payments[0].version, amount: 90, method: 'direct-check', divide: true });
+    assert.deepEqual([received(), history(linked[0]).length], [[100, 5, -15], 1]);
+    await call('DELETE', { paymentId: recorded.id, version: again.data.payments[0].version });
+    assert.deepEqual(received(), [0, 0, 0]);
+    assert.deepEqual([session, ...linked].map(record => history(record)[0].status), ['voided', 'voided', 'voided']);
+    assert.equal(history(session)[0].dividing, undefined);
+    assert.ok(audit.filter(entry => entry[1] === june).length >= 5);
+});
+
+test('an interrupted division is marked, and finishes without adding anything twice', async context => {
+    context.mock.method(console, 'error', () => {});
+    const { call, linked, history, received } = family(context);
+    linked[0].offline = true;
+    const created = await call('POST', { amount: 135, method: 'direct-cash', divide: true });
+    assert.equal(created.status, 200);
+    const [recorded] = created.data.payments;
+    assert.equal(recorded.unfinished, true);
+    assert.deepEqual(received(), [100, 0, -15]);
+    assert.equal((await call('PATCH', { paymentId: recorded.id, finish: true })).status, 503);
+    linked[0].offline = false;
+    const finished = await call('PATCH', { paymentId: recorded.id, finish: true });
+    assert.equal(finished.data.payments[0].unfinished, undefined);
+    assert.deepEqual([received(), history(linked[1]).length], [[100, 50, -15], 1]);
+});
+
+test('nothing is divided when it isn’t asked for, balances changed, or a price is missing', async context => {
+    context.mock.method(console, 'warn', () => {});
+    const { call, linked, received } = family(context);
+    const stale = await call('POST', { amount: 120, method: 'direct-cash', divide: true, shares: [{ planId: sessionId, cents: 12000 }] });
+    assert.equal(stale.status, 409);
+    linked[0].unpriced = true;
+    assert.equal((await call('POST', { amount: 120, method: 'direct-cash', divide: true })).status, 409);
+    assert.deepEqual(received(), [0, 0, 0]);
+    assert.equal((await call('POST', { amount: 120, method: 'direct-cash' })).status, 200);
+    assert.deepEqual(received(), [120, 0, 0]);
+});
+
+test('a linked plan’s part can only be changed on the plan it was recorded on', async context => {
+    context.mock.method(console, 'warn', () => {});
+    const part = { ...legacy, manualPaymentId: randomUUID(), manualMethod: 'direct-cash', planAmount: 25, paidTogether: { charged: 90, count: 2, planId: june, name: 'June' } };
+    const { call, audit } = fixture(context, [part]);
+    const [listed] = (await call()).data.payments;
+    assert.deepEqual(listed.partOf, { planId: june, name: 'June' });
+    const refused = await call('DELETE', { paymentId: listed.id, version: listed.version });
+    assert.deepEqual([refused.status, audit.length], [409, 0]);
+    assert.match(refused.data.error, /June/);
+});
+
+test('corrected amounts are divided again from what was owed before', () => {
+    const rows = [{ id: 'a', dueCents: 0 }, { id: 'b', dueCents: 1000 }, { id: 'c', dueCents: 500 }];
+    const before = [{ planId: 'a', cents: 2000 }, { planId: 'gone', cents: 300 }, { planId: 'b', cents: 100 }];
+    assert.deepEqual(divideReceived(rows, 3500, before), [{ planId: 'a', cents: 2000 }, { planId: 'gone', cents: 300 }, { planId: 'b', cents: 1100 }, { planId: 'c', cents: 100 }]);
+    assert.deepEqual(divideReceived([{ id: 'a', dueCents: 100 }, { id: 'b', dueCents: -500 }], 50), [{ planId: 'a', cents: 50 }]);
+    assert.equal(divideReceived([{ id: 'a', dueCents: 100 }, { id: 'b', dueCents: null }], 50), null);
 });

@@ -83,15 +83,15 @@ async function copyTasks(tasks, copyId, options, pool, load) {
 }
 
 async function copyPackages(planId, copyId, actor, pool, load) {
-    const { rows } = await pool.query('SELECT child_plan_id FROM plan_package_links WHERE parent_plan_id = $1 ORDER BY created_at, id', [planId]);
+    const { rows } = await pool.query('SELECT child_plan_id, status, counts FROM plan_package_links WHERE parent_plan_id = $1 ORDER BY created_at, id', [planId]);
     if (!rows.length) return 0;
     const plans = await readRecords('Sessions', rows.map(row => row.child_plan_id), load);
     let skipped = 0;
-    for (const { child_plan_id: childId } of rows) {
+    for (const { child_plan_id: childId, status, counts } of rows) {
         // The same rule as linking one by hand: a package this person can't link isn't linked for them.
         if (!plans.has(childId) || !await canLinkPlans([plans.get(childId)], actor, pool, load)) { skipped += 1; continue; }
-        await pool.query(`INSERT INTO plan_package_links (parent_plan_id, child_plan_id) VALUES ($1, $2)
-            ON CONFLICT (parent_plan_id, child_plan_id) DO NOTHING`, [copyId, childId]);
+        await pool.query(`INSERT INTO plan_package_links (parent_plan_id, child_plan_id, status, counts, status_at) VALUES ($1, $2, $3, $4, now())
+            ON CONFLICT (parent_plan_id, child_plan_id) DO NOTHING`, [copyId, childId, status || 'confirmed', counts !== false]);
     }
     return skipped;
 }

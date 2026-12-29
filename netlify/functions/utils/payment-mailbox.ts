@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret, hashValue, signCrmToken, verifyCrmToken }
 import { accessTokenForConnection, exchangeGoogleCode, gmailProfile, gmailRequest, googleAuthorizationUrl } from "./crm-google.js";
 import { htmlToText } from "./payment-email-parser.mjs";
 import { syncMailbox } from "./payment-email-sync.mjs";
+import { sharedEmailPayments } from "./shared-email-payments.mjs";
 
 type Mailbox = { id: string; email: string; encrypted_refresh_token: string; token_iv: string; token_tag: string };
 type State = { use?: "insights"; purpose: string; storeId: string; actorId: string; from: string; timeZone: string; nonce: string };
@@ -48,7 +49,7 @@ export function connectionProblem(reason?: string) {
   return reason === "invalid_grant" ? "expired" : "error";
 }
 
-export async function finishConnection(req: Request, pool: any) {
+export async function finishConnection(req: Request, pool: any, shared: Pick<typeof sharedEmailPayments, "change"> = sharedEmailPayments) {
   const params = new URL(req.url).searchParams;
   let storeId = "";
   let forInsights = false;
@@ -84,23 +85,23 @@ export async function finishConnection(req: Request, pool: any) {
     const { encrypted, iv, tag } = encryptSecret(tokens.refresh_token);
     // Connected for quotes only: payments are not searched, and a payment search already set up keeps its place.
     if (forInsights) {
-      await pool.query(
+      await shared.change(pool, storeId, (client: any) => client.query(
         `INSERT INTO payment_mailboxes (store_id, email, encrypted_refresh_token, token_iv, token_tag, time_zone, history_from, scan_from, connected_by, find_payments)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, false)
          ON CONFLICT (store_id, email) DO UPDATE SET encrypted_refresh_token = $3, token_iv = $4, token_tag = $5,
            find_payments = payment_mailboxes.find_payments AND payment_mailboxes.status <> 'disconnected', status = 'active', last_error = NULL, updated_at = now()`,
         [storeId, emailAddress.toLowerCase(), encrypted, iv, tag, state.timeZone, state.from, state.actorId],
-      );
+      ));
       return finish("connected");
     }
-    await pool.query(
+    await shared.change(pool, storeId, (client: any) => client.query(
       `INSERT INTO payment_mailboxes (store_id, email, encrypted_refresh_token, token_iv, token_tag, time_zone, history_from, scan_from, connected_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
        ON CONFLICT (store_id, email) DO UPDATE SET encrypted_refresh_token = $3, token_iv = $4, token_tag = $5, time_zone = $6,
          history_from = $7, scan_from = $7, connected_by = $8, find_payments = true, status = 'active', page_token = NULL, scan_started_at = NULL,
          scanned_through = NULL, last_error = NULL, updated_at = now()`,
       [storeId, emailAddress.toLowerCase(), encrypted, iv, tag, state.timeZone, state.from, state.actorId],
-    );
+    ));
     return finish("connected");
   } catch (error) {
     const { status, reason } = error as { status?: number; reason?: string };
@@ -112,6 +113,7 @@ export async function finishConnection(req: Request, pool: any) {
 /** Withdraw access at Google, unless the CRM still uses the same Google account: Google withdraws both together. */
 export async function revokeConnection(mailbox: Mailbox, pool: any) {
   if (!mailbox.encrypted_refresh_token) return;
+  await sharedEmailPayments.syncAll(pool); // other stores may use this account too
   const { rows } = await pool.query(
     `SELECT 1 FROM crm_mailbox_connections WHERE mailbox_email = $1 AND status = 'active'
      UNION ALL SELECT 1 FROM payment_mailboxes WHERE email = $1 AND id <> $2 AND status = 'active'`,
@@ -133,4 +135,5 @@ const gmail = {
   get: (token: string, id: string) => gmailRequest(token, `/messages/${encodeURIComponent(id)}`, new URLSearchParams({ format: "full" })),
 };
 
-export const runMailboxSync = (id: string, pool: any, deadline: number) => syncMailbox(id, { pool, gmail, htmlToText, deadline });
+export const runMailboxSync = (id: string, pool: any, deadline: number) =>
+  sharedEmailPayments.scanMailbox(pool, id, () => syncMailbox(id, { pool, gmail, htmlToText, deadline }));

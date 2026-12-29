@@ -65,7 +65,19 @@ function calculateProcessingFee(baseAmountInCents, paymentMethodType) {
   return feeInCents;
 }
 
-exports.handler = async (event) => {
+// Blank keys remove a split between linked plans that an updated payment no longer has.
+// The same keys as sharesToMetadata in utils/linkedPlanBilling.mjs.
+const NO_SPLIT = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`planShares${index}`, '']));
+
+exports.handler = async (event) => createIntent(event);
+exports.createIntent = createIntent;
+
+/**
+ * `split(planAmountInCents, discountInCents)` is given by linked-checkout for a payment that
+ * covers several plans. It returns the split as metadata and what the open plan's own part is.
+ * It is never taken from the request.
+ */
+async function createIntent(event, { split } = {}) {
   // Validate environment variables
   if (!process.env.STRIPE_SECRET_KEY) {
     console.error('[create-payment-intent] Stripe secret key is not configured.');
@@ -95,6 +107,8 @@ exports.handler = async (event) => {
     var customerName = body.customerName || null;
     existingPaymentIntentId = body.paymentIntentId || null;
     var discountToken = body.discountToken || null;
+    var tipAmount = Number(body.tip) || 0; // cents, already part of amount
+    var chipInTotal = Number(body.chipInTotal) || 0; // cents, already part of amount
     var chipIn = body.chipIn && typeof body.chipIn === 'object' ? body.chipIn : null;
   } catch (error) {
     console.error('[create-payment-intent] Error parsing request body:', error);
@@ -152,6 +166,16 @@ exports.handler = async (event) => {
       discountInCents: String(discountInCents),
     };
 
+    // Only what isn't a tip or chip-in counts towards the plan's balance.
+    const tipInCents = Math.min(Math.max(0, Math.round(tipAmount)), effectiveBaseInCents);
+    const givenInCents = Math.min(Math.max(0, Math.round(chipInTotal), Math.round(Number(chipIn?.amountCents) || 0)), effectiveBaseInCents - tipInCents);
+    promoMetadata.tipInCents = String(tipInCents);
+    promoMetadata.planAmountInCents = String(effectiveBaseInCents - tipInCents - givenInCents);
+
+    const planAmountInCents = Number(promoMetadata.planAmountInCents);
+    const shared = split ? split(planAmountInCents, discountInCents) : { metadata: existingPaymentIntentId ? NO_SPLIT : {}, ownInCents: planAmountInCents };
+    Object.assign(promoMetadata, shared.metadata);
+
     // Crowdfund chip-in carried on the intent so the Stripe webhook can credit
     // the item's meter. Never more than what is actually being charged. Keys are
     // always written (blank when absent) so an updated intent drops a chip-in the
@@ -208,6 +232,7 @@ exports.handler = async (event) => {
           paymentIntentId: paymentIntent.id,
           processingFeeInCents: processingFeeInCents,
           discountInCents: discountInCents,
+          planAmountInCents: shared.ownInCents, // what comes off the open plan's own balance
           promotionId: discountInCents > 0 && promo.promotionId ? promo.promotionId : null,
       }),
     };
@@ -225,4 +250,4 @@ exports.handler = async (event) => {
       body: JSON.stringify({ error: userMessage }),
     };
   }
-};
+}

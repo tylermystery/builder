@@ -74,3 +74,11 @@
 .manual-payments-history li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .manual-payments-history p { margin: .25rem 0 0; }
 .manual-payments-badge { background: var(--store-panel-2, #eeedf4); color: var(--store-ink, #4d4862); border-radius: 1rem; padding: .2rem .6rem; }
+.manual-payments-divide { padding: .6rem .75rem; border: 1px solid var(--store-line, #dddfea); border-radius: .45rem; }
+.manual-payments-divide ul { list-style: none; margin: .4rem 0 0; padding: 0; }
+.manual-payments-divide ul:empty,
+.manual-payments-divide p:empty { display: none; }
+.manual-payments-divide p { margin: .4rem 0 0; }
+.manual-payments-history p.manual-payments-unfinished { font-weight: 600; }
+.manual-payments-history li a { color: var(--store-primary-strong-ink, #4d409a); }
+.manual-payments-history p.manual-payments-unfinished + button { margin-top: .4rem; }

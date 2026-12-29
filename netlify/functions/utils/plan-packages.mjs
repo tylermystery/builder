@@ -1,5 +1,6 @@
 import { getPlanLineTotal, remainingCents } from '../../../utils/planPackageTotals.mjs';
 import { packageDiscounts } from '../../../utils/packageInstances.mjs';
+import { amountsDue, plansPaidTogether, whyNotPaidTogether } from '../../../utils/linkedPlanBilling.mjs';
 import { guestRoleRecords } from './plan-guests.mjs';
 import { paymentTotal } from '../../../utils/paymentHistory.mjs';
 import { catalogRecordsFor, isShopItemId, readShopItems } from './package-catalog-items.mjs';
@@ -166,7 +167,7 @@ export async function readPackageTree(rootIds, pool) {
             UNION
             SELECT below.parent_plan_id, below.child_plan_id FROM plan_package_links below JOIN tree ON below.parent_plan_id = tree.child_plan_id
         )
-        SELECT links.id, links.parent_plan_id, links.child_plan_id FROM plan_package_links links
+        SELECT links.id, links.parent_plan_id, links.child_plan_id, links.status, links.counts FROM plan_package_links links
         JOIN tree USING (parent_plan_id, child_plan_id) ORDER BY links.created_at, links.id`, [rootIds]);
     const children = new Map();
     for (const row of rows) children.set(row.parent_plan_id, [...(children.get(row.parent_plan_id) || []), row]);
@@ -269,6 +270,7 @@ async function loadPlans(planIds, pool, load, readShop, withComments = true) {
         return [id, {
             plan, data, lines,
             addOns: Object.entries(data.ideasItems || {}).filter(([itemId]) => isRecordId(itemId) || (isShopItemId(itemId) && catalog.has(itemId))),
+            storeId: plan.fields?.Stores?.[0] || null, published: published.has(id),
             publication: published.get(id) || null, comments: comments?.get(id) || null,
             totalCents: complete ? Math.round(subtotal * 100) : null,
             dueCents: complete ? remainingCents(subtotal, received(plan.fields || {})) : null
@@ -276,10 +278,42 @@ async function loadPlans(planIds, pool, load, readShop, withComments = true) {
     }));
 }
 
-/** What is still due on each plan in cents, or null when an item's price is unknown. */
+/** What is still due on each plan and the linked plans paid with it, in cents, or null when an item's price is unknown. */
 export async function readPlansDue(planIds, pool, load = requestAirtable, readShop = readShopItems) {
-    const plans = await loadPlans(new Set(planIds), pool, load, readShop, false);
-    return new Map([...plans].map(([id, { dueCents }]) => [id, dueCents]));
+    const children = await readPackageTree(planIds, pool);
+    const plans = await loadPlans(new Set(planIds.flatMap(id => [...plansWithin(id, children)])), pool, load, readShop, false);
+    return new Map(planIds.filter(id => plans.has(id)).map(id => [id, amountsDue(plansPaidTogether(id, children, plans)
+        .map(row => ({ totalCents: plans.get(row.id)?.totalCents ?? null, dueCents: plans.get(row.id)?.dueCents ?? null }))).totalDueCents]));
+}
+
+/**
+ * What is paid at a plan's checkout: the plan itself and everything confirmed inside it.
+ * `lines` has one row per linked plan, including what is inside it. `unknown` names plans whose
+ * balance can't be worked out, which have to be fixed or moved to Ideas before anything is charged.
+ */
+export async function readPlanBill(planId, pool, load = requestAirtable, readShop = readShopItems) {
+    const children = await readPackageTree([planId], pool);
+    const links = children.get(planId) || [];
+    if (!links.length) return null;
+    const plans = await loadPlans(plansWithin(planId, children), pool, load, readShop, false);
+    const own = plans.get(planId);
+    if (!own) return null;
+    const together = plansPaidTogether(planId, children, plans);
+    if (together.length === 1) return null;
+    const rows = together.map(({ id, via }) => ({ id, via, name: plans.has(id) ? planName(plans.get(id).plan, plans.get(id).data) : 'Unavailable plan',
+        totalCents: plans.get(id)?.totalCents ?? null, dueCents: plans.get(id)?.dueCents ?? null }));
+    return {
+        rows,
+        quote: {
+            ownTotalCents: own.totalCents, ownDueCents: own.dueCents, ...amountsDue(rows),
+            unknown: rows.filter(row => row.dueCents === null).map(row => row.name),
+            lines: links.filter(link => together.some(row => row.via === link.id && row.id === link.child_plan_id)).map(link => {
+                const inside = rows.filter(row => row.via === link.id);
+                return { id: link.id, name: inside[0].name, inside: inside.slice(1).map(row => row.name),
+                    dueCents: inside.some(row => row.dueCents === null) ? null : inside.reduce((total, row) => total + row.dueCents, 0) };
+            })
+        }
+    };
 }
 
 /** Everything needed to describe these plans and whatever is inside them to one viewer. */
@@ -323,40 +357,50 @@ export async function openPackages(rootIds, actor, pool, load = requestAirtable,
         const top = [...emojis].sort((first, second) => second[1] - first[1]).slice(0, 3).map(([emoji]) => emoji);
         return { reactions: [...emojis.values()].reduce((total, count) => total + count, 0), topEmojis: top, comments };
     };
+    /** The plans paid with this one. Plans loaded without what is inside them stand alone. */
+    const together = planId => (plans.has(planId) ? plansPaidTogether(planId, children, plans).map(row => row.id) : [planId]);
     const summary = (planId, linkId, level = access(planId)) => {
         const entry = plans.get(planId);
         if (!entry) return { id: linkId, unavailable: true, items: [], dueCents: null };
         const inside = plansWithin(planId, children);
         const member = level === 'member';
         const base = {
-            id: linkId, name: planName(entry.plan, entry.data), dueCents: sum(inside, 'dueCents'), ...activity(inside)
+            id: linkId, name: planName(entry.plan, entry.data), dueCents: sum(together(planId), 'dueCents'), ...activity(inside)
         };
         if (level === 'private') return { ...base, private: true, items: [] };
         return {
             ...base,
             items: entry.lines.map(publicItem),
             packages: (children.get(planId) || []).map(row => row.child_plan_id === planId ? null : packageChip(row)).filter(Boolean),
-            ...(member ? { sourcePlanId: planId, totalCents: sum(inside, 'totalCents') } : {})
+            ...(member ? { sourcePlanId: planId, totalCents: sum(together(planId), 'totalCents') } : {})
         };
     };
     const packageChip = row => {
         const entry = plans.get(row.child_plan_id);
         if (!entry) return { id: row.id, unavailable: true };
-        const inside = plansWithin(row.child_plan_id, children);
         const visible = access(row.child_plan_id) !== 'private';
-        return { id: row.id, name: planName(entry.plan, entry.data), ...(visible ? { count: entry.lines.length } : { private: true }), dueCents: sum(inside, 'dueCents') };
+        return { id: row.id, name: planName(entry.plan, entry.data), ...(visible ? { count: entry.lines.length } : { private: true }), dueCents: sum(together(row.child_plan_id), 'dueCents'), ...(row.counts === false ? { status: 'idea' } : {}) };
     };
     return { plans, children, access, sum, activity, summary, packageChip, tooMany };
 }
 
-/** The tiles for a plan's linked packages, and what they add to its total with each plan counted once. */
-export async function readPackageSummaries(links, actor, pool, load = requestAirtable, readShop = readShopItems) {
+/**
+ * The tiles for a plan's linked packages, and what they add to its total with each plan counted once.
+ * `separate` says why a confirmed one is paid on its own instead: 'store' or 'package'.
+ */
+export async function readPackageSummaries(parent, links, actor, pool, load = requestAirtable, readShop = readShopItems) {
     const direct = links.map(link => link.child_plan_id);
     if (!links.length) return { packages: [], linkedDueCents: 0 };
     const view = await openPackages(direct, actor, pool, load, readShop);
+    const storeId = parent.fields?.Stores?.[0] || null;
+    const plans = new Map([...view.plans, [parent.id, { storeId }]]);
+    const together = plansPaidTogether(parent.id, new Map(view.children).set(parent.id, links), plans).slice(1);
     return {
-        packages: links.map(link => view.summary(link.child_plan_id, link.id)),
-        linkedDueCents: view.sum(new Set(direct.flatMap(id => [...plansWithin(id, view.children)])), 'dueCents')
+        packages: links.map(link => {
+            const separate = whyNotPaidTogether({ ...link, counts: true }, plans, storeId);
+            return { ...view.summary(link.child_plan_id, link.id), status: link.status || 'confirmed', counts: link.counts !== false, ...(separate ? { separate } : {}) };
+        }),
+        linkedDueCents: view.sum(together.map(row => row.id), 'dueCents')
     };
 }
 

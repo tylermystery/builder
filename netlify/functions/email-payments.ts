@@ -2,8 +2,11 @@ import { getDatabase } from "@netlify/database";
 import signedIn from "./utils/signed-in-user.js";
 import ledger from "./utils/payment-ledger-lock.js";
 import { createEmailPaymentsHandler } from "./utils/email-payments-handler.mjs";
+import { readSyncedPlanBill } from "./utils/linked-plan-bill.mjs";
+import { sharedPackageLinks } from "./utils/shared-package-links.mjs";
 import { isRecordId, readPlansDue, requestAirtable } from "./utils/plan-packages.mjs";
 import { finishConnection, mailboxConfigured, mailboxRedirectUri, revokeConnection, runMailboxSync, startConnection } from "./utils/payment-mailbox.js";
+import { sharedEmailPayments } from "./utils/shared-email-payments.mjs";
 
 const pool = () => getDatabase().pool;
 
@@ -31,10 +34,19 @@ export default async (req: Request) => {
   return createEmailPaymentsHandler({
     authenticate,
     pool,
+    shared: sharedEmailPayments,
     load: requestAirtable,
     save,
     lockLedger: ledger.withPaymentLedgerLock,
-    readDue: (ids: string[]) => readPlansDue(ids, pool()),
+    readDue: async (ids: string[]) => {
+      await sharedPackageLinks.sync(pool());
+      return readPlansDue(ids, pool());
+    },
+    readBill: (id: string, url: string) => readSyncedPlanBill(id, pool(), url),
+    readParents: async (ids: string[]) => {
+      const { rows } = await pool().query("SELECT DISTINCT parent_plan_id FROM plan_package_links WHERE counts AND parent_plan_id = ANY($1::text[])", [ids]);
+      return rows.map((row: { parent_plan_id: string }) => row.parent_plan_id);
+    },
     sync: (id: string, deadline: number) => runMailboxSync(id, pool(), deadline),
     google: {
       isConfigured: mailboxConfigured,

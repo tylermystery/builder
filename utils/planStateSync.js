@@ -6,6 +6,7 @@ import { state, getRecordById, getAggregateReactions } from '../state.js';
 import { log } from './debug.js';
 import { CONSTANTS, computeDemocraticAverage, REACTION_SCORES } from '../config.js';
 import { getRecordPrice } from '../utils.js';
+import { getLinkedPlanBalance } from './linkedPlanBalance.js';
 import { openPlanDiscounts } from './planPackageDiscounts.js';
 import { balanceText } from './planPackageTotals.mjs';
 import { applyDiscount } from './packageInstances.mjs';
@@ -116,7 +117,9 @@ export function getPlanSummary() {
     });
 
     const amountReceived = state.session.user?.amountReceived || 0;
-    totalCost = subtotal - amountReceived;
+    const linked = getLinkedPlanBalance();
+    totalCost = subtotal + linked.cents / 100 - amountReceived; // what is due, with confirmed linked plans
+    complete = complete && linked.known;
 
     // Get event date
     const eventDate = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DATE);
@@ -153,6 +156,7 @@ export function getPlanSummary() {
     }
     const summary = {
         lockedItemsCount,
+        linkedPlansCount: linked.count,
         ideasCount,
         totalItems: lockedItemsCount + ideasCount,
         subtotal,
@@ -281,7 +285,7 @@ export function updateMobileSummaryBar() {
     const totalCostEl = document.getElementById('mobile-bar-total-cost');
 
     if (itemCountEl) {
-        const count = summary.lockedItemsCount;
+        const count = summary.lockedItemsCount + summary.linkedPlansCount;
         itemCountEl.textContent = `${count} item${count !== 1 ? 's' : ''}`;
         debugLog(`Updated mobile item count: ${count}`);
     } else {

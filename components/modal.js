@@ -4,7 +4,7 @@ console.log('[MODULE DEBUG] modal.js module starting to load...', performance.no
 import { storeEnabledFilters } from '../utils/storeSettingsFields.mjs';
 import { planHtml, planText } from '../utils/planWording.js';
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
-import { activePaymentEntries, formatPaymentDate } from '../utils/paymentHistory.mjs';
+import { activePaymentEntries, chargedNote, formatPaymentDate, paidText } from '../utils/paymentHistory.mjs';
 import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
@@ -55,6 +55,7 @@ import { SHARE_BRANDS, WTFUN, brandDescription, shareBrand } from '../utils/shar
 import { homeStoreId } from '../utils/appRoot.js';
 import { priceNumber } from '../utils/itemPrice.mjs';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
+import { BalanceChanged, linkedPlansNotPaid, loadLinkedQuote, renderLinkedLines, requestCheckoutIntent } from './linkedCheckout.js';
 import { applyDiscount } from '../utils/packageInstances.mjs';
 import { getPackageInstances, loadCatalogPackage, packageOfItem, packageRecords } from './packages/packageActions.js';
 import { activityText, element, fullPlanSections, includedCarousel } from './packages/packageView.js';
@@ -523,6 +524,10 @@ let currentCheckoutIsFree = false; // True when the plan total is $0 — checkou
 // show the discount line. Zero/null here means "no deal" and checkout behaves
 // exactly as it did before promotions existed.
 let currentDiscountToken = null;
+let currentPlanAmountInCents = null; // set with every payment intent
+let linkedQuoteFailed = false;
+let linkedQuote = null; // what the server says is due when confirmed linked plans are paid too, otherwise null
+let currentPay = 'full'; // 'full' | 'deposit' | 'custom', what the amount shown is for
 let currentDiscountInCents = 0;
 let currentDiscountName = 'Discount';
 
@@ -1785,7 +1790,8 @@ async function updateCheckoutDisplay() {
 
     // In single-item mode, don't apply payment history deductions or deposit logic
     const isItemMode = currentCheckoutScope && currentCheckoutScope.mode === 'item';
-    const amountReceived = isItemMode ? 0 : (state.session.user.amountReceived || 0);
+    const linked = isItemMode ? null : linkedQuote;
+    const amountReceived = isItemMode ? 0 : linked ? ownReceived(linked) : (state.session.user.amountReceived || 0);
     const totalDue = Math.max(0, finalTotal - amountReceived);
     const isFullyPaid = totalDue <= 0.009; // Check for paid status
 
@@ -1796,7 +1802,9 @@ async function updateCheckoutDisplay() {
     const isFullOnly = currentShopSettings.paymentOptions === 'FullOnly';
     const isDepositOnly = currentShopSettings.paymentOptions === 'DepositOnly';
     const depositTarget = finalTotal * 0.35;
-    const remainingDepositDue = Math.max(0, Math.min(totalDue, depositTarget - amountReceived));
+    // With linked plans, each plan's own deposit is worked out and they are added up.
+    const remainingDepositDue = linked ? (linked.depositCents || 0) / 100 : Math.max(0, Math.min(totalDue, depositTarget - amountReceived));
+    currentPay = isItemMode ? 'full' : choice === 'custom' ? 'custom' : !isFullOnly && choice !== 'full' && remainingDepositDue > 0.009 ? 'deposit' : 'full';
     const isInitialDeposit = !isItemMode
         && amountReceived === 0
         && !isFullOnly
@@ -1889,7 +1897,7 @@ async function updateCheckoutDisplay() {
     // action (handled in events.js handlePaymentFormSubmit -> handleFreeRegistration).
     // This is distinct from "receipt mode" below, which is for a plan already paid
     // off (amountReceived > 0).
-    const isFreeRegistration = !isItemMode && amountReceived === 0 && finalTotal <= 0.009 && finalBaseAmount <= 0.009;
+    const isFreeRegistration = !isItemMode && !linked && amountReceived === 0 && finalTotal <= 0.009 && finalBaseAmount <= 0.009;
     currentCheckoutIsFree = isFreeRegistration;
     if (isFreeRegistration) {
         log('Modal', 'Free-registration mode: $0 plan, collecting name/email only.');
@@ -1918,6 +1926,18 @@ async function updateCheckoutDisplay() {
         const submitBtn = document.getElementById('payment-submit-btn');
         const btnText = submitBtn && submitBtn.querySelector('.button-text');
         if (btnText && btnText.textContent === 'Complete Registration') btnText.textContent = 'Pay Now';
+    }
+
+    // A linked plan's price isn't known, so there is no total to charge.
+    const linkedNotice = document.getElementById('checkout-linked-notice');
+    if (linkedNotice && linked) linkedNotice.textContent = linked.unknown.length
+        ? planText(`The balance of ${linked.unknown.map(name => `“${name}”`).join(', ')} can’t be worked out. Fix the missing price on that {plan}, or move it to Ideas, then pay.`) : linkedNotice.dataset.changed || '';
+    if (linked?.unknown.length || linkedQuoteFailed && !isItemMode) {
+        if (paymentForm) paymentForm.style.display = 'none';
+        if (tipRow) tipRow.style.display = 'none';
+        document.getElementById('deposit-price').textContent = '—';
+        currentBaseAmount = 0;
+        return;
     }
 
     // --- NEW LOGIC FOR "RECEIPT" MODE ---
@@ -2019,7 +2039,7 @@ async function updateCheckoutDisplay() {
             //    actual subtraction, so this can never undercharge.
             currentDiscountToken = null;
             currentDiscountInCents = 0;
-            const chargingFullSubtotal = isItemMode || (amountReceived === 0 && Math.abs(baseAmountToCharge - finalTotal) < 0.01);
+            const chargingFullSubtotal = isItemMode || (amountReceived === 0 && Math.abs(baseAmountToCharge - finalTotal) < 0.01 && (!linked || linked.ownDueCents > 0));
             if (chargingFullSubtotal) {
                 const quoteStoreId = state.session?.storeId || state.ui?.activeShopId || null;
                 const lines = quoteStoreId ? buildPromotableCartLines(quoteStoreId) : [];
@@ -2040,24 +2060,19 @@ async function updateCheckoutDisplay() {
                 paymentMethodType: currentPaymentType,
                 hasDiscountToken: !!currentDiscountToken
             });
-            const intentResponse = await fetch('/api/create-payment-intent', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    amount: Math.round(currentBaseAmount * 100),
-                    paymentMethodType: currentPaymentType,
-                    sessionId: state.session?.id || null,
-                    customerEmail: document.getElementById('customer-email')?.value || null,
-                    discountToken: currentDiscountToken || undefined,
-                    chipIn: buildChipInIntentPayload()
-                }),
-            });
-            if (!intentResponse.ok) throw new Error('Could not update payment intent.');
-
-            const intentData = await intentResponse.json();
+            const intentData = await requestCheckoutIntent({
+                amount: Math.round(currentBaseAmount * 100),
+                paymentMethodType: currentPaymentType,
+                sessionId: state.session?.id || null,
+                customerEmail: document.getElementById('customer-email')?.value || null,
+                discountToken: currentDiscountToken || undefined,
+                ...checkoutExtras(),
+                chipIn: buildChipInIntentPayload()
+            }, linked, currentPay);
             const newClientSecret = intentData.clientSecret;
             const newProcessingFee = intentData.processingFeeInCents / 100;
             currentDiscountInCents = intentData.discountInCents || 0;
+            currentPlanAmountInCents = intentData.planAmountInCents ?? null;
 
             // Capture the PaymentIntent ID for future updates (avoids creating
             // new PIs when the user switches payment methods)
@@ -2099,10 +2114,11 @@ async function updateCheckoutDisplay() {
             if (submitBtn) submitBtn.disabled = false;
 
         } catch (error) {
+            if (error instanceof BalanceChanged) return showChangedBalance(error);
             console.error('[PAY-TAB DEBUG] Failed to update payment intent/element:', error);
             if (processingFeeEl) processingFeeEl.textContent = 'Error';
             if (finalChargeEl) finalChargeEl.textContent = 'Error';
-            if (submitBtn && isCustomPayment) submitBtn.disabled = true;
+            if (submitBtn && (isCustomPayment || linked)) submitBtn.disabled = true;
         }
     } else {
          // --- ADDED THIS ELSE BLOCK ---\
@@ -2165,6 +2181,7 @@ async function handlePaymentTypeChange(event) {
             sessionId: state.session?.id || null,
             customerEmail: document.getElementById('customer-email')?.value || null,
             discountToken: currentDiscountToken || undefined,
+            ...checkoutExtras(),
             chipIn: buildChipInIntentPayload()
         };
         if (currentPaymentIntentId) {
@@ -2176,18 +2193,7 @@ async function handlePaymentTypeChange(event) {
             amountCents: requestBody.amount
         });
 
-        const intentResponse = await fetch('/api/create-payment-intent', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody),
-        });
-        if (!intentResponse.ok) {
-            const errBody = await intentResponse.text();
-            console.error('[PAY-TAB DEBUG] PaymentIntent update failed:', intentResponse.status, errBody);
-            throw new Error('Could not fetch new processing fee.');
-        }
-
-        const intentData = await intentResponse.json();
+        const intentData = await requestCheckoutIntent(requestBody, currentCheckoutScope?.mode === 'item' ? null : linkedQuote, currentPay);
         const newProcessingFee = intentData.processingFeeInCents / 100;
         const newClientSecret = intentData.clientSecret;
 
@@ -2204,6 +2210,7 @@ async function handlePaymentTypeChange(event) {
         // Update fee display
         currentProcessingFee = newProcessingFee;
         currentDiscountInCents = intentData.discountInCents || 0;
+        currentPlanAmountInCents = intentData.planAmountInCents ?? null;
         if (processingFeeEl) processingFeeEl.textContent = `$${newProcessingFee.toFixed(2)}`;
         renderCheckoutDiscountRow(currentDiscountInCents, currentDiscountName);
         if (finalChargeEl) finalChargeEl.textContent = `$${(currentBaseAmount - currentDiscountInCents / 100 + newProcessingFee).toFixed(2)}`;
@@ -2243,6 +2250,7 @@ async function handlePaymentTypeChange(event) {
         log('Modal', `New fee is ${newProcessingFee.toFixed(2)} for ${currentPaymentType}`);
 
     } catch (error) {
+        if (error instanceof BalanceChanged) return showChangedBalance(error);
         console.error('[PAY-TAB DEBUG] Failed to update fee on type change:', error);
         if (processingFeeEl) processingFeeEl.textContent = 'Error';
         if (finalChargeEl) finalChargeEl.textContent = 'Error';
@@ -12225,7 +12233,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         }
     }
 
-    if (state.cart.lockedItems.size === 0) {
+    if (state.cart.lockedItems.size === 0 && !linkedQuote?.lines.length) {
         const emptyLi = document.createElement('li');
         emptyLi.className = 'checkout-no-confirmed-items';
         emptyLi.innerHTML = `
@@ -12297,6 +12305,7 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         }
     }
 
+    renderLinkedLines(summaryList, linkedQuote, refreshCheckoutPlanSummary);
     summaryDetailsEl.appendChild(summaryList);
 
     summaryList.addEventListener('click', (e) => {
@@ -12437,7 +12446,57 @@ export function renderCheckoutPlanItems(summaryDetailsEl) {
         summaryDetailsEl.appendChild(ideasSection);
     }
 
-    return finalTotal;
+    const notPaid = linkedPlansNotPaid(refreshCheckoutPlanSummary);
+    if (notPaid) summaryDetailsEl.appendChild(notPaid);
+    const notice = document.createElement('p');
+    notice.id = 'checkout-linked-notice';
+    notice.className = 'checkout-linked-notice';
+    notice.setAttribute('role', 'status');
+    summaryDetailsEl.appendChild(notice);
+
+    if (!linkedQuote) return finalTotal;
+    // Everything due comes from the server here, the same as what it charges.
+    return ((linkedQuote.ownTotalCents ?? 0) + linkedQuote.lines.reduce((total, line) => total + (line.dueCents ?? 0), 0)) / 100;
+}
+
+/** What was already paid on the open plan itself, in dollars. */
+const ownReceived = quote => Math.max(0, ((quote.ownTotalCents ?? 0) - (quote.ownDueCents ?? 0)) / 100);
+
+/** Ask the server what is due with linked plans. Plans without any skip this. */
+async function updateLinkedQuote() {
+    const { id } = state.session;
+    try {
+        const quote = await loadLinkedQuote();
+        if (state.session.id !== id) return;
+        linkedQuote = quote;
+        linkedQuoteFailed = false;
+    } catch (error) {
+        console.error('Linked plans could not be added up for checkout:', error);
+        linkedQuoteFailed = true;
+    }
+}
+
+function drawCheckoutSummary(notice = '') {
+    const summaryDetailsEl = document.getElementById('checkout-summary-details');
+    const fullTotalEl = document.getElementById('full-total-price');
+    if (!summaryDetailsEl || !fullTotalEl) return;
+    summaryDetailsEl.innerHTML = '';
+    const planContextEl = buildCheckoutPlanContextElement();
+    if (planContextEl) summaryDetailsEl.appendChild(planContextEl);
+    const finalTotal = renderCheckoutPlanItems(summaryDetailsEl);
+    fullTotalEl.textContent = finalTotal < 0 ? `$${(-finalTotal).toFixed(2)} credit` : `$${finalTotal.toFixed(2)}`;
+    fullTotalEl.dataset.total = finalTotal;
+    const noticeEl = document.getElementById('checkout-linked-notice');
+    if (noticeEl) noticeEl.textContent = noticeEl.dataset.changed = linkedQuoteFailed ? planText('The balances of the linked {plans} could not be loaded, so nothing can be paid yet. Close checkout and try again.') : notice;
+}
+
+/** Someone paid or changed one of these plans while checkout was open: show the new amounts, charge nothing. */
+async function showChangedBalance(error) {
+    linkedQuote = error.quote;
+    currentBaseAmount = 0;
+    drawCheckoutSummary(error.message);
+    setupPaymentChoices({ keep: true });
+    await updateCheckoutDisplay();
 }
 
 export async function refreshCheckoutPlanSummary() {
@@ -12445,25 +12504,84 @@ export async function refreshCheckoutPlanSummary() {
     if (!checkoutOverlay || !checkoutOverlay.classList.contains('active')) return;
     if (currentCheckoutScope && currentCheckoutScope.mode === 'item') return;
 
-    const summaryDetailsEl = document.getElementById('checkout-summary-details');
-    const fullTotalEl = document.getElementById('full-total-price');
-    if (!summaryDetailsEl || !fullTotalEl) return;
-
-    summaryDetailsEl.innerHTML = '';
-    const planContextEl = buildCheckoutPlanContextElement();
-    if (planContextEl) summaryDetailsEl.appendChild(planContextEl);
-
-    const finalTotal = renderCheckoutPlanItems(summaryDetailsEl);
-    fullTotalEl.textContent = `$${finalTotal.toFixed(2)}`;
-    fullTotalEl.dataset.total = finalTotal;
+    const hadLinked = linkedQuote || linkedQuoteFailed;
+    await updateLinkedQuote();
+    drawCheckoutSummary();
+    if (hadLinked || linkedQuote) {
+        currentBaseAmount = 0; // the split may differ even when the amount doesn't
+        setupPaymentChoices({ keep: true });
+    }
 
     await updateCheckoutDisplay();
+}
+
+/** How much to pay now: a deposit, everything, or another amount. */
+function setupPaymentChoices({ keep = false } = {}) {
+    const chosen = keep && document.querySelector('input[name="paymentChoice"]:checked')?.value;
+    const typed = document.getElementById('custom-payment-amount')?.value;
+    const scope = currentCheckoutScope;
+    const paymentChoiceContainer = document.getElementById('payment-choice-container');
+    const received = linkedQuote ? ownReceived(linkedQuote) : (state.session.user.amountReceived || 0);
+    const finalTotal = parseFloat(document.getElementById('full-total-price').dataset.total || 0);
+    const outstandingBalance = Math.max(0, finalTotal - received);
+    if (!(scope && scope.mode === 'item') && outstandingBalance > 0.009) {
+        paymentChoiceContainer.style.display = 'block';
+        const depositChoice = document.querySelector('input[name="paymentChoice"][value="deposit"]');
+        const fullPaymentRadio = document.querySelector('input[name="paymentChoice"][value="full"]');
+        const depositChoiceContainer = document.getElementById('deposit-payment-choice');
+        const depositChoiceLabel = document.getElementById('deposit-choice-label');
+        const fullChoice = document.getElementById('full-payment-choice');
+        const fullChoiceLabel = document.getElementById('full-choice-label');
+        const customAmountInput = document.getElementById('custom-payment-amount');
+        const customAmountContainer = document.getElementById('custom-payment-amount-container');
+        const depositRemainder = linkedQuote ? (linkedQuote.depositCents || 0) / 100 : Math.max(0, finalTotal * 0.35 - received);
+
+        const isFullOnly = currentShopSettings.paymentOptions === 'FullOnly';
+        if (depositChoiceContainer) depositChoiceContainer.style.display = isFullOnly ? 'none' : '';
+        if (isFullOnly && fullPaymentRadio) {
+            fullPaymentRadio.checked = true;
+        } else if (depositChoice) {
+            depositChoice.checked = true;
+        }
+        if (depositChoiceLabel) {
+            depositChoiceLabel.textContent = depositRemainder > 0.009
+                ? (received > 0 ? 'Pay Remaining Deposit' : 'Pay 35% Deposit')
+                : 'Pay Remaining Balance';
+        }
+        if (fullChoice) fullChoice.style.display = ['DepositOrFull', 'FullOnly'].includes(currentShopSettings.paymentOptions) ? '' : 'none';
+        if (fullChoiceLabel) fullChoiceLabel.textContent = received > 0 ? 'Pay Full Remaining Balance' : 'Pay Full Amount';
+        if (customAmountInput) {
+            customAmountInput.value = '';
+            customAmountInput.setAttribute('max', outstandingBalance.toFixed(2));
+            customAmountInput.setAttribute('aria-invalid', 'false');
+        }
+        if (customAmountContainer) customAmountContainer.style.display = 'none';
+        const before = chosen && document.querySelector(`input[name="paymentChoice"][value="${chosen}"]`);
+        if (before) before.checked = true;
+        if (chosen === 'custom' && customAmountInput) customAmountInput.value = typed;
+
+        document.querySelectorAll('input[name="paymentChoice"]').forEach(radio => {
+            radio.onchange = async () => await updateCheckoutDisplay();
+        });
+        if (customAmountInput) {
+            const updateCustomAmount = debounce(async () => await updateCheckoutDisplay(), 350);
+            customAmountInput.oninput = () => {
+                const submitBtn = document.getElementById('payment-submit-btn');
+                if (submitBtn) submitBtn.disabled = true;
+                updateCustomAmount();
+            };
+        }
+    } else {
+        paymentChoiceContainer.style.display = 'none';
+    }
 }
 
 export async function showCheckoutModal(shopSettings, scope = null) {
     currentShopSettings = shopSettings;
     currentCheckoutScope = scope; // { mode: 'item', itemId, itemName, quantity, price, record, selectedOptionIndex, selections, highlightChipIn } or null (plan mode)
     currentChipInAmount = 0; // Reset chip-in on each open
+    linkedQuote = null;
+    linkedQuoteFailed = false;
     log('Modal', `Showing checkout modal. Scope: ${scope ? scope.mode : 'plan'}`);
     const checkoutModalOverlay = document.getElementById('checkout-modal-overlay');
     const fullTotalEl = document.getElementById('full-total-price');
@@ -12656,10 +12774,10 @@ export async function showCheckoutModal(shopSettings, scope = null) {
                 <div class="payment-receipt-row" style="display: flex; justify-content: space-between; align-items: center; margin: 8px 0; padding: 8px; background-color: var(--store-panel, var(--dk-b-ffffff, white)); border-radius: 4px;">
                     <div>
                         <strong>Payment ${displayIndex + 1}</strong>
-                        <small style="display: block; color: var(--store-muted, var(--dk-t-6c757d, #6c757d));">${paymentDate}</small>
+                        <small style="display: block; color: var(--store-muted, var(--dk-t-6c757d, #6c757d));">${paymentDate}${chargedNote(payment)}</small>
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px;">
-                        <span style="font-weight: bold;">$${payment.amount.toFixed(2)}</span>
+                        <span style="font-weight: bold;">${paidText(payment)}</span>
                         <button class="receipt-btn" data-payment-index="${payment.originalIndex}" style="padding: 5px 10px; font-size: 0.85em; background-color: var(--store-primary, #007bff); color: white; border: none; border-radius: 4px; cursor: pointer;">Receipt</button>
                     </div>
                 </div>
@@ -12677,54 +12795,7 @@ export async function showCheckoutModal(shopSettings, scope = null) {
         }
     }
 
-    const outstandingBalance = Math.max(0, finalTotal - (state.session.user.amountReceived || 0));
-    if (!(scope && scope.mode === 'item') && outstandingBalance > 0.009) {
-        paymentChoiceContainer.style.display = 'block';
-        const depositChoice = document.querySelector('input[name="paymentChoice"][value="deposit"]');
-        const fullPaymentRadio = document.querySelector('input[name="paymentChoice"][value="full"]');
-        const depositChoiceContainer = document.getElementById('deposit-payment-choice');
-        const depositChoiceLabel = document.getElementById('deposit-choice-label');
-        const fullChoice = document.getElementById('full-payment-choice');
-        const fullChoiceLabel = document.getElementById('full-choice-label');
-        const customAmountInput = document.getElementById('custom-payment-amount');
-        const customAmountContainer = document.getElementById('custom-payment-amount-container');
-        const depositRemainder = Math.max(0, finalTotal * 0.35 - (state.session.user.amountReceived || 0));
-
-        const isFullOnly = currentShopSettings.paymentOptions === 'FullOnly';
-        if (depositChoiceContainer) depositChoiceContainer.style.display = isFullOnly ? 'none' : '';
-        if (isFullOnly && fullPaymentRadio) {
-            fullPaymentRadio.checked = true;
-        } else if (depositChoice) {
-            depositChoice.checked = true;
-        }
-        if (depositChoiceLabel) {
-            depositChoiceLabel.textContent = depositRemainder > 0.009
-                ? (state.session.user.amountReceived > 0 ? 'Pay Remaining Deposit' : 'Pay 35% Deposit')
-                : 'Pay Remaining Balance';
-        }
-        if (fullChoice) fullChoice.style.display = ['DepositOrFull', 'FullOnly'].includes(currentShopSettings.paymentOptions) ? '' : 'none';
-        if (fullChoiceLabel) fullChoiceLabel.textContent = state.session.user.amountReceived > 0 ? 'Pay Full Remaining Balance' : 'Pay Full Amount';
-        if (customAmountInput) {
-            customAmountInput.value = '';
-            customAmountInput.setAttribute('max', outstandingBalance.toFixed(2));
-            customAmountInput.setAttribute('aria-invalid', 'false');
-        }
-        if (customAmountContainer) customAmountContainer.style.display = 'none';
-
-        document.querySelectorAll('input[name="paymentChoice"]').forEach(radio => {
-            radio.onchange = async () => await updateCheckoutDisplay();
-        });
-        if (customAmountInput) {
-            const updateCustomAmount = debounce(async () => await updateCheckoutDisplay(), 350);
-            customAmountInput.oninput = () => {
-                const submitBtn = document.getElementById('payment-submit-btn');
-                if (submitBtn) submitBtn.disabled = true;
-                updateCustomAmount();
-            };
-        }
-    } else {
-        paymentChoiceContainer.style.display = 'none';
-    }
+    setupPaymentChoices();
 
     if (termsContainer) {
         const termsContent = renderRichText(currentShopSettings.terms?.replace(/\\n/g, '\n'));
@@ -12864,6 +12935,13 @@ export async function showCheckoutModal(shopSettings, scope = null) {
 
     // --- 2. Update UI (calculates tip and base amount due) ---\
     // This now updates module-level 'currentBaseAmount' and will create the payment element
+    if (currentCheckoutScope === scope && scope?.mode !== 'item' && state.session.id) {
+        await updateLinkedQuote();
+        if (linkedQuote || linkedQuoteFailed) {
+            drawCheckoutSummary();
+            setupPaymentChoices();
+        }
+    }
     await updateCheckoutDisplay();
     tipAmountInput.addEventListener('input', debounce(async () => await updateCheckoutDisplay(), 500));
 
@@ -12910,6 +12988,9 @@ export function hideCheckoutModal() {
         currentChipInAmount = 0;
         currentCheckoutScope = null;
         currentCheckoutItemQty = 0;
+        currentPlanAmountInCents = null;
+        linkedQuote = null;
+        linkedQuoteFailed = false;
         currentCheckoutIsFree = false;
         currentPaymentType = 'card'; // Reset to default
         suppressPaymentTypeChange = false; // Clear any pending suppression
@@ -12973,6 +13054,18 @@ export function crowdfundKeyFor(record) {
     return record.id;
 }
 
+// The parts of the charge that don't count towards the plan's balance, in cents.
+function checkoutExtras() {
+    const tip = parseFloat(document.getElementById('tip-amount')?.value) || 0;
+    return { tip: Math.max(0, Math.round(tip * 100)), chipInTotal: Math.max(0, Math.round(currentChipInAmount * 100)) };
+}
+
+/** What the open checkout's payment will take off the plan, in dollars, or null before it is known. */
+export const getCheckoutPlanAmount = () => (currentPlanAmountInCents === null ? null : currentPlanAmountInCents / 100);
+
+/** True when the open checkout also pays linked plans. */
+export const isLinkedCheckout = () => Boolean(linkedQuote) && currentCheckoutScope?.mode !== 'item';
+
 // The chip-in sent with every create-payment-intent request, so the Stripe
 // webhook can credit the item's crowdfund meter when the payment is submitted.
 function buildChipInIntentPayload() {
@@ -13004,22 +13097,23 @@ export function getCheckoutIsFreeRegistration() {
 export async function syncCheckoutCustomerDetails(customerName, customerEmail) {
     if (!currentPaymentIntentId) return false;
     try {
-        const res = await fetch('/api/create-payment-intent', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                amount: Math.round(currentBaseAmount * 100),
-                paymentMethodType: currentPaymentType,
-                sessionId: state.session?.id || null,
-                customerEmail: customerEmail || null,
-                customerName: customerName || null,
-                paymentIntentId: currentPaymentIntentId,
-                discountToken: currentDiscountToken || undefined,
-                chipIn: buildChipInIntentPayload(),
-            }),
-        });
-        return res.ok;
+        await requestCheckoutIntent({
+            amount: Math.round(currentBaseAmount * 100),
+            paymentMethodType: currentPaymentType,
+            sessionId: state.session?.id || null,
+            customerEmail: customerEmail || null,
+            customerName: customerName || null,
+            paymentIntentId: currentPaymentIntentId,
+            discountToken: currentDiscountToken || undefined,
+            ...checkoutExtras(),
+            chipIn: buildChipInIntentPayload(),
+        }, currentCheckoutScope?.mode === 'item' ? null : linkedQuote, currentPay);
+        return true;
     } catch (e) {
+        if (e instanceof BalanceChanged) {
+            await showChangedBalance(e);
+            throw e; // shown to the customer in place of taking the payment
+        }
         console.warn('[checkout] Could not sync customer details to PaymentIntent:', e.message);
         return false;
     }

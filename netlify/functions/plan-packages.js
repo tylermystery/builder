@@ -1,6 +1,7 @@
 import { getDatabase } from '@netlify/database';
 import jwt from 'jsonwebtoken';
 import { canEditPackages, canLinkPlans, isRecordId, listPackageDestinations, listPackageOptions, MAX_TREE, plansWithin, readCatalogPackage, readPackageDetail, readPackageSummaries, readPackageTree, readPlansContaining, readRecords, requestAirtable } from './utils/plan-packages.mjs';
+import { countsAfter, LINKED_PLAN_STATUSES } from '../../utils/linkedPlanBilling.mjs';
 import { readLiveShopItems, readShopItems } from './utils/package-catalog-items.mjs';
 import { sharedPackageLinks } from './utils/shared-package-links.mjs';
 import { catalogAccess } from './utils/published-catalog.mjs';
@@ -23,13 +24,12 @@ export function getActor(request) {
     }
 }
 
-async function addLinks(pool, parent, childIds, actor, history) {
-    const parentId = parent.id;
-    if (history) return history(pool, parent, client => writeLinks(client, parentId, childIds, actor));
+async function inTransaction(pool, parent, history, write) {
+    if (history) return history(pool, parent, write);
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const result = await writeLinks(client, parentId, childIds, actor);
+        const result = await write(client);
         await client.query('COMMIT');
         return result;
     } catch (error) {
@@ -67,7 +67,7 @@ export function createPlanPackagesHandler({ getPool = () => getDatabase().pool, 
 
 async function planPackages(request, getPool, load, authenticate, history, readShop, packageLinks) {
     const method = request.method;
-    if (!['GET', 'POST', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed.' });
+    if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed.' });
     const params = new URL(request.url).searchParams;
     const wants = name => method === 'GET' && params.get(name);
     const actor = authenticate(request);
@@ -101,11 +101,11 @@ async function planPackages(request, getPool, load, authenticate, history, readS
             return json(200, result);
         }
         if (method === 'GET' && !optionsOnly) {
-            const { rows } = await pool.query(`SELECT id, child_plan_id FROM plan_package_links
+            const { rows } = await pool.query(`SELECT id, child_plan_id, status, counts FROM plan_package_links
                 WHERE parent_plan_id = $1 ORDER BY created_at, id`, [parentId]);
             const parent = rows.length || actor ? await load(`Sessions/${parentId}`) : null;
             if (!parent) return json(200, { canManage: false, packages: [], linkedDueCents: 0 });
-            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load, pool), readPackageSummaries(rows, actor, pool, load, readShop)]);
+            const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load, pool), readPackageSummaries(parent, rows, actor, pool, load, readShop)]);
             return json(200, { canManage, ...summaries });
         }
 
@@ -126,6 +126,22 @@ async function planPackages(request, getPool, load, authenticate, history, readS
             return json(200, { ok: true });
         }
 
+        if (method === 'PATCH') {
+            if (typeof data?.id !== 'string' || !uuid.test(data.id) || !LINKED_PLAN_STATUSES.includes(data.status)) return json(400, { error: 'Choose a status for a linked plan.' });
+            const update = async client => {
+                const { rows: [before] } = await client.query('SELECT id, child_plan_id, status, counts FROM plan_package_links WHERE parent_plan_id = $1 AND id = $2 FOR UPDATE', [parentId, data.id]);
+                if (!before) return json(404, { error: 'This plan is no longer linked.' });
+                const after = { ...before, status: data.status, counts: countsAfter(data.status, before.counts !== false) };
+                await client.query('UPDATE plan_package_links SET status = $2, counts = $3, status_at = now() WHERE id = $1', [data.id, after.status, after.counts]);
+                await appendPlanRecords(client, parentId, actor, [{ type: 'details', text: 'Changed a linked plan’s status' }],
+                    [{ table: 'PlanPackages', id: data.id, before: { id: data.id, fields: before }, after: { id: data.id, fields: after } }]);
+                return json(200, { ok: true });
+            };
+            const response = await inTransaction(pool, parent, history, update);
+            if (response.ok) await packageLinks?.sync(pool);
+            return response;
+        }
+
         const childIds = Array.isArray(data?.planIds) ? [...new Set(data.planIds)] : [];
         if (!childIds.length || childIds.length > MAX_PACKAGES || childIds.some(id => !isRecordId(id) || id === parentId)) {
             return json(400, { error: 'Choose up to 25 other saved plans.' });
@@ -134,7 +150,7 @@ async function planPackages(request, getPool, load, authenticate, history, readS
         if (!childIds.every(id => plans.has(id)) || !await canLinkPlans([...plans.values()], actor, pool, load)) {
             return json(403, { error: 'You can only link plans you are a collaborator on, or packages shared with your shop’s team.' });
         }
-        const response = await addLinks(pool, parent, childIds, actor, history);
+        const response = await inTransaction(pool, parent, history, client => writeLinks(client, parentId, childIds, actor));
         if (response.ok) await packageLinks?.sync(pool);
         return response;
     } catch {
