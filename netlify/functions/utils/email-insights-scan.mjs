@@ -1,6 +1,7 @@
 // Searches a mailbox for client quotes and common questions. One background run does as much as
 // its time allows; the scan's row keeps the place, so the next run carries on from there.
 import { fingerprint, insightSearch, isRealQuote, readConversation } from './email-insights-text.mjs';
+import { localOnly } from './shared-email-payments.mjs';
 
 const PAGE = 100;
 const CHUNK = 20; // conversations fetched and read between saves
@@ -85,13 +86,15 @@ async function readBatch(ai, batch, store) {
 const from = (source, work) => work.catch(error => { throw Object.assign(error, { source }); });
 
 /** Returns 'done', 'more' (call again), 'busy', 'waiting' (the schedule tries again), or 'stopped'. */
-export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, now = Date.now }) {
+export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, now = Date.now, shared = localOnly }) {
     const { rows: [scan] } = await pool.query(`UPDATE email_insight_scans SET lease_until = ${LEASE}, last_error = NULL, updated_at = now()
         WHERE id = $1 AND status = 'running' AND (lease_until IS NULL OR lease_until < now()) RETURNING *`, [scanId]);
     if (!scan) return 'busy';
+    let usedToken = null;
     try {
         const { rows: [mailbox] } = await pool.query("SELECT * FROM payment_mailboxes WHERE id = $1 AND status <> 'disconnected'", [scan.mailbox_id]);
         if (!mailbox?.encrypted_refresh_token) throw Object.assign(new Error('Mailbox disconnected'), { reconnect: true });
+        usedToken = mailbox.encrypted_refresh_token;
         const { storeName, items } = await loadStore(scan.store_id);
         const token = await from('gmail', gmail.accessToken(mailbox));
         let pageToken = scan.page_token;
@@ -136,7 +139,10 @@ export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, no
         await pool.query(`UPDATE email_insight_scans SET status = CASE WHEN $4::int > 0 THEN 'running' ELSE 'paused' END, lease_until = CASE WHEN $4::int > 0 THEN now() + $4::int * interval '1 minute' END,
             failures = $5, last_error = $2, page_token = CASE WHEN $3 THEN NULL ELSE page_token END, updated_at = now() WHERE id = $1 AND status = 'running'`,
         [scan.id, message, error.source === 'gmail' && error.status === 400, wait, failures]);
-        if (reconnect) await pool.query("UPDATE payment_mailboxes SET status = 'reconnect', last_error = $2 WHERE id = $1 AND status = 'active'", [scan.mailbox_id, message]);
+        if (reconnect) {
+            await shared.change(pool, scan.store_id, client => client.query("UPDATE payment_mailboxes SET status = 'reconnect', last_error = $2 WHERE id = $1 AND status = 'active' AND encrypted_refresh_token IS NOT DISTINCT FROM $3", [scan.mailbox_id, message, usedToken]))
+                .catch(failure => console.error('[email-insights] A mailbox problem could not be shared.', { name: failure.name }));
+        }
         // Never the message itself, which could repeat part of an email.
         console.error('[email-insights] The search stopped.', { scanId, source: error.source || null, status: error.status || null, reason: error.reason || error.code || null, name: error.name, failures, wait });
         return wait ? 'waiting' : 'stopped';

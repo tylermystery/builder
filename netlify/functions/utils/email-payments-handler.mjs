@@ -6,6 +6,7 @@ import { isRecordId, listRecords } from './plan-packages.mjs';
 import { sources } from './payment-email-parser.mjs';
 import { describePlan, historyId, isStillRecorded, suggestPlans } from './payment-email-matching.mjs';
 import { withTryLock } from './payment-email-sync.mjs';
+import { localOnly } from './shared-email-payments.mjs';
 
 const { auditFields, changeManualPayment, fail, manualPayments, PaymentRequestError } = manual;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -39,7 +40,13 @@ function readHistory(plan) {
 }
 
 export function createEmailPaymentsHandler(deps) {
-    const { authenticate, pool: getPool, load, save, lockLedger, readDue, sync, google } = deps;
+    const { authenticate, pool: getPool, load, save, lockLedger, readDue, sync, google, shared = localOnly } = deps;
+
+    /** Change a payment in every release, unless another one changed it first. */
+    async function update(pool, store, payment, sql, args) {
+        const { conflict } = await shared.change(pool, store.id, client => client.query(sql, args), { id: payment.id, status: payment.status });
+        if (conflict) fail(409, 'This payment was already handled. Refresh the list.');
+    }
 
     /** Change one plan's payments while nothing else can, and log it like any manual payment. */
     async function changePlan(planId, store, actorId, action, change) {
@@ -138,8 +145,9 @@ export function createEmailPaymentsHandler(deps) {
                 if (!plan?.fields?.Stores?.includes(store.id)) fail(403, 'Choose plans that belong to this store.');
                 readHistory(plan);
             }
-            await pool.query(`UPDATE email_payments SET status = 'recording', allocations = $2::jsonb, amount_cents = $3, resolved_by = $4, resolved_at = now() WHERE id = $1`,
+            await update(pool, store, payment, `UPDATE email_payments SET status = 'recording', allocations = $2::jsonb, amount_cents = $3, resolved_by = $4, resolved_at = now() WHERE id = $1`,
                 [payment.id, JSON.stringify(allocations), payment.amount_cents, actorId]);
+            payment.status = 'recording';
         }
         try {
             for (const allocation of allocations) await addToPlan(payment, allocation, store, actorId);
@@ -147,7 +155,7 @@ export function createEmailPaymentsHandler(deps) {
             console.error('[email-payments] A payment was only partly recorded.', { paymentId: payment.id, status: error.status || null });
             fail(503, `This payment wasn’t completely saved. Choose “Finish recording” to try again; it won’t be added twice.${error instanceof PaymentRequestError ? ` (${error.message})` : ''}`);
         }
-        await pool.query("UPDATE email_payments SET status = 'matched' WHERE id = $1", [payment.id]);
+        await update(pool, store, payment, "UPDATE email_payments SET status = 'matched' WHERE id = $1", [payment.id]);
     }
 
     /** The payment was typed in by hand before: tie the email to it without adding anything. */
@@ -162,7 +170,7 @@ export function createEmailPaymentsHandler(deps) {
             [store.id, JSON.stringify([{ planId: data.planId, entryId: data.entryId }])]);
         if (taken.length) fail(409, 'Another email is already matched to that recorded payment.');
         const amountCents = Math.round(Number(entry.amount) * 100);
-        await pool.query("UPDATE email_payments SET status = 'matched', allocations = $2::jsonb, resolved_by = $3, resolved_at = now() WHERE id = $1",
+        await update(pool, store, payment, "UPDATE email_payments SET status = 'matched', allocations = $2::jsonb, resolved_by = $3, resolved_at = now() WHERE id = $1",
             [payment.id, JSON.stringify([{ planId: data.planId, amountCents, entryId: data.entryId }]), actorId]);
     }
 
@@ -170,12 +178,12 @@ export function createEmailPaymentsHandler(deps) {
     async function reopen(payment, data, store, actorId, pool) {
         if (payment.status === 'pending') return;
         for (const { planId, entryId } of payment.allocations) if (!entryId) await removeFromPlan(payment, planId, store, actorId);
-        await pool.query("UPDATE email_payments SET status = 'pending', allocations = '[]'::jsonb, ignored_reason = NULL, resolved_by = $2, resolved_at = now() WHERE id = $1", [payment.id, actorId]);
+        await update(pool, store, payment, "UPDATE email_payments SET status = 'pending', allocations = '[]'::jsonb, ignored_reason = NULL, resolved_by = $2, resolved_at = now() WHERE id = $1", [payment.id, actorId]);
     }
 
     async function ignore(payment, data, store, actorId, pool) {
         if (payment.status !== 'pending') fail(409, 'This payment was already handled. Refresh the list.');
-        await pool.query("UPDATE email_payments SET status = 'ignored', resolved_by = $2, resolved_at = now() WHERE id = $1", [payment.id, actorId]);
+        await update(pool, store, payment, "UPDATE email_payments SET status = 'ignored', resolved_by = $2, resolved_at = now() WHERE id = $1", [payment.id, actorId]);
     }
 
     const paymentActions = { confirm, link, reopen, ignore };
@@ -196,6 +204,7 @@ export function createEmailPaymentsHandler(deps) {
             const store = await load(`Stores/${data.storeId}`);
             if (!isPublisher(store, actor.id)) fail(403, 'Only this store’s publishers can see payments from email.');
             const pool = getPool();
+            if (data.action !== 'connect') await shared.sync(pool, store.id); // found or handled in other releases
             if (request.method === 'GET') return json(200, await overview(store, pool));
 
             if (Object.hasOwn(paymentActions, data.action || '')) {
@@ -215,12 +224,13 @@ export function createEmailPaymentsHandler(deps) {
             const mailbox = ['sync', 'rescan', 'disconnect'].includes(data.action) ? await readMailbox(data, store, pool) : fail(400, 'Choose an action.');
             if (data.action === 'sync') return json(200, await sync(mailbox.id, Date.now() + SYNC_TIME));
             if (data.action === 'rescan') {
-                await pool.query('UPDATE payment_mailboxes SET history_from = $2, scan_from = $2, page_token = NULL, scan_started_at = NULL, updated_at = now() WHERE id = $1', [mailbox.id, readStart(data.from)]);
+                const from = readStart(data.from);
+                await shared.change(pool, store.id, client => client.query('UPDATE payment_mailboxes SET history_from = $2, scan_from = $2, page_token = NULL, scan_started_at = NULL, updated_at = now() WHERE id = $1', [mailbox.id, from]));
                 return json(200, { ok: true });
             }
             await google.revoke(mailbox, pool);
-            await pool.query(`UPDATE payment_mailboxes SET status = 'disconnected', encrypted_refresh_token = NULL, token_iv = NULL, token_tag = NULL,
-                page_token = NULL, scan_started_at = NULL, updated_at = now() WHERE id = $1`, [mailbox.id]);
+            await shared.change(pool, store.id, client => client.query(`UPDATE payment_mailboxes SET status = 'disconnected', encrypted_refresh_token = NULL, token_iv = NULL, token_tag = NULL,
+                page_token = NULL, scan_started_at = NULL, updated_at = now() WHERE id = $1`, [mailbox.id]));
             return json(200, { ok: true });
         } catch (error) {
             if (error instanceof PaymentRequestError) return json(error.status, { error: error.message });

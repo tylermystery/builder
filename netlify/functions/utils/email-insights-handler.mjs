@@ -3,6 +3,7 @@
 import manual from './manual-payments.js';
 import { isRecordId } from './plan-packages.mjs';
 import { isShortened } from './email-insights-text.mjs';
+import { localOnly } from './shared-email-payments.mjs';
 import { withoutClient } from '../../../utils/quoteIdentity.mjs';
 
 const { fail, PaymentRequestError } = manual;
@@ -14,7 +15,7 @@ const json = (status, data) => Response.json(data, { status, headers: { 'Cache-C
 const scanColumns = `id, mailbox_id, search_from, search_to, status, conversations_read, reached_at, last_error, lease_until, updated_at,
     status = 'running' AND (lease_until IS NULL OR lease_until < now()) AND updated_at < now() - interval '30 seconds' AS stalled`;
 
-export function createEmailInsightsHandler({ authenticate, pool: getPool, load, loadItems, google, run }) {
+export function createEmailInsightsHandler({ authenticate, pool: getPool, load, loadItems, google, run, shared = localOnly }) {
     async function latestScans(store, pool) {
         const { rows } = await pool.query(`SELECT ${scanColumns} FROM email_insight_scans WHERE store_id = $1 ORDER BY created_at DESC LIMIT 10`, [store.id]);
         return rows;
@@ -74,7 +75,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
         if (!mailbox) fail(404, 'That mailbox is no longer connected.');
         if (mailbox.find_payments) fail(409, 'This mailbox also finds payments. Disconnect it under Payments from Email.');
         await google.revoke(mailbox, pool);
-        await pool.query("UPDATE payment_mailboxes SET status = 'disconnected', encrypted_refresh_token = NULL, token_iv = NULL, token_tag = NULL, updated_at = now() WHERE id = $1", [mailbox.id]);
+        await shared.change(pool, store.id, client => client.query("UPDATE payment_mailboxes SET status = 'disconnected', encrypted_refresh_token = NULL, token_iv = NULL, token_tag = NULL, updated_at = now() WHERE id = $1", [mailbox.id]));
         await pool.query("UPDATE email_insight_scans SET status = 'paused' WHERE mailbox_id = $1 AND status = 'running'", [mailbox.id]);
     }
 
@@ -135,6 +136,8 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
             const store = await load(`Stores/${data.storeId}`);
             if (!store?.fields?.PublishPermission?.includes?.(actor.id)) fail(403, 'Only this store’s publishers can see quotes and questions from email.');
             const pool = getPool();
+            // Mailboxes are shared with Payments from Email, and may have changed in another release.
+            if ((request.method === 'GET' && !data.progress) || ['scan', 'disconnect'].includes(data.action)) await shared.sync(pool, store.id);
             if (request.method === 'GET') return json(200, data.progress ? { scans: await latestScans(store, pool) } : await overview(store, pool));
             if (data.action === 'connect') {
                 if (!google.isConfigured()) fail(503, 'Gmail isn’t set up for this site yet.');

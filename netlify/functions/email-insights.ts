@@ -4,6 +4,7 @@ import { createEmailInsightsHandler } from "./utils/email-insights-handler.mjs";
 import { itemsForInsights } from "./utils/email-insights-store.js";
 import { isRecordId, requestAirtable } from "./utils/plan-packages.mjs";
 import { mailboxConfigured, mailboxRedirectUri, revokeConnection, startConnection } from "./utils/payment-mailbox.js";
+import { sharedEmailPayments } from "./utils/shared-email-payments.mjs";
 
 function authenticate(req: Request) {
   const id = process.env.JWT_SECRET
@@ -16,6 +17,7 @@ export default (req: Request) =>
   createEmailInsightsHandler({
     authenticate,
     pool: () => getDatabase().pool,
+    shared: sharedEmailPayments,
     load: requestAirtable,
     loadItems: itemsForInsights,
     google: {

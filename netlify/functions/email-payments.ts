@@ -4,6 +4,7 @@ import ledger from "./utils/payment-ledger-lock.js";
 import { createEmailPaymentsHandler } from "./utils/email-payments-handler.mjs";
 import { isRecordId, readPlansDue, requestAirtable } from "./utils/plan-packages.mjs";
 import { finishConnection, mailboxConfigured, mailboxRedirectUri, revokeConnection, runMailboxSync, startConnection } from "./utils/payment-mailbox.js";
+import { sharedEmailPayments } from "./utils/shared-email-payments.mjs";
 
 const pool = () => getDatabase().pool;
 
@@ -31,6 +32,7 @@ export default async (req: Request) => {
   return createEmailPaymentsHandler({
     authenticate,
     pool,
+    shared: sharedEmailPayments,
     load: requestAirtable,
     save,
     lockLedger: ledger.withPaymentLedgerLock,
