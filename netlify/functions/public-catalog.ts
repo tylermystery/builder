@@ -54,7 +54,7 @@ import { db } from "../../db/index.js";
 import { catalogAccess, fetchPublishedCatalog, publishedCatalogItems } from "./utils/published-catalog.mjs";
 import { applyVersionData, sanitizeVersionData, versionDiffers, versionFromRecord } from "../../utils/catalogVersionData.mjs";
 import { CATALOG_READY_MATURITY } from "../../utils/itemMaturity.mjs";
-import { markSharedRecordRemoved, syncAllSharedStores, syncSharedStore } from "./utils/shared-catalog.js";
+import { markSharedRecordRemoved, syncAllSharedStores, syncSharedStore, readSharedItemEdits } from "./utils/shared-catalog.js";
 import {
   publicItems,
   itemVariations,
@@ -540,7 +540,8 @@ async function handleRequest(req: Request): Promise<Response> {
       if (!storeId) return json(400, { error: "storeId is required" });
       if (access === "read-only") {
         try {
-          return json(200, { items: await fetchPublishedCatalog(storeId), viewerIsPublisher: false });
+          const [listings, edits] = await Promise.all([fetchPublishedCatalog(storeId), readSharedItemEdits(storeId)]);
+          return json(200, { items: [...listings, ...edits], viewerIsPublisher: false });
         } catch {
           return json(503, { error: "The live store catalog is temporarily unavailable" });
         }

@@ -2,13 +2,14 @@ import { isRecordId } from './plan-packages.mjs';
 import { publicQuote } from '../../../utils/quoteIdentity.mjs';
 
 /** Approved client quotes and answers about one item, then ones about its store in general. Only what visitors may see leaves here. */
-export async function clientQuotes(request, pool) {
+export async function clientQuotes(request, pool, bringInStep = async () => {}) {
     const params = new URL(request.url).searchParams;
     const itemId = params.get('itemId');
     const stores = (params.get('stores') || '').split(',').filter(Boolean);
     if (request.method !== 'GET') return Response.json({ error: 'Method not allowed.' }, { status: 405 });
     if (!isRecordId(itemId) || !stores.length || stores.length > 20 || !stores.every(isRecordId)) return Response.json({ error: 'Choose an item.' }, { status: 400 });
     try {
+        await bringInStep(stores);
         const [{ rows }, { rows: faqs }] = await Promise.all([pool.query(`SELECT item_id, text, permission, credit, public_label, client_name, client_company, client_email FROM email_insights
             WHERE store_id = ANY($1::text[]) AND kind = 'quote' AND status = 'approved' AND permission <> 'declined' AND text IS NOT NULL AND (item_id = $2 OR item_id IS NULL)
             ORDER BY item_id IS NULL, said_at DESC NULLS LAST, id LIMIT 12`, [stores, itemId]),

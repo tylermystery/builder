@@ -2,6 +2,7 @@
 // its time allows; the scan's row keeps the place, so the next run carries on from there.
 import { fingerprint, insightSearch, isRealQuote, readConversation } from './email-insights-text.mjs';
 import { localOnly } from './shared-email-payments.mjs';
+import { localInsights } from './shared-email-insights.mjs';
 
 const PAGE = 100;
 const CHUNK = 20; // conversations fetched and read between saves
@@ -30,15 +31,13 @@ async function saveFindings(pool, scan, conversation, found, items) {
 }
 
 /** Replace the FAQ suggestions nobody has decided on yet with a fresh grouping of every question found. */
-export async function regroupQuestions(pool, scan, { ai, items, storeName }) {
+export async function regroupQuestions(pool, scan, { ai, items, storeName, insights = localInsights }) {
     const { rows } = await pool.query("SELECT id, thread_id, mailbox_id, item_id, text, answer, needs_check, said_at FROM email_insights WHERE store_id = $1 AND kind = 'question' ORDER BY said_at DESC LIMIT $2", [scan.store_id, MAX_QUESTIONS]);
     if (!rows.length) return;
     const { rows: settled } = await pool.query("SELECT text FROM email_insights WHERE store_id = $1 AND kind = 'faq' AND status <> 'suggested'", [scan.store_id]);
     const position = new Map(items.map((item, index) => [item.id, index]));
     const groups = await ai.combineQuestions(rows.map(row => ({ ...row, activity: position.get(row.item_id) ?? null })), { storeName, items, settled: settled.map(row => row.text) });
-    const client = await pool.connect();
-    try {
-        await client.query('BEGIN');
+    await insights.change(pool, scan.store_id, async client => {
         await client.query("DELETE FROM email_insights WHERE store_id = $1 AND kind = 'faq' AND status = 'suggested'", [scan.store_id]);
         for (const group of groups) {
             const from = [...new Set(group.from)].map(index => rows[index]).filter(Boolean);
@@ -48,13 +47,7 @@ export async function regroupQuestions(pool, scan, { ai, items, storeName }) {
                 VALUES ($1, 'faq', $2, $3, $4, $4, $5, $6, $7, $8, $9::jsonb) ON CONFLICT DO NOTHING`,
             [scan.store_id, fingerprint(group.question), items[group.activity]?.id || null, group.question.trim(), group.answer.trim(), group.check, from[0].said_at, threads.length, JSON.stringify(threads.slice(0, 5))]);
         }
-        await client.query('COMMIT');
-    } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw error;
-    } finally {
-        client.release();
-    }
+    });
 }
 
 /** What to tell the publisher, and how many minutes to wait before trying again (0 when only they can fix it). */
@@ -86,17 +79,22 @@ async function readBatch(ai, batch, store) {
 const from = (source, work) => work.catch(error => { throw Object.assign(error, { source }); });
 
 /** Returns 'done', 'more' (call again), 'busy', 'waiting' (the schedule tries again), or 'stopped'. */
-export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, now = Date.now, shared = localOnly }) {
+export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, now = Date.now, shared = localOnly, insights = localInsights }) {
     const { rows: [scan] } = await pool.query(`UPDATE email_insight_scans SET lease_until = ${LEASE}, last_error = NULL, updated_at = now()
         WHERE id = $1 AND status = 'running' AND (lease_until IS NULL OR lease_until < now()) RETURNING *`, [scanId]);
     if (!scan) return 'busy';
     let usedToken = null;
+    const finish = async outcome => {
+        await share(pool, scan.store_id, insights);
+        return outcome;
+    };
     try {
         const { rows: [mailbox] } = await pool.query("SELECT * FROM payment_mailboxes WHERE id = $1 AND status <> 'disconnected'", [scan.mailbox_id]);
         if (!mailbox?.encrypted_refresh_token) throw Object.assign(new Error('Mailbox disconnected'), { reconnect: true });
         usedToken = mailbox.encrypted_refresh_token;
         const { storeName, items } = await loadStore(scan.store_id);
         const token = await from('gmail', gmail.accessToken(mailbox));
+        await insights.syncRead(pool, scan.store_id);
         let pageToken = scan.page_token;
         do {
             const params = new URLSearchParams({ maxResults: String(PAGE), q: insightSearch(scan.search_from, scan.search_to) });
@@ -123,15 +121,16 @@ export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, no
                 const { rows: running } = await pool.query(`UPDATE email_insight_scans SET conversations_read = conversations_read + $2, lease_until = ${LEASE}, last_error = NULL, failures = 0, updated_at = now(),
                     reached_at = LEAST(reached_at, $3::timestamptz) WHERE id = $1 AND status = 'running' RETURNING id`, [scan.id, chunk.length, Number.isFinite(reached) ? new Date(reached).toISOString() : null]);
                 scan.failures = 0;
-                if (!running.length) return await release(pool, scan.id, 'stopped');
-                if (now() >= deadline) return await release(pool, scan.id);
+                await share(pool, scan.store_id, insights, { read: false });
+                if (!running.length) return await finish(await release(pool, scan.id, 'stopped'));
+                if (now() >= deadline) return await finish(await release(pool, scan.id));
             }
             pageToken = page.nextPageToken || null;
-            if (pageToken) await pool.query('UPDATE email_insight_scans SET page_token = $2 WHERE id = $1', [scan.id, pageToken]);
+            if (pageToken) await pool.query('UPDATE email_insight_scans SET page_token = $2, updated_at = now() WHERE id = $1', [scan.id, pageToken]);
         } while (pageToken);
-        await from('ai', regroupQuestions(pool, scan, { ai, items, storeName }));
+        await from('ai', regroupQuestions(pool, scan, { ai, items, storeName, insights }));
         await pool.query("UPDATE email_insight_scans SET status = 'done', page_token = NULL, lease_until = NULL, last_error = NULL, updated_at = now() WHERE id = $1 AND status = 'running'", [scan.id]);
-        return 'done';
+        return await finish('done');
     } catch (error) {
         const failures = scan.failures + 1;
         const { wait, message, reconnect = false } = problem(error, failures);
@@ -145,11 +144,21 @@ export async function runScan(scanId, { pool, gmail, ai, loadStore, deadline, no
         }
         // Never the message itself, which could repeat part of an email.
         console.error('[email-insights] The search stopped.', { scanId, source: error.source || null, status: error.status || null, reason: error.reason || error.code || null, name: error.name, failures, wait });
-        return wait ? 'waiting' : 'stopped';
+        return await finish(wait ? 'waiting' : 'stopped');
+    }
+}
+
+/** Save the search's place, and what it has read, for every release. The search itself is already saved here. */
+async function share(pool, storeId, insights, { read = true } = {}) {
+    try {
+        if (read) await insights.syncRead(pool, storeId);
+        await insights.sync(pool, storeId);
+    } catch (error) {
+        console.error('[email-insights] The search could not be shared with other releases.', { name: error?.name });
     }
 }
 
 async function release(pool, scanId, outcome = 'more') {
-    await pool.query('UPDATE email_insight_scans SET lease_until = NULL WHERE id = $1', [scanId]);
+    await pool.query('UPDATE email_insight_scans SET lease_until = NULL, updated_at = now() WHERE id = $1', [scanId]);
     return outcome;
 }

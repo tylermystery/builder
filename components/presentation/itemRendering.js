@@ -4,6 +4,7 @@
  * Extracted from presentation.js — Phase 4A modularization.
  */
 
+import { planCoverPosition } from '../../utils/itemPhotos.mjs';
 import { log } from '../../utils/debug.js';
 import { escapeHtml as escapeOptionText, renderRichText } from '../../utils.js';
 import { applyCloudinaryFitTransform, getImageOrientationClass } from '../../utils/imageOptimizer.js';
@@ -245,8 +246,7 @@ export async function renderItineraryItem(item, index) {
     // Fetch images if not cached
     if (!itemImagesCache.has(recordId)) {
         const { imageUrls } = await _deps.api.fetchImagesForRecord(record, state.records.all, new Map());
-        const selectedIndex = itemInfo?.selectedImageIndex ?? 0;
-        const validIndex = Math.min(selectedIndex, (imageUrls?.length || 1) - 1);
+        const validIndex = planCoverPosition(recordId, itemInfo, imageUrls || []);
         itemImagesCache.set(recordId, { images: imageUrls || [], currentIndex: validIndex });
     }
 
@@ -488,8 +488,7 @@ export async function renderCompactCard(item) {
     // Photo
     if (!itemImagesCache.has(recordId)) {
         const { imageUrls } = await _deps.api.fetchImagesForRecord(record, state.records.all, new Map());
-        const selectedIndex = itemInfo?.selectedImageIndex ?? 0;
-        const validIndex = Math.min(selectedIndex, (imageUrls?.length || 1) - 1);
+        const validIndex = planCoverPosition(recordId, itemInfo, imageUrls || []);
         itemImagesCache.set(recordId, { images: imageUrls || [], currentIndex: validIndex });
     }
     const cachedImages = itemImagesCache.get(recordId);
@@ -1017,7 +1016,7 @@ export async function renderAllItems() {
             if (firstItemId && !itemImagesCache.has(firstItemId)) {
                 const firstRecord = _deps.getRecordById(firstItemId);
                 if (firstRecord) {
-                    uncachedItems.push({ recordId: firstItemId, record: firstRecord, selectedImageIndex: 0 });
+                    uncachedItems.push({ recordId: firstItemId, record: firstRecord, itemInfo: null });
                 }
             }
         } else if (!group || !group.id) {
@@ -1025,7 +1024,7 @@ export async function renderAllItems() {
                 const record = _deps.getRecordById(item.recordId);
                 if (record) {
                     const itemInfo = item.type === 'favorites' ? state.cart.items.get(item.recordId) : state.cart.lockedItems.get(item.recordId);
-                    uncachedItems.push({ recordId: item.recordId, record, selectedImageIndex: itemInfo?.selectedImageIndex ?? 0 });
+                    uncachedItems.push({ recordId: item.recordId, record, itemInfo });
                 }
             }
         }
@@ -1036,10 +1035,10 @@ export async function renderAllItems() {
         const BATCH_SIZE = 10;
         for (let i = 0; i < uncachedItems.length; i += BATCH_SIZE) {
             const batch = uncachedItems.slice(i, i + BATCH_SIZE);
-            await Promise.all(batch.map(async ({ recordId, record, selectedImageIndex }) => {
+            await Promise.all(batch.map(async ({ recordId, record, itemInfo }) => {
                 try {
                     const { imageUrls } = await _deps.api.fetchImagesForRecord(record, state.records.all, new Map());
-                    const validIndex = Math.min(selectedImageIndex, (imageUrls?.length || 1) - 1);
+                    const validIndex = planCoverPosition(recordId, itemInfo, imageUrls || []);
                     itemImagesCache.set(recordId, { images: imageUrls || [], currentIndex: validIndex });
                 } catch (err) {
                     itemImagesCache.set(recordId, { images: [], currentIndex: 0 });

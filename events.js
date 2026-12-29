@@ -9,7 +9,7 @@ import * as api from './api.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
-import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration, escapeHtml } from './utils.js';
+import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, HQ_MIN_QUANTITY, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
@@ -44,7 +44,7 @@ export function getMainDatePicker() {
 
 /**
  * Handler for when Union Machine Works is added to the plan
- * Adjusts all items back to their last attempted quantity (if below minimum)
+ * Adjusts all items back to their last attempted quantity (if below minimum), down to the venue's own minimum
  */
 export function handleUmwAddition() {
     let adjustedItems = [];
@@ -60,15 +60,15 @@ export function handleUmwAddition() {
         const lastAttempted = itemInfo.lastAttemptedQuantity || itemInfo.quantity;
 
         // If this item was forced to minimum and user wanted less, restore their original request
-        if (airtableMin > 1 && itemInfo.quantity === airtableMin && lastAttempted < airtableMin) {
-            itemInfo.quantity = lastAttempted;
+        if (airtableMin > HQ_MIN_QUANTITY && itemInfo.quantity === airtableMin && lastAttempted < airtableMin) {
+            itemInfo.quantity = Math.max(lastAttempted, HQ_MIN_QUANTITY);
             state.cart.lockedItems.set(recordId, itemInfo);
             adjustedItems.push(record.fields.Name);
         }
     }
 
     if (adjustedItems.length > 0) {
-        ui.showEventPlanNotification(planText('Headcounts reduced to quantity requested per Union Machine Works inclusion in {plan}.'));
+        ui.showEventPlanNotification(planText('Headcounts lowered per Union Machine Works inclusion in {plan}.'));
         // Update UI
         ui.updateEventPlanSection();
         ui.updateTotalCost();
@@ -3223,8 +3223,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 if (!isUmwInPlanNow && airtableMin > 1) {
                     ui.showEventPlanNotification(`Quantity adjusted to minimum (${effectiveMin}) for off-site booking.`);
                 } else if (isUmwInPlanNow && airtableMin > 1) {
-                    // UMW is in plan, show different message
-                    ui.showEventPlanNotification(`Headcount permitted below minimum as on-site at Union Machine Works.`);
+                    ui.showEventPlanNotification(`Quantity adjusted to the minimum at Union Machine Works (${effectiveMin}).`);
                 }
             }
 

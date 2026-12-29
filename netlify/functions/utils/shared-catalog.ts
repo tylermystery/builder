@@ -6,7 +6,9 @@
 // published items, and their versions, reactions and comments, used to stay
 // behind in the release they were made in. This module keeps a site-wide copy of
 // each published item in Netlify Blobs (one record per item, shared by every
-// release) and keeps the live release's database in step with it:
+// release) and keeps the live release's database in step with it. The versions
+// publishers save of Airtable items are kept the same way, one record per store and
+// item, in a Blobs store of their own that releases from before this ignore:
 //
 //   1. Seeds: items recovered from past releases are written as records once.
 //   2. Import: records this database has not seen, or newer revisions of ones it
@@ -23,7 +25,7 @@
 
 import { getStore } from "@netlify/blobs";
 import { randomUUID } from "node:crypto";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "../../../db/index.js";
 import { publicItems, itemVariations, reactions, comments } from "../../../db/schema.js";
 import {
@@ -35,19 +37,27 @@ import {
   recordHash,
   recordIsLive,
   publisherStamp,
+  isItemEdits,
+  isShared,
   isVisiblePublished,
+  itemEditsUid,
   normName,
   planAdditiveMerge,
+  shownItemEdits,
 } from "./shared-catalog-core.mjs";
-import SEED_RECORDS from "./shared-catalog-seed.mjs";
+import LISTING_SEEDS from "./shared-catalog-seed.mjs";
+import ITEM_EDIT_SEEDS from "./shared-item-edits-seed.mjs";
 
+const SEED_RECORDS: any[] = [...LISTING_SEEDS, ...ITEM_EDIT_SEEDS];
 const STORE_NAME = "shared-store-catalog";
+const EDITS_STORE_NAME = "shared-store-item-edits";
 const THROTTLE_MS = 15_000;
 
 type Rec = any;
 type Tx = any;
 
-const blobStore = () => getStore({ name: STORE_NAME, consistency: "strong" });
+const blobStore = (uid = "") => getStore({ name: uid.startsWith("item-") ? EDITS_STORE_NAME : STORE_NAME, consistency: "strong" });
+const bothStores = () => [blobStore(), blobStore("item-")];
 const keyFor = (storeId: string, uid: string) => `${storeId}/${uid}`;
 
 const toDate = (value: unknown) => (value == null ? null : new Date(String(value)));
@@ -61,14 +71,15 @@ const num = (ref: unknown) => {
 };
 
 async function listRecords(storeId: string): Promise<Rec[]> {
-  const store = blobStore();
-  const { blobs } = await store.list({ prefix: `${storeId}/` });
-  const records = await Promise.all(blobs.map((b) => store.get(b.key, { type: "json" }).catch(() => null)));
-  return records.filter((r) => r && r.uid && r.storeId === storeId && r.item);
+  const records = await Promise.all(bothStores().map(async (store) => {
+    const { blobs } = await store.list({ prefix: `${storeId}/` });
+    return Promise.all(blobs.map((b) => store.get(b.key, { type: "json" }).catch(() => null)));
+  }));
+  return records.flat().filter((r) => r && r.uid && r.storeId === storeId && r.item);
 }
 
 async function writeRecord(record: Rec) {
-  await blobStore().setJSON(keyFor(record.storeId, record.uid), record);
+  await blobStore(record.uid).setJSON(keyFor(record.storeId, record.uid), record);
 }
 
 async function children(q: Tx, itemId: number) {
@@ -191,7 +202,7 @@ async function insertRecord(tx: Tx, record: Rec, preserveIds: boolean) {
       ...fieldsFrom(item, ITEM_FIELDS),
       originSessionId,
       originItemId,
-      catalogItemId: null,
+      catalogItemId: item.catalogItemId ?? null,
       source: item.source || "custom",
       name: item.name || "Untitled",
       description: item.description ?? "",
@@ -224,15 +235,30 @@ async function updateLinked(tx: Tx, localId: number, record: Rec, preserveIds: b
   const existing = await snapshot(tx, local);
   if (recordHash(existing) === recordHash(record)) {
     await tx.update(publicItems).set({ sharedRevision: record.revision, sharedHash: recordHash(record) }).where(eq(publicItems.id, local.id));
-  } else if (recordIsLive(record) && isVisiblePublished(local) && publisherStamp(existing) > publisherStamp(record)) {
+  } else if (isItemEdits(local) && recordHash(existing) === local.sharedHash) {
+    // Nothing changed here since the last sync, so going back to the original details counts too.
+    await replaceFromRecord(tx, local, record, preserveIds);
+  } else if (recordIsLive(record) && isShared(local) && publisherStamp(existing) > publisherStamp(record)) {
     await adoptLocal(tx, local, record);
   } else {
     await replaceFromRecord(tx, local, record, preserveIds);
   }
 }
 
+/** What a local copy keeps of its own. An item's edits have no origin, so their copies match in full. */
+const keptFields = (local: Rec) => (isItemEdits(local) ? ["catalogItemId"] : ["catalogItemId", "originSessionId", "originItemId", "createdAt"]);
+
+/** An Airtable item whose edits were removed shows as Airtable has it, and can be edited again. */
+async function forgetEdits(tx: Tx, local: Rec, record: Rec) {
+  await tx
+    .update(publicItems)
+    .set({ currentVariationId: null, sharedUid: record.uid, sharedRevision: record.revision, sharedHash: null })
+    .where(eq(publicItems.id, local.id));
+}
+
 /** Replaces an older linked local copy with the record's newer revision. */
 async function replaceFromRecord(tx: Tx, local: Rec, record: Rec, preserveIds: boolean) {
+  if (record.removed && isItemEdits(local)) return forgetEdits(tx, local, record);
   if (record.removed) {
     await tx
       .update(publicItems)
@@ -248,7 +274,7 @@ async function replaceFromRecord(tx: Tx, local: Rec, record: Rec, preserveIds: b
   await tx
     .update(publicItems)
     .set({
-      ...fieldsFrom(item, ITEM_FIELDS, ["catalogItemId", "originSessionId", "originItemId", "createdAt"]),
+      ...fieldsFrom(item, ITEM_FIELDS, keptFields(local)),
       source: item.source || local.source,
       name: item.name || local.name,
       description: item.description ?? "",
@@ -272,6 +298,11 @@ async function replaceFromRecord(tx: Tx, local: Rec, record: Rec, preserveIds: b
  * no longer live hides an older local copy so it does not come back.
  */
 async function adoptLocal(tx: Tx, local: Rec, record: Rec) {
+  if (record.removed && isItemEdits(local)) {
+    // Edited again since: this copy becomes the record.
+    await tx.update(publicItems).set({ sharedUid: record.uid, sharedRevision: record.revision, sharedHash: null }).where(eq(publicItems.id, local.id));
+    return;
+  }
   if (!recordIsLive(record)) {
     await tx
       .update(publicItems)
@@ -292,11 +323,11 @@ async function adoptLocal(tx: Tx, local: Rec, record: Rec) {
   const item = record.item;
   const update: Rec = { sharedUid: record.uid, sharedRevision: record.revision, sharedHash: null };
   if (recordNewer) {
-    Object.assign(update, fieldsFrom(item, ITEM_FIELDS, ["catalogItemId", "originSessionId", "originItemId", "createdAt"]), {
+    Object.assign(update, fieldsFrom(item, ITEM_FIELDS, keptFields(local)), {
       name: item.name || local.name,
       description: item.description ?? "",
       hidden: false,
-      catalogStatus: "published",
+      catalogStatus: isItemEdits(local) ? local.catalogStatus : "published",
       source: item.source || local.source,
     });
     const ref = item.currentVariationRef;
@@ -309,6 +340,10 @@ async function adoptLocal(tx: Tx, local: Rec, record: Rec) {
 }
 
 function findCandidate(locals: Rec[], record: Rec, claimed: Set<number>) {
+  // Edits belong to one Airtable item, never to another item that happens to share its name.
+  if (isItemEdits(record.item)) {
+    return locals.find((l) => !l.sharedUid && !claimed.has(l.id) && l.catalogItemId === record.item.catalogItemId) || null;
+  }
   const open = locals.filter((l) => !l.sharedUid && !claimed.has(l.id) && l.catalogItemId == null);
   const { originSessionId, originItemId } = record.item;
   if (originSessionId && originItemId) {
@@ -339,9 +374,8 @@ const seededStores = new Set<string>();
 
 async function ensureSeeds(storeId: string) {
   if (seededStores.has(storeId)) return;
-  const store = blobStore();
   for (const seed of SEED_RECORDS.filter((s: Rec) => s.storeId === storeId)) {
-    const existing = await store.get(keyFor(storeId, seed.uid), { type: "json" }).catch(() => undefined);
+    const existing = await blobStore(seed.uid).get(keyFor(storeId, seed.uid), { type: "json" }).catch(() => undefined);
     if (existing === undefined) throw new Error("Shared catalog unavailable");
     if (existing === null) await writeRecord(seed);
   }
@@ -352,7 +386,7 @@ async function loadLocals(storeId: string) {
   return db
     .select()
     .from(publicItems)
-    .where(and(eq(publicItems.storeId, storeId), isNull(publicItems.catalogItemId)));
+    .where(eq(publicItems.storeId, storeId));
 }
 
 /** Imports newer records into this database, then exports local changes. */
@@ -389,14 +423,15 @@ async function syncStoreNow(storeId: string) {
   locals = await loadLocals(storeId);
   const byUid = new Map(records.map((r) => [r.uid, r]));
   for (const local of locals) {
-    if (!local.sharedUid && !isVisiblePublished(local)) continue;
+    if (!local.sharedUid && !isShared(local)) continue;
     try {
       const body = await snapshot(db, local);
       const hash = recordHash(body);
       if (local.sharedUid && hash === local.sharedHash) continue;
-      const uid = local.sharedUid || randomUUID();
-      const current = local.sharedUid
-        ? await blobStore().get(keyFor(storeId, uid), { type: "json" })
+      const uid = local.sharedUid || (isItemEdits(local) ? itemEditsUid(local.catalogItemId) : randomUUID());
+      // An item's edits always use the same record, so one may exist that this copy isn't linked to yet.
+      const current = local.sharedUid || isItemEdits(local)
+        ? await blobStore(uid).get(keyFor(storeId, uid), { type: "json" })
         : null;
       const currentRevision = (current as Rec)?.revision || byUid.get(uid)?.revision || 0;
       if (currentRevision > (local.sharedRevision || 0)) continue; // a newer revision is imported on the next sync
@@ -439,15 +474,16 @@ export async function syncSharedStore(storeId: string, { force = false } = {}) {
 export async function syncAllSharedStores({ force = false } = {}) {
   const stores = new Set<string>(SEED_RECORDS.map((s: Rec) => s.storeId));
   try {
-    const { blobs } = await blobStore().list();
-    for (const b of blobs) stores.add(b.key.split("/")[0]);
+    for (const { blobs } of await Promise.all(bothStores().map((store) => store.list()))) {
+      for (const b of blobs) stores.add(b.key.split("/")[0]);
+    }
   } catch (err) {
     console.error("[shared-catalog] could not list records:", (err as Error).message);
   }
   const rows = await db
     .selectDistinct({ storeId: publicItems.storeId })
     .from(publicItems)
-    .where(or(isNotNull(publicItems.sharedUid), eq(publicItems.catalogStatus, "published")));
+    .where(or(isNotNull(publicItems.sharedUid), isNotNull(publicItems.catalogItemId), eq(publicItems.catalogStatus, "published")));
   for (const r of rows) stores.add(r.storeId);
   for (const storeId of stores) await syncSharedStore(storeId, { force });
 }
@@ -457,7 +493,7 @@ export async function markSharedRecordRemoved(row: Rec) {
   if (!row?.sharedUid) return;
   try {
     const key = keyFor(row.storeId, row.sharedUid);
-    const current = (await blobStore().get(key, { type: "json" })) as Rec;
+    const current = (await blobStore(row.sharedUid).get(key, { type: "json" })) as Rec;
     const base = current || { ...buildRecordBody(row.storeId, row), uid: row.sharedUid };
     await writeRecord({
       ...base,
@@ -467,6 +503,24 @@ export async function markSharedRecordRemoved(row: Rec) {
     });
   } catch (err) {
     console.error("[shared-catalog] could not mark record removed:", (err as Error).message);
+  }
+}
+
+/**
+ * A store's edits to Airtable items, for releases and previews that only read. Recovered
+ * edits the live site hasn't saved yet are included. Never throws: without them, items
+ * show as Airtable has them.
+ */
+export async function readSharedItemEdits(storeId: string) {
+  try {
+    const store = blobStore("item-");
+    const { blobs } = await store.list({ prefix: `${storeId}/` });
+    const saved = (await Promise.all(blobs.map((b) => store.get(b.key, { type: "json" })))).filter((r: Rec) => r?.item);
+    const recovered = ITEM_EDIT_SEEDS.filter((s: Rec) => s.storeId === storeId && !saved.some((r: Rec) => r.uid === s.uid));
+    return [...saved, ...recovered].map(shownItemEdits).filter(Boolean);
+  } catch (err) {
+    console.error("[shared-catalog] could not read item edits:", (err as Error).message);
+    return [];
   }
 }
 

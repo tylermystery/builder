@@ -39,6 +39,7 @@ import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOpt
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { isCrawler } from './utils/crawler.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
+import { loadPhotoChoices } from './utils/itemPhotos.mjs';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initPlanRole, loadPlanRole } from './utils/planRole.js';
@@ -47,6 +48,7 @@ import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/pla
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
 const imageCache = new Map();
 window.imageCache = imageCache;
+void loadPhotoChoices(); // before the first photos are asked for
 
 window.applyFiltersAndSort = applyFiltersAndSort;
 window.showReceiptModal = showReceiptModal;

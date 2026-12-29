@@ -1,5 +1,6 @@
 // REPLACE THE ENTIRE CONTENTS of components/sidebar.js
 
+import { planCoverPosition } from '../utils/itemPhotos.mjs';
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
@@ -7,7 +8,7 @@ import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from '../config.js';
 import { calculateMissingCategories, buildGoalBucket, getActiveStorePillars } from '../availability.js';
 import { calculateRecommendationScore } from '../availability.js';
 import { describeSelectedAvailability, AVAILABILITY_STATUS } from '../availability.js';
-import { parseOptions, getRecordPrice, getEffectiveMinQuantity, flattenOptionGroups, getShopUrlParam, formatItemSchedule, escapeHtml } from '../utils.js';
+import { parseOptions, getRecordPrice, getEffectiveMinQuantity, HQ_MIN_QUANTITY, flattenOptionGroups, getShopUrlParam, formatItemSchedule, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import * as backgroundEngine from './backgroundEngine.js';
 import { showReceiptModal } from './receipt.js';
@@ -121,10 +122,8 @@ async function createLockedInItemElement(record, itemInfo) {
     try {
         const { imageUrls } = await api.fetchImagesForRecord(record, state.records.all, new Map());
         if (imageUrls && imageUrls.length > 0) {
-            // Use the selectedImageIndex from itemInfo if set, otherwise default to first image
-            const selectedIndex = itemInfo?.selectedImageIndex ?? 0;
-            const validIndex = Math.min(selectedIndex, imageUrls.length - 1);
-            const url = imageUrls[validIndex];
+            // The plan's own cover if it has one, otherwise the item's first photo
+            const url = imageUrls[planCoverPosition(record.id, itemInfo, imageUrls)];
             const uploadIndex = url.indexOf('/upload/');
             if (uploadIndex !== -1) {
                 const afterUpload = url.slice(uploadIndex + 8);
@@ -235,7 +234,7 @@ async function createLockedInItemElement(record, itemInfo) {
     if (airtableMin > 1) {
         if (!isUmwInPlan && itemInfo.quantity === effectiveMin) {
             // Off-site at minimum: show asterisk with tooltip
-            quantityDisplay += ` <span class="min-qty-warning" data-tippy-content="Minimum of ${effectiveMin} required for off-site bookings.<br><strong>Host at Union Machine Works to waive.</strong>">*</span>`;
+            quantityDisplay += ` <span class="min-qty-warning" data-tippy-content="Minimum of ${effectiveMin} required for off-site bookings.${airtableMin > HQ_MIN_QUANTITY ? `<br><strong>Host at Union Machine Works to lower it to ${HQ_MIN_QUANTITY}.</strong>` : ''}">*</span>`;
         } else if (isUmwInPlan && itemInfo.quantity < airtableMin) {
             // On-site below minimum: show check mark with tooltip
             quantityDisplay += ` <span class="umw-benefit-indicator" data-tippy-content="Below standard minimum of ${airtableMin}<br><strong>Allowed due to Union Machine Works venue</strong>" style="color: var(--store-good-ink, var(--store-good, var(--dk-t-28a745, #28a745))); font-weight: bold; cursor: help; margin-left: 2px;">✓</span>`;

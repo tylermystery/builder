@@ -17,6 +17,7 @@ import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
+import { arrangePhotos, loadPhotoChoices, photoChoice, setPhotoChoice, uniquePhotos } from './utils/itemPhotos.mjs';
 import { isVideoFile } from './utils/imageOptimizer.js';
 import { debugLog } from './utils/debug-panel.js';
 import { serializeIterations, deserializeIterations } from './components/refinementHandler.js';
@@ -2191,7 +2192,7 @@ function getImageRequestKey(tags) {
     return `single:${String(tags).trim()}`;
 }
 
-export async function fetchImagesByTags(tags, retries = 2) {
+export async function fetchImagesByTags(tags, retries = 2, all = false) {
     // === IMAGE DEBUG: Log entry to fetchImagesByTags ===
     console.log('[IMAGE DEBUG] fetchImagesByTags CALLED with:', {
         tags: tags,
@@ -2207,7 +2208,7 @@ export async function fetchImagesByTags(tags, retries = 2) {
     }
 
     // Generate a unique key for this request
-    const requestKey = getImageRequestKey(tags);
+    const requestKey = `${all ? 'all ' : ''}${getImageRequestKey(tags)}`;
 
     // Check persistent session cache first
     if (resolvedTagCache.has(requestKey)) {
@@ -2250,7 +2251,7 @@ export async function fetchImagesByTags(tags, retries = 2) {
             }
 
             const queryParam = payload.expression ? `?expression=${encodeURIComponent(payload.expression)}` : '';
-            const response = await fetch(`/.netlify/functions/cloudinary${queryParam}`, {
+            const response = await fetch(`/.netlify/functions/cloudinary${queryParam}${all ? '&all=1' : ''}`, {
                 method: 'GET',
                 headers: { 'Accept': 'application/json' }
             });
@@ -2260,7 +2261,7 @@ export async function fetchImagesByTags(tags, retries = 2) {
                 // Clean up deduplication before retry
                 pendingImageRequests.delete(requestKey);
                 await new Promise(res => setTimeout(res, 1000));
-                return fetchImagesByTags(tags, retries - 1);
+                return fetchImagesByTags(tags, retries - 1, all);
             }
 
             if (!response.ok) {
@@ -2344,7 +2345,8 @@ export async function fetchCuratedImagesByRecord(record) {
             }
             if (item && typeof item === 'object') {
                 if (isVideoFile(item)) return item.thumbnails?.large?.url || null; // browsers can't show it as a photo
-                return item.url || item.thumbnails?.large?.url || item.thumbnails?.full?.url || null;
+                const url = item.url || item.thumbnails?.large?.url || item.thumbnails?.full?.url || null;
+                return url && /^att/.test(item.id || '') ? `${url}#${item.id}` : url; // says which file it is: see photoKey
             }
             return null;
         })
@@ -2545,6 +2547,28 @@ function getAIApproximatedPlaceholder(record) {
     return `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/image/upload/w_600,h_520,c_fill,${effectTransform},b_rgb:${bgColor}/l_text:Arial_32_bold:${encodedName},co_rgb:FFFFFF,g_center/${placeholderPublicID}.jpg`;
 }
 
+/** Every photo of a catalog item, hidden ones included: uploads first, then attached files, then the media library. */
+export async function fetchPhotoLibrary(record) {
+    const uploads = (Array.isArray(record.fields?._customImages) ? record.fields._customImages : []).map(photo => photo.url || photo);
+    const [attached, tagged] = await Promise.all([
+        fetchCuratedImagesByRecord(record),
+        fetchImagesByTags(record.fields[CONSTANTS.FIELD_NAMES.MEDIA_TAGS], 2, true),
+    ]);
+    return { uploads, photos: uniquePhotos([...uploads, ...attached, ...tagged]) };
+}
+
+/** Save a catalog item's photo order, and which photos are hidden, for every shop that offers it. */
+export async function savePhotoChoice(itemId, choice) {
+    const response = await fetch('/api/item-photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
+        body: JSON.stringify({ ...choice, itemId, storeId: state.ui.activeShopId }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.choice) throw new Error(data?.error || 'The photos could not be saved. Try again.');
+    setPhotoChoice(itemId, data.choice);
+}
+
 export async function fetchImagesForRecord(record, allRecords, imageCache) {
     // === IMAGE DEBUG: Log entry to fetchImagesForRecord ===
     const isAIRecord = record?.id?.startsWith('ai-child-') || record?.id?.startsWith('ai-search-') || record?.id?.startsWith('ai-presentation-') || record?.isAI === true;
@@ -2567,6 +2591,21 @@ export async function fetchImagesForRecord(record, allRecords, imageCache) {
 
     let imageUrls = [];
     let imageSource = null;
+
+    // Photos a publisher arranged in Edit Item
+    if (/^rec/.test(record.id)) {
+        await loadPhotoChoices();
+        const choice = photoChoice(record.id);
+        if (choice) {
+            const { uploads, photos } = await fetchPhotoLibrary(record);
+            imageUrls = arrangePhotos(photos, choice, uploads);
+            if (imageUrls.length) {
+                imageCache.set(cacheKey, imageUrls);
+                const first = (record.fields._customImages || []).find(photo => (photo.url || photo) === imageUrls[0]);
+                return { imageUrls, status: first?.isAIGenerated ? 'ai_generated' : 'arranged' };
+            }
+        }
+    }
 
     // ============================================================
     // STEP 0: Check for custom user-uploaded images first (highest priority)
