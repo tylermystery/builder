@@ -262,7 +262,6 @@ body.presentation-active #header-search-wrapper #filter-toggle-btn { display: no
 .collab-sup-part:focus-visible { outline: 2px solid var(--store-primary, #8b5cf6); outline-offset: 1px; }
 .modal-collab-sup-host { display: inline-flex; align-items: center; align-self: center; flex-shrink: 0; font-size: 1.3em; }
 .modal-item-name-row > .modal-collab-sup-host { margin-left: -6px; }
-/* Long names shorten before the summary does. */
 .compact-card-title-row .collab-sup { flex-shrink: 0; margin-left: 2px; font-size: 0.8em; color: rgba(255, 255, 255, 0.95); }
 .ucp-msg-header .collab-sup, .ucp-reply-header .collab-sup { font-size: 0.95em; }
 

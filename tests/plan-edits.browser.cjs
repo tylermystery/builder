@@ -80,7 +80,7 @@ async function run(browser, { who, options, server = 'ok' }) {
     const open = async id => {
         await page.evaluate(async i => (await import('/components/modal.js')).showDetailModal(window.fixture.state.records.all.find(r => r.id === i)), id);
         await page.locator('#detail-modal-overlay.active').waitFor();
-        if (await page.locator('#modal-time-toggle').getAttribute('aria-expanded') !== 'true') await page.locator('#modal-time-toggle').click();
+        if (who === 'host' && await page.locator('#modal-time-toggle').getAttribute('aria-expanded') !== 'true') await page.locator('#modal-time-toggle').click();
     };
 
     // What the app does by itself as a plan opens: note who is here, and save.
@@ -145,7 +145,8 @@ async function run(browser, { who, options, server = 'ok' }) {
         await shot('option');
         const box = await toast.boundingBox();
         assert.ok(box.y > options.viewport.height * 0.6 && box.x >= 0 && box.x + box.width <= options.viewport.width, `the message is at the bottom: ${JSON.stringify(box)}`);
-        await page.locator('#modal-item-start-time').selectOption('7:00 PM');
+        assert.equal(await page.locator('#modal-item-start-time').isVisible(), false, 'guests have no schedule to set');
+        await page.locator('#modal-item-start-time').evaluate(select => { select.value = '7:00 PM'; select.dispatchEvent(new Event('change', { bubbles: true })); });
         assert.equal(await page.locator('#modal-item-start-time').inputValue(), '', 'the saved schedule is shown again');
         await page.waitForTimeout(700);
         assert.deepEqual(await plan(), before);

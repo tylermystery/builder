@@ -245,3 +245,8 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
 /* The store's idea board isn't part of an event for its guests. */
 body.plan-guest #presentation-collab-board-toggle { display: none !important; }
 .guest-plan-empty { margin: 24px auto; padding: 12px 20px; width: fit-content; border-radius: 12px; background: rgba(0, 0, 0, 0.55); color: #ffffff; }
+
+/* An item of the event, opened by a guest: what it is and when, without the controls for planning it. */
+body.plan-guest #detail-modal-overlay.is-plan-item :is(#modal-quantity-selector, .in-plan-check, .in-plan-title, #modal-time-body, #modal-time-toggle .modal-accordion-chevron),
+body.plan-guest #detail-modal-overlay.is-plan-item :is(#modal-item-time-container, #modal-notes-container):has(.modal-row-value.is-empty) { display: none !important; }
+body.plan-guest #detail-modal-overlay.is-plan-item #modal-time-toggle { color: inherit; cursor: default; opacity: 1; }

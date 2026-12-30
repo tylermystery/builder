@@ -146,7 +146,7 @@ test('only confirmed linked plans paid here are in the total, and others are sho
 
 test('a presentation with only a linked package shows that card instead of the empty board', async () => {
     const pack = { id: 'link', name: 'Weekend itinerary' };
-    const state = { session: { id: 'parent' }, cart: { items: new Map(), lockedItems: new Map() } };
+    const state = { session: { id: 'parent' }, cart: { items: new Map(), lockedItems: new Map() }, eventDetails: { combined: new Map() } };
     const grid = element();
     let renderedPackage;
     Object.assign(grid, {
@@ -158,7 +158,7 @@ test('a presentation with only a linked package shows that card instead of the e
         state, grid, document: { getElementById: () => null }, sessionStorage: { getItem: () => 'true' },
         initCollabBoardToggle() {}, isCollabBoardToggled: () => false, renderCollabBoard: () => assert.fail('Plan is not empty'),
         getPlanPackages: () => [pack], getPackageInstances: () => [], packageOfItem: () => null, createPlanPackageCard: bundle => bundle,
-        requestAnimationFrame() {}
+        requestAnimationFrame() {}, startOrder: () => Infinity
     });
     run('init({ getState: () => state, getItineraryItemsListEl: () => grid, onAfterRenderAllItems() {} })');
     await run('renderAllItems()');

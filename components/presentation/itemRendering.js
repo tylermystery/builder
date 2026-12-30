@@ -21,6 +21,7 @@ import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 import { applyDiscount } from '../../utils/packageInstances.mjs';
 import { applyItemDraftPaper, getKnownItemMaturity } from '../itemDraftPaper.js';
 import { confidenceTier } from '../../utils/itemMaturity.mjs';
+import { itemWhen, startOrder } from '../../utils/itemTimes.mjs';
 
 // Track loaded images for each item
 const itemImagesCache = new Map();
@@ -508,7 +509,9 @@ export async function renderCompactCard(item) {
     // Task status overlay
     const taskStatus = _deps.getElementTaskStatus('item', recordId);
     const taskConfig = _deps.TASK_STATUS_CONFIG[taskStatus] || _deps.TASK_STATUS_CONFIG[_deps.ELEMENT_TASK_STATUS.NONE];
-    const showStatus = taskStatus !== _deps.ELEMENT_TASK_STATUS.NONE;
+    // The hosts' tasks, merging tools and where an item came from aren't for guests.
+    const guest = isPlanGuest();
+    const showStatus = !guest && taskStatus !== _deps.ELEMENT_TASK_STATUS.NONE;
     const statusOverlayHTML = showStatus
         ? `<span class="compact-card-status ${taskConfig.className}" title="${taskConfig.label}"><span class="task-status-icon">${taskConfig.icon}</span> ${taskConfig.label}</span>`
         : '';
@@ -525,7 +528,7 @@ export async function renderCompactCard(item) {
     // Provenance line (combined items)
     const combinedSources = _deps.getCombinedSources(recordId);
     let provenanceHTML = '';
-    if (combinedSources.length > 0) {
+    if (combinedSources.length > 0 && !guest) {
         const sourceNames = combinedSources.map(sourceId => {
             const sourceRecord = _deps.getRecordById(sourceId);
             return sourceRecord?.fields?.Name || 'Item';
@@ -549,9 +552,9 @@ export async function renderCompactCard(item) {
     // The status, which is also the control to change it. A goal keeps its ⭐ beside the name.
     const lifecycleBadgeHTML = planStatusHTML(recordId, 'tile');
 
-    // Source type badge
+    // Where a suggestion came from. Items from the catalog or added by hand need no mark.
     const sourceType = getCompactCardSourceType(recordId, record);
-    const sourceTypeBadgeHTML = sourceType.key !== 'catalog'
+    const sourceTypeBadgeHTML = !guest && ['ai', 'solution'].includes(sourceType.key)
         ? `<span class="compact-card-source-badge source-badge-${sourceType.key}" title="${sourceType.label}">${sourceType.icon}</span>`
         : '';
 
@@ -621,53 +624,9 @@ export async function renderCompactCard(item) {
     const openTitle = openCounts.total > 0 || openCounts.comments > 0 ? describeOpenCounts(openCounts) : 'Add a comment';
     const commentsBtnHTML = `<button class="reaction-zone-comments-btn${openCounts.total > 0 ? ' has-open' : ''}" data-record-id="${recordId}" data-component-id="${recordId}" title="${escapeHtml(openTitle)}" aria-label="${escapeHtml(openTitle)}"><span class="reaction-zone-comments-icon">💬</span><span class="reaction-zone-open-count">${openCounts.total || ''}</span></button>`;
 
-    // Task status badge
-    const taskStatusForBadge = _deps.getElementTaskStatus('item', recordId);
-    const taskConfigForBadge = _deps.TASK_STATUS_CONFIG[taskStatusForBadge] || _deps.TASK_STATUS_CONFIG[_deps.ELEMENT_TASK_STATUS.NONE];
-    const showTaskBadge = taskStatusForBadge !== _deps.ELEMENT_TASK_STATUS.NONE;
-    const taskBadgeHTML = showTaskBadge
-        ? `<span class="compact-badge-pill compact-badge-task ${taskConfigForBadge.className}" title="${taskConfigForBadge.label}"><span class="compact-badge-icon">${taskConfigForBadge.icon}</span><span class="compact-badge-label">${taskConfigForBadge.label}</span></span>`
-        : '';
-
-    // Time badge
-    let timeBadgeHTML = '';
-    if (itemInfo) {
-        const startT = itemInfo.itemStartTime;
-        const endT = itemInfo.itemEndTime;
-        const dur = itemInfo.itemDuration;
-        const itemDateVal = itemInfo.itemDate;
-        const catalogDurHours = parseFloat(record.fields?.['Duration (hours)'] || 0);
-        const catalogDurMin = Math.round(catalogDurHours * 60);
-        const effectiveDur = dur || catalogDurMin;
-
-        const fmtDate = (iso) => {
-            if (!iso) return '';
-            try { return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch { return ''; }
-        };
-
-        let dateCtx = '';
-        if (itemDateVal) dateCtx = fmtDate(itemDateVal);
-
-        if (startT || effectiveDur) {
-            let timeText = '';
-            let timeTooltip = '';
-            if (startT && endT) {
-                timeText = `${startT} - ${endT}`;
-                timeTooltip = dateCtx ? `${dateCtx}: ${startT} - ${endT}` : `${startT} - ${endT}`;
-            } else if (startT) {
-                timeText = startT;
-                timeTooltip = dateCtx ? `${dateCtx} at ${startT}` : `Starts ${startT}`;
-            } else if (effectiveDur) {
-                const hrs = Math.floor(effectiveDur / 60);
-                const mins = effectiveDur % 60;
-                timeText = hrs > 0 ? `${hrs}h${mins > 0 ? `${mins}m` : ''}` : `${mins}m`;
-                timeTooltip = `Duration: ${timeText}${dur ? ' (custom)' : ''}`;
-            }
-            if (timeText) {
-                timeBadgeHTML = `<span class="compact-badge-pill compact-badge-time" title="${escapeHtml(timeTooltip)}"><span class="compact-badge-icon">🕐</span><span class="compact-badge-label">${escapeHtml(timeText)}</span></span>`;
-            }
-        }
-    }
+    // When it happens, or how long it takes
+    const when = itemInfo ? itemWhen(itemInfo, { eventDate: state.eventDetails.combined.get('date'), minutes: Math.round((parseFloat(record.fields?.['Duration (hours)']) || 0) * 60) }) : '';
+    const whenHTML = when ? `<p class="compact-card-when"><span aria-hidden="true">🕐</span> ${escapeHtml(when)}</p>` : '';
 
     // Photo section
     const photoStyle = optimizedPhoto ? `background-image: url('${optimizedPhoto}')` : '';
@@ -694,7 +653,7 @@ export async function renderCompactCard(item) {
     const compactVitalityScores = state.vitality?.itemScores?.get(recordId);
     const compactVitalityEmoji = compactVitalityScores?.goodnessEmoji || compactVitalityScores?.netEmoji || '';
     const compactGoodnessLabel = compactVitalityScores?.goodnessLabel || compactVitalityScores?.netLabel || 'Neutral';
-    const compactVitalityHTML = compactVitalityEmoji ? `<span class="compact-card-vitality" title="Goodness: ${compactGoodnessLabel} (click for details)">${compactVitalityEmoji}</span>` : '';
+    const compactVitalityHTML = compactVitalityEmoji && !guest ? `<span class="compact-card-vitality" title="Goodness: ${compactGoodnessLabel} (click for details)">${compactVitalityEmoji}</span>` : '';
 
     return `
         <div class="compact-card ${lifecycleClass} ${confidenceClass} ${noPhotoClass}" data-record-id="${recordId}" data-item-type="${type}" data-item-status="${itemStatus}" role="article" tabindex="0" aria-label="${escapeHtml(name)}${showStatus ? ', ' + taskConfig.label : ''}">
@@ -710,18 +669,10 @@ export async function renderCompactCard(item) {
                     <h4 class="compact-card-name" title="${escapeHtml(name)}">${escapeHtml(name)}</h4>${collabSupHTML('item', recordId, name)}
                     ${sourceTypeBadgeHTML}
                 </div>
+                ${whenHTML}
                 ${provenanceHTML}
                 <span class="item-completion-badge" data-completion-item-id="${escapeHtml(recordId)}" hidden></span>
                 ${pillsHTML}
-                <div class="compact-card-reaction-zone" data-record-id="${recordId}">
-                    <div class="reaction-zone-hint">
-                        <!-- Reactions and open comments live in the title superscript (collab menu). -->
-                        <div class="reaction-zone-actions">
-                            ${timeBadgeHTML}
-                            ${taskBadgeHTML}
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
     `;
@@ -782,13 +733,14 @@ export async function renderCompactGroupCard(group) {
         else if (state.cart.lockedItems.has(gId)) lockedCount++;
         else if (state.session.goalItems?.has(gId)) goalCount++;
     }
+    const guest = isPlanGuest();
     let groupStatusHTML = '';
     const statusParts = [];
     if (lockedCount > 0) statusParts.push(`<span class="group-status-chip group-chip-locked">🔒 ${lockedCount}</span>`);
     if (goalCount > 0) statusParts.push(`<span class="group-status-chip group-chip-goal">⭐ ${goalCount}</span>`);
     if (completedCount > 0) statusParts.push(`<span class="group-status-chip group-chip-completed">✓ ${completedCount}</span>`);
     if (archivedCount > 0) statusParts.push(`<span class="group-status-chip group-chip-archived">📦 ${archivedCount}</span>`);
-    if (statusParts.length > 0) groupStatusHTML = `<div class="compact-card-group-status">${statusParts.join('')}</div>`;
+    if (statusParts.length > 0 && !guest) groupStatusHTML = `<div class="compact-card-group-status">${statusParts.join('')}</div>`;
 
     const firstItemType = state.cart.lockedItems.has(firstItemId) ? 'locked' : 'favorites';
 
@@ -820,7 +772,7 @@ export async function renderCompactGroupCard(group) {
     }
     let groupTaskBadgeHTML = '';
     const taskEntries = Object.entries(taskStatusCounts);
-    if (taskEntries.length > 0) {
+    if (taskEntries.length > 0 && !guest) {
         groupTaskBadgeHTML = taskEntries.map(([status, count]) => {
             const config = _deps.TASK_STATUS_CONFIG[status] || _deps.TASK_STATUS_CONFIG[_deps.ELEMENT_TASK_STATUS.NONE];
             return `<span class="compact-badge-pill compact-badge-task ${config.className}" title="${config.label}: ${count}"><span class="compact-badge-icon">${config.icon}</span><span class="compact-badge-count">${count}</span></span>`;
@@ -902,7 +854,7 @@ export async function renderCompactGroupCard(group) {
             <div class="compact-card-body">
                 <div class="compact-card-title-row">
                     <h4 class="compact-card-name" title="${escapeHtml(groupName)}">${escapeHtml(groupName)}</h4>
-                    <button class="compact-card-split-btn" data-group-id="${groupId}" title="Split group apart">✂</button>
+                    ${guest ? '' : `<button class="compact-card-split-btn" data-group-id="${groupId}" title="Split group apart">✂</button>`}
                 </div>
                 ${groupStatusHTML}
                 <div class="compact-card-pills">${memberPills}${morePill}</div>
@@ -966,6 +918,8 @@ export async function renderAllItems() {
     };
     const customOrder = state.session.planItemOrder || [];
     const orderMap = new Map(customOrder.map((id, index) => [id, index]));
+    const eventDate = state.eventDetails.combined.get('date');
+    const startsAt = new Map(combinedList.map(item => [item, startOrder(state.cart.lockedItems.get(item.recordId) || state.cart.items.get(item.recordId), eventDate)]));
     const originalIndex = new Map(combinedList.map((item, index) => [item, index]));
     combinedList.sort((a, b) => {
         const rankDiff = sectionRank(a) - sectionRank(b);
@@ -973,6 +927,8 @@ export async function renderAllItems() {
         const orderA = orderMap.has(a.recordId) ? orderMap.get(a.recordId) : Infinity;
         const orderB = orderMap.has(b.recordId) ? orderMap.get(b.recordId) : Infinity;
         if (orderA !== orderB) return orderA - orderB;
+        // Until someone arranges the items by hand, they are in the order they happen.
+        if (startsAt.get(a) !== startsAt.get(b)) return startsAt.get(a) - startsAt.get(b);
         return originalIndex.get(a) - originalIndex.get(b);
     });
 

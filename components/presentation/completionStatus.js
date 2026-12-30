@@ -1,6 +1,5 @@
 import { state } from '../../state.js';
 import { getPlanConversationStatuses } from '../../utils/openConversations.js';
-import { getGuestPage } from '../../utils/guestPage.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
 import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../utils/planCompletion.js';
 
@@ -45,7 +44,7 @@ export function updateCompletionStatus() {
         if (item?.total > 1 && !badge.classList.contains('item-completion-inline')) {
             badge.textContent += ` · ${item.done} of ${item.total} done`;
         }
-        // To an event's guests an item is "Included" or the "Location" (planStatusControl.js), not something to get done.
-        badge.hidden = status !== 'archived' && ((ready && !item) || (guest && !!getGuestPage()));
+        // To guests an item is part of the event (planStatusControl.js), not something to get done.
+        badge.hidden = status !== 'archived' && ((ready && !item) || guest);
     });
 }

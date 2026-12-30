@@ -17199,7 +17199,7 @@ details.ucp-tasks-group[open] > summary::after {
 
 .compact-card-title-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 4px;
 }
 
@@ -17211,13 +17211,24 @@ details.ucp-tasks-group[open] > summary::after {
 .compact-card-name {
     font-weight: 600;
     font-size: 0.95em;
+    line-height: 1.35;
     color: rgba(255, 255, 255, 0.95);
+    /* The whole name, unless it is very long. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     margin: 0;
     flex: 1;
     min-width: 0;
+}
+
+.compact-card-when {
+    margin: 4px 0 0;
+    font-size: 0.85em;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.85);
 }
 
 /* Split button on compact cards (group and hybrid) */
@@ -17520,16 +17531,6 @@ details.ucp-tasks-group[open] > summary::after {
     opacity: 1;
 }
 
-/* Time badge */
-.compact-badge-time {
-    background: rgba(139, 92, 246, 0.12);
-    border: 1px solid rgba(139, 92, 246, 0.18);
-    color: rgba(196, 167, 252, 0.9);
-}
-.compact-card:hover .compact-badge-time {
-    background: rgba(139, 92, 246, 0.22);
-}
-
 /* Lifecycle state styling */
 .compact-card-idea {
     border-color: rgba(255, 255, 255, 0.1);
@@ -17646,11 +17647,6 @@ details.ucp-tasks-group[open] > summary::after {
 .source-badge-solution {
     background: rgba(245, 158, 11, 0.12);
     border: 1px solid rgba(245, 158, 11, 0.2);
-}
-
-.source-badge-manual {
-    background: rgba(16, 185, 129, 0.12);
-    border: 1px solid rgba(16, 185, 129, 0.2);
 }
 
 /* Group card aggregate status chips */
