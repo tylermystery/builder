@@ -74,6 +74,7 @@ import * as reactions from './presentation/reactions.js';
 // Phase 6 extracted modules
 import * as presState from './presentation/presState.js';
 import * as headerSummary from './presentation/headerSummary.js';
+import * as headerEditing from './presentation/headerEditing.js';
 import * as openConversationBadges from './presentation/openConversationBadges.js';
 import * as planMenu from './presentation/planMenu.js';
 import { initPlanPackages, showPlanPackages, stopPlanPackages } from './presentation/planPackages.js';
@@ -873,6 +874,7 @@ export function setupPresentationEventListeners() {
     if (headerAccordionContent) {
         headerAccordionContent.addEventListener('click', (e) => taskStatusManagement.handleTaskStatusClick(e));
         headerAccordionContent.addEventListener('click', (e) => rsvpSection.handleRsvpClick(e, modal));
+        headerEditing.init({ container: headerAccordionContent, redraw: headerSummary.renderEventHeader, redrawSummary: headerSummary.generateHeaderSummary });
     }
 
     initGuestPage();

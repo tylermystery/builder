@@ -1,5 +1,6 @@
 import { CONSTANTS } from './config.js';
 import { categoryBranchKeys, getStoreNesting, getStoreTaxonomySettings, getBrowsingCategories, getBrowsingSubcategories, taxonomyKey } from './utils/storeTaxonomy.mjs';
+import { richTextToPlain } from './utils/richText.mjs';
 import { log } from './utils/debug.js';
 import * as api from './api.js';
 import { state } from './state.js';
@@ -529,7 +530,7 @@ export const ATTRIBUTE_TO_KEYWORDS_MAP = {
 export function buildGoalBucket(sortBy) {
     const goals = new Set();
     const isRecommendedSort = sortBy === 'recommended';
-    const rawGoalText = document.getElementById('header-goals')?.value?.toLowerCase() || '';
+    const rawGoalText = richTextToPlain(document.getElementById('header-goals')?.value).toLowerCase();
 
     // --- NEW: List of common "stop words" to ignore ---
     const STOP_WORDS = new Set([

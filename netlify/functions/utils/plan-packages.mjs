@@ -1,4 +1,5 @@
 import { getPlanLineTotal, remainingCents } from '../../../utils/planPackageTotals.mjs';
+import { richTextToPlain } from '../../../utils/richText.mjs';
 import { packageDiscounts } from '../../../utils/packageInstances.mjs';
 import { amountsDue, plansPaidTogether, whyNotPaidTogether } from '../../../utils/linkedPlanBilling.mjs';
 import { guestRoleRecords } from './plan-guests.mjs';
@@ -438,7 +439,7 @@ export async function readPackageDetail(linkId, actor, pool, load = requestAirta
     if (!entry || level === 'private') return summary;
     return {
         ...summary,
-        description: entry.publication?.description || (level === 'totals' ? '' : detailOf(entry.data, 'goals', 'Goals')),
+        description: entry.publication?.description || (level === 'totals' ? '' : richTextToPlain(detailOf(entry.data, 'goals', 'Goals'))),
         ...(level === 'totals' ? {} : { full: await readFullPlan(entry, load) })
     };
 }

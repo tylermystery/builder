@@ -6079,7 +6079,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
                 <div class="toolbar-group">
                     <label for="header-goals">Goals / Notes</label>
-                    <input type="text" id="header-goals" placeholder="Enter goals or notes" autocomplete="off">
+                    <textarea id="header-goals" rows="2" placeholder="Enter goals or notes" autocomplete="off"></textarea>
                 </div>
                 <div class="toolbar-group toolbar-group-datetime">
                     <label for="event-date-picker">Date</label>
@@ -7013,9 +7013,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <div class="event-parts"><div class="event-grid">
                         <div class="event-about">
                             <div class="itinerary-event-meta">
-                                <span id="summary-event-date" class="itinerary-date"></span>
+                                <div id="summary-event-date" class="itinerary-date"></div>
                             </div>
-                            <p id="summary-event-notes" class="itinerary-notes"></p>
+                            <div id="summary-event-notes" class="itinerary-notes"></div>
                             <div id="presentation-calendar-export" class="presentation-calendar-export calendar-export-compact"></div>
                             <!-- For collaborators only -->
                         <div id="plan-completion-summary" class="plan-completion-summary plan-header-completion" aria-label="Plan status">
@@ -7748,12 +7748,15 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/planMerge.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planAccess.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planRole.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/planSchedule.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planChannel.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/collab/guestSharing.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planWording.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planItemInstances.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planBlank.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planWriteFetch.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/publishedEvent.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/richText.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/components/planAtmosphere.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/airtableCache.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/card.js" fetchpriority="low">
@@ -7841,6 +7844,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/presentation/reactions.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/presState.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/headerSummary.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/headerEditing.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/openConversationBadges.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/planMenu.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/planPackages.js" fetchpriority="low">

@@ -1313,7 +1313,7 @@ function buildSessionData() {
 }
 
 /** Read the stored plan record directly (no caches), for merging and freshness checks. */
-async function fetchLatestSessionRecord(sessionId) {
+export async function fetchLatestSessionRecord(sessionId) {
     if (!sessionId || !String(sessionId).startsWith('rec')) return null;
     const url = `https://api.airtable.com/v0/${BASE_ID}/${SESSIONS_TABLE_NAME}/${sessionId}`;
     const response = await fetch(url);
@@ -1616,6 +1616,8 @@ async function savePlanNow() {
     };
     if (formattedDate) {
         fields["Date"] = formattedDate;
+    } else if (!isCreateSave && syncBase?.eventDetails?.[CONSTANTS.DETAIL_TYPES.DATE]) {
+        fields["Date"] = null; // it was taken out
     }
 
     const payload = { fields };
@@ -4611,9 +4613,11 @@ export async function fetchGhostItems(recordIds) {
  * Publishes or updates a Session as a public Event item
  * @param {string} sessionId - The session record ID
  * @param {Object} eventData - Event data (Name, Date, Goals, etc.)
+ * @param {{ listingId?: string, clearRemoved?: boolean }} [options] - The event to update, when it is known, and
+ *   whether to also empty what the plan no longer has (description, date, times)
  * @returns {Promise<Object>} The created or updated item record
  */
-export async function publishSessionAsEvent(sessionId, eventData) {
+export async function publishSessionAsEvent(sessionId, eventData, { listingId = null, clearRemoved = false } = {}) {
     if (!sessionId) {
         throw new Error('Session ID is required to publish as event');
     }
@@ -4624,14 +4628,14 @@ export async function publishSessionAsEvent(sessionId, eventData) {
     }
 
     // Check if this session is already linked to an event
-    const linkedItemId = session.fields.LinkedItem ? session.fields.LinkedItem[0] : null;
+    const linkedItemId = listingId || (session.fields.LinkedItem ? session.fields.LinkedItem[0] : null);
 
     // Format the date properly for Airtable
     // Items table Date field may be a DateTime type requiring full ISO 8601 format
     // Sessions table Date field accepts YYYY-MM-DD format
     let formattedDateOnly = null;  // YYYY-MM-DD format for simple date fields
     let formattedDateTime = null;  // Full ISO 8601 for datetime fields
-    const dateValue = eventData.Date || session.fields.Date;
+    const dateValue = eventData.Date || (clearRemoved ? null : session.fields.Date);
 
     if (dateValue) {
         const dateToFormat = Array.isArray(dateValue) ? dateValue[0] : dateValue;
@@ -4660,7 +4664,7 @@ export async function publishSessionAsEvent(sessionId, eventData) {
 
     const itemFields = {
         'Name': eventData.Name || session.fields.Name || 'Untitled Event',
-        'Description': eventData.Description || session.fields.Goals || '',
+        'Description': eventData.Description || (clearRemoved ? '' : session.fields.Goals) || '',
         'Item Type': 'Event',
         'Status': 'Available',
         'LinkedSession': [sessionId], // Link back to the session
@@ -4679,7 +4683,7 @@ export async function publishSessionAsEvent(sessionId, eventData) {
     //   - End_time   : plan end time (computed from start + duration)
     //   - Duration   : plan duration in hours (Airtable stores this as text)
     //   - Time       : human-readable range for display (e.g. "7:00 PM - 9:00 PM")
-    const planStartTime = eventData.StartTime || session.fields.Start_time || null;
+    const planStartTime = eventData.StartTime || (clearRemoved ? null : session.fields.Start_time) || null;
     const planEndTime = eventData.EndTime || null;
     // The plan stores duration in minutes; the Airtable Duration field is in hours.
     const planDurationMin = (eventData.Duration != null && eventData.Duration !== '')
@@ -4706,6 +4710,10 @@ export async function publishSessionAsEvent(sessionId, eventData) {
     // resolves this from the locked venue record in the plan.
     if (eventData.VenueAddress) {
         itemFields['Location Details'] = eventData.VenueAddress;
+    }
+
+    if (clearRemoved && linkedItemId) {
+        for (const field of ['Date', 'Start_time', 'End_time', 'Duration', 'Time']) itemFields[field] ??= null;
     }
 
     let itemRecord;

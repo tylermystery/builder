@@ -20,6 +20,8 @@ import { cannotEditPlan } from '../../utils/planAccess.js';
 import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { getLinkedPlanBalance } from '../../utils/linkedPlanBalance.js';
+import { renderRichText } from '../../utils/richText.mjs';
+import { editButton, isEditing, stopEditingIfClosed } from './headerEditing.js';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 
 // Dependencies injected via init()
@@ -61,17 +63,21 @@ export function renderEventHeader() {
     const goals = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS) || '';
 
     // Each has its status button. Collaborators also get one for what isn't filled in yet, because it counts as TBD.
-    const draw = (element, id, text, missing) => {
-        if (!element) return;
-        const shown = text || (cannotEditPlan() || !state.session.id ? '' : missing);
+    // The pencil, or a click on the text, turns it into its editor right here (headerEditing.js).
+    stopEditingIfClosed();
+    const canEdit = !cannotEditPlan() && !!state.session.id;
+    const draw = (element, id, html, missing) => {
+        if (!element || isEditing(id)) return;
+        const shown = html || (canEdit ? missing : '');
         element.innerHTML = shown ? `
             <div class="event-detail-with-status">
                 ${_deps.renderTaskStatusButton('detail', id)}
-                <span class="detail-content">${_deps.escapeHtml(shown)}</span>
+                <div class="detail-content rich-text-description${canEdit ? ' is-editable' : ''}">${shown}</div>
+                ${canEdit ? editButton(id) : ''}
             </div>` : '';
     };
-    draw(ps.getSummaryEventNotesEl(), 'goals', goals, 'No description yet');
-    draw(ps.getSummaryEventDateEl(), 'date', eventWhen(), 'No date yet');
+    draw(ps.getSummaryEventNotesEl(), 'goals', renderRichText(goals), 'No description yet');
+    draw(ps.getSummaryEventDateEl(), 'date', _deps.escapeHtml(eventWhen()), 'No date yet');
     updateCompletionStatus(); // the date and description count there too
 }
 

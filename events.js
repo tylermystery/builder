@@ -9,7 +9,7 @@ import * as api from './api.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
-import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, HQ_MIN_QUANTITY, preloadStripe, getShopUrlParam, getTimeUnitMinutes, computeEndFromStartDuration, escapeHtml } from './utils.js';
+import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, HQ_MIN_QUANTITY, preloadStripe, getShopUrlParam, getTimeUnitMinutes, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
@@ -20,6 +20,7 @@ import { addEnergy, updateProgress, refreshAtmosphere } from './components/backg
 import { showReceiptModal } from './components/receipt.js';
 import { showProjectsPanel, hideProjectsPanel } from './components/projectsDashboard.js';
 import { initializeProjectSelector, wasLongPress, resetLongPress } from './components/projectSelector.js';
+import { START_TIMES, DURATIONS, durationLabel, applyScheduleToItems } from './utils/planSchedule.js';
 import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdates.js';
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
@@ -240,6 +241,24 @@ export function updateSaveShareButton() {
             saveShareBtn.disabled = !hasContent;
             saveShareBtn.dataset.tooltip = !hasContent ? 'Add items or details to enable sharing' : planText('Copy a shareable link to this {plan}');
             break;
+    }
+}
+
+/** The plan's description (its "Goals / Notes"), as typed in the plan panel or the event header. */
+export function changePlanDescription(text) {
+    const details = state.eventDetails.combined;
+    const hadValue = details.has(CONSTANTS.DETAIL_TYPES.GOALS);
+    if (text.trim() && !hadValue) {
+        updateProgress(0.0001); // Adding goals progresses
+    } else if (!text.trim() && hadValue) {
+        updateProgress(-0.0001); // Removing goals regresses
+    }
+    details.set(CONSTANTS.DETAIL_TYPES.GOALS, text);
+    // It is no longer the generated one
+    details.set(CONSTANTS.DETAIL_TYPES.DESCRIPTION_AUTO_GENERATED, false);
+    triggerSave();
+    if (document.getElementById('sort-by')?.value === 'recommended') {
+        applyFiltersAndSort(catalogImageCache);
     }
 }
 
@@ -2598,20 +2617,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
 
     safeAddEventListener('header-goals', 'change', (e) => {
         if (state.ui.isInitializing) return;
-        const hadValue = state.eventDetails.combined.has(CONSTANTS.DETAIL_TYPES.GOALS);
-        const newValue = e.target.value.trim();
-        if (newValue && !hadValue) {
-            updateProgress(0.0001); // Adding goals progresses
-        } else if (!newValue && hadValue) {
-            updateProgress(-0.0001); // Removing goals regresses
-        }
-        state.eventDetails.combined.set(CONSTANTS.DETAIL_TYPES.GOALS, e.target.value);
-        // Clear auto-generated flag when user manually edits the description
-        state.eventDetails.combined.set(CONSTANTS.DETAIL_TYPES.DESCRIPTION_AUTO_GENERATED, false);
-        triggerSave();
-        if (document.getElementById('sort-by').value === 'recommended') {
-            applyFiltersAndSort(imageCache);
-        }
+        changePlanDescription(e.target.value);
     });
 
     document.body.addEventListener('click', async (e) => {
@@ -3624,19 +3630,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         if (!selectEl) return;
         // Keep the first "-- Select --" option
         while (selectEl.options.length > 1) selectEl.remove(1);
-        for (let totalMin = 0; totalMin < 24 * 60; totalMin += 15) {
-            const h = Math.floor(totalMin / 60);
-            const m = totalMin % 60;
-            let label;
-            if (h === 0) label = `12:${String(m).padStart(2, '0')} AM`;
-            else if (h < 12) label = `${h}:${String(m).padStart(2, '0')} AM`;
-            else if (h === 12) label = `12:${String(m).padStart(2, '0')} PM`;
-            else label = `${h - 12}:${String(m).padStart(2, '0')} PM`;
-            const opt = document.createElement('option');
-            opt.value = label;
-            opt.textContent = label;
-            selectEl.appendChild(opt);
-        }
+        START_TIMES.forEach(label => selectEl.add(new Option(label, label)));
     }
 
     /**
@@ -3645,21 +3639,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
     function populateDurationDropdown(selectEl) {
         if (!selectEl) return;
         while (selectEl.options.length > 1) selectEl.remove(1);
-        const durations = [
-            15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480, 540, 600, 660, 720
-        ];
-        durations.forEach(min => {
-            const hrs = Math.floor(min / 60);
-            const mins = min % 60;
-            let label;
-            if (hrs > 0 && mins > 0) label = `${hrs}h ${mins}m`;
-            else if (hrs > 0) label = `${hrs}h`;
-            else label = `${mins}m`;
-            const opt = document.createElement('option');
-            opt.value = String(min);
-            opt.textContent = label;
-            selectEl.appendChild(opt);
-        });
+        DURATIONS.forEach(min => selectEl.add(new Option(durationLabel(min), String(min))));
     }
 
     // Populate the plan-level dropdowns
@@ -3818,33 +3798,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                 return;
             }
 
-            for (const [recordId, info] of state.cart.lockedItems.entries()) {
-                const record = state.records.all.find(r => r.id === recordId);
-
-                info.itemDate = planDate;
-                if (planStart) info.itemStartTime = planStart; else delete info.itemStartTime;
-
-                // For time-priced items the duration is the quantity (e.g. hours), so keep
-                // their own duration rather than overwriting it with the plan duration.
-                const unitMinutes = record ? getTimeUnitMinutes(record) : null;
-                let effectiveDuration;
-                if (unitMinutes) {
-                    const qty = parseFloat(info.quantity) || 1;
-                    effectiveDuration = Math.round(qty * unitMinutes);
-                    info.itemDuration = effectiveDuration;
-                } else if (planDuration) {
-                    effectiveDuration = planDuration;
-                    info.itemDuration = planDuration;
-                } else {
-                    effectiveDuration = info.itemDuration || 0;
-                }
-
-                const { endTime, dateEnd } = computeEndFromStartDuration(info.itemStartTime, effectiveDuration, planDate);
-                if (endTime) info.itemEndTime = endTime; else delete info.itemEndTime;
-                if (dateEnd) info.itemDateEnd = dateEnd; else delete info.itemDateEnd;
-
-                state.cart.lockedItems.set(recordId, info);
-            }
+            applyScheduleToItems({ date: planDate, startTime: planStart, duration: planDuration });
 
             triggerSave();
             ui.updateEventPlanSection();

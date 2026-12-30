@@ -2724,6 +2724,18 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .event-about .calendar-export-container{border:0;background:none}
 [data-theme="dark"] .event-about .calendar-export-label{color:#ffffff}
 [data-theme="dark"] .event-about .calendar-export-btn{border:1px solid #ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
+[data-theme="dark"] .event-edit-btn{border:0;background:none;color:#ffffff}
+[data-theme="dark"] .event-edit-btn:hover{background:rgba(255, 255, 255, 0.2)}
+[data-theme="dark"] .event-edit-btn:focus-visible{outline:2px solid #1b1d22;outline-offset:1px}
+[data-theme="dark"] .event-editor,[data-theme="dark"] .event-publish-offer{background:var(--store-panel, #1b1d22);color:var(--store-ink, #d2d6dc);text-shadow:none;box-shadow:0 4px 18px rgba(0, 0, 0, 0.2)}
+[data-theme="dark"] .event-editor button,[data-theme="dark"] .event-publish-offer button{border:1px solid var(--store-line, #8c8c99);background:none;color:inherit}
+[data-theme="dark"] .event-editor button:hover,[data-theme="dark"] .event-publish-offer button:hover{background:var(--store-panel-2, #25272c)}
+[data-theme="dark"] .event-editor button.is-primary,[data-theme="dark"] .event-publish-offer button.is-primary{border-color:transparent;background:var(--store-main, #5b3fa6);color:#ffffff}
+[data-theme="dark"] .event-editor :is(button, input, select):focus-visible,[data-theme="dark"] .event-editor-text:focus-visible,[data-theme="dark"] .event-publish-offer button:focus-visible{outline:2px solid var(--store-main-ink, #8971dd);outline-offset:2px}
+[data-theme="dark"] .event-editor .event-editor-tools button{border-color:transparent}
+[data-theme="dark"] .event-editor .event-editor-tools button[aria-pressed="true"],[data-theme="dark"] .event-editor .event-editor-tools button[aria-expanded="true"]{border-color:var(--store-line, #8c8c99);background:var(--store-panel-2, #2e2c35)}
+[data-theme="dark"] .event-editor-text{border:1px solid var(--store-line, #8c8c99)}
+[data-theme="dark"] .event-editor :is(select, input:not([type="checkbox"])){border:1px solid var(--store-line, #8c8c99);background:var(--store-panel, #1b1d22);color:inherit}
 [data-theme="dark"] .event-people .presentation-rsvp-section{border:0;background:none}
 [data-theme="dark"] .event-grid > .event-tickets{border:1px solid rgba(255, 255, 255, 0.25)}
 [data-theme="dark"] body.plan-guest .event-about .task-status-btn:not(.task-status-gtg):not(:focus-visible){border:0}

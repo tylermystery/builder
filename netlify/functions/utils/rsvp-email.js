@@ -234,7 +234,7 @@ function buildRsvpEmail({ eventData, rsvpType, userName }) {
       <tr>
         <td style="padding: 10px 0;">
           <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #999; margin-bottom: 4px;">About</div>
-          <div style="font-size: 14px; color: #555; line-height: 1.5;">${escapeHtml(shortDesc)}</div>
+          <div style="font-size: 14px; color: #555; line-height: 1.5; white-space: pre-line;">${escapeHtml(shortDesc)}</div>
         </td>
       </tr>
     `);

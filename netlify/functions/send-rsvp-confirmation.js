@@ -4,6 +4,7 @@
 
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
+const { richTextToPlain } = require('./utils/plain-text');
 const { sendRsvpEmail } = require('./utils/rsvp-email');
 const { rsvpEventLink } = require('./utils/rsvp-event-link');
 
@@ -59,7 +60,7 @@ exports.handler = async (event) => {
 
     const eventData = {
       name: eventRecord.fields.Name || 'Event',
-      description: eventRecord.fields.Description || '',
+      description: richTextToPlain(eventRecord.fields.Description),
       location: eventRecord.fields['Location Details'] || eventRecord.fields.Location || '',
       date: eventRecord.fields.Date,
       time: eventRecord.fields.Start_time || eventRecord.fields.Time || '',

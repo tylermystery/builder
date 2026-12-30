@@ -20,6 +20,7 @@ button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outl
 
 /* What it is */
 .event-about .itinerary-event-meta { margin: 0; justify-content: flex-start; text-align: left; }
+.event-about .itinerary-date { flex: 1 1 auto; min-width: 0; }
 .event-about .itinerary-date { font-size: 1.1em; font-weight: 600; color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
 .event-about .itinerary-notes { margin: 8px 0 0; text-align: left; line-height: 1.55; }
 .event-about .itinerary-event-meta:has(> :empty), .event-about .itinerary-notes:empty, .event-about .presentation-calendar-export:empty { display: none; }
@@ -31,6 +32,39 @@ button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outl
     display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 12px; border-radius: 18px; font: inherit; font-size: 0.82em; cursor: pointer;
     border: 1px solid rgba(0, 0, 0, 0.1); background: var(--store-panel, #fff); color: var(--store-ink, #333);
 }
+
+/* Editing them in place (components/presentation/headerEditing.js), for collaborators */
+.event-about .event-detail-with-status { display: flex; align-items: flex-start; }
+.event-about .detail-content { flex: 0 1 auto; min-width: 0; padding-top: 3px; overflow-wrap: anywhere; }
+.event-about .detail-content.is-editable { cursor: text; }
+.event-edit-btn { display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: #ffffff; opacity: 0.75; cursor: pointer; }
+.event-edit-btn:hover { background: rgba(255, 255, 255, 0.2); opacity: 1; }
+.event-edit-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 1px; opacity: 1; }
+@media (pointer: coarse) { .event-edit-btn { width: 44px; height: 44px; margin: -6px 0; } }
+
+.event-editor, .event-publish-offer { max-width: 640px; margin: 4px 0 0; padding: 12px; border-radius: 10px; background: var(--store-panel, #fff); color: var(--store-ink, #2b2b2b); font-size: 1rem; font-weight: 400; text-align: left; text-shadow: none; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2); }
+.event-editor button, .event-publish-offer button { min-height: 40px; padding: 6px 16px; border: 1px solid var(--store-line, #8c8c99); border-radius: 20px; background: none; color: inherit; font: inherit; font-size: 0.92rem; cursor: pointer; }
+.event-editor button:hover, .event-publish-offer button:hover { background: var(--store-panel-2, #f1f1f5); }
+.event-editor button.is-primary, .event-publish-offer button.is-primary { border-color: transparent; background: var(--store-main, #5b3fa6); color: #ffffff; font-weight: 600; }
+.event-editor button:disabled, .event-publish-offer button:disabled { opacity: 0.6; cursor: default; }
+.event-editor :is(button, input, select):focus-visible, .event-editor-text:focus-visible, .event-publish-offer button:focus-visible { outline: 2px solid var(--store-main, #5b3fa6); outline-offset: 2px; }
+.event-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.event-editor-tools { display: flex; gap: 4px; margin-bottom: 8px; }
+.event-editor .event-editor-tools button { display: grid; place-items: center; width: 40px; padding: 0; border-color: transparent; border-radius: 8px; font-size: 1.05rem; }
+.event-editor .event-editor-tools button[aria-pressed="true"], .event-editor .event-editor-tools button[aria-expanded="true"] { border-color: var(--store-line, #8c8c99); background: var(--store-panel-2, #e9e6f4); }
+.event-editor-text { min-height: 6em; max-height: 50vh; padding: 10px 12px; border: 1px solid var(--store-line, #8c8c99); border-radius: 8px; overflow-y: auto; line-height: 1.55; overflow-wrap: anywhere; }
+.event-editor-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.event-editor-fields label, .event-editor-link label { display: grid; gap: 4px; min-width: 0; font-size: 0.85rem; font-weight: 600; }
+.event-editor :is(select, input:not([type="checkbox"])) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--store-line, #8c8c99); border-radius: 8px; background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 1rem; font-weight: 400; }
+.event-editor-link { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 10px; }
+.event-editor-link[hidden] { display: none; }
+.event-editor-link label { flex: 1 1 200px; }
+.event-editor-ends { margin: 8px 0 0; font-size: 0.9rem; }
+.event-editor-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.95rem; cursor: pointer; }
+.event-editor-check input { flex: none; width: 20px; height: 20px; margin: 0; }
+.event-editor-message { margin: 10px 0 0; font-weight: 600; }
+.event-editor-message:empty, .event-editor-ends:empty { display: none; }
+.event-publish-offer p { margin: 0; }
 
 /* Who's coming */
 /* With only hosts on a plan, everyone and Share wrap together. */
