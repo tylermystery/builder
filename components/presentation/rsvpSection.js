@@ -9,7 +9,7 @@ import * as api from '../../api.js';
 import { log } from '../../utils/debug.js';
 import { showToast } from '../../ui.js';
 import { getTempRsvps, setTempRsvps } from '../../utils.js';
-import { planHtml } from '../../utils/planWording.js';
+import { needsTicket } from '../../utils/guestPage.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../../utils/calendarExport.js';
 
@@ -25,10 +25,13 @@ let renderId = 0;
 const planKey = () => `plan:${state.session.id}`;
 const LABELS = { yes: "You're going!", maybe: 'Marked as maybe.', no: "Marked as can't go." };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-// The same heading as the plan status above it: a title, a line, and an action on the right.
-const heading = (title, line, action = '') => `<div class="presentation-rsvp-heading"><div class="presentation-rsvp-label"><strong>${title}</strong> <span>${line}</span></div>${action}</div>`;
+// The same heading as the plan status above it: a title and a line.
+const heading = (title, line) => `<div class="presentation-rsvp-heading"><div class="presentation-rsvp-label"><strong>${title}</strong> <span>${line}</span></div></div>`;
 /** Whether guests are invited to answer: RSVPs are on, or the plan is a published event. */
 export const isOpenToGuests = () => !!linkedEventRecord || !!planRsvps?.open;
+/** For "Guests & budget", where RSVPs are turned on and off. `open` is null while it isn't known. */
+export const rsvpSetting = () => ({ published: !!linkedEventRecord, open: linkedEventRecord ? true : planRsvps ? !!planRsvps.open : null, canManage: !!planRsvps?.canManage });
+const announce = () => window.dispatchEvent(new CustomEvent('rsvp-setting-shown'));
 const isShowing = () => !!document.getElementById('presentation-modal-overlay')?.classList.contains('active');
 
 // An RSVP made anywhere (the catalog, this view, another device) shows here right away.
@@ -51,6 +54,8 @@ window.addEventListener('remote-plan-rsvp', async () => {
         void drawEventRsvps();
     } else void renderRsvpSection();
 });
+// Selling tickets changes which answers a guest is offered.
+window.addEventListener('plan-remote-applied', () => { if (isShowing()) { if (linkedEventRecord) void drawEventRsvps(); else if (planRsvps) drawPlanRsvps(); } });
 window.addEventListener('plan-access-changed', () => { if (isShowing()) void renderRsvpSection(); });
 document.addEventListener('userLoggedIn', () => { if (isShowing()) void renderRsvpSection(); });
 
@@ -61,52 +66,46 @@ async function drawEventRsvps() {
     if (list) await renderRsvpList(list, linkedEventRecord);
 }
 
-/** Draw the plan's own RSVPs. Guests see the section once an owner has opened it. */
+/** Draw the plan's own RSVPs, once an owner has turned them on in "Guests & budget". */
 function drawPlanRsvps() {
     const section = document.getElementById('presentation-rsvp-section');
     const buttons = document.getElementById('presentation-rsvp-buttons');
     const list = document.getElementById('presentation-rsvp-list');
     if (!section || !buttons || !list) return;
-    const { open, canManage, counts, responses } = planRsvps || {};
-    section.style.display = open || canManage ? 'block' : 'none';
+    const { open, counts, responses } = planRsvps || {};
+    announce();
+    section.style.display = open ? 'block' : 'none';
     document.getElementById('presentation-calendar-export')?.replaceChildren();
-    if (!open && !canManage) return;
+    if (!open) return;
 
-    if (!open) {
-        buttons.innerHTML = `${heading('RSVPs', 'Is this an event?')}
-            <p class="plan-rsvp-note">${planHtml('Let everyone on this {plan} RSVP. It stays invite-only and isn’t listed in the catalog.')}</p>
-            <button type="button" class="plan-rsvp-toggle is-primary" data-plan-rsvp-open="true">Turn on RSVPs</button>`;
-    } else {
-        const pending = !state.session.user.isAuthenticated ? getTempRsvps()[planKey()] : null;
-        const mine = planRsvps.mine?.response || pending?.rsvpType || null;
-        partySize = planRsvps.mine?.partySize || pending?.quantity || partySize;
-        const button = (type, text, active) => `<button type="button" class="rsvp-btn rsvp-${type} ${mine === type ? 'active' : ''}" data-plan-rsvp="${type}" aria-pressed="${mine === type}">${mine === type ? active : text}</button>`;
-        buttons.innerHTML = `${heading('RSVP', 'Are you going?', canManage ? '<button type="button" class="plan-rsvp-toggle" data-plan-rsvp-open="false">Turn off RSVPs</button>' : '')}
-            <div class="rsvp-button-group">${button('yes', 'Yes', 'Going \u2705')}${button('maybe', 'Maybe', 'Maybe \u2753')}${button('no', 'No', "Can't Go \u274c")}</div>
-            <label class="plan-rsvp-party">How many people, including you?
-                <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
-            ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}`;
-    }
+    const pending = !state.session.user.isAuthenticated ? getTempRsvps()[planKey()] : null;
+    const ticket = needsTicket(); // going means having one
+    const mine = planRsvps.mine?.response || pending?.rsvpType || null;
+    partySize = planRsvps.mine?.partySize || pending?.quantity || partySize;
+    const button = (type, text, active) => `<button type="button" class="rsvp-btn rsvp-${type} ${mine === type ? 'active' : ''}" data-plan-rsvp="${type}" aria-pressed="${mine === type}">${mine === type ? active : text}</button>`;
+    buttons.innerHTML = `${heading('RSVP', ticket ? 'Not getting a ticket?' : 'Are you going?')}
+        <div class="rsvp-button-group">${ticket && mine !== 'yes' ? '' : button('yes', 'Yes', 'Going \u2705')}${button('maybe', 'Maybe', 'Maybe \u2753')}${button('no', 'No', "Can't Go \u274c")}</div>
+        <label class="plan-rsvp-party">How many people, including you?
+            <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
+        ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}`;
 
     const groups = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"]].filter(([type]) => counts?.[type]);
     list.innerHTML = groups.length ? groups.map(([type, label]) => {
         const names = (responses || []).filter(r => r.response === type)
             .map(r => escapeHtml(r.name) + (r.partySize > 1 ? ` (+${r.partySize - 1})` : '')).join(', ');
         return `<div class="rsvp-list-group"><div class="rsvp-list-label">${label} (${counts[type]})</div>${names ? `<div class="rsvp-list-items">${names}</div>` : ''}</div>`;
-    }).join('') : (open ? '<div class="rsvp-empty-state">No responses yet</div>' : '');
+    }).join('') : '<div class="rsvp-empty-state">No responses yet</div>';
 }
 
 async function handlePlanRsvpClick(target) {
-    const toggle = target.closest('[data-plan-rsvp-open]');
     const answer = target.closest('[data-plan-rsvp]');
-    const button = toggle || answer;
     const input = document.getElementById('plan-rsvp-party');
     partySize = Math.min(Math.max(parseInt(input?.value, 10) || 1, 1), 99);
-    const type = answer?.dataset.planRsvp;
-    const remove = answer?.classList.contains('active');
+    const type = answer.dataset.planRsvp;
+    const remove = answer.classList.contains('active');
 
     // Signed out: held here, and sent when they sign in (see auth.js).
-    if (answer && !state.session.user.isAuthenticated) {
+    if (!state.session.user.isAuthenticated) {
         const temp = getTempRsvps();
         if (remove) delete temp[planKey()];
         else temp[planKey()] = { rsvpType: type, quantity: partySize };
@@ -117,20 +116,14 @@ async function handlePlanRsvpClick(target) {
         return;
     }
 
-    button.disabled = true;
+    answer.disabled = true;
     try {
-        if (toggle) {
-            const open = toggle.dataset.planRsvpOpen === 'true';
-            await api.setPlanRsvpsOpen(open);
-            showToast(open ? 'RSVPs are on. Invite guests or share the link.' : 'RSVPs are off. Answers so far are kept.', 3500, 'success');
-        } else {
-            await api.answerPlanRsvp(remove ? null : type, partySize);
-            if (remove) showToast('RSVP removed.');
-            else if (type === 'no') showToast(LABELS.no); // yes and maybe are confirmed with the email
-        }
+        await api.answerPlanRsvp(remove ? null : type, partySize);
+        if (remove) showToast('RSVP removed.');
+        else if (type === 'no') showToast(LABELS.no); // yes and maybe are confirmed with the email
     } catch (error) {
         showToast(error.message, 4000, 'error');
-        button.disabled = false;
+        answer.disabled = false;
     }
 }
 
@@ -219,6 +212,7 @@ export async function renderRsvpSection() {
     planRsvps = null;
     planAnswers = answers?.responses || [];
     rsvpSection.style.display = 'block';
+    announce();
 
     renderRsvpButtons(rsvpButtonsContainer, eventRecord);
     await renderRsvpList(rsvpListContainer, eventRecord);
@@ -269,13 +263,13 @@ function renderRsvpButtons(container, eventRecord) {
     }
 
     container.innerHTML = `
-        ${heading('RSVP', 'Are you going?')}
+        ${heading('RSVP', needsTicket() ? 'Not getting a ticket?' : 'Are you going?')}
         <div class="rsvp-button-group">
-            <button class="rsvp-btn rsvp-yes ${hasRsvpdYes ? 'active' : ''}"
+            ${needsTicket() && !hasRsvpdYes ? '' : `<button class="rsvp-btn rsvp-yes ${hasRsvpdYes ? 'active' : ''}"
                     data-record-id="${eventRecord.id}"
                     data-rsvp-type="yes">
                 ${hasRsvpdYes ? "Going \u2705" : "Yes"}
-            </button>
+            </button>`}
             <button class="rsvp-btn rsvp-maybe ${hasRsvpdMaybe ? 'active' : ''}"
                     data-record-id="${eventRecord.id}"
                     data-rsvp-type="maybe">
@@ -377,7 +371,7 @@ export function handleRsvpClick(e, modal) {
     // The section and the header around it both listen, as does the page (events.js). One
     // click is one RSVP, and one email.
     if (e.rsvpHandled || !modal?.classList.contains('active')) return;
-    if (e.target.closest('[data-plan-rsvp], [data-plan-rsvp-open]')) {
+    if (e.target.closest('[data-plan-rsvp]')) {
         e.rsvpHandled = true;
         void handlePlanRsvpClick(e.target);
         return;

@@ -3,85 +3,30 @@
 // a price that is hidden from them reach the event's own checkout.
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const SHOTS = process.env.GUEST_SHOTS;
-
-async function open(browser, { who, options, guestPage = null, rsvps = false }) {
-    const context = await browser.newContext(options);
-    const page = await context.newPage();
-    page.setDefaultTimeout(8000);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    const saves = [];
-    const html = fs.readFileSync('index.html', 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
-    await page.route('**/*', route => {
-        const url = new URL(route.request().url());
-        if (url.hostname !== 'localhost') return route.abort();
-        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
-        if (url.pathname === '/api/plan-write') {
-            const body = route.request().postDataJSON();
-            saves.push(body);
-            return route.fulfill({ json: { id: 'recPlanA', fields: body.data?.fields || {} } });
-        }
-        if (url.pathname.startsWith('/api/airtable-data/')) return route.fulfill({ json: { records: [] } });
-        if (url.pathname === '/api/task-archives') return route.fulfill({ json: { archived: [], itemLinks: {} } });
-        if (url.pathname === '/api/plan-rsvp') return route.fulfill({ json: { open: rsvps, canManage: who === 'host', counts: { yes: 0, maybe: 0, no: 0 }, mine: null, responses: [] } });
-        if (url.pathname === '/api/plan-access') return route.fulfill({ json: { role: who === 'host' ? 'owner' : 'guest', canManage: who === 'host', guests: ['recMe'], members: ['recHost', 'recMe'], shared: [] } });
-        if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
-        return route.continue();
-    });
-    await page.goto('http://localhost:8889/');
-    await page.evaluate(async ({ role, guestPage }) => {
-        document.getElementById('loading-message').hidden = true;
-        document.getElementById('boot-skeleton')?.remove();
-        document.querySelectorAll('link[as="style"]').forEach(l => { l.rel = 'stylesheet'; });
-        if (role !== 'visitor') localStorage.setItem('jwt', 'fixture');
-        await import('/chat.js');
-        const { state, invalidateRecordsIndex } = await import('/state.js');
-        window.appState = state;
-        state.ui.isInitializing = false;
-        const planRole = await import('/utils/planRole.js');
-        Object.assign(state.session, {
-            id: 'recPlanA', isOwned: role === 'host', loadedCollaborators: ['recHost'], userProfiles: new Map([['recHost', 'Host']]), reactions: new Map(),
-            user: { id: role === 'visitor' ? 'temp' : 'recMe', name: role === 'visitor' ? '' : 'Me', isAuthenticated: role !== 'visitor' },
-            completedItems: new Set(), archivedItems: new Set(), goalItems: new Set(), planItemOrder: ['recA', 'recB', 'recC'], relatedGroups: [], guestPage
-        });
-        state.permissions = { ...state.permissions, currentRole: role === 'host' ? 'Owner' : 'viewer', isLoading: false };
-        state.eventDetails.combined.set('eventName', 'Garden party').set('date', '2027-06-05T12:00:00').set('guestCount', '40');
-        state.cart.lockedItems = new Map([['recA', { quantity: 20 }], ['recB', { quantity: 1 }], ['recC', { quantity: 1 }]]);
-        const names = { recA: ['Giant games', 30, 'Per Guest'], recB: ['Rose garden', 900, 'Flat'], recC: ['Security team', 500, 'Flat'] };
-        state.records.all = Object.entries(names).map(([id, [Name, Price, type]]) => ({ id, fields: { Name, Description: 'Fixture.', Price, 'Pricing Type': type, 'Item Type': 'Bookable Item' } }));
-        state.tasks.byProject.set('recPlanA', []);
-        invalidateRecordsIndex();
-        planRole.initPlanRole();
-        (await import('/components/collab/planStatusControl.js')).initPlanStatusControl();
-        const presentation = await import('/components/presentation.js');
-        const sync = await import('/components/planSync.js');
-        sync.initializePlanSync();
-        presentation.setupPresentationEventListeners();
-        await presentation.showPresentationView();
-        await planRole.loadPlanRole('recPlanA');
-        planRole.showPlanRole();
-    }, { role: who, guestPage });
-    const name = `${who}-${options.isMobile ? 'phone' : 'computer'}`;
-    const shot = async part => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${part}.png` }); } };
-    return { page, context, saves, shot, done: async () => { assert.deepEqual(errors, []); await context.close(); console.log(`${name}: ok`); } };
-}
+const { open } = require('./helpers/event-page.cjs');
 
 const panel = page => page.locator('#presentation-guest-page');
 const total = page => page.locator('#presentation-header-total');
 const checkoutOpen = page => page.locator('#checkout-modal-overlay.active').count();
 
 async function host(browser, options) {
-    const { page, saves, shot, done } = await open(browser, { who: 'host', options });
-    assert.match(await panel(page).innerText(), /Guests\s+What they pay and see/);
+    const { page, saves, setting, shot, done } = await open(browser, { who: 'host', options });
+    assert.match(await panel(page).innerText(), /Guests\s+RSVPs are off/);
     assert.equal(await total(page).innerText(), '$2000.00', 'the host still sees the whole total');
     await panel(page).getByRole('button', { name: 'Guests & budget' }).click();
     const dialog = page.locator('dialog.guest-dialog');
     await dialog.waitFor();
     assert.equal(await dialog.getByLabel('Price per person ($)').isVisible(), false, 'no ticket fields for a free RSVP');
     assert.match(await dialog.locator('.guest-budget').innerText(), /Total for 40 guests\s+\$2600\.00/);
+    // RSVPs are turned on here, and nowhere else.
+    assert.equal(await page.locator('#presentation-rsvp-section').isVisible(), false);
+    await dialog.getByRole('switch', { name: 'Collect RSVPs' }).check();
+    await page.waitForFunction(() => document.getElementById('presentation-rsvp-section').style.display === 'block');
+    assert.equal(setting.open, true);
+    assert.match(await panel(page).innerText(), /RSVPs are on/);
+    assert.equal(await dialog.getByRole('switch', { name: 'Sell tickets' }).isVisible(), false);
     await dialog.getByText('Paid ticket').click();
+    assert.ok(await dialog.getByRole('switch', { name: 'Sell tickets' }).isDisabled(), 'not without a price');
     // 40 guests: $1,400 that stays the same and $30 each.
     await dialog.getByRole('button', { name: 'Use $65' }).click();
     assert.equal(await dialog.getByLabel('Price per person ($)').inputValue(), '65');
@@ -122,7 +67,7 @@ async function ticketGuest(browser, who, options) {
     const { page, shot, done } = await open(browser, { who, options, guestPage, rsvps: true });
     await page.waitForFunction(() => document.body.classList.contains('guest-prices-hidden'));
     const text = await panel(page).innerText();
-    assert.match(text, /\$65 per person[\s\S]*Your ticket includes: Giant games, Security team[\s\S]*Where: Rose garden[\s\S]*aren’t on sale here yet/);
+    assert.match(text, /\$65 per person[\s\S]*Your ticket includes: Giant games, Security team[\s\S]*Where: Rose garden[\s\S]*aren’t on sale right now/);
     assert.equal(await panel(page).getByRole('button').count(), 0, 'no settings for guests');
     assert.equal(await total(page).innerText(), '$65 per person');
     assert.equal(await page.locator('.compact-card-price:visible').count(), 0);

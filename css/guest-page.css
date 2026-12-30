@@ -1,4 +1,4 @@
-/* What guests pay and see, in the event header: the same glass panel as RSVPs. */
+/* What guests pay and see, and buying a ticket. In the event header: the same glass panel as RSVPs. */
 .guest-page-panel {
     margin: 0 0 10px; padding: 12px 14px; border-radius: 12px; text-align: left; box-sizing: border-box;
     background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.25); color: #ffffff; backdrop-filter: blur(8px);
@@ -63,3 +63,62 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .guest-budget-items li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 0.9rem; }
 .guest-budget-items li span:last-child { text-align: right; }
 .guest-dialog :is(button, input, select, summary):focus-visible { outline: 2px solid var(--store-primary, #6d4bd8); outline-offset: 2px; }
+
+.guest-dialog .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.guest-join .guest-switch { grid-column: 1 / -1; margin: 0; border: 0; padding: 4px 0; }
+.guest-join .guest-switch:has(:checked) { background: none; }
+.guest-switch :disabled + span { opacity: 0.75; }
+.guest-dialog textarea {
+    width: 100%; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px; resize: vertical;
+    background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 1rem;
+}
+.guest-terms label { display: block; margin-bottom: 8px; }
+.guest-terms select { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px; background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 1rem; }
+.guest-terms summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; font-weight: 600; }
+
+.guest-orders { margin: 0; padding: 0; list-style: none; }
+.guest-orders li { padding: 10px 0; border-bottom: 1px solid var(--store-line, #e6e6ec); }
+.guest-order-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; }
+.guest-order-status { padding: 2px 10px; border-radius: 12px; background: var(--store-panel-2, #eeeef3); font-size: 0.8rem; font-weight: 600; }
+.guest-order-status.good { background: #dff3e4; color: #1d5b30; }
+.guest-order-status.warn { background: #fdeecb; color: #6b4a00; }
+.guest-order-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.guest-order-actions > * { margin-top: 8px; }
+.guest-order-actions a { font-size: 0.88rem; color: inherit; }
+.guest-order-actions button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+.ticket-error { margin: 0; color: var(--store-bad, #a3222f); font-weight: 600; }
+.ticket-error:empty { display: none; }
+
+/* The ticket checkout. */
+.guest-page-panel .plan-rsvp-toggle.is-primary { margin-top: 10px; min-height: 44px; padding: 8px 24px; border-radius: 22px; font-size: 1em; }
+.guest-page-mine { font-weight: 700; }
+.ticket-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; overflow: auto; background: rgba(0, 0, 0, 0.55); }
+.ticket-window { width: min(30rem, calc(100% - 1.5rem)); }
+.ticket-window p { margin: 0; }
+.ticket-event { font-size: 1.05rem; font-weight: 700; }
+.ticket-window .guest-dialog-body { gap: 16px; }
+.ticket-window .guest-dialog-fields { grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); margin: 0; }
+.ticket-quantity { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.ticket-quantity > div { display: flex; align-items: center; gap: 6px; }
+.ticket-quantity output { min-width: 2.5rem; font-size: 1.15rem; text-align: center; font-variant-numeric: tabular-nums; }
+.ticket-quantity button { width: 44px; height: 44px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 50%; background: none; color: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; }
+.ticket-quantity button:disabled { opacity: 0.4; cursor: default; }
+.ticket-window .payment-method-tab { min-height: 44px; }
+.ticket-window fieldset { display: grid; gap: 8px; }
+.ticket-window legend { font-weight: 400; }
+.ticket-direct { gap: 12px; padding: 10px 14px; }
+.ticket-direct:hover { transform: none; }
+.ticket-direct:has(:checked) { border-color: var(--store-primary, #6d4bd8); }
+.ticket-direct input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--store-primary, #6d4bd8); }
+.ticket-direct .quick-pay-icon { width: 36px; height: 36px; font-size: 1.1rem; }
+.ticket-direct .quick-pay-option-info { min-width: 0; }
+.ticket-sums { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ticket-sums :is(th, td) { padding: 6px 0; background: none; color: inherit; font-weight: 400; text-align: left; }
+.ticket-sums td { text-align: right; }
+.ticket-sums tr:last-child :is(th, td) { border-top: 1px solid var(--store-line, #e6e6ec); font-size: 1.1rem; font-weight: 700; }
+.ticket-terms > div { max-height: 11rem; margin-bottom: 8px; padding: 10px 12px; overflow: auto; border-radius: 10px; background: var(--store-panel-2, #f3f3f7); font-size: 0.85rem; line-height: 1.5; }
+.ticket-submit, .ticket-done { display: grid; place-items: center; width: 100%; min-height: 48px; padding: 10px 18px; box-sizing: border-box; border: 0; border-radius: 24px; background: #5b3fa6; color: #fff; font: inherit; font-size: 1.05rem; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+.ticket-submit:disabled { opacity: 0.55; cursor: default; }
+.ticket-done { border: 1px solid var(--store-line, #b9b9c4); background: none; color: inherit; }
+.ticket-pay-to { font-weight: 700; white-space: pre-line; }
+.ticket-overlay :is(button, a, input):focus-visible { outline: 2px solid var(--store-primary, #6d4bd8); outline-offset: 2px; }

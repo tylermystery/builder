@@ -1,7 +1,9 @@
 // What guests see of a plan, as saved in its data under `guestPage`:
 //
 //   join            'rsvp' (free, the default) or 'ticket'
-//   tickets         { general: { price, expected, max, lastDay } }, keyed so more kinds can be added
+//   tickets         { general: { price, expected, max, lastDay, onSale, terms, termsMode } }, keyed so more kinds
+//                   can be added. `onSale` starts selling; `terms` is added to the store's own, or replaces them
+//                   when termsMode is 'replace'
 //   items           { itemId: 'location' | 'behind' }; anything not listed is 'included'
 //   showItemPrices  whether guests of a ticketed event also see each item's price
 //
@@ -18,6 +20,8 @@ const isObject = value => !!value && typeof value === 'object' && !Array.isArray
 export const isTicketed = page => page?.join === 'ticket';
 export const guestRoleOf = (page, id) => (['location', 'behind'].includes(page?.items?.[id]) ? page.items[id] : 'included');
 export const generalTicket = page => (isObject(page?.tickets?.general) ? page.tickets.general : {});
+/** Guests can buy: the host started selling and there is a price. */
+export const ticketsOnSale = page => isTicketed(page) && generalTicket(page).onSale === true && generalTicket(page).price > 0;
 export const itemPricesHidden = page => isTicketed(page) && page.showItemPrices !== true;
 /** Guests have their own price, or can't see everything, so the plan's total isn't theirs to see. */
 export const totalHidden = page => isTicketed(page) || page?.hasHidden === true || Object.values(page?.items || {}).includes('behind');
@@ -54,12 +58,13 @@ export function planDataForGuest(data) {
         copy.relatedGroups = copy.relatedGroups.filter(group => (Array.isArray(group) ? group : group?.items || []).length > 1);
     }
     const { price } = generalTicket(page);
+    const ticket = { ...(price != null && { price }), ...(ticketsOnSale(page) && { onSale: true }) };
     copy.guestPage = {
         join: isTicketed(page) ? 'ticket' : 'rsvp',
         showItemPrices: page.showItemPrices === true,
         items: Object.fromEntries(Object.keys(page.items || {}).filter(id => guestRoleOf(page, id) === 'location').map(id => [id, 'location'])),
         ...(behind.size ? { hasHidden: true } : {}),
-        ...(isTicketed(page) && price != null ? { tickets: { general: { price } } } : {})
+        ...(isTicketed(page) && Object.keys(ticket).length ? { tickets: { general: ticket } } : {})
     };
     copy.guestCopy = true;
     return copy;

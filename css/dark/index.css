@@ -2657,6 +2657,26 @@ html[data-theme="dark"].app-booting #main-shop-title:empty{background:rgba(44, 6
 [data-theme="dark"] .guest-budget th,[data-theme="dark"] .guest-budget td{border-bottom:1px solid var(--store-line, #404348);background:none;color:inherit}
 [data-theme="dark"] .guest-budget .is-short :is(th, td){color:var(--store-bad-ink, #fda19f)}
 [data-theme="dark"] .guest-dialog :is(button, input, select, summary):focus-visible{outline:2px solid var(--store-primary-ink, #6d4bd8);outline-offset:2px}
+[data-theme="dark"] .guest-join .guest-switch{border:0}
+[data-theme="dark"] .guest-join .guest-switch:has(:checked){background:none}
+[data-theme="dark"] .guest-dialog textarea{border:1px solid var(--store-line, #5c5c66);background:var(--store-panel, #1b1d22);color:inherit}
+[data-theme="dark"] .guest-terms select{border:1px solid var(--store-line, #5c5c66);background:var(--store-panel, #1b1d22);color:inherit}
+[data-theme="dark"] .guest-orders li{border-bottom:1px solid var(--store-line, #404348)}
+[data-theme="dark"] .guest-order-status{background:var(--store-panel-2, #27292e)}
+[data-theme="dark"] .guest-order-status.good{background:#212e25;color:#98d7a5}
+[data-theme="dark"] .guest-order-status.warn{background:#31280f;color:#e2bd7f}
+[data-theme="dark"] .guest-order-actions a{color:inherit}
+[data-theme="dark"] .guest-order-actions button{border:1px solid var(--store-line, #5c5c66);background:none;color:inherit}
+[data-theme="dark"] .ticket-error{color:var(--store-bad-ink, #fda19f)}
+[data-theme="dark"] .ticket-overlay{background:rgba(0, 0, 0, 0.55)}
+[data-theme="dark"] .ticket-quantity button{border:1px solid var(--store-line, #5c5c66);background:none;color:inherit}
+[data-theme="dark"] .ticket-direct:has(:checked){border-color:var(--store-primary-ink, #6d4bd8)}
+[data-theme="dark"] .ticket-sums :is(th, td){background:none;color:inherit}
+[data-theme="dark"] .ticket-sums tr:last-child :is(th, td){border-top:1px solid var(--store-line, #404348)}
+[data-theme="dark"] .ticket-terms > div{background:var(--store-panel-2, #23262a)}
+[data-theme="dark"] .ticket-submit,[data-theme="dark"] .ticket-done{border:0;background:#5b3fa6;color:#fff;text-decoration:none}
+[data-theme="dark"] .ticket-done{border:1px solid var(--store-line, #5c5c66);background:none;color:inherit}
+[data-theme="dark"] .ticket-overlay :is(button, a, input):focus-visible{outline:2px solid var(--store-primary-ink, #6d4bd8);outline-offset:2px}
 html[data-theme="dark"].store-styled{--s-surface:var(--store-panel, #1b1d22);--s-dock:var(--store-dock, #1b1d22cc);--s-tint:var(--store-tint, #25272c);--s-line:var(--store-line, #494b50);--s-ink:var(--store-ink, #bad0e6);--s-muted:var(--store-muted, #b5bfc8);--s-shadow:var(--store-shadow, rgba(0, 0, 0, 0.2));--s-main:var(--store-primary, #0062cc);--s-main-ink:var(--store-primary-ink, #8bbbff);--s-strong:var(--store-primary-strong, #004a99);--s-strong-ink:var(--store-primary-strong-ink, #a1c8fc);--s-panel-radius:8px;--s-card-radius:10px;--s-btn-radius:6px}
 html[data-theme="dark"].store-styled :is(#main-header, #filter-controls, #event-plan-panel, .grouping-carousel-section, #wtf-plans-panel, #unified-chat-panel, #forum-panel, #chat-window, #breadcrumbs){--store-ink:var(--store-dock-ink, #d1d9e1);--store-muted:var(--store-dock-muted, #bfc6ce);--store-panel:var(--store-dock-panel, #1b1d2299);--store-panel-2:var(--store-dock-panel-2, #1b1d225c);--s-surface:var(--store-panel);--s-ink:var(--store-ink);--s-muted:var(--store-muted);color:var(--store-ink)}
 html[data-theme="dark"].store-styled[data-store-palette] :is(#main-header, #filter-controls, #event-plan-panel, .grouping-carousel-section, #wtf-plans-panel, #unified-chat-panel, #forum-panel, #chat-window, #breadcrumbs){--store-primary:var(--store-dock-primary);--store-primary-ink:var(--store-dock-primary-ink);--store-good:var(--store-dock-good);--store-good-ink:var(--store-dock-good-ink);--store-bad:var(--store-dock-bad);--store-bad-ink:var(--store-dock-bad-ink);--store-primary-strong:var(--store-dock-strong);--store-primary-strong-ink:var(--store-dock-strong-ink);--s-main:var(--store-dock-primary);--s-main-ink:var(--store-dock-primary-ink);--s-strong:var(--store-dock-strong);--s-strong-ink:var(--store-dock-strong-ink)}

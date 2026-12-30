@@ -44,6 +44,7 @@ export function duplicatePlanData(source, { name, actor, dates, reactions, now =
     for (const record of Object.values(copy.aiRecords || {})) RSVP_FIELDS.forEach(field => { if (record?.fields) delete record.fields[field]; });
 
     for (const ticket of dates ? [] : Object.values(copy.guestPage?.tickets || {})) delete ticket.lastDay;
+    for (const ticket of Object.values(copy.guestPage?.tickets || {})) delete ticket.onSale; // a copy starts selling only when its host says so
 
     // Details under "_" keys are links to the original's chats and tasks.
     copy.eventDetails = Object.fromEntries(Object.entries(original.eventDetails || original.favoritedDetails || {})

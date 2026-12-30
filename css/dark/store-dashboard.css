@@ -30,6 +30,11 @@
 [data-theme="dark"] .email-insights textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
 [data-theme="dark"] .email-insights-arrange{border:1px solid #574d79}
 [data-theme="dark"] .email-insights-preview{background:#23252a}
+[data-theme="dark"] .store-stripe input{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
+[data-theme="dark"] .store-stripe small{color:#bbbed5}
+[data-theme="dark"] .store-stripe summary{color:#acb0fe}
+[data-theme="dark"] .store-stripe-notice{border:1px solid #5b4908;background:#272214}
+[data-theme="dark"] .store-stripe-status.is-error{color:#fda1a1}
 [data-theme="dark"] .post-maker h4{color:#ced2d8}
 [data-theme="dark"] .post-maker small{color:#bbbed5}
 [data-theme="dark"] .post-maker .is-error{color:#fda1a1}

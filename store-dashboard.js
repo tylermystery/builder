@@ -2,6 +2,7 @@ import { mountManualPayments } from './components/manualPayments.js';
 import { mountEmailPayments } from './components/emailPayments.js';
 import { mountEmailInsights } from './components/emailInsights.js';
 import { mountMarketingPosts } from './components/marketingPosts.js';
+import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
 
@@ -215,6 +216,9 @@ async function initializeDashboard() {
         const paymentSection = document.getElementById('direct-payment-section');
         mountManualPayments(paymentSection.querySelector('[data-manual-payments]'), { storeId: store.id });
         paymentSection.hidden = false;
+        const stripeSection = document.getElementById('store-stripe-section');
+        stripeSection.hidden = false;
+        mountStoreStripe(stripeSection.querySelector('[data-store-stripe]'), { storeId: store.id });
         const emailSection = document.getElementById('email-payments-section');
         emailSection.hidden = false;
         mountEmailPayments(emailSection.querySelector('[data-email-payments]'), { storeId: store.id });
