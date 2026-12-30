@@ -5,7 +5,9 @@
  * Extracted from presentation.js — modularization.
  */
 
+import { isPlanGuest } from '../../utils/planAccess.js';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
+import { updateCompletionStatus } from './completionStatus.js';
 
 let deps = {};
 
@@ -26,6 +28,28 @@ const TASK_STATUS_CONFIG = {
     [ELEMENT_TASK_STATUS.CHECK]: { label: 'Check', icon: '?', className: 'task-status-check' },
     [ELEMENT_TASK_STATUS.NEEDS_ATTENTION]: { label: 'Needs Attention', icon: '!', className: 'task-status-attention' }
 };
+
+// Guests see whether a detail is decided, never the hosts' task about it.
+const isGuestDetail = elementType => elementType === 'detail' && isPlanGuest();
+function guestDetailStatus(elementId) {
+    const confirmed = [ELEMENT_TASK_STATUS.GTG, ELEMENT_TASK_STATUS.NO_ACTION].includes(getElementTaskStatus('detail', elementId));
+    const name = { goals: 'Description', date: 'Date and time' }[elementId] || 'This';
+    return { label: `${name}: ${confirmed ? 'Confirmed' : 'TBD'}`, icon: confirmed ? '✓' : '○', className: confirmed ? 'task-status-gtg' : 'task-status-none' };
+}
+
+/** Shows or hides a guest's status note under the date or description they clicked. */
+function toggleGuestDetailNote(row, button) {
+    const shown = row.nextElementSibling;
+    if (shown) shown.remove();
+    else {
+        const note = document.createElement('span');
+        note.className = 'guest-detail-note';
+        note.setAttribute('role', 'status');
+        row.after(note);
+        note.textContent = guestDetailStatus(button.dataset.elementId).label;
+    }
+    button.setAttribute('aria-expanded', String(!shown));
+}
 
 // Cache for element task statuses
 let elementTaskStatuses = new Map();
@@ -86,6 +110,7 @@ async function setElementTaskStatus(elementType, elementId, status) {
 
     // Update UI
     updateElementTaskStatusUI(elementType, elementId, status);
+    if (elementType === 'detail') updateCompletionStatus();
 
     // Trigger save to persist to Airtable
     deps.triggerSave();
@@ -227,13 +252,14 @@ function updateElementTaskStatusUI(elementType, elementId, status) {
  * @returns {string} - HTML string for the task status button
  */
 function renderTaskStatusButton(elementType, elementId) {
-    const status = getElementTaskStatus(elementType, elementId);
-    const config = TASK_STATUS_CONFIG[status];
+    const guest = isGuestDetail(elementType);
+    const config = guest ? guestDetailStatus(elementId) : TASK_STATUS_CONFIG[getElementTaskStatus(elementType, elementId)];
 
     return `
         <button class="task-status-btn ${config.className}"
                 data-element-type="${elementType}"
                 data-element-id="${elementId}"
+                ${guest ? `aria-label="${config.label}" aria-expanded="false"` : ''}
                 title="${config.label}">
             <span class="task-status-icon">${config.icon}</span>
         </button>
@@ -695,6 +721,14 @@ async function createTaskFromComment(commentId, commentContent, componentId = nu
 
 // Handle task status button clicks
 function handleTaskStatusClick(e) {
+    const detailRow = e.target.closest('.event-detail-with-status');
+    const detailBtn = detailRow?.querySelector('.task-status-btn');
+    if (detailBtn && isGuestDetail(detailBtn.dataset.elementType)) {
+        e.stopPropagation();
+        toggleGuestDetailNote(detailRow, detailBtn);
+        return;
+    }
+
     console.log('[TaskStatus DEBUG] handleTaskStatusClick called, target:', e.target);
 
     const taskStatusBtn = e.target.closest('.task-status-btn');
@@ -731,7 +765,7 @@ function handleTaskStatusClick(e) {
     } else if (elementType === 'detail') {
         // For details, use a friendly name based on the detail type
         const detailNames = {
-            'goals': 'Goals/Notes',
+            'goals': 'Description',
             'date': 'Event Date',
             'eventName': 'Event Name'
         };

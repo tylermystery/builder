@@ -89,10 +89,12 @@ export function describeDuration(value) {
 /** The short line of facts under an item's name. */
 export function keyFacts(fields = {}, minimum = 1) {
     const capacity = String(fields.Capacity ?? '').trim();
+    // "8-200 guests" already says the minimum is 8.
+    const alreadySaid = Number(capacity.match(/^(\d+)\s*[-–—]/)?.[1]) === minimum;
     return [
         describeDuration(fields.Duration),
         // A long capacity note belongs in the details, not in a one-line summary.
         capacity && capacity.length <= 24 ? (/[a-z]/i.test(capacity) ? capacity : `${capacity} guests`) : '',
-        minimum > 1 ? `${minimum} minimum` : ''
+        minimum > 1 && !alreadySaid ? `${minimum} minimum` : ''
     ].filter(text => text && text.length <= 32);
 }

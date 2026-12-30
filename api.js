@@ -10,13 +10,14 @@ import { getOpenConversationSnapshotForSave } from './utils/openConversations.js
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, isPlanGuest, blockIfReadOnly, blockIfCannotEditPlan } from './utils/planAccess.js';
 import { loadPlanRole, openPlanRole } from './utils/planRole.js';
-import { rememberCurrentPlan, forgetCurrentPlan } from './utils/currentPlan.js';
+import { belongsHere, rememberCurrentPlan, forgetCurrentPlan } from './utils/currentPlan.js';
 import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from './utils/planItemInstances.js';
 import { isSavedPlanBlank } from './utils/planBlank.js';
 import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam } from './utils.js';
 import { log } from './utils/debug.js';
+import { arrangePhotos, loadPhotoChoices, photoChoice, setPhotoChoice, uniquePhotos } from './utils/itemPhotos.mjs';
 import { isVideoFile } from './utils/imageOptimizer.js';
 import { debugLog } from './utils/debug-panel.js';
 import { serializeIterations, deserializeIterations } from './components/refinementHandler.js';
@@ -552,6 +553,9 @@ async function hydrateSessionState(savedState) {
     state.session.completedItems = new Set(savedState.completedItems || []);
     state.session.goalItems = new Set(savedState.goalItems || []);
 
+    state.session.guestPage = savedState.guestPage && typeof savedState.guestPage === 'object' ? savedState.guestPage : null;
+    state.session.guestCopy = savedState.guestCopy === true;
+
     // Background seed. Absent on plans saved before this existed, in which case
     // planAtmosphere derives it from the session id instead.
     const savedSeed = savedState.background?.seed;
@@ -762,6 +766,7 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
         }
         record = await response.json();
         if (resuming && record.fields?.Archived) throw Object.assign(new Error('The plan is archived'), { gone: true });
+        if (resuming && !belongsHere(record.fields?.Stores)) throw Object.assign(new Error('The plan belongs to another shop'), { gone: true });
 
         // Cache session for offline access
         cacheSession(sessionId, record);
@@ -889,6 +894,8 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
                 state.session.completedItems = new Set();
                 state.session.combinedItems = new Map();
                 state.session.relatedGroups = [];
+                state.session.guestPage = null;
+                state.session.guestCopy = false;
                 state.session.backgroundSeed = null;
                 state.session.chatThreads = new Set();
                 state.session.openConversationsSnapshot = null;
@@ -1065,7 +1072,8 @@ function computePlanContentFingerprint() {
             goals: Array.from(state.session.goalItems || []),
             combined: state.session.combinedItems ? Array.from(state.session.combinedItems.keys()) : [],
             groups: state.session.relatedGroups || [],
-            iterations: serializeAllIterations()
+            iterations: serializeAllIterations(),
+            guestPage: state.session.guestPage || undefined
         }, replacer);
         // djb2 hash keeps the stored baseline small
         let hash = 5381;
@@ -1280,6 +1288,9 @@ function buildSessionData() {
             : {},
         // Related groups (grouped options)
         relatedGroups: state.session.relatedGroups || [],
+        // What guests see and pay (see utils/guestPageData.mjs)
+        guestPage: state.session.guestPage || undefined,
+        guestCopy: state.session.guestCopy || undefined,
         // Store full custom record data for persistence across refreshes
         // Uses 'aiRecords' key for backward compatibility with existing sessions
         // Contains both AI-generated items and manually added items
@@ -1408,11 +1419,19 @@ export function refreshSessionFromRemote({ force = false, reason = 'check' } = {
 // A new plan has no id until its first save returns. A second save in that time waits for
 // it and then updates that plan, instead of creating another.
 let planCreation = null;
+let toldAboutReactions = null; // a signed-out guest's reactions that they were told aren't saved
 export async function saveSessionToAirtable() {
     if (!state.session.id && planCreation) await planCreation.catch(() => {});
     if (state.session.id) return savePlanNow();
     planCreation = savePlanNow();
     try { return await planCreation; } finally { planCreation = null; }
+}
+
+/** One person's reactions to the plan's items, to compare. Others' arrive live and aren't theirs to save. */
+function ownReactions(data, userId) {
+    return JSON.stringify(Object.entries(safeClone(data.itemReactions) || {})
+        .map(([itemId, people]) => [itemId, [].concat(people?.[userId] || []).sort()])
+        .filter(([, emojis]) => emojis.length).sort());
 }
 
 async function savePlanNow() {
@@ -1447,10 +1466,30 @@ async function savePlanNow() {
         return false;
     }
 
-    // Guests' reactions are saved with the plan. Anything else they changed on screen isn't:
-    // the server leaves it out, and the plan is put back as it is stored.
+    // Guests' reactions are saved with the plan, once they are signed in. Anything else they
+    // changed on screen isn't, and the plan is put back as it is stored. Opening a plan also
+    // asks for a save (who is here); for a guest there is nothing to send, so nothing is said.
     const undoEdits = isPlanGuest() && computePlanContentFingerprint() !== state.session.contentFingerprint;
-    if (undoEdits && describePlanChanges(state.session.syncBase || {}, buildSessionData()).length) blockIfCannotEditPlan('save changes');
+    if (isPlanGuest()) {
+        const stored = state.session.syncBase;
+        const shown = buildSessionData();
+        const edited = undoEdits && !!stored && describePlanChanges(stored, shown).length > 0;
+        const signedIn = !!state.session.user?.isAuthenticated;
+        const me = signedIn ? state.session.user.id : localStorage.getItem('chatUserId');
+        const reactions = ownReactions(shown, me);
+        const reacted = !stored || reactions !== ownReactions(stored, me);
+        if (edited) blockIfCannotEditPlan('save changes');
+        else if (stored && reacted && !signedIn && reactions !== toldAboutReactions) {
+            toldAboutReactions = reactions;
+            announcePlanEvent('plan-readonly-blocked', { reaction: true });
+        }
+        if (!signedIn || !reacted) {
+            state.ui.saveState = 'SAVED';
+            if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
+            if (undoEdits) announcePlanEvent('plan-readonly-revert', {});
+            return !edited;
+        }
+    }
 
     const sessionStatus = state.session.id ? `UPDATE (id: ${state.session.id})` : 'CREATE (new session)';
     log('API', `saveSessionToAirtable: Triggered for ${sessionStatus}`);
@@ -1657,7 +1696,9 @@ async function savePlanNow() {
 
         state.ui.saveState = 'ERROR';
         if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
-        alert(`Could not save your plan: ${error.message}.`);
+        // Said in passing, never in a window over the plan. Whether this was a change someone
+        // made, or a save the app does by itself, decides if there is anything to say.
+        announcePlanEvent('plan-save-failed', { message: error.message, refused: error.status === 403, edited: isEditSave });
         return false;
     }
 }
@@ -2191,7 +2232,7 @@ function getImageRequestKey(tags) {
     return `single:${String(tags).trim()}`;
 }
 
-export async function fetchImagesByTags(tags, retries = 2) {
+export async function fetchImagesByTags(tags, retries = 2, all = false) {
     // === IMAGE DEBUG: Log entry to fetchImagesByTags ===
     console.log('[IMAGE DEBUG] fetchImagesByTags CALLED with:', {
         tags: tags,
@@ -2207,7 +2248,7 @@ export async function fetchImagesByTags(tags, retries = 2) {
     }
 
     // Generate a unique key for this request
-    const requestKey = getImageRequestKey(tags);
+    const requestKey = `${all ? 'all ' : ''}${getImageRequestKey(tags)}`;
 
     // Check persistent session cache first
     if (resolvedTagCache.has(requestKey)) {
@@ -2250,7 +2291,7 @@ export async function fetchImagesByTags(tags, retries = 2) {
             }
 
             const queryParam = payload.expression ? `?expression=${encodeURIComponent(payload.expression)}` : '';
-            const response = await fetch(`/.netlify/functions/cloudinary${queryParam}`, {
+            const response = await fetch(`/.netlify/functions/cloudinary${queryParam}${all ? '&all=1' : ''}`, {
                 method: 'GET',
                 headers: { 'Accept': 'application/json' }
             });
@@ -2260,7 +2301,7 @@ export async function fetchImagesByTags(tags, retries = 2) {
                 // Clean up deduplication before retry
                 pendingImageRequests.delete(requestKey);
                 await new Promise(res => setTimeout(res, 1000));
-                return fetchImagesByTags(tags, retries - 1);
+                return fetchImagesByTags(tags, retries - 1, all);
             }
 
             if (!response.ok) {
@@ -2344,7 +2385,8 @@ export async function fetchCuratedImagesByRecord(record) {
             }
             if (item && typeof item === 'object') {
                 if (isVideoFile(item)) return item.thumbnails?.large?.url || null; // browsers can't show it as a photo
-                return item.url || item.thumbnails?.large?.url || item.thumbnails?.full?.url || null;
+                const url = item.url || item.thumbnails?.large?.url || item.thumbnails?.full?.url || null;
+                return url && /^att/.test(item.id || '') ? `${url}#${item.id}` : url; // says which file it is: see photoKey
             }
             return null;
         })
@@ -2545,6 +2587,28 @@ function getAIApproximatedPlaceholder(record) {
     return `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/image/upload/w_600,h_520,c_fill,${effectTransform},b_rgb:${bgColor}/l_text:Arial_32_bold:${encodedName},co_rgb:FFFFFF,g_center/${placeholderPublicID}.jpg`;
 }
 
+/** Every photo of a catalog item, hidden ones included: uploads first, then attached files, then the media library. */
+export async function fetchPhotoLibrary(record) {
+    const uploads = (Array.isArray(record.fields?._customImages) ? record.fields._customImages : []).map(photo => photo.url || photo);
+    const [attached, tagged] = await Promise.all([
+        fetchCuratedImagesByRecord(record),
+        fetchImagesByTags(record.fields[CONSTANTS.FIELD_NAMES.MEDIA_TAGS], 2, true),
+    ]);
+    return { uploads, photos: uniquePhotos([...uploads, ...attached, ...tagged]) };
+}
+
+/** Save a catalog item's photo order, and which photos are hidden, for every shop that offers it. */
+export async function savePhotoChoice(itemId, choice) {
+    const response = await fetch('/api/item-photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
+        body: JSON.stringify({ ...choice, itemId, storeId: state.ui.activeShopId }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.choice) throw new Error(data?.error || 'The photos could not be saved. Try again.');
+    setPhotoChoice(itemId, data.choice);
+}
+
 export async function fetchImagesForRecord(record, allRecords, imageCache) {
     // === IMAGE DEBUG: Log entry to fetchImagesForRecord ===
     const isAIRecord = record?.id?.startsWith('ai-child-') || record?.id?.startsWith('ai-search-') || record?.id?.startsWith('ai-presentation-') || record?.isAI === true;
@@ -2567,6 +2631,21 @@ export async function fetchImagesForRecord(record, allRecords, imageCache) {
 
     let imageUrls = [];
     let imageSource = null;
+
+    // Photos a publisher arranged in Edit Item
+    if (/^rec/.test(record.id)) {
+        await loadPhotoChoices();
+        const choice = photoChoice(record.id);
+        if (choice) {
+            const { uploads, photos } = await fetchPhotoLibrary(record);
+            imageUrls = arrangePhotos(photos, choice, uploads);
+            if (imageUrls.length) {
+                imageCache.set(cacheKey, imageUrls);
+                const first = (record.fields._customImages || []).find(photo => (photo.url || photo) === imageUrls[0]);
+                return { imageUrls, status: first?.isAIGenerated ? 'ai_generated' : 'arranged' };
+            }
+        }
+    }
 
     // ============================================================
     // STEP 0: Check for custom user-uploaded images first (highest priority)

@@ -49,7 +49,7 @@ async function finish(effects, recordId, record, { moved, removed = false, toast
 
     if (moved) {
         await attempt('Background', () => background.updateProgress((moved === 'confirmed' ? 0.0002 : -0.0002) * quantity));
-        // This venue waives other items' minimum headcount while it is confirmed.
+        // This venue lowers other items' minimum headcount while it is confirmed.
         if (record?.fields?.Name?.includes('Union Machine Works')) {
             await attempt('Headcounts', () => (moved === 'confirmed' ? events.handleUmwAddition() : events.handleUmwRemoval()));
         }

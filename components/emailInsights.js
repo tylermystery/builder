@@ -2,6 +2,7 @@
 // client praise and common questions, then decide which to use. An approved quote appears on its
 // activity's page, without naming the client unless they agreed. An approved answer appears in the
 // activity's full-screen view.
+import { mountQuoteArranger } from './quoteArranger.js';
 import { generalLabel, isOnSite, publicQuote } from '../utils/quoteIdentity.mjs';
 
 const endpoint = '/api/email-insights';
@@ -58,6 +59,7 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
     let shown = PAGE;
     let busy = false;
     let timer = null;
+    let arranging = null; // the activity whose quotes are being put in order
     const status = el('p', { className: 'email-payments-status' });
     status.setAttribute('role', 'status');
     const body = el('div', { className: 'email-payments-body' });
@@ -265,6 +267,22 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
             el('div', { className: 'email-payments-actions' }, ...actions));
     }
 
+    /** Which quote leads on an activity's page, and which it leaves out. */
+    function arranger() {
+        const own = new Map();
+        for (const row of data.insights.filter(isOnSite)) if (row.item_id) own.set(row.item_id, (own.get(row.item_id) || 0) + 1);
+        const items = [...data.items].sort((a, b) => (own.get(b.id) || 0) - (own.get(a.id) || 0) || a.name.localeCompare(b.name));
+        const box = el('div');
+        const select = el('select', { onchange: () => { arranging = select.value; void show(); } }, el('option', { value: '', textContent: 'Choose an activity' }),
+            ...items.map(item => el('option', { value: item.id, textContent: own.get(item.id) ? `${item.name} (${own.get(item.id)} of its own)` : item.name })));
+        select.value = arranging || '';
+        const show = async () => { if (arranging) await mountQuoteArranger(box, { storeId, itemId: arranging }); else box.replaceChildren(); };
+        const details = el('details', { className: 'email-insights-arrange', open: Boolean(arranging) }, el('summary', { textContent: 'Put an activity’s quotes in order' }),
+            el('p', { textContent: 'Choose which quote leads on its page, and hide ones you don’t want there. Hiding one here doesn’t take it off your other activities.' }), el('label', {}, 'Activity', select), box);
+        if (arranging) void show();
+        return details;
+    }
+
     function render() {
         progress();
         const parts = [setup(), progressBox];
@@ -277,6 +295,7 @@ export function mountEmailInsights(container, { storeId, storeName = 'our team' 
                 return item;
             })));
             if (tab === 'quotes' && visible.length) parts.push(el('small', { textContent: 'The client’s name and company are taken out for you. Check for anyone else’s name before you approve.' }));
+            if (tab === 'approved' && visible.some(isOnSite)) parts.push(arranger());
             if (tab === 'rejected' && visible.length) parts.push(el('small', { textContent: 'Unused quotes and the client’s details are erased after a week.' }));
             parts.push(visible.length ? el('ul', { className: 'email-payments-list' }, ...visible.slice(0, shown).map(card)) : el('p', { textContent: tab === 'questions' && running() ? 'Questions are grouped and listed when the search finishes.' : 'Nothing here right now.' }));
             if (visible.length > shown) parts.push(button(`Show more (${visible.length - shown} left)`, () => { shown += PAGE; render(); }));

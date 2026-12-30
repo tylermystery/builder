@@ -2,6 +2,8 @@
 import { escapeHtml as escapeXml } from './business-pages.mjs';
 import { SITE_URL, availableItems, isPlaceholderName, itemSlug, itemTags, plainText } from './utils/public-index.mjs';
 import { priceNumber } from '../../utils/itemPrice.mjs';
+import { photoKey } from '../../utils/itemPhotos.mjs';
+import { readPhotoChoices } from './item-photos.mjs';
 
 const FIELDS = ['Price', 'Item Type', 'Categories', 'Subcategories', 'Media Tags', 'Date'];
 // Menus of other items, internal projects and fundraisers are not things to buy.
@@ -30,8 +32,17 @@ export async function findPhoto(mediaTags, fetcher = fetch) {
     });
     if (!response.ok) throw new Error(`Photo lookup failed (${response.status})`);
     const url = (await response.json()).resources?.[0]?.secure_url;
-    // A size and format Google accepts, without cropping or text over the photo.
-    return url ? url.replace('/upload/', '/upload/c_limit,w_1200,h_1200,f_jpg,q_auto/') : null;
+    return url ? forGoogle(url) : null;
+}
+
+/** A size and format Google accepts, without cropping or text over the photo. */
+const forGoogle = url => url.replace('/upload/', '/upload/c_limit,w_1200,h_1200,f_jpg,q_auto/');
+
+/** The first photo publishers chose to show, or the usual one unless they hid it. */
+async function choosePhoto(choice, findUsual) {
+    if (choice?.lead?.includes('/image/upload/')) return forGoogle(choice.lead);
+    const photo = await findUsual();
+    return choice?.hidden?.includes(photoKey(photo)) ? null : photo;
 }
 
 export function renderFeed(items) {
@@ -67,15 +78,16 @@ ${entries.join('\n')}
 `;
 }
 
-export function createMerchantFeedHandler({ loadItems = () => availableItems(FIELDS), loadPhoto = findPhoto } = {}) {
+export function createMerchantFeedHandler({ loadItems = () => availableItems(FIELDS), loadPhoto = findPhoto, loadChoices = readPhotoChoices } = {}) {
     return async request => {
         if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
         try {
             const records = (await loadItems()).filter(record => isForSale(record));
+            const choices = await loadChoices().catch(() => ({}));
             const items = [];
             for (let start = 0; start < records.length; start += LOOKUPS_AT_ONCE) {
                 items.push(...await Promise.all(records.slice(start, start + LOOKUPS_AT_ONCE)
-                    .map(async record => ({ record, photo: await loadPhoto(record.fields['Media Tags']) }))));
+                    .map(async record => ({ record, photo: await choosePhoto(choices[record.id], () => loadPhoto(record.fields['Media Tags'])) }))));
             }
             const listed = items.filter(item => item.photo); // Google rejects products without a photo
             console.log(`[merchant-feed] Listed ${listed.length} items; left out without a photo: ${items.filter(item => !item.photo).map(item => item.record.fields.Name).join(', ') || 'none'}`);

@@ -1,6 +1,8 @@
 import { mountManualPayments } from './components/manualPayments.js';
 import { mountEmailPayments } from './components/emailPayments.js';
 import { mountEmailInsights } from './components/emailInsights.js';
+import { mountMarketingPosts } from './components/marketingPosts.js';
+import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
 
@@ -214,12 +216,18 @@ async function initializeDashboard() {
         const paymentSection = document.getElementById('direct-payment-section');
         mountManualPayments(paymentSection.querySelector('[data-manual-payments]'), { storeId: store.id });
         paymentSection.hidden = false;
+        const stripeSection = document.getElementById('store-stripe-section');
+        stripeSection.hidden = false;
+        mountStoreStripe(stripeSection.querySelector('[data-store-stripe]'), { storeId: store.id });
         const emailSection = document.getElementById('email-payments-section');
         emailSection.hidden = false;
         mountEmailPayments(emailSection.querySelector('[data-email-payments]'), { storeId: store.id });
         const insightsSection = document.getElementById('email-insights-section');
         insightsSection.hidden = false;
         mountEmailInsights(insightsSection.querySelector('[data-email-insights]'), { storeId: store.id, storeName: store.fields?.Name });
+        const postsSection = document.getElementById('marketing-posts-section');
+        postsSection.hidden = false;
+        mountMarketingPosts(postsSection.querySelector('[data-marketing-posts]'), { storeId: store.id });
 
     } catch (error) {
         document.body.innerHTML = `<h1>Error: ${error.message}</h1>`;

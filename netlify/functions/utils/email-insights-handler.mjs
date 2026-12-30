@@ -4,6 +4,7 @@ import manual from './manual-payments.js';
 import { isRecordId } from './plan-packages.mjs';
 import { isShortened } from './email-insights-text.mjs';
 import { localOnly } from './shared-email-payments.mjs';
+import { localInsights } from './shared-email-insights.mjs';
 import { withoutClient } from '../../../utils/quoteIdentity.mjs';
 
 const { fail, PaymentRequestError } = manual;
@@ -15,7 +16,7 @@ const json = (status, data) => Response.json(data, { status, headers: { 'Cache-C
 const scanColumns = `id, mailbox_id, search_from, search_to, status, conversations_read, reached_at, last_error, lease_until, updated_at,
     status = 'running' AND (lease_until IS NULL OR lease_until < now()) AND updated_at < now() - interval '30 seconds' AS stalled`;
 
-export function createEmailInsightsHandler({ authenticate, pool: getPool, load, loadItems, google, run, shared = localOnly }) {
+export function createEmailInsightsHandler({ authenticate, pool: getPool, load, loadItems, google, run, shared = localOnly, insights = localInsights, earlier = null }) {
     async function latestScans(store, pool) {
         const { rows } = await pool.query(`SELECT ${scanColumns} FROM email_insight_scans WHERE store_id = $1 ORDER BY created_at DESC LIMIT 10`, [store.id]);
         return rows;
@@ -23,9 +24,9 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
 
     async function overview(store, pool) {
         // A rejected quote can be brought back for a week; then the client's words and details are erased.
-        await pool.query(`UPDATE email_insights SET original_text = NULL, text = NULL, client_name = NULL, client_company = NULL, client_email = NULL, credit = NULL, public_label = NULL
-            WHERE store_id = $1 AND kind = 'quote' AND status = 'rejected' AND text IS NOT NULL AND resolved_at < now() - interval '${UNDO_DAYS} days'`, [store.id]);
-        const [mailboxes, scans, insights, items] = await Promise.all([
+        await insights.change(pool, store.id, client => client.query(`UPDATE email_insights SET original_text = NULL, text = NULL, client_name = NULL, client_company = NULL, client_email = NULL, credit = NULL, public_label = NULL
+            WHERE store_id = $1 AND kind = 'quote' AND status = 'rejected' AND text IS NOT NULL AND resolved_at < now() - interval '${UNDO_DAYS} days'`, [store.id]));
+        const [mailboxes, scans, found, items] = await Promise.all([
             pool.query("SELECT id, email, status, find_payments FROM payment_mailboxes WHERE store_id = $1 AND status <> 'disconnected' ORDER BY created_at", [store.id]),
             latestScans(store, pool),
             pool.query(`SELECT id, mailbox_id, kind, thread_id, item_id, original_text, text, answer, needs_check, client_name, client_company, client_email, said_at, times_asked, sources, status, permission, credit, public_label
@@ -34,7 +35,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
         ]);
         return {
             configured: google.isConfigured(), callbackUrl: google.isConfigured() ? undefined : google.redirectUri,
-            mailboxes: mailboxes.rows, scans, items, insights: insights.rows,
+            mailboxes: mailboxes.rows, scans, items, insights: found.rows,
         };
     }
 
@@ -57,6 +58,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
         const { rows: [created] } = await pool.query(`INSERT INTO email_insight_scans (store_id, mailbox_id, search_from, search_to, started_by) VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT DO NOTHING RETURNING id`, [store.id, mailbox.id, from.toISOString(), to.toISOString(), actorId]);
         if (!created) fail(409, 'A search is already running.');
+        await insights.sync(pool, store.id);
         await startRun(created.id, pool);
     }
 
@@ -67,6 +69,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
             lease_until = CASE WHEN last_error IS NULL THEN lease_until END WHERE id = $1 AND store_id = $2 AND status IN ('running', 'paused')
             AND NOT EXISTS (SELECT 1 FROM email_insight_scans other WHERE other.store_id = $2 AND other.id <> $1 AND other.status = 'running') RETURNING id`, [data.scanId, store.id, stop ? 'paused' : 'running']);
         if (!found) fail(409, 'That search already finished, or another one is running.');
+        await insights.sync(pool, store.id);
         if (!stop) await startRun(found.id, pool);
     }
 
@@ -76,7 +79,8 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
         if (mailbox.find_payments) fail(409, 'This mailbox also finds payments. Disconnect it under Payments from Email.');
         await google.revoke(mailbox, pool);
         await shared.change(pool, store.id, client => client.query("UPDATE payment_mailboxes SET status = 'disconnected', encrypted_refresh_token = NULL, token_iv = NULL, token_tag = NULL, updated_at = now() WHERE id = $1", [mailbox.id]));
-        await pool.query("UPDATE email_insight_scans SET status = 'paused' WHERE mailbox_id = $1 AND status = 'running'", [mailbox.id]);
+        await pool.query("UPDATE email_insight_scans SET status = 'paused', updated_at = now() WHERE mailbox_id = $1 AND status = 'running'", [mailbox.id]);
+        await insights.sync(pool, store.id);
     }
 
     const text = (value, max, message) => {
@@ -138,6 +142,11 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
             const pool = getPool();
             // Mailboxes are shared with Payments from Email, and may have changed in another release.
             if ((request.method === 'GET' && !data.progress) || ['scan', 'disconnect'].includes(data.action)) await shared.sync(pool, store.id);
+            if (request.method === 'GET' && !data.progress && earlier) {
+                await insights.recover(pool, store.id, () => earlier(request, store.id))
+                    .catch(error => console.error('[email-insights] Quotes from an earlier release could not be added.', { name: error?.name }));
+            }
+            if (['scan', 'stop', 'resume', 'disconnect'].includes(data.action)) await insights.sync(pool, store.id);
             if (request.method === 'GET') return json(200, data.progress ? { scans: await latestScans(store, pool) } : await overview(store, pool));
             if (data.action === 'connect') {
                 if (!google.isConfigured()) fail(503, 'Gmail isn’t set up for this site yet.');
@@ -146,7 +155,7 @@ export function createEmailInsightsHandler({ authenticate, pool: getPool, load, 
             if (data.action === 'scan') await scan(data, store, actor.id, pool);
             else if (['stop', 'resume'].includes(data.action)) await changeScan(data, store, pool);
             else if (data.action === 'disconnect') await disconnect(data, store, pool);
-            else if (data.action === 'update') await update(data, store, actor.id, pool);
+            else if (data.action === 'update') await insights.change(pool, store.id, client => update(data, store, actor.id, client));
             else fail(400, 'Choose an action.');
             return json(200, { ok: true });
         } catch (error) {

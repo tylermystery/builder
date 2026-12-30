@@ -39,6 +39,8 @@ import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOpt
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { isCrawler } from './utils/crawler.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
+import { openFullPageOnArrival } from './utils/arrival.mjs';
+import { loadPhotoChoices } from './utils/itemPhotos.mjs';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initPlanRole, loadPlanRole } from './utils/planRole.js';
@@ -47,6 +49,7 @@ import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/pla
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
 const imageCache = new Map();
 window.imageCache = imageCache;
+void loadPhotoChoices(); // before the first photos are asked for
 
 window.applyFiltersAndSort = applyFiltersAndSort;
 window.showReceiptModal = showReceiptModal;
@@ -618,6 +621,9 @@ function syncUiWithUrl(event) {
                 recordToOpen = findRecordToOpen();
             }
             recordToOpen ||= getSavedManualFavorite(openItemId);
+            // Publishers' edits of a catalog item load just after the catalog. Someone arriving
+            // from a link should see them, not the older details, but never wait long.
+            if (recordToOpen) await Promise.race([whenPublicIdeasLoaded(), new Promise(resolve => setTimeout(resolve, 3000))]);
             if (recordToOpen) {
                 if (!cssResult.loaded || !cssResult.rulesApplied) {
                     // Force a layout recalculation by triggering a reflow
@@ -815,6 +821,7 @@ async function initialize() {
     console.log('[INIT DEBUG] URL:', window.location.href);
     console.log('[INIT DEBUG] Timestamp:', performance.now().toFixed(2) + 'ms');
     log('Main', '1. Initialization started.');
+    openFullPageOnArrival(appRoot());
 
     // Early detection of presentation mode for optimized initialization
     const isDirectModalUrl = window.location.pathname.includes('/item/') ||
@@ -1163,7 +1170,8 @@ async function initialize() {
     if (sessionId) {
          log('Main', `Session ID: ${sessionId}. Loading session...`);
          if (!resuming) await api.loadSessionFromAirtable(sessionId);
-         if (!activeShop && state.session.storeId) {
+         // Coming back opens the brand's own shop, whichever shops the plan is also in.
+         if (!activeShop && state.session.storeId && !resuming) {
               activeShop = state.stores.all.find(s => s.id === state.session.storeId);
               log('Main', `Determined shop from loaded session: ${state.session.storeId}. Found shop: ${!!activeShop}`);
          }

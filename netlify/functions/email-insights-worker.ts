@@ -2,6 +2,7 @@ import { getDatabase } from "@netlify/database";
 import { combineQuestions, readConversations } from "./utils/email-insights-ai.mjs";
 import { runScan } from "./utils/email-insights-scan.mjs";
 import { insightGmail, storeForInsights } from "./utils/email-insights-store.js";
+import { sharedEmailInsights } from "./utils/shared-email-insights.mjs";
 import { sharedEmailPayments } from "./utils/shared-email-payments.mjs";
 
 const WORKING_TIME = 7 * 60 * 1000; // background functions stop after 15 minutes, and the last batch can take several
@@ -14,6 +15,7 @@ export default async (req: Request) => {
   const outcome = await runScan(scanId, {
     pool: getDatabase().pool,
     shared: sharedEmailPayments,
+    insights: sharedEmailInsights,
     gmail: insightGmail,
     ai: { readConversations, combineQuestions },
     loadStore: storeForInsights,

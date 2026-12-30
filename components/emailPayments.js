@@ -1,5 +1,6 @@
 // "Payments from email" on the store dashboard: connect a Gmail inbox, then check which plan
-// each payment found there is for. Nothing is added to a plan until a publisher confirms it.
+// each payment found there is for. Nothing is added to a plan until a publisher confirms it, except a ticket
+// order's own payment: with its order code in the note and the exact amount, it confirms that order by itself.
 const endpoint = '/api/email-payments';
 const PAGE = 20;
 const money = cents => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -105,6 +106,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
 
     async function checkMailboxes() {
         let found = 0;
+        let tickets = 0;
         for (const mailbox of data.mailboxes.filter(item => item.status === 'active')) {
             // Each request reads for a few seconds and says whether there is more.
             for (let turn = 0; turn < 100; turn += 1) {
@@ -112,11 +114,12 @@ export function mountEmailPayments(container, { storeId } = {}) {
                 if (result.error) throw new Error(result.error);
                 if (result.busy) return 'This mailbox is already being checked. Refresh in a minute.';
                 found += result.found;
+                tickets += result.tickets || 0;
                 if (result.done) break;
                 say(`Reading ${mailbox.email}… ${found} payment${found === 1 ? '' : 's'} found so far.`);
             }
         }
-        return found ? `${found} new payment${found === 1 ? '' : 's'} found.` : 'No new payments found.';
+        return `${found ? `${found} new payment${found === 1 ? '' : 's'} found.` : 'No new payments found.'}${tickets ? ` ${tickets} ticket order${tickets === 1 ? '' : 's'} confirmed.` : ''}`;
     }
     const check = message => run(message || 'Checking for new payments…', checkMailboxes, outcome => outcome);
 
@@ -204,6 +207,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
                 button('Undo', () => act(payment, 'reopen', {}, 'Undoing…', 'Back in the review list.'))));
         }
         const { suggestion } = payment;
+        const forTicket = ticketControls(payment, suggestion?.ticket);
         const rows = [];
         const holder = el('div', { className: 'email-payments-allocations' });
         const left = el('small');
@@ -253,11 +257,38 @@ export function mountEmailPayments(container, { storeId } = {}) {
         const actions = el('div', { className: 'email-payments-actions' }, confirmButton,
             button('Split across plans', () => add(null)),
             button('Not a customer payment', () => act(payment, 'ignore', {}, 'Setting aside…', 'Set aside. You can bring it back from “Not customer payments”.')));
+        if (!suggestion?.recorded && forTicket) {
+            return el('div', {}, forTicket, el('details', { open: !suggestion.ticket.best && !suggestion.ticket.note }, el('summary', { textContent: 'It isn’t for a ticket' }), holder, left, actions));
+        }
         if (!suggestion?.recorded) return el('div', {}, holder, left, actions);
         const { recorded } = suggestion;
         return el('div', {}, el('p', { className: 'email-payments-notice' }, 'A manual payment for this amount is already on ', el('strong', { textContent: recorded.name }), '.'),
             el('div', { className: 'email-payments-actions' }, button('Same payment, don’t add again', () => act(payment, 'link', { planId: recorded.planId, entryId: recorded.entryId }, 'Matching…', 'Matched. Nothing was added to the plan.'), 'btn-primary')),
             el('details', {}, el('summary', { textContent: 'It’s a different payment' }), holder, left, actions));
+    }
+
+    /** Ticket orders waiting for this amount. One with the payer's name, or the order's code, is chosen already. */
+    function ticketControls(payment, ticket) {
+        if (!ticket) return null;
+        const parts = [];
+        if (ticket.note) parts.push(el('p', { className: 'email-payments-notice', textContent: ticket.note }));
+        if (ticket.options.length) {
+            const select = el('select', { ariaLabel: 'Ticket order' }, el('option', { value: '', textContent: 'Choose a ticket order…' }),
+                ...ticket.options.map((option, index) => el('option', { value: String(index), textContent: `${option.name}: ${option.tickets}, ${option.event} (${option.code})` })));
+            const chosen = ticket.options.findIndex(({ orderId }) => orderId === ticket.best);
+            if (chosen >= 0) select.value = String(chosen);
+            const confirmButton = button('Confirm these tickets', () => {
+                const { planId, orderId } = ticket.options[Number(select.value)];
+                act(payment, 'confirm', { ticket: { planId, orderId } }, 'Confirming the tickets…', 'Tickets confirmed. The guest gets an email.');
+            }, 'btn-primary');
+            const refresh = () => { confirmButton.disabled = select.value === ''; };
+            select.onchange = refresh;
+            refresh();
+            const by = ticket.options[chosen]?.by;
+            parts.push(el('p', { className: 'email-payments-notice', textContent: by === 'code' ? 'This has a ticket order’s code.' : by === 'name' ? 'This looks like a ticket: the name and amount match.' : 'A ticket order for this amount is waiting for its payment.' }),
+                el('div', { className: 'email-payments-allocation' }, select), el('div', { className: 'email-payments-actions' }, confirmButton));
+        }
+        return el('div', { className: 'email-payments-ticket' }, ...parts);
     }
 
     function badge(payment) {
@@ -266,6 +297,7 @@ export function mountEmailPayments(container, { storeId } = {}) {
         if (!payment.verified) return ['Sender not verified', 'warn'];
         if (payment.problem) return ['Check the email', 'warn'];
         if (payment.suggestion?.recorded) return ['May already be recorded', 'warn'];
+        if (payment.suggestion?.ticket?.best) return ['Likely a ticket', 'good'];
         if (payment.suggestion?.likely) return ['Likely match', 'good'];
         return payment.suggestion?.options.length ? ['Possible match', ''] : ['No match yet', ''];
     }
@@ -283,9 +315,9 @@ export function mountEmailPayments(container, { storeId } = {}) {
         if (tabOf(payment) === 'review') card.append(reviewControls(payment));
         else if (payment.status === 'matched') {
             const added = payment.allocations.some(row => !row.entryId);
-            card.append(el('ul', { className: 'email-payments-plans' }, ...payment.allocations.map(row => el('li', { textContent: `${money(row.amountCents)} on ${row.name}${row.entryId ? ' (recorded by hand)' : ''}${row.voided ? ' (voided on the plan)' : ''}${row.shares ? `, divided: ${sharesText(row.shares)}` : ''}` }))),
+            card.append(el('ul', { className: 'email-payments-plans' }, ...payment.allocations.map(row => el('li', { textContent: `${money(row.amountCents)} on ${row.name}${row.ticket ? ` (${row.ticket}${row.automatic ? ', matched by its order code' : ''})` : ''}${row.entryId ? ' (recorded by hand)' : ''}${row.voided ? ' (voided on the plan)' : ''}${row.shares ? `, divided: ${sharesText(row.shares)}` : ''}` }))),
                 el('div', { className: 'email-payments-actions' }, button('Undo', () => {
-                    if (!added || confirm('Undo this match? The payment is voided on the plan and returns to the review list.')) act(payment, 'reopen', {}, 'Undoing…', 'Back in the review list.');
+                    if (!added || confirm(`Undo this match? The payment is voided on the plan and returns to the review list.${payment.allocations.some(row => row.ticketOrderId) ? ' The ticket order waits for its payment again; the guest isn’t told.' : ''}`)) act(payment, 'reopen', {}, 'Undoing…', 'Back in the review list.');
                 })));
         } else {
             card.append(el('p', { textContent: payment.ignored_reason || '' }), el('div', { className: 'email-payments-actions' }, button('Move to review', () => act(payment, 'reopen', {}, 'Moving…', 'Back in the review list.'))));

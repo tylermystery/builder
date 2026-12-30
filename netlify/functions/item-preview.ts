@@ -4,6 +4,8 @@ import { db } from "../../db/index.js";
 import { itemVariations, publicItems } from "../../db/schema.js";
 import { applyVersionData } from "../../utils/catalogVersionData.mjs";
 import { priceNumber } from "../../utils/itemPrice.mjs";
+import { photoKey } from "../../utils/itemPhotos.mjs";
+import { leadPhoto } from "./item-photos.mjs";
 
 type PreviewItem = {
   id: string;
@@ -211,14 +213,19 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
   if (!response.ok) return null;
   const row = (await response.json()) as { id: string; fields?: Record<string, unknown> };
   const fields = row.fields || {};
-  const version = await publishedVersion(row.id, stringList(fields.Stores));
+  const [version, lead] = await Promise.all([publishedVersion(row.id, stringList(fields.Stores)), leadPhoto(row.id)]);
   if (version) {
     if (version.name) fields.Name = version.name;
     if (version.description) fields.Description = version.description;
     if (version.price != null) fields.Price = version.price;
     applyVersionData(fields, version.data);
   }
-  const imageUrl = socialImageUrl(version?.imageUrl) || await resolveImage(fields);
+  // The first photo publishers chose to show; never one they hid.
+  const usual = async () => {
+    const image = socialImageUrl(version?.imageUrl) || await resolveImage(fields);
+    return lead.hidden.has(photoKey(image)) ? DEFAULT_IMAGE : image;
+  };
+  const imageUrl = socialImageUrl(lead.url) || await usual();
   return {
     id: row.id,
     name: String(fields.Name || "WTFun item"),

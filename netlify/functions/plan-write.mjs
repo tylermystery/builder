@@ -6,6 +6,7 @@ import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
 import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readSharedIds, setShared } from './utils/plan-guests.mjs';
+import { guestRoleOf, planRecordForGuest } from '../../utils/guestPageData.mjs';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
 const { getActor, getPlanTeam } = invites;
@@ -274,8 +275,11 @@ function restrictViewerSave(fields, plan, actorId) {
     const requested = planData({ fields }).itemReactions || {};
     const existing = previous.itemReactions || {};
     const changes = new Map();
+    const { guestPage } = previous;
+    const hidden = new Set(Object.keys(guestPage?.items || {}).filter(id => guestRoleOf(guestPage, id) === 'behind'));
     for (const key of new Set([...Object.keys(existing), ...Object.keys(requested)])) {
         const reactions = { ...existing[key] };
+        if (hidden.has(key.split('::')[0])) { changes.set(key, existing[key]); continue; } // not in the guest's copy
         const next = requested[key]?.[actorId];
         if (typeof next === 'string' || Array.isArray(next) && next.every(emoji => typeof emoji === 'string')) reactions[actorId] = next;
         else delete reactions[actorId];
@@ -394,6 +398,10 @@ export async function handlePlanWrite(request, pool) {
                 !(plans.length ? plans : [null]).every(planId => allowed(table, method, previous[index], entry.fields || {}, accesses.get(planId), actor, guestId, invited.get(planId)))) {
                 return json(403, { error: 'You do not have permission to make this plan change' });
             }
+            // What guests are given leaves things out, so it must never be saved over the plan.
+            if (table === 'Sessions' && planData({ fields: entry.fields || {} }).guestCopy) {
+                return json(409, { error: 'this page had the guest version of it open. Refresh and make the change again' });
+            }
         }
         // Guests answer in conversations they can see, and what they start is seen by the plan's guests.
         const guestWrites = plan => table === 'Messages' && method === 'POST' && plan?.plan && !plan.editor && !isOpenPlan(plan.plan);
@@ -497,6 +505,13 @@ export async function handlePlanWrite(request, pool) {
         }
         const reactionsOnly = table === 'Messages' && method === 'PATCH' && entries.every(entry =>
             Object.keys(entry.fields).length === 1 && Object.hasOwn(entry.fields, 'Reactions'));
+        if (table === 'Sessions' && method === 'PATCH') {
+            const forReader = row => {
+                const access = accesses.get(row.id);
+                return access?.editor || isOpenPlan(access?.plan) ? row : planRecordForGuest(row);
+            };
+            body = Array.isArray(body.records) ? { ...body, records: body.records.map(forReader) } : forReader(body);
+        }
         const output = reactionsOnly ? { ok: true } : storedResponse(table, body);
         await client.query(`UPDATE plan_replay_operations SET outcome = 'committed', plan_ids = $2, response_status = $3, response_body = $4 WHERE id = $1`,
             [operationId, confirmedPlans, response.status, JSON.stringify(output)]);

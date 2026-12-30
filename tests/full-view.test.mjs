@@ -6,8 +6,8 @@ import { SHARE_BRANDS, WTFUN } from '../utils/shareBrand.mjs';
 import { applyCloudinaryFitTransform, isVideoFile, playableClip } from '../utils/imageOptimizer.js';
 
 test('an activity’s own words come first and the website’s only fill the gaps', () => {
-    const own = [{ text: 'general', general: true }, { text: 'about this', general: false }];
-    assert.deepEqual(fillWith(own, [{ text: 'site 1' }, { text: 'site 2' }], 3).map(entry => entry.text), ['about this', 'general', 'site 1']);
+    const own = [{ text: 'the one that leads', general: true }, { text: 'about this', general: false }];
+    assert.deepEqual(fillWith(own, [{ text: 'site 1' }, { text: 'site 2' }], 3).map(entry => entry.text), ['the one that leads', 'about this', 'site 1'], 'in the order they were arranged');
     const plenty = [1, 2, 3, 4].map(text => ({ text }));
     assert.equal(fillWith(plenty, [{ text: 'site' }], 3).length, 4);
     assert.deepEqual(fillWith([], undefined), []);

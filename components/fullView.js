@@ -12,6 +12,7 @@ import { loadClientWords } from './clientQuotes.js';
 const byId = id => document.getElementById(id);
 const overlay = () => byId('detail-modal-overlay');
 const QUOTES = 3;
+const FIRST_QUOTES = 5;
 const FAQS = 5;
 let mounted = null; // { recordId, nodes, stop }
 
@@ -28,6 +29,9 @@ export function largePhoto(url, size = 'w_1800,h_1400') {
     if (!url?.includes('res.cloudinary.com') || !url.includes('/upload/')) return url;
     return getBaseCloudinaryUrl(url).replace('/upload/', `/upload/c_limit,${size},f_jpg,q_auto/`);
 }
+
+// The rest wait behind a button, so the page stays quick to open.
+const FIRST_PHOTOS = 12;
 
 const loads = url => new Promise(resolve => {
     const image = new Image();
@@ -109,13 +113,14 @@ function mount(record, { brand, ask, openPhoto }) {
 
     const lead = el('div', { className: 'fv-lead' });
     const gallery = el('div', { className: 'fv-gallery', hidden: true });
+    const allPhotos = el('button', { type: 'button', className: 'fv-all-photos', hidden: true });
     const clipToggle = el('button', { type: 'button', className: 'fv-clip-toggle', hidden: true });
     const quotes = el('div');
     const faqs = el('div');
     const included = story && section('What’s included', 'fv-included',
         el('ul', {}, ...story.included.map(text => el('li', { textContent: text }))),
         el('p', { className: 'fv-terms' }, `${story.terms.join(' ')} `, el('a', { textContent: 'Booking policy', href: site(story.policy), ...away })));
-    const main = el('div', { className: 'fv-story' }, lead, gallery, clipToggle, quotes, included, faqs);
+    const main = el('div', { className: 'fv-story' }, lead, gallery, allPhotos, clipToggle, quotes, included, faqs);
 
     const closing = el('footer', { className: 'fv-closing' },
         el('p', { className: 'fv-closing-line', textContent: 'Want to talk it through first?' }),
@@ -151,9 +156,10 @@ function mount(record, { brand, ask, openPhoto }) {
         const key = own.join(' ');
         if (key === photoKey) return;
         photoKey = key;
+        allPhotos.hidden = true;
         const spare = story?.photos?.[record.id] || [];
         const check = async list => (await Promise.all(list.map(async url => await loads(url) && url))).filter(Boolean);
-        let usable = await check(own.slice(0, 12));
+        let usable = await check(own.slice(0, FIRST_PHOTOS));
         if (!usable.length) usable = await check(spare);
         if (photoKey !== key || mounted?.recordId !== record.id) return;
         const picture = (url, label, first) => {
@@ -170,9 +176,25 @@ function mount(record, { brand, ask, openPhoto }) {
         heroPhoto.replaceChildren(...usable.slice(0, 1).map(url => picture(url, name, true)));
         hero.classList.toggle('fv-no-photo', !usable.length);
         const rest = usable.slice(1);
-        gallery.replaceChildren(...rest.map((url, index) => picture(url, `${name}, photo ${index + 2}`)));
-        gallery.hidden = !rest.length;
-        clipToggle.hidden = !hero.querySelector('video') && !gallery.querySelector('video');
+        const fill = photos => {
+            gallery.replaceChildren(...photos.map((url, index) => picture(url, `${name}, photo ${index + 2}`)));
+            gallery.hidden = !photos.length;
+            clipToggle.hidden = !hero.querySelector('video') && !gallery.querySelector('video');
+        };
+        fill(rest);
+        const more = own.slice(FIRST_PHOTOS);
+        allPhotos.hidden = !more.length;
+        allPhotos.disabled = false;
+        allPhotos.textContent = `Show all ${own.length} photos`;
+        allPhotos.onclick = async () => {
+            allPhotos.disabled = true;
+            allPhotos.textContent = 'Loading photos…';
+            const extra = await check(more);
+            if (photoKey !== key || mounted?.recordId !== record.id) return;
+            fill([...rest, ...extra]);
+            allPhotos.hidden = true;
+            gallery.children[rest.length]?.focus({ preventScroll: true });
+        };
     };
 
     /* ---------- Keep in step with the window ---------- */
@@ -203,9 +225,16 @@ function mount(record, { brand, ask, openPhoto }) {
     void loadClientWords(record).then(words => {
         if (mounted?.recordId !== record.id) return;
         const said = fillWith(words.quotes, story?.quotes, QUOTES);
-        if (said.length) quotes.replaceWith(section('What clients say', 'fv-quotes', ...said.map(quote => el('figure', {},
-            el('blockquote', { textContent: `“${quote.text}”`, className: quote.text.length > 220 ? 'is-long' : '' }),
-            el('figcaption', { textContent: quote.credit })))));
+        if (said.length) {
+            const figures = said.map((quote, index) => el('figure', { hidden: index >= FIRST_QUOTES },
+                el('blockquote', { textContent: `“${quote.text}”`, className: quote.text.length > 220 ? 'is-long' : '' }),
+                el('figcaption', { textContent: quote.credit })));
+            const more = said.length > FIRST_QUOTES && el('button', { type: 'button', className: 'fv-button fv-more-quotes', textContent: `Show ${said.length - FIRST_QUOTES} more`, onclick: () => {
+                figures.forEach(figure => { figure.hidden = false; });
+                more.remove();
+            } });
+            quotes.replaceWith(section('What clients say', 'fv-quotes', ...figures, more));
+        }
         const asked = fillWith(words.faqs, story?.faqs, FAQS);
         if (asked.length) faqs.replaceWith(section('Good to know', 'fv-faqs', ...asked.map(({ question, answer }) => el('details', {},
             el('summary', { textContent: question }), el('p', { textContent: answer })))));

@@ -338,7 +338,8 @@ function buildReceiptEmail(session, payment, store, baseUrl, options = {}) {
   const storeName = store?.fields?.Name || SENDER_NAME;
   const contactEmail = orderNotificationEmail(store);
   const senderName = store?.fields?.SenderName || storeName;
-  const planUrl = `${baseUrl}/?session=${session.id}`;
+  // "Open Plan & Pay" goes straight to checkout; the plan's own total isn't a pay button for its guests.
+  const planUrl = `${baseUrl}/?session=${session.id}${unpaid ? '&action=checkout' : ''}`;
 
   const shownAmount = unpaid ? amountDue : (payment.amount || 0);
   const amountStr = money(shownAmount || 0);

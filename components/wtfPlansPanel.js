@@ -2,6 +2,8 @@
 // WTF Plans Panel - Master view for all user's plans, RSVPs, favorites, and projects
 // Similar UX to chat lists with sorting by most recent
 
+import { isTotalHidden } from '../utils/guestPage.js';
+import { totalHidden } from '../utils/guestPageData.mjs';
 import { priceNumber } from '../utils/itemPrice.mjs';
 import { state, setState, getFavoriteRecords } from '../state.js';
 import { log } from '../utils/debug.js';
@@ -312,7 +314,7 @@ function buildCurrentSessionItem() {
         date: eventDate,
         createdTime: new Date().toISOString(), // Use now to sort to top
         itemCount: lockedItemsCount,
-        totalCost: summary.subtotal || 0,
+        totalCost: isTotalHidden() ? null : summary.subtotal || 0,
         icon: '📋',
         // Live count once this plan's messages/tasks are loaded, otherwise the saved snapshot
         openConversations: getOpenConversationSnapshot() ||
@@ -876,12 +878,14 @@ export function refreshWtfFavorites() {
 function parsePlanItemsData(plan) {
     let itemCount = 0;
     let totalCost = 0;
+    let hideTotal = false; // it isn't shown to this event's guests
     let openConversations = null;
 
     try {
         const itemsWithVariations = plan.fields?.['Items with Variations'];
         if (itemsWithVariations) {
             const parsed = JSON.parse(itemsWithVariations);
+            hideTotal = !!parsed.guestCopy && totalHidden(parsed.guestPage);
             const lockedInItems = parsed.lockedInItems || {};
             openConversations = readSavedOpenConversations(parsed);
 
@@ -908,7 +912,7 @@ function parsePlanItemsData(plan) {
         console.warn('Could not parse Items with Variations for plan:', plan.id, e);
     }
 
-    return { itemCount, totalCost, openConversations };
+    return { itemCount, totalCost: hideTotal ? null : totalCost, openConversations };
 }
 
 /**
@@ -1217,7 +1221,7 @@ function createWtfPlanItem(item) {
             const dateStr = item.date ? new Date(item.date + 'T00:00:00').toLocaleDateString() : 'No date';
             const from = getFromLabel(item);
             preview = item.type === 'plan'
-                ? `${from ? from + ' • ' : ''}${item.itemCount} items • ${dateStr} • $${(item.totalCost || 0).toFixed(2)}`
+                ? `${from ? from + ' • ' : ''}${item.itemCount} items • ${dateStr}${item.totalCost === null ? '' : ` • $${(item.totalCost || 0).toFixed(2)}`}`
                 : `${from || 'Shared with you'} • ${item.itemCount} items • ${dateStr}`;
             break;
         }

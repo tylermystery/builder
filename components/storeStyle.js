@@ -10,6 +10,8 @@ import { redrawAtmosphere } from './planAtmosphere.js';
 const BOOT_KEY = 'storeStyleBoot';
 let appliedVars = ['--store-boot']; // may already be set by the startup script
 let shown = null;
+let storeStyle = '';
+let eventStyle = null; // an event's own look, while its page is open
 
 export function savedStoreStyle(store) {
     const details = parseJsonColumn(store?.fields?.['Store Details json']);
@@ -60,10 +62,22 @@ export const previewedStyle = () => decodeStyle(new URLSearchParams(window.locat
 export const isStylePreview = () => !!previewedStyle();
 let previewing = false;
 
+/** The store's own look, as a code. */
+export const storeStyleCode = () => encodeStyle(storeStyle);
+
+/** Show an event's own look (a code from storeStyle.mjs) in place of the store's, or the store's again without one. */
+export function showEventStyle(code) {
+    const next = decodeStyle(code);
+    if (encodeStyle(next) === encodeStyle(eventStyle) && Boolean(next) === Boolean(eventStyle)) return;
+    eventStyle = next;
+    if (!previewedStyle()) showStyle(next || storeStyle);
+}
+
 export function applyStoreStyle(store) {
     const saved = savedStoreStyle(store);
+    storeStyle = saved;
     const preview = previewedStyle();
-    showStyle(preview || saved);
+    showStyle(preview || eventStyle || saved);
     // Lets the next visit paint this store's colours before its record has loaded
     // (read by the startup script in index.html). Previews are never remembered.
     try {

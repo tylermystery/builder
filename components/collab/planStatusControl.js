@@ -3,7 +3,9 @@
 // People who can only view the plan see the status as a plain label.
 import { state, getRecordById } from '../../state.js';
 import { planText } from '../../utils/planWording.js';
-import { cannotEditPlan } from '../../utils/planAccess.js';
+import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
+import { getGuestPage, guestRole } from '../../utils/guestPage.js';
+import { GUEST_ROLES } from '../../utils/guestPageData.mjs';
 import { PLAN_ITEM_STATUSES, getPlanItemStatus, isAdditionalInstance } from '../../utils/planItemStatus.js';
 import { collabIdeaStageActions, collabStageOf, COLLAB_STAGE_LABELS, isPublicIdeaRecord } from '../publicCatalog.js';
 import { openStatusMenu, returnStatusFocus, wireStatusControl } from './statusMenu.js';
@@ -34,7 +36,11 @@ export function planStatusHTML(id, place) {
     const onPhoto = place === 'tile' ? 'compact-card-lifecycle-badge ' : '';
     const control = (part, badge, text, label) => `<button type="button" class="${onPhoto}plan-status ${badge}" data-plan-status-id="${esc(id)}" data-place="${place}" data-part="${part}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(label)}" title="${esc(label)}">${text}<span class="plan-status-caret" aria-hidden="true">▾</span></button>`;
     let html = '';
-    if (status) {
+    // Guests of an event see what an item is to them, instead of that it is confirmed.
+    const role = status?.id === 'confirmed' && isPlanGuest() && getGuestPage() ? GUEST_ROLES.find(each => each.id === guestRole(id)) : null;
+    if (role) {
+        html = `<span class="${onPhoto}plan-status is-static ${status.badgeClass} guest-role-${role.id}" data-plan-status-id="${esc(id)}" data-place="${place}" data-part="plan"><span aria-hidden="true">${role.icon}</span> ${role.label}</span>`;
+    } else if (status) {
         const text = `<span aria-hidden="true">${status.icon}</span> ${status.label}`;
         html = canChange
             ? control('plan', status.badgeClass, text, `Status: ${status.label}. Change the status of ${itemName(id)}`)
@@ -75,6 +81,13 @@ function buildSections(id, place, part) {
             note: fixed && s.id === 'idea' ? 'Not for an additional instance' : '',
             run: () => (s.id === current ? null : setPlanItemStatus(id, s.id))
         })) });
+        // Only once the event's guests have been set up; before that everyone sees every item.
+        if (getGuestPage() && state.cart.lockedItems.has(id)) {
+            sections.push({ label: 'For guests', visibleLabel: true, entries: GUEST_ROLES.map(role => ({
+                icon: role.icon, text: role.label, checked: role.id === guestRole(id),
+                run: async () => (await import('../presentation/guestPage.js')).setGuestRole(id, role.id)
+            })) });
+        }
         const entries = [];
         if (state.session?.id && state.session.user?.id) {
             entries.push({ icon: '↪', text: planText('Move to another {plan}'), run: async () => {
@@ -119,4 +132,5 @@ export function initPlanStatusControl() {
         refreshPlanStatuses();
         returnStatusFocus();
     });
+    for (const event of ['plan-access-changed', 'plan-remote-applied']) window.addEventListener(event, () => refreshPlanStatuses());
 }

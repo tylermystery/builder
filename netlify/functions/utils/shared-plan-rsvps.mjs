@@ -1,0 +1,74 @@
+// A plan's RSVPs: whether they are on, and everyone's answer. One shared record per plan, so they stay
+// the same in every release:
+//
+//   { open, openAt, openBy, answers: { userId: { name, response, partySize, createdAt, updatedAt } } }
+//
+// An answer that was taken back keeps `response: null`, so an older copy can't bring it back.
+//
+// Releases before this kept RSVPs in their own database (plan_rsvp_settings, plan_rsvps). What this
+// release's database holds is still merged in, newest first, so nothing answered there is lost.
+import { sharedRecords } from './shared-record.mjs';
+
+const at = value => { const time = Date.parse(value); return Number.isFinite(time) ? time : 0; };
+const iso = value => new Date(at(value)).toISOString();
+
+async function readDatabase(pool, planId) {
+    const [settings, answers] = await Promise.all([
+        pool.query('SELECT open, updated_by, updated_at FROM plan_rsvp_settings WHERE plan_id = $1', [planId]),
+        pool.query('SELECT user_id, name, response, party_size, created_at, updated_at FROM plan_rsvps WHERE plan_id = $1', [planId]),
+    ]);
+    return { setting: settings.rows[0] || null, answers: answers.rows };
+}
+
+/** The record with anything newer from the database, or the same record when there is nothing. */
+export function mergeRsvps(record, { setting, answers }) {
+    let merged = record || { open: false, answers: {} };
+    if (setting && (!merged.openAt || at(setting.updated_at) > at(merged.openAt))) {
+        merged = { ...merged, open: Boolean(setting.open), openAt: iso(setting.updated_at), openBy: setting.updated_by || null };
+    }
+    for (const row of answers) {
+        const known = merged.answers[row.user_id];
+        if (known && at(known.updatedAt) >= at(row.updated_at)) continue;
+        merged = { ...merged, answers: { ...merged.answers, [row.user_id]: {
+            name: row.name || null, response: row.response, partySize: row.party_size, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+        } } };
+    }
+    return merged;
+}
+
+export function planRsvps({ records = sharedRecords('plan-rsvps'), getPool = null, now = () => new Date().toISOString() } = {}) {
+    async function fromDatabase(planId) {
+        try {
+            return await readDatabase(await getPool(), planId);
+        } catch (error) {
+            console.warn('[plan-rsvps] Earlier RSVPs could not be read.', { name: error?.name });
+            return { setting: null, answers: [] };
+        }
+    }
+
+    async function change(planId, edit) {
+        const earlier = await fromDatabase(planId);
+        return records.change(planId, record => edit(mergeRsvps(record, earlier)));
+    }
+
+    return {
+        async read(planId) {
+            const [record, earlier] = await Promise.all([records.read(planId), fromDatabase(planId)]);
+            const merged = mergeRsvps(record, earlier);
+            // Kept for the other releases, which can't see this one's database.
+            return merged === record || !(merged.openAt || Object.keys(merged.answers).length)
+                ? merged : records.change(planId, latest => { const next = mergeRsvps(latest, earlier); return next === latest ? undefined : next; });
+        },
+        setOpen: (planId, open, userId) => change(planId, record => ({ ...record, open, openAt: now(), openBy: userId })),
+        answer: (planId, userId, { name, response, partySize = 1 }) => change(planId, record => ({
+            ...record,
+            answers: { ...record.answers, [userId]: { name: name || null, response, partySize, createdAt: record.answers[userId]?.createdAt || now(), updatedAt: now() } },
+        })),
+    };
+}
+
+/** Everyone who has an answer, first come first. */
+export const listAnswers = record => Object.entries(record?.answers || {})
+    .filter(([, answer]) => answer.response)
+    .map(([userId, answer]) => ({ userId, ...answer }))
+    .sort((a, b) => at(a.createdAt) - at(b.createdAt));

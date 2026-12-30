@@ -23,7 +23,7 @@ const CACHE_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 const cacheHeaders = {
     'Content-Type': 'application/json',
     'Netlify-CDN-Cache-Control': 'public, durable, max-age=86400, stale-while-revalidate=604800',
-    'Netlify-Vary': 'query=expression|tag',
+    'Netlify-Vary': 'query=expression|tag|all',
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400'
 };
 
@@ -33,6 +33,8 @@ exports.handler = async function (event, context) {
 
     let expression = event.queryStringParameters?.expression;
     let tag = event.queryStringParameters?.tag;
+    // Items whose photos were arranged show every one of them (utils/itemPhotos.mjs).
+    const maxResults = event.queryStringParameters?.all === '1' ? 100 : 10;
 
     // Backward compatibility: parse POST body if query params not provided
     if (!expression && !tag && event.body) {
@@ -53,7 +55,7 @@ exports.handler = async function (event, context) {
         };
     }
 
-    const cacheKey = expression ? `expr:${expression}` : `tag:${tag}`;
+    const cacheKey = expression ? `expr:${maxResults}:${expression}` : `tag:${tag}`;
 
     // Check in-memory cache
     if (memoryCache.has(cacheKey)) {
@@ -77,7 +79,7 @@ exports.handler = async function (event, context) {
         options = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': auth },
-            body: JSON.stringify({ expression: expression, max_results: 10 })
+            body: JSON.stringify({ expression: expression, max_results: maxResults })
         };
     } else {
         apiURL = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image/tags/${encodeURIComponent(tag)}`;

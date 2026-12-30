@@ -55,9 +55,39 @@ export function isVisiblePublished(item) {
     return !!item && item.catalogStatus === 'published' && item.hidden === false && item.catalogItemId == null;
 }
 
+/**
+ * True for the row that holds a store's edits to an Airtable item: the versions its
+ * publishers saved, with their reactions and comments. It isn't a listing of its own.
+ */
+export function isItemEdits(item) {
+    return !!item && item.catalogItemId != null;
+}
+
+/** True for a row every release should have. */
+export function isShared(item) {
+    return isVisiblePublished(item) || (isItemEdits(item) && item.hidden === false);
+}
+
+/** The record holding one store's edits to an Airtable item. The same in every release, so copies always meet. */
+export const itemEditsUid = catalogItemId => `item-${catalogItemId}`;
+
 /** True when a record should appear in a release's catalog. */
 export function recordIsLive(record) {
-    return !!record && !record.removed && isVisiblePublished(record.item);
+    return !!record && !record.removed && isShared(record.item);
+}
+
+/** What visitors may see of a store's edits to an Airtable item, for releases that only read. Null without any. */
+export function shownItemEdits(record) {
+    if (!recordIsLive(record) || !isItemEdits(record.item)) return null;
+    const current = record.variations.find(version => version.ref === record.item.currentVariationRef && version.status === 'approved' && !version.hidden);
+    if (!current) return null;
+    const { name, description, price, imageUrl, label, source, status, hidden, position, data } = current;
+    const id = Number(current.ref) || -1;
+    return {
+        id: Number(record.item.id) || -1, storeId: record.storeId, catalogItemId: record.item.catalogItemId, catalogStatus: 'none', hidden: false,
+        currentVariationId: id, catalogReadOnly: true, reactions: {}, comments: [],
+        variations: [{ id, name, description, price, imageUrl, label, source, status, hidden, position, data, reactions: {}, comments: [] }],
+    };
 }
 
 /** Builds a record body from database rows (no uid/revision). */

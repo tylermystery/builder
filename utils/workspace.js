@@ -21,6 +21,7 @@ export function initializeWorkspace(actions) {
     const chat = byId('unified-chat-panel');
     const detail = byId('detail-modal-overlay');
     const leftToggle = byId('hamburger-menu-btn');
+    const title = byId('main-shop-title');
     const rightToggle = byId('chat-toggle-button');
     const isLeftOpen = () => left?.classList.contains('open');
     const isRightOpen = () => document.body.classList.contains('ucp-panel-open') || forum?.classList.contains('open');
@@ -50,7 +51,19 @@ export function initializeWorkspace(actions) {
             leftToggle.setAttribute('aria-expanded', String(leftOpen));
             rightToggle.setAttribute('aria-expanded', String(!!rightOpen));
             leftToggle.setAttribute('aria-controls', 'wtf-plans-panel');
+            // An event's guests get a short header: the store, "on WTFun", and one ⋯ menu (css/event-header.css).
+            const eventGuest = presenting && document.body.classList.contains('plan-guest');
+            const storeName = title?.firstChild?.textContent.trim() || '';
+            const store = byId('event-store-btn');
+            const shownName = store?.querySelector('.event-store-name');
+            if (shownName && shownName.textContent !== (storeName || 'WTFun')) {
+                shownName.textContent = storeName || 'WTFun';
+                store.querySelector('small').hidden = !storeName || /^w(?:hat\s*)?t(?:he\s*)?f(?:un)?$/i.test(storeName);
+                store.setAttribute('aria-label', `Browse ${storeName || 'the store'}`);
+            }
             leftToggle.setAttribute('aria-label', leftOpen ? 'Close plans menu' : 'Open plans menu');
+            const browseText = left?.querySelector('.browse-catalog-text');
+            if (browseText) browseText.textContent = eventGuest && storeName ? `Browse ${storeName}` : 'Browse Catalog';
             rightToggle.setAttribute('aria-label', rightOpen ? 'Close conversations and tasks' : 'Open conversations and tasks');
             rightToggle.setAttribute('aria-controls', forum?.classList.contains('open') ? 'forum-panel' : 'unified-chat-panel');
             const browseBar = left?.querySelector('.wtf-plans-browse-catalog-bar');
@@ -63,7 +76,7 @@ export function initializeWorkspace(actions) {
             else if (rightOpen && !previousRight) activateWorkspaceSurface('right');
             else if (detailOpen && !previousDetail) activateWorkspaceSurface('center');
             if (!leftOpen && previousLeft) {
-                if (left?.contains(document.activeElement)) focusControl(leftToggle);
+                if (left?.contains(document.activeElement)) focusControl(eventGuest ? byId('event-menu-btn') : leftToggle);
                 if (document.body.dataset.workspaceSurface === 'left') activateWorkspaceSurface('center');
             }
             if (!rightOpen && previousRight) {
@@ -150,6 +163,15 @@ export function initializeWorkspace(actions) {
         update();
     }, true);
     document.addEventListener('workspace-show-plan', () => showCenter(true));
+    const showCatalog = () => { noteUserAction(); void showCenter(false); };
+    byId('event-store-btn')?.addEventListener('click', showCatalog);
+    document.addEventListener('workspace-show-catalog', showCatalog);
+    document.addEventListener('workspace-show-plans', () => {
+        noteUserAction();
+        if (isLeftOpen()) activateWorkspaceSurface('left');
+        else actions.openLeft();
+        update();
+    });
     document.addEventListener('workspace-panel-opening', event => {
         const { surface, panel } = event.detail;
         if (panel === 'chat' && forum.classList.contains('open')) actions.closeForum();
@@ -184,7 +206,8 @@ export function initializeWorkspace(actions) {
         else if (active === 'left' && isLeftOpen()) close = actions.closeLeft;
         else if (active === 'right' && isRightOpen()) close = actions.closeRight;
         else if (detail.classList.contains('active')) close = actions.closeDetail;
-        else if (document.body.classList.contains('presentation-active')) close = () => showCenter(false);
+        // A guest came for the event, so Escape doesn't take them to the catalog.
+        else if (document.body.classList.contains('presentation-active')) close = document.body.classList.contains('plan-guest') ? null : () => showCenter(false);
         else if (isRightOpen()) close = actions.closeRight;
         else if (isLeftOpen()) close = actions.closeLeft;
         if (close) {
@@ -196,6 +219,7 @@ export function initializeWorkspace(actions) {
     }, true);
     const observer = new MutationObserver(update);
     observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    if (title) observer.observe(title, { childList: true });
     [left, forum, chat, detail, byId('presentation-modal-overlay')].forEach(node => {
         observer.observe(node, { attributes: true, attributeFilter: ['class', 'data-record-id'] });
     });

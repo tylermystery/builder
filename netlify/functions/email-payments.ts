@@ -7,6 +7,7 @@ import { sharedPackageLinks } from "./utils/shared-package-links.mjs";
 import { isRecordId, readPlansDue, requestAirtable } from "./utils/plan-packages.mjs";
 import { finishConnection, mailboxConfigured, mailboxRedirectUri, revokeConnection, runMailboxSync, startConnection } from "./utils/payment-mailbox.js";
 import { sharedEmailPayments } from "./utils/shared-email-payments.mjs";
+import { ticketPayments } from "./utils/ticket-payments-live.mjs";
 
 const pool = () => getDatabase().pool;
 
@@ -35,6 +36,7 @@ export default async (req: Request) => {
     authenticate,
     pool,
     shared: sharedEmailPayments,
+    tickets: ticketPayments,
     load: requestAirtable,
     save,
     lockLedger: ledger.withPaymentLedgerLock,

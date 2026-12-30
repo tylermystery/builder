@@ -17,6 +17,9 @@ export function rememberCurrentPlan(planId, storeId = homeStoreId()) {
     try { localStorage.setItem(KEY, planId); } catch { /* storage unavailable */ }
 }
 
+/** Whether coming back may reopen a plan. One from another shop would open that shop on the brand's website. */
+export const belongsHere = (storeIds, home = homeStoreId()) => !Array.isArray(storeIds) || !storeIds.length || storeIds.includes(home);
+
 /** With no id, the next visit starts blank. With one, only if that is the remembered plan. */
 export function forgetCurrentPlan(planId = currentPlanId()) {
     if (!planId || planId !== currentPlanId()) return;

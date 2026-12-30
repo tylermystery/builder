@@ -13341,25 +13341,80 @@ details.ucp-tasks-group[open] > summary::after {
 }
 
 .item-edit-photos-preview {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     gap: 10px;
-    margin-top: 10px;
+}
+
+.item-edit-photos-hint {
+    margin: 0;
+    font-size: 0.8em;
+    line-height: 1.45;
+    color: var(--store-muted, #666);
 }
 
 .photo-preview-item {
     position: relative;
-    width: 80px;
-    height: 80px;
+    display: flex;
+    flex-direction: column;
     border-radius: 8px;
     overflow: hidden;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
+.photo-preview-item[draggable="true"] {
+    cursor: grab;
+}
+
 .photo-preview-item img {
     width: 100%;
-    height: 100%;
+    height: 96px;
     object-fit: cover;
+}
+
+.photo-preview-item.is-hidden img {
+    opacity: 0.35;
+    filter: grayscale(1);
+}
+
+.photo-preview-item.is-dragged {
+    opacity: 0.4;
+}
+
+.photo-preview-item.is-target {
+    outline: 3px dashed #3498db;
+    outline-offset: 1px;
+}
+
+.photo-controls {
+    display: flex;
+    background: var(--store-surface, #f1f3f5);
+}
+
+.photo-controls button {
+    flex: 1;
+    min-height: 32px;
+    padding: 0 2px;
+    border: none;
+    background: none;
+    color: var(--store-ink, #333);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.photo-controls button:hover:not(:disabled) {
+    background: rgba(52, 152, 219, 0.18);
+}
+
+.photo-controls button:focus-visible {
+    outline: 2px solid #3498db;
+    outline-offset: -2px;
+}
+
+.photo-controls button:disabled {
+    opacity: 0.3;
+    cursor: default;
 }
 
 .photo-remove-btn {
@@ -13440,6 +13495,7 @@ details.ucp-tasks-group[open] > summary::after {
 }
 
 .photo-ai-badge,
+.photo-hidden-badge,
 .photo-cover-badge {
     position: absolute;
     left: 4px;
@@ -13457,8 +13513,13 @@ details.ucp-tasks-group[open] > summary::after {
     background: rgba(142, 68, 173, 0.9);
 }
 
+.photo-hidden-badge {
+    top: 72px;
+    background: rgba(40, 40, 40, 0.85);
+}
+
 .photo-cover-badge {
-    bottom: 4px;
+    top: 72px;
     background: rgba(52, 152, 219, 0.95);
 }
 
@@ -13466,8 +13527,9 @@ details.ucp-tasks-group[open] > summary::after {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 0;
-    padding: 3px 0;
+    top: 74px;
+    height: 22px;
+    padding: 0;
     border: none;
     background: rgba(0, 0, 0, 0.65);
     color: #fff;
@@ -13503,14 +13565,18 @@ details.ucp-tasks-group[open] > summary::after {
 
 /* Mobile responsive for photo upload */
 @media (max-width: 768px) {
-    .photo-preview-item {
-        width: 60px;
-        height: 60px;
+    .item-edit-photos-preview {
+        grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    }
+
+    .photo-controls button {
+        min-height: 44px;
     }
 
     .photo-cover-btn {
+        top: 66px;
+        height: 30px;
         opacity: 1;
-        font-size: 9px;
     }
 
     .photo-remove-btn {
@@ -17133,7 +17199,7 @@ details.ucp-tasks-group[open] > summary::after {
 
 .compact-card-title-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 4px;
 }
 
@@ -17145,13 +17211,24 @@ details.ucp-tasks-group[open] > summary::after {
 .compact-card-name {
     font-weight: 600;
     font-size: 0.95em;
+    line-height: 1.35;
     color: rgba(255, 255, 255, 0.95);
+    /* The whole name, unless it is very long. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     margin: 0;
     flex: 1;
     min-width: 0;
+}
+
+.compact-card-when {
+    margin: 4px 0 0;
+    font-size: 0.85em;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.85);
 }
 
 /* Split button on compact cards (group and hybrid) */
@@ -17454,16 +17531,6 @@ details.ucp-tasks-group[open] > summary::after {
     opacity: 1;
 }
 
-/* Time badge */
-.compact-badge-time {
-    background: rgba(139, 92, 246, 0.12);
-    border: 1px solid rgba(139, 92, 246, 0.18);
-    color: rgba(196, 167, 252, 0.9);
-}
-.compact-card:hover .compact-badge-time {
-    background: rgba(139, 92, 246, 0.22);
-}
-
 /* Lifecycle state styling */
 .compact-card-idea {
     border-color: rgba(255, 255, 255, 0.1);
@@ -17580,11 +17647,6 @@ details.ucp-tasks-group[open] > summary::after {
 .source-badge-solution {
     background: rgba(245, 158, 11, 0.12);
     border: 1px solid rgba(245, 158, 11, 0.2);
-}
-
-.source-badge-manual {
-    background: rgba(16, 185, 129, 0.12);
-    border: 1px solid rgba(16, 185, 129, 0.2);
 }
 
 /* Group card aggregate status chips */

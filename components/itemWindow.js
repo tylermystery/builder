@@ -1,6 +1,9 @@
 // The item window's shared furniture: the footer that stays in view (price, how it
 // adds up, quantity and the main action), the "…" menu, and the one-line rows for
 // schedule, notes and details. modal.js decides what an item needs; this draws it.
+import { state } from '../state.js';
+import { isPlanGuest } from '../utils/planAccess.js';
+import { itemWhen } from '../utils/itemTimes.mjs';
 import { describeQuantity, formatMoney, formatPriceChange, keyFacts } from '../utils/priceBreakdown.mjs';
 
 const byId = id => document.getElementById(id);
@@ -178,7 +181,13 @@ function setRowValue(containerId, value, prompt) {
 /** Show the saved date and note on their closed rows. */
 export function updateRowSummaries() {
     const schedule = byId('modal-item-time-container');
-    const when = [byId('modal-item-date')?.value, byId('modal-item-start-time')?.value].filter(Boolean).join(', ');
+    // An event's guests read when an item is; they have nothing to set (css/plan-guests.css).
+    const overlay = byId('detail-modal-overlay');
+    const toRead = isPlanGuest() && !!overlay?.classList.contains('is-plan-item');
+    byId('modal-time-toggle')?.toggleAttribute('disabled', toRead);
+    const id = overlay?.dataset.recordId;
+    const when = toRead ? itemWhen(state.cart.lockedItems.get(id) || state.cart.items.get(id), { eventDate: state.eventDetails.combined.get('date') })
+        : [byId('modal-item-date')?.value, byId('modal-item-start-time')?.value].filter(Boolean).join(', ');
     setRowValue('modal-item-time-container', when, schedule?.dataset.hasCalendar === 'true' ? 'See availability' : 'Add a date and time');
     setRowValue('modal-notes-container', byId('modal-item-note')?.value.trim().replace(/\s+/g, ' ') || '', 'Add a note');
 }

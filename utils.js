@@ -1314,10 +1314,13 @@ export function renderRichText(value) {
     }).join('');
 }
 
+/** The fewest people an item can be booked for at Union Machine Works. */
+export const HQ_MIN_QUANTITY = 2;
+
 /**
  * Calculate the effective minimum quantity for a record based on Union Machine Works presence
  * @param {Object} record - The record to calculate the minimum for
- * @returns {number} The effective minimum quantity (1 if UMW is booked, otherwise the Airtable minimum)
+ * @returns {number} The effective minimum quantity (at most HQ_MIN_QUANTITY if UMW is booked, otherwise the Airtable minimum)
  */
 export function getEffectiveMinQuantity(record) {
     // 1. Check if Union Machine Works is in the plan
@@ -1333,8 +1336,8 @@ export function getEffectiveMinQuantity(record) {
     // 2. Get the base minimum from Airtable (default to 1)
     const airtableMin = record.fields[CONSTANTS.FIELD_NAMES.HEADCOUNT_MIN] || 1;
 
-    // 3. Return 1 if UMW is booked, otherwise return the specific item minimum
-    return isUmwInPlan ? 1 : airtableMin;
+    // 3. UMW lowers a higher minimum, but never raises one
+    return isUmwInPlan ? Math.min(HQ_MIN_QUANTITY, airtableMin) : airtableMin;
 }
 
 /**

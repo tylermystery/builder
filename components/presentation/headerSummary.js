@@ -7,12 +7,15 @@
  * Extracted from presentation.js — Phase 6 modularization.
  */
 
+import { isTotalHidden } from '../../utils/guestPage.js';
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
 import { formatEventTimeRange } from '../../utils.js';
 import { getCurrentUser } from '../../chat.js';
 import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
+import { updateCompletionStatus } from './completionStatus.js';
+import { cannotEditPlan } from '../../utils/planAccess.js';
 import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { getLinkedPlanBalance } from '../../utils/linkedPlanBalance.js';
@@ -29,7 +32,10 @@ let _deps = null;
  * @param {Function} deps.getPresState — returns the presState module
  */
 export function init(deps) {
-    if (!_deps) for (const event of ['plan-access-changed', 'plan-people-changed']) window.addEventListener(event, generateHeaderSummary);
+    if (!_deps) {
+        for (const event of ['plan-access-changed', 'plan-people-changed']) window.addEventListener(event, generateHeaderSummary);
+        window.addEventListener('plan-access-changed', renderEventHeader); // guests' statuses open differently
+    }
     _deps = deps;
 }
 
@@ -37,59 +43,35 @@ export function cleanup() {
     // Dependencies are preserved across hide/show cycles
 }
 
+/** "Saturday, June 5, 2027 · 2:00 PM", or '' without a date. The same schedule as in the detail modal and calendars. */
+export function eventWhen() {
+    const dateValue = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DATE);
+    if (!dateValue) return '';
+    const date = new Date(Array.isArray(dateValue) ? dateValue[0] : dateValue);
+    const time = formatEventTimeRange(state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.START_TIME), state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.END_TIME));
+    return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + (time ? ` · ${time}` : '');
+}
+
 /**
  * Render the event header section (goals, date) with task status buttons.
  */
 export function renderEventHeader() {
     const ps = _deps.getPresState();
-    const eventName = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || 'Event Itinerary';
     const goals = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS) || '';
-    const dateValue = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DATE);
 
-    const summaryEventNotesEl = ps.getSummaryEventNotesEl();
-    const summaryEventDateEl = ps.getSummaryEventDateEl();
-
-    // Render goals/notes with task status button
-    if (summaryEventNotesEl) {
-        if (goals) {
-            const goalsStatusBtn = _deps.renderTaskStatusButton('detail', 'goals');
-            summaryEventNotesEl.innerHTML = `
-                <div class="event-detail-with-status">
-                    ${goalsStatusBtn}
-                    <span class="detail-content">${_deps.escapeHtml(goals)}</span>
-                </div>
-            `;
-        } else {
-            summaryEventNotesEl.innerHTML = '';
-        }
-    }
-
-    // Render date (with the plan's start/end time) and task status button
-    if (summaryEventDateEl) {
-        if (dateValue) {
-            const date = Array.isArray(dateValue) ? new Date(dateValue[0]) : new Date(dateValue);
-            const dateStr = date.toLocaleDateString('en-US', {
-                weekday: 'long',
-                month: 'long',
-                day: 'numeric',
-                year: 'numeric'
-            });
-            // Append the published plan's start/end time so the plan view reflects
-            // the same schedule shown in the detail modal and exported to calendars.
-            const startTime = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.START_TIME);
-            const endTime = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.END_TIME);
-            const timeStr = formatEventTimeRange(startTime, endTime);
-            const dateStatusBtn = _deps.renderTaskStatusButton('detail', 'date');
-            summaryEventDateEl.innerHTML = `
-                <div class="event-detail-with-status">
-                    ${dateStatusBtn}
-                    <span class="detail-content">${dateStr}${timeStr ? ` · ${timeStr}` : ''}</span>
-                </div>
-            `;
-        } else {
-            summaryEventDateEl.innerHTML = '';
-        }
-    }
+    // Each has its status button. Collaborators also get one for what isn't filled in yet, because it counts as TBD.
+    const draw = (element, id, text, missing) => {
+        if (!element) return;
+        const shown = text || (cannotEditPlan() || !state.session.id ? '' : missing);
+        element.innerHTML = shown ? `
+            <div class="event-detail-with-status">
+                ${_deps.renderTaskStatusButton('detail', id)}
+                <span class="detail-content">${_deps.escapeHtml(shown)}</span>
+            </div>` : '';
+    };
+    draw(ps.getSummaryEventNotesEl(), 'goals', goals, 'No description yet');
+    draw(ps.getSummaryEventDateEl(), 'date', eventWhen(), 'No date yet');
+    updateCompletionStatus(); // the date and description count there too
 }
 
 /**
@@ -135,6 +117,9 @@ export function renderPresentationHeader() {
 export function updatePresentationHeaderTotal() {
     const totalEl = document.getElementById('presentation-header-total');
     if (!totalEl) return;
+
+    // Guests of a ticketed event see what a ticket costs in its own section, never the event's total.
+    if (isTotalHidden()) { totalEl.textContent = ''; return; }
 
     let subtotal = 0;
     let complete = true;
@@ -307,3 +292,4 @@ export function generateItemsSummary() {
 }
 
 window.addEventListener('linked-plans-balance', () => updatePresentationHeaderTotal());
+window.addEventListener('plan-access-changed', () => updatePresentationHeaderTotal());

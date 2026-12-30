@@ -352,4 +352,4 @@ async function sendRsvpEmail({ to, storeId, eventData, rsvpType, userName }) {
   await sgMail.send({ to, from, ...buildRsvpEmail({ eventData, rsvpType, userName }) });
 }
 
-module.exports = { buildRsvpEmail, sendRsvpEmail };
+module.exports = { buildGoogleCalendarUrl, buildICalContent, buildOutlookCalendarUrl, buildRsvpEmail, escapeHtml, formatDisplayDate, sendRsvpEmail };

@@ -37,6 +37,9 @@ import { openActionMenu, closeActionMenu, isActionMenuOpen, registerActionHandle
 // Phase 1 extracted modules
 import * as backgroundEngine from './presentation/backgroundEngine.js';
 import * as rsvpSection from './presentation/rsvpSection.js';
+import { initGuestPage, renderGuestPanel, showEventLook } from './presentation/guestPage.js';
+import { isTotalHidden } from '../utils/guestPage.js';
+import { isPlanGuest } from '../utils/planAccess.js';
 import * as collaboratorsModule from './presentation/collaborators.js';
 import { refreshPlanInviteRoster } from '../utils/planInviteRoster.js';
 import * as reactionRankings from './presentation/reactionRankings.js';
@@ -112,6 +115,7 @@ async function handlePlanSyncUpdate(changeType, summary, changeData) {
         case 'detailsChanged':
         case 'fullRefresh':
         case 'sessionLoaded':
+            taskStatusManagement.loadElementTaskStatuses(); // someone else may have changed them
             headerSummary.renderEventHeader();
             itemRendering.scheduleRenderAllItems();
             initializeAccordions();
@@ -583,6 +587,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     headerSummary.renderEventHeader();
     collaboratorsModule.renderCollaborators();
     void refreshPlanInviteRoster();
+    renderGuestPanel();
     await rsvpSection.renderRsvpSection();
     await itemRendering.renderAllItems();
 
@@ -605,6 +610,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     document.body.classList.add('modal-open');
     document.body.classList.add('presentation-active');
     document.documentElement.classList.add('presentation-active');
+    showEventLook(true);
     initPlanPackages(itemRendering.scheduleRenderAllItems);
     showPlanPackages();
 
@@ -775,6 +781,13 @@ export function setupPresentationEventListeners() {
     const presentationHeaderTotalBtn = document.getElementById('presentation-header-total');
     if (presentationHeaderTotalBtn) {
         presentationHeaderTotalBtn.addEventListener('click', () => {
+            // Guests pay their own ticket, not the event. A signed-out visitor to a plan that has
+            // no RSVPs may be the person it was made for, so they can still pay it.
+            if (isTotalHidden()) return;
+            if (isPlanGuest() && (state.session.user.isAuthenticated || rsvpSection.isOpenToGuests())) {
+                showToast(state.session.user.isAuthenticated ? 'The host takes care of this balance.' : 'The host takes care of this balance. If that’s you, sign in to pay it.', 5000, 'info', { atBottom: true });
+                return;
+            }
             if (presentationHeaderTotalBtn.textContent.trim()) {
                 const shopSettings = getShopSettings();
                 showCheckoutModal(shopSettings);
@@ -792,13 +805,12 @@ export function setupPresentationEventListeners() {
             }
             if (!accordionHeader) return;
 
+            if (e.target.closest('.itinerary-accordion-icon')) { accordions.toggleAccordion(accordionHeader.dataset.section); return; }
             // Don't trigger accordion on interactive elements inside
             if (e.target.closest('button') || e.target.closest('a') || e.target.closest('input')) return;
             // The plan context bar (title, goal chips, Go Live, price) lives in the
             // details header but must not collapse/expand the details.
             if (e.target.closest('.plan-context-bar')) return;
-            // The plan status/completion summary must not collapse/expand the details.
-            if (e.target.closest('.plan-completion-summary')) return;
 
             const section = accordionHeader.dataset.section;
             if (section) {
@@ -862,6 +874,8 @@ export function setupPresentationEventListeners() {
         headerAccordionContent.addEventListener('click', (e) => taskStatusManagement.handleTaskStatusClick(e));
         headerAccordionContent.addEventListener('click', (e) => rsvpSection.handleRsvpClick(e, modal));
     }
+
+    initGuestPage();
 
     // Also add RSVP click handler to the RSVP section directly
     const rsvpSectionEl = document.getElementById('presentation-rsvp-section');

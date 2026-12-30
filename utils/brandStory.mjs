@@ -43,8 +43,7 @@ export const brandStory = brand => BRAND_STORIES[brand?.storeId] || null;
 
 /** An activity's own approved words first, then the store's general ones, then the website's, up to `most`. */
 export function fillWith(own = [], fallback = [], most = 3) {
-    const list = [...own].sort((a, b) => Boolean(a.general) - Boolean(b.general));
-    return list.length >= most ? list : [...list, ...fallback.slice(0, most - list.length)];
+    return own.length >= most ? [...own] : [...own, ...fallback.slice(0, most - own.length)];
 }
 
 /** "(collaborative, competitive) - Build a fort" → its traits and the text without them. */

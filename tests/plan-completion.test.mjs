@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePlanCompletion } from '../utils/planCompletion.js';
+import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../utils/planCompletion.js';
 
 test('items start open and require their own completion plus every linked conversation', () => {
     const itemIds = ['venue', 'food'];
@@ -57,4 +57,22 @@ test('empty and archive-only plans are not complete, but standalone chats can co
     assert.equal(calculatePlanCompletion(itemIds, completed, archived, [chat]).status, 'open');
     chat.done = true;
     assert.equal(calculatePlanCompletion(itemIds, completed, archived, [chat]).status, 'complete');
+});
+
+test('the status line says what is left and how much is settled', () => {
+    assert.equal(planStatusText({ done: 5, total: 12, percent: 41 }), '7 TBD · 41% settled');
+    assert.equal(planStatusText({ done: 0, total: 1, percent: 0 }), '1 TBD · 0% settled');
+    assert.equal(planStatusText({ done: 3, total: 3, percent: 100 }), 'All settled');
+    assert.equal(planStatusText({ done: 0, total: 0, percent: 0 }), 'Nothing here yet');
+});
+
+test('the event date and description count as tasks for collaborators', () => {
+    const details = new Map();
+    assert.deepEqual(planDetailTasks(details, false), [], 'an empty plan has nothing to settle yet');
+    assert.deepEqual(planDetailTasks(details, true).map(task => [task.id, task.status, task.done]), [['date', 'none', false], ['goals', 'none', false]]);
+    details.set('date', '2027-06-05').set('_taskStatuses', { 'detail:date': 'gtg', 'detail:goals': 'needs-attention', 'item:recA': 'gtg' });
+    assert.deepEqual(planDetailTasks(details, false).map(task => task.done), [true, false]);
+    details.get('_taskStatuses')['detail:goals'] = 'no-action';
+    const completion = calculatePlanCompletion(['recA'], new Set(), null, planDetailTasks(details, true));
+    assert.deepEqual([completion.done, completion.total], [2, 3]);
 });

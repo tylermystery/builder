@@ -1,7 +1,7 @@
 import { state } from '../../state.js';
 import { getPlanConversationStatuses } from '../../utils/openConversations.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
-import { calculatePlanCompletion } from '../../utils/planCompletion.js';
+import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../utils/planCompletion.js';
 
 const labels = { open: 'Open', 'in-progress': 'In progress', complete: 'Complete' };
 
@@ -11,32 +11,24 @@ export function updateCompletionStatus() {
 
     const { entries, ready, error } = getPlanConversationStatuses();
     const { completedItems, archivedItems } = state.session;
-    const completion = !ready ? null : calculatePlanCompletion(
-        [...state.cart.items.keys(), ...state.cart.lockedItems.keys()], completedItems, archivedItems, entries
-    );
+    const itemIds = [...state.cart.items.keys(), ...state.cart.lockedItems.keys()];
+    const details = isPlanGuest() ? [] : planDetailTasks(state.eventDetails.combined, itemIds.length > 0 || entries.length > 0);
+    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details]);
     const pendingLabel = error ? 'Status unavailable' : 'Checking status…';
 
     const statusEl = summaryEl.querySelector('.plan-completion-status');
     const detailEl = summaryEl.querySelector('.plan-completion-detail');
     const progressEl = summaryEl.querySelector('progress');
-    const statusText = !completion ? pendingLabel : completion.total ? `${labels[completion.status]} · ${completion.percent}%` : 'No work yet';
+    const statusText = !completion ? pendingLabel : planStatusText(completion);
     const guest = isPlanGuest();
     const work = guest ? 'chats' : 'chats and tasks';
     let detail = error ? `Could not load all ${work}.` : `Loading ${work}…`;
-    if (completion) {
-        const { items, chats } = completion.counts;
-        detail = guest ? 'Nothing here yet.' : 'Add an item, task, or chat to track progress.';
-        if (completion.total && guest) {
-            detail = [[items, 'items complete'], [chats, 'chats resolved']].filter(([tally]) => tally.total)
-                .map(([tally, label]) => `${tally.done} of ${tally.total} ${tally.total === 1 ? label.replace('s ', ' ') : label}`).join(' · ');
-        } else if (completion.total) {
-            detail = `${completion.done} of ${completion.total} steps done`;
-            if (items.total) detail += ` · ${items.done} of ${items.total} items complete`;
-        }
-    }
+    // The line above says it all once something is on the plan.
+    if (completion) detail = completion.total || guest ? '' : 'Add an item, task, or chat to track progress.';
     summaryEl.dataset.status = completion ? completion.status : 'pending';
     if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
     if (detailEl.textContent !== detail) detailEl.textContent = detail;
+    detailEl.hidden = !detail;
     progressEl.hidden = !completion?.total;
     if (completion?.total) {
         progressEl.max = completion.total;
@@ -52,6 +44,7 @@ export function updateCompletionStatus() {
         if (item?.total > 1 && !badge.classList.contains('item-completion-inline')) {
             badge.textContent += ` · ${item.done} of ${item.total} done`;
         }
-        badge.hidden = ready && !item && status !== 'archived';
+        // To guests an item is part of the event (planStatusControl.js), not something to get done.
+        badge.hidden = status !== 'archived' && ((ready && !item) || guest);
     });
 }

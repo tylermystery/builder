@@ -61,6 +61,7 @@ exports.handleStripeWebhook = async (request) => {
   console.log(`[stripe-webhook] Received event: ${type}, id: ${stripeEvent.id}`);
 
   try {
+    if (await handleTicketEvent(type, data.object)) return Response.json({ received: true });
     switch (type) {
       case 'payment_intent.succeeded':
       case 'payment_intent.processing':
@@ -86,6 +87,20 @@ exports.handleStripeWebhook = async (request) => {
 
   return Response.json({ received: true });
 };
+
+const TICKET_EVENTS = ['payment_intent.succeeded', 'payment_intent.processing', 'payment_intent.payment_failed', 'charge.refunded'];
+
+/** Event tickets keep their own orders (event-ticket-orders.mjs). Resolves to false for any other payment. */
+async function handleTicketEvent(type, object) {
+  if (!TICKET_EVENTS.includes(type)) return false;
+  // Stripe copies a payment's metadata to its charge.
+  const intentId = type === 'charge.refunded' ? object.payment_intent : object.id;
+  if (!object.metadata?.ticketPlanId || !intentId) return false;
+  const { createTicketOffice } = await import('./event-ticket-orders.mjs');
+  const office = createTicketOffice({ loadPlan: getSessionRecord, loadStore: getStoreRecord });
+  await office.fromStripe({ source: 'site', stripe }, intentId);
+  return true;
+}
 
 async function resolveSession(paymentIntent) {
   const sessionId = paymentIntent.metadata?.sessionId;

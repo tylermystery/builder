@@ -7,18 +7,24 @@
 // keeps both menus identical as options are added or change. The plan panel is
 // hidden in presentation view, so the two actions that would open UI inside it
 // (Copy Link feedback, Invite Collaborator) are handled here instead.
+//
+// Guests have a shorter menu of their own (guestMenu.js), opened from ⋯ in the page's header.
 
 import { state } from '../../state.js';
 import { showToast } from '../../ui.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 import { preparePlanOptionsMenu } from '../sidebar.js';
 import { planText } from '../../utils/planWording.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
+import { fillGuestMenu, runGuestOption } from './guestMenu.js';
 
 const BTN_ID = 'presentation-plan-menu-btn';
 const MENU_ID = 'presentation-plan-menu';
 
 let initialized = false;
 let menuBtn = null;
+let guestBtn = null;
+let anchor = null; // the button it was opened from
 let menuEl = null;
 
 function sourceMenu() {
@@ -37,6 +43,7 @@ function isOpen() {
 function renderMenu() {
     const source = sourceMenu();
     if (!menuEl || !source) return;
+    if (isPlanGuest()) { fillGuestMenu(menuEl, source); return; }
     menuEl.replaceChildren();
     for (const child of source.children) {
         if (isHidden(child)) continue;
@@ -72,8 +79,8 @@ function renderMenu() {
 }
 
 function positionMenu() {
-    if (!menuBtn || !menuEl) return;
-    const rect = menuBtn.getBoundingClientRect();
+    if (!anchor || !menuEl) return;
+    const rect = anchor.getBoundingClientRect();
     const margin = 10;
     menuEl.style.top = `${Math.round(rect.bottom + 8)}px`;
     const width = menuEl.offsetWidth || 240;
@@ -85,18 +92,19 @@ function positionMenu() {
 function closeMenu({ focusButton = false } = {}) {
     if (!isOpen()) return;
     menuEl.hidden = true;
-    menuBtn?.setAttribute('aria-expanded', 'false');
-    if (focusButton) menuBtn?.focus();
+    anchor?.setAttribute('aria-expanded', 'false');
+    if (focusButton) anchor?.focus();
 }
 
-function openMenu() {
+function openMenu(button) {
     if (!menuEl || !state.session.id) return;
+    anchor = button;
     const publishing = preparePlanOptionsMenu();
     renderMenu();
     menuEl.hidden = false;
-    menuBtn.setAttribute('aria-expanded', 'true');
+    anchor.setAttribute('aria-expanded', 'true');
     positionMenu();
-    menuEl.querySelector('button')?.focus();
+    menuEl.querySelector('button:not(:disabled)')?.focus();
     // Publish options depend on a quick lookup; refresh them if the menu is still open.
     Promise.resolve(publishing).then(() => {
         if (isOpen()) { renderMenu(); positionMenu(); }
@@ -167,17 +175,20 @@ export function init() {
     menuEl.hidden = true;
     document.body.appendChild(menuEl);
 
-    menuBtn.addEventListener('click', e => {
+    guestBtn = document.getElementById('event-menu-btn');
+    for (const button of [menuBtn, guestBtn]) button?.addEventListener('click', e => {
         e.stopPropagation();
-        if (isOpen()) closeMenu(); else openMenu();
+        if (isOpen()) closeMenu(); else openMenu(button);
     });
     menuEl.addEventListener('click', e => {
         e.stopPropagation();
+        const own = e.target.closest('[data-guest-option]');
+        if (own) { closeMenu({ focusButton: true }); runGuestOption(own.dataset.guestOption, copyPlanLink); return; }
         const item = e.target.closest('[data-source-id]');
         if (item && !item.disabled) runOption(item.dataset.sourceId);
     });
     document.addEventListener('click', e => {
-        if (isOpen() && !menuEl.contains(e.target) && !menuBtn.contains(e.target)) closeMenu();
+        if (isOpen() && !menuEl.contains(e.target) && !anchor.contains(e.target)) closeMenu();
     });
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && isOpen()) closeMenu({ focusButton: true });

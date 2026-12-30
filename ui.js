@@ -1311,13 +1311,15 @@ export function showShopSwitcher() {
 
 let toastTimer = null;
 
-export function showToast(message, duration = 5000, variant = 'success') {
+/** `atBottom` keeps the message out of the way at the bottom of the screen on computers too. */
+export function showToast(message, duration = 5000, variant = 'success', { atBottom = false } = {}) {
     const toast = document.getElementById('toast-notification');
     if (toast) {
         // Remove any existing variant classes
         toast.classList.remove('toast-success', 'toast-error', 'toast-warning', 'toast-info');
         // Add the specified variant class
         toast.classList.add(`toast-${variant}`);
+        toast.classList.toggle('toast-at-bottom', atBottom);
         toast.textContent = message;
         // Set appropriate aria-live for screen readers
         toast.setAttribute('role', variant === 'error' ? 'alert' : 'status');

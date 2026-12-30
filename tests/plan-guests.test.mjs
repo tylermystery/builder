@@ -4,7 +4,11 @@ import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
 import { createPlanAccessHandler } from '../netlify/functions/plan-access.mjs';
-import { createPlanRsvpHandler, planEventData } from '../netlify/functions/plan-rsvp.mjs';
+import { createPlanRsvpHandler } from '../netlify/functions/plan-rsvp.mjs';
+import { planEventData } from '../netlify/functions/utils/plan-event.mjs';
+import { sharedRecords } from '../netlify/functions/utils/shared-record.mjs';
+import { planRsvps } from '../netlify/functions/utils/shared-plan-rsvps.mjs';
+import { memoryBlobs } from './helpers/memory-blobs.mjs';
 import { createPusherAuthHandler } from '../netlify/functions/pusher-auth.js';
 
 process.env.JWT_SECRET = 'test-secret';
@@ -19,7 +23,7 @@ function world(context, { collaborators = [owner, editor, guest], invites = [] }
     const plan = { id: planId, fields: { Name: 'Picnic', Collaborators: collaborators, Stores: [storeId], 'Items with Variations': JSON.stringify({
         lockedInItems: { recItem1111111111: { quantity: 1 } }, planActivity: collaborators.length ? { createdBy: owner } : undefined }) } };
     const messages = { recOpen11111111111: { SessionID: [planId], Content: 'Open' }, recSecret11111111: { SessionID: [planId], Content: 'Secret' } };
-    const tables = { guests: new Map(collaborators.includes(guest) ? [[guest, null]] : []), shares: new Set(['recOpen11111111111']), open: false, rsvps: new Map() };
+    const tables = { guests: new Map(collaborators.includes(guest) ? [[guest, null]] : []), shares: new Set(['recOpen11111111111']) };
     const log = [];
     const query = async (sql, params = []) => {
         const has = text => sql.includes(text);
@@ -33,12 +37,6 @@ function world(context, { collaborators = [owner, editor, guest], invites = [] }
         else if (has('INSERT INTO plan_guest_shares')) params[1].forEach(id => tables.shares.add(id));
         else if (has('DELETE FROM plan_guest_shares')) params[1].forEach(id => tables.shares.delete(id));
         else if (has('FROM plan_guest_shares')) return { rows: [...tables.shares].map(record_id => ({ record_id })) };
-        else if (has('INSERT INTO plan_rsvp_settings')) tables.open = params[1];
-        else if (has('FROM plan_rsvp_settings')) return { rows: [{ open: tables.open }] };
-        else if (has('INSERT INTO plan_rsvps')) tables.rsvps.set(params[1], { user_id: params[1], name: params[2], response: params[3], party_size: params[4] });
-        else if (has('DELETE FROM plan_rsvps')) tables.rsvps.delete(params[1]);
-        else if (has('SELECT response FROM plan_rsvps')) return { rows: [tables.rsvps.get(params[1])].filter(Boolean) };
-        else if (has('FROM plan_rsvps')) return { rows: [...tables.rsvps.values()] };
         else if (has('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
         return { rows: [] };
     };
@@ -142,7 +140,7 @@ test('plan RSVPs: owners open them, guests answer, and the reply says whether th
     const { pool, plan } = world(context);
     const emails = [];
     let failing = false;
-    const handler = createPlanRsvpHandler({ getPool: async () => pool, load: async () => plan, sendEmail: async (_, actor, response) => { if (failing) throw new Error('no'); emails.push([actor.id, response]); return true; } });
+    const handler = createPlanRsvpHandler({ getPool: async () => pool, load: async () => plan, rsvps: planRsvps({ records: sharedRecords('rsvps', memoryBlobs()), getPool: async () => pool }), sendEmail: async (_, actor, response) => { if (failing) throw new Error('no'); emails.push([actor.id, response]); return true; } });
     const call = async (method, body, user) => { const response = await handler(request(`plan-rsvp${method === 'GET' ? `?sessionId=${planId}` : ''}`, method, { sessionId: planId, ...body }, user)); return [response.status, await response.json()]; };
     context.mock.method(console, 'error', () => {});
     assert.equal((await call('POST', { response: 'yes' }, guest))[0], 409);
@@ -159,6 +157,11 @@ test('plan RSVPs: owners open them, guests answer, and the reply says whether th
     assert.deepEqual((await call('GET'))[1].responses, []);
     assert.equal((await call('GET', {}, owner))[1].responses[0].name, guest);
     assert.deepEqual((await call('POST', { response: null }, guest))[1].counts, { yes: 0, maybe: 0, no: 0 });
+    // Once tickets are on sale, going means having one. The team doesn't need one.
+    plan.fields['Items with Variations'] = JSON.stringify({ planActivity: { createdBy: owner }, guestPage: { join: 'ticket', tickets: { general: { price: 20, onSale: true } } } });
+    assert.match((await call('POST', { response: 'yes' }, guest))[1].error, /ticketed/);
+    assert.equal((await call('POST', { response: 'no' }, guest))[0], 200);
+    assert.equal((await call('POST', { response: 'yes' }, owner))[0], 200);
 });
 
 test('the confirmation email links to the plan', () => {
@@ -177,4 +180,26 @@ test('private realtime channels are for collaborators; the presence channel is u
     assert.equal(await ask('private-auth-abc'), 200);
     role = 'editor';
     assert.equal(await ask(`private-plan-team-${planId}`), 200);
+});
+
+test('the guest version of a plan is what a guest’s save answers with, and is never saved over the plan', async context => {
+    const { plan, write } = world(context);
+    const whole = { lockedInItems: { recItem1111111111: { quantity: 1, overridePrice: 9 }, recStaff11111111: { quantity: 1 } }, planActivity: { createdBy: owner },
+        itemReactions: { recStaff11111111: { [guest]: ['👀'] } }, guestPage: { join: 'ticket', items: { recStaff11111111: 'behind' } } };
+    plan.fields['Items with Variations'] = JSON.stringify(whole);
+    const save = (data, user) => write('PATCH', { table: 'Sessions', record: planId, data: { fields: { 'Items with Variations': JSON.stringify(data) } } }, user);
+    const trimmed = { lockedInItems: { recItem1111111111: { quantity: 1 } }, planActivity: { createdBy: owner }, guestPage: { join: 'ticket' }, guestCopy: true };
+
+    const answer = await save({ ...trimmed, itemReactions: { recItem1111111111: { [guest]: ['🎉'] } } }, guest);
+    assert.equal(answer.status, 200);
+    assert.ok(!JSON.stringify(await answer.json()).includes('recStaff'));
+    const stored = JSON.parse(plan.fields['Items with Variations']);
+    assert.deepEqual([stored.lockedInItems, stored.guestPage, stored.guestCopy], [whole.lockedInItems, whole.guestPage, undefined]);
+    assert.deepEqual(stored.itemReactions, { recStaff11111111: { [guest]: ['👀'] }, recItem1111111111: { [guest]: ['🎉'] } });
+
+    assert.equal((await save(trimmed, editor)).status, 409);
+    assert.deepEqual(JSON.parse(plan.fields['Items with Variations']), stored);
+    const own = await save({ ...stored, goalItems: ['recItem1111111111'] }, owner);
+    assert.equal(own.status, 200);
+    assert.ok(JSON.stringify(await own.json()).includes('recStaff'));
 });

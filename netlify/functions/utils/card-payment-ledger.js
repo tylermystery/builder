@@ -2,33 +2,11 @@
 // Stripe webhook both come through here with what Stripe says about the payment, so
 // whichever arrives first records it and the other changes nothing.
 const fetch = require('node-fetch');
-const { paymentTotal } = require('../../../utils/paymentHistory.mjs');
+const { paymentTotal, readLedger } = require('../../../utils/paymentHistory.mjs');
 const { sharesAfterRefund } = require('../../../utils/linkedPlanBilling.mjs');
 const { withPaymentLedgerLock } = require('./payment-ledger-lock');
 
 const DAY = 86400000;
-
-/** A plan's saved payments. Anything older that isn't a list is kept as one opening entry. */
-function readLedger(record) {
-  const text = record.fields.PaymentHistory || '';
-  const received = Number(record.fields['Amount Received']) || 0;
-  let history = [];
-  let readable = true;
-  try {
-    history = JSON.parse(text.trim() || '[]');
-    readable = Array.isArray(history);
-  } catch {
-    readable = false;
-  }
-  if (readable && (history.length || !received)) return history;
-  return [{
-    amount: received,
-    date: record.createdTime || new Date(0).toISOString(),
-    note: readable ? 'Payments recorded earlier' : `Payments recorded earlier: ${text}`,
-    method: 'Earlier payments',
-    status: 'succeeded',
-  }];
-}
 
 /** Change a plan's payments while nothing else can. `change(history)` returns the new list, or null for no change. Resolves to the plan as it was. */
 async function changeLedger(sessionId, change, extraFields = {}) {

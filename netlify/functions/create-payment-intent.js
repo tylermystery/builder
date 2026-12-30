@@ -71,6 +71,7 @@ const NO_SPLIT = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`p
 
 exports.handler = async (event) => createIntent(event);
 exports.createIntent = createIntent;
+exports.calculateProcessingFee = calculateProcessingFee;
 
 /**
  * `split(planAmountInCents, discountInCents)` is given by linked-checkout for a payment that

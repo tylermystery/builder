@@ -4,10 +4,13 @@ export const isManualPayment = payment => !payment.paymentIntentId && (Boolean(p
     payment.paymentIntentId === null && payment.recordedBy && payment.recordedAt && legacyManualMethods.includes(payment.method)
 ));
 
+// Recorded by the server only, so a page that hasn't seen them must not save over them.
+const isKept = payment => isManualPayment(payment) || Boolean(payment.ticketOrder);
+
 export function preserveManualPayments(proposed, latest) {
-    const otherPayments = proposed.filter(payment => !isManualPayment(payment));
+    const otherPayments = proposed.filter(payment => !isKept(payment));
     let nextIndex = 0;
-    const merged = latest.flatMap(payment => isManualPayment(payment) ? [payment] :
+    const merged = latest.flatMap(payment => isKept(payment) ? [payment] :
         nextIndex < otherPayments.length ? [otherPayments[nextIndex++]] : []);
     return merged.concat(otherPayments.slice(nextIndex));
 }
@@ -64,4 +67,26 @@ export function chargedNote(payment) {
     if (refunded) return ` · $${refunded.toFixed(2)} refunded`;
     const extra = Math.round(((Number(payment.amount) || 0) - creditedAmount(payment)) * 100);
     return extra > 0 ? ` · $${Number(payment.amount).toFixed(2)} charged with ${payment.tip ? 'fees and tip' : 'fees'}` : '';
+}
+
+/** A plan's saved payments. Anything older that isn't a list is kept as one opening entry. */
+export function readLedger(record) {
+    const text = record.fields.PaymentHistory || '';
+    const received = Number(record.fields['Amount Received']) || 0;
+    let history = [];
+    let readable = true;
+    try {
+        history = JSON.parse(text.trim() || '[]');
+        readable = Array.isArray(history);
+    } catch {
+        readable = false;
+    }
+    if (readable && (history.length || !received)) return history;
+    return [{
+        amount: received,
+        date: record.createdTime || new Date(0).toISOString(),
+        note: readable ? 'Payments recorded earlier' : `Payments recorded earlier: ${text}`,
+        method: 'Earlier payments',
+        status: 'succeeded',
+    }];
 }

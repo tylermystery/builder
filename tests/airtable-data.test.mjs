@@ -193,6 +193,27 @@ test('guests get only the chats and tasks that are shared with them, or that the
     assert.deepEqual(await names(await send(`Tasks?${tasks}`, { user: guest }, access('guest'))), [task]);
 });
 
+test('guests are given the guest version of a plan; collaborators, and plans without guest settings, are unchanged', async () => {
+    const data = guestPage => JSON.stringify({ lockedInItems: { [item]: { quantity: 1, overridePrice: 12 }, [store]: { quantity: 1 } }, guestPage });
+    let stored = data({ join: 'ticket', tickets: { general: { price: 50 } }, items: { [store]: 'behind' } });
+    answer = call => (call.path.startsWith('Sessions?') ? { records: [{ id: plan, fields: { 'Items with Variations': stored, PaymentHistory: '[]' } }] }
+        : { id: plan, fields: { 'Items with Variations': stored, PaymentHistory: '[]' } });
+    const roles = [];
+    const access = role => ({ access: { role: async () => { roles.push(role); return role; } } });
+    const seen = async response => { const body = await response.json(); return (body.records?.[0] || body).fields; };
+    const list = `Sessions?${new URLSearchParams({ filterByFormula: `OR(RECORD_ID()='${plan}')` })}`;
+    for (const path of [`Sessions/${plan}`, list]) {
+        const fields = await seen(await send(path, { user: 'recTicketGuest111' }, access('guest')));
+        assert.equal(fields.PaymentHistory, undefined);
+        assert.deepEqual(JSON.parse(fields['Items with Variations']).lockedInItems, { [item]: { quantity: 1 } });
+        assert.equal((await seen(await send(path, { user: 'recTicketHost1111' }, access('editor'))))['Items with Variations'], stored);
+    }
+    stored = data(undefined);
+    roles.length = 0;
+    assert.equal((await seen(await send(`Sessions/${plan}`, {}, access('guest'))))['Items with Variations'], stored);
+    assert.deepEqual(roles, [], 'no extra lookup for other plans');
+});
+
 test('when access cannot be checked, private chats are not returned', async () => {
     answer = () => ({ records: [{ id: 'recSecret11111111', fields: { SessionID: [otherPlan], Content: 'Secret' } }] });
     const access = { role: async () => { throw new Error('down'); }, shared: async () => new Set() };

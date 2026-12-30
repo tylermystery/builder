@@ -1,6 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS of components/modal.js
 console.log('[MODULE DEBUG] modal.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { isTotalHidden } from '../utils/guestPage.js';
 import { storeEnabledFilters } from '../utils/storeSettingsFields.mjs';
 import { planHtml, planText } from '../utils/planWording.js';
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
@@ -8,6 +9,7 @@ import { activePaymentEntries, chargedNote, formatPaymentDate, paidText } from '
 import { getItemTaxonomySelection, getStoreTaxonomy, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 import * as ui from '../ui.js';
 import * as api from '../api.js';
+import { deserializeHandle, getPaymentAppConfig, serializeHandle } from '../utils/paymentApps.mjs';
 import { CONSTANTS, STRIPE_PUBLISHABLE_KEY, getModalZIndex, EMOJI_TIERS, REACTION_SCORES, EMOJI_REACTIONS, BASE_CATEGORIES, TAG_GROUPS, computeDemocraticAverage, scoreToAdjective } from '../config.js';
 import { AVAILABILITY_STATUS_FIELD, isAvailabilityStatus, availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { getStoreStatuses, isStatusAvailableInStore, addStoreStatus, refreshStatusFilterOptions } from '../utils/storeStatusState.js';
@@ -16,7 +18,7 @@ import { describeDuration, formatPriceChange, priceBreakdown } from '../utils/pr
 import { fitDescription, moveAddToPlanIntoMenu, renderFooterPrice, renderKeyFacts, resetItemFooter, setDetailsSummary, showItemFooter, syncMoreMenu, updateRowSummaries } from './itemWindow.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
-import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
+import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
@@ -51,6 +53,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
+import { SHOWN_BY_DEFAULT, orderPhotos, photoChoice, photoKey, planCoverPosition } from '../utils/itemPhotos.mjs';
 import { SHARE_BRANDS, WTFUN, brandDescription, shareBrand } from '../utils/shareBrand.mjs';
 import { homeStoreId } from '../utils/appRoot.js';
 import { priceNumber } from '../utils/itemPrice.mjs';
@@ -637,171 +640,6 @@ export function getShopSettings() {
 
 // Quick Pay Modal Functions
 const quickPayModalOverlay = document.getElementById('quick-pay-modal-overlay');
-
-/**
- * Payment app configuration with icons and URL generators.
- *
- * Recognized keys in `App_Pay_JSON`: `zelle`, `venmo`, `cashapp`, `paypal`, `check`.
- * Any other key is rendered as a generic copy-to-clipboard "manual entry" via
- * `getPaymentAppConfig` below, so the JSON is open-ended.
- *
- * Value shape per key:
- *   - string — the handle / username / instructions text (most common)
- *   - object — `{ instructions: string, url?: string }` for entries that need
- *     both copyable text and a clickable link
- */
-const PAYMENT_APPS = {
-    zelle: {
-        name: 'Zelle',
-        icon: 'Z',
-        cssClass: 'zelle',
-        // Zelle doesn't have a universal deep link, show email/phone for manual entry
-        getUrl: (handle, amount, itemName) => null,
-        getDisplayHandle: (handle) => handle,
-        getCopyText: (handle, amount, itemName) => {
-            if (amount && amount > 0) {
-                return `${handle} - Amount: $${amount.toFixed(2)}${itemName ? ` for ${itemName}` : ''}`;
-            }
-            return handle;
-        }
-    },
-    check: {
-        name: 'Check',
-        icon: '✓',
-        cssClass: 'check',
-        // Checks are paid offline; no deep link, copy the instructions for the customer.
-        getUrl: (handle, amount, itemName) => null,
-        getDisplayHandle: (handle) => handle,
-        getCopyText: (handle, amount, itemName) => {
-            if (amount && amount > 0) {
-                return `${handle} - Amount: $${amount.toFixed(2)}${itemName ? ` for ${itemName}` : ''}`;
-            }
-            return handle;
-        }
-    },
-    venmo: {
-        name: 'Venmo',
-        icon: 'V',
-        cssClass: 'venmo',
-        // Venmo deep link format with optional amount and note
-        getUrl: (handle, amount, itemName) => {
-            const cleanHandle = handle.replace('@', '');
-            let url = `https://venmo.com/${cleanHandle}`;
-            if (amount && amount > 0) {
-                url += `?txn=pay&amount=${amount.toFixed(2)}`;
-                if (itemName) {
-                    url += `&note=${encodeURIComponent(itemName)}`;
-                }
-            }
-            return url;
-        },
-        getDisplayHandle: (handle) => handle.startsWith('@') ? handle : `@${handle}`
-    },
-    cashapp: {
-        name: 'Cash App',
-        icon: '$',
-        cssClass: 'cashapp',
-        // Cash App deep link format with optional amount
-        getUrl: (handle, amount, itemName) => {
-            const cleanHandle = handle.replace('$', '');
-            let url = `https://cash.app/$${cleanHandle}`;
-            if (amount && amount > 0) {
-                url += `/${amount.toFixed(2)}`;
-            }
-            return url;
-        },
-        getDisplayHandle: (handle) => handle.startsWith('$') ? handle : `$${handle}`
-    },
-    paypal: {
-        name: 'PayPal',
-        icon: 'P',
-        cssClass: 'paypal',
-        // PayPal.Me deep link format with optional amount
-        getUrl: (handle, amount, itemName) => {
-            // Handle can be PayPal.Me username or full URL
-            let url = handle.startsWith('http') ? handle : `https://paypal.me/${handle}`;
-            if (amount && amount > 0) {
-                // PayPal.Me format: paypal.me/username/amount
-                url += `/${amount.toFixed(2)}`;
-            }
-            return url;
-        },
-        getDisplayHandle: (handle) => {
-            // If it's a PayPal.Me URL, extract username
-            if (handle.includes('paypal.me/')) {
-                const username = handle.split('paypal.me/')[1]?.split('/')[0];
-                return username ? `@${username}` : handle;
-            }
-            // If it's just a username
-            return handle.includes('@') ? handle : `@${handle}`;
-        }
-    }
-};
-
-/**
- * Resolves a payment-method config for a given `App_Pay_JSON` key.
- * Returns the first-class entry from `PAYMENT_APPS` when one exists, otherwise
- * synthesizes a generic copy-to-clipboard config so unknown keys still render
- * as a usable manual-entry button instead of being silently skipped.
- *
- * @param {string} key - Raw key from `App_Pay_JSON` (case-insensitive)
- * @returns {object} Payment app config with name/icon/cssClass and getters
- */
-function getPaymentAppConfig(key) {
-    const lowerKey = String(key || '').toLowerCase();
-    if (PAYMENT_APPS[lowerKey]) return PAYMENT_APPS[lowerKey];
-
-    const rawKey = String(key || '');
-    const displayName = rawKey.charAt(0).toUpperCase() + rawKey.slice(1).toLowerCase();
-    const iconChar = (displayName.charAt(0) || '?').toUpperCase();
-
-    // Allow object values shaped like { instructions, url } for the manual-entry fallback.
-    const extractText = (handle) => {
-        if (handle && typeof handle === 'object') {
-            return handle.instructions || handle.url || '';
-        }
-        return String(handle || '');
-    };
-    const extractUrl = (handle) => {
-        if (handle && typeof handle === 'object' && handle.url) return handle.url;
-        return null;
-    };
-
-    return {
-        name: displayName,
-        icon: iconChar,
-        cssClass: 'generic',
-        getUrl: (handle) => extractUrl(handle),
-        getDisplayHandle: (handle) => extractText(handle),
-        getCopyText: (handle, amount, itemName) => {
-            const base = extractText(handle);
-            if (amount && amount > 0) {
-                return `${base}${base ? ' - ' : ''}Amount: $${amount.toFixed(2)}${itemName ? ` for ${itemName}` : ''}`;
-            }
-            return base;
-        }
-    };
-}
-
-/**
- * Serializes a handle value (string or object) for storage in a dataset attribute.
- * Object values come from the generic-fallback `{ instructions, url }` shape.
- */
-function serializeHandle(handle) {
-    return handle && typeof handle === 'object' ? JSON.stringify(handle) : String(handle ?? '');
-}
-
-/**
- * Inverse of serializeHandle — restores objects when the stored value is JSON.
- */
-function deserializeHandle(serialized) {
-    if (typeof serialized !== 'string') return serialized;
-    const trimmed = serialized.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        try { return JSON.parse(trimmed); } catch { /* fall through */ }
-    }
-    return serialized;
-}
 
 // Tip percentages for quick pay
 const TIP_OPTIONS = [
@@ -1721,6 +1559,18 @@ function setupDonationMeter(record, paymentOptions, itemState) {
 
     // Initialize - show custom input by default since "Custom" is active initially
     if (customInput) customInput.style.display = 'flex';
+}
+
+/** Upload a photo chosen in Edit Item (a data URL) and return its address. */
+async function uploadItemPhoto(imageData, itemId) {
+    const response = await fetch('/.netlify/functions/cloudinary-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageData, sessionId: state.session?.id || 'unsaved', itemId })
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.secure_url) throw new Error('A photo could not be uploaded. Try again.');
+    return result.secure_url;
 }
 
 /* ---------- Full-screen view (components/fullView.js) ---------- */
@@ -4232,6 +4082,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                 <button type="button" class="item-edit-ai-generate-btn">✨ Generate AI image</button>
                 <small id="item-edit-ai-status" class="item-edit-ai-status" role="status">Uses the current name, description, categories and tags. The image is added to the end of the gallery.</small>
             </div>
+            <p class="item-edit-photos-hint" id="item-edit-photos-hint" role="status"></p>
             <div class="item-edit-photos-preview" id="item-edit-photos-preview"></div>
         </div>
     `;
@@ -4248,20 +4099,57 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     // One ordered gallery: kept photos, new uploads (data URLs, uploaded on save) and
     // AI-generated images. The first entry is the cover.
     const galleryItems = existingCustomImages.map(img => (typeof img === 'string' ? { url: img } : { ...img }));
+    // The item's own photos from the media library join it for publishers of a catalog item
+    // (`library: true`). Those are arranged for every shop, not saved with the item's version.
+    const ownPhotos = () => galleryItems.filter(photo => !photo.library);
     const originalGalleryUrls = galleryItems.map(photo => photo.url).join('\n');
-    const galleryChanged = () => galleryItems.map(photo => photo.url).join('\n') !== originalGalleryUrls;
+    const galleryChanged = () => ownPhotos().map(photo => photo.url).join('\n') !== originalGalleryUrls;
+    const arrangement = () => JSON.stringify(galleryItems.map(photo => [photoKey(photo), !!photo.hidden]));
+    let savedArrangement = null; // null until the library has loaded
+    const arrangementChanged = () => savedArrangement !== null && arrangement() !== savedArrangement;
 
     const photoInput = photosContainer.querySelector('#item-edit-photo-input');
     const photosPreview = photosContainer.querySelector('#item-edit-photos-preview');
 
+    const photosHint = photosContainer.querySelector('#item-edit-photos-hint');
+    const isShown = photo => !photo.hidden;
+    const movePhoto = (photo, to, focus) => {
+        const from = galleryItems.indexOf(photo);
+        if (from < 0 || to < 0 || to >= galleryItems.length || from === to) return;
+        galleryItems.splice(to, 0, ...galleryItems.splice(from, 1));
+        renderGallery();
+        // Keep the keyboard where it was; at either end only the other arrow is left.
+        const moved = photosPreview.children[to];
+        (moved?.querySelector(`.photo-move-btn[data-move="${focus}"]:not(:disabled)`) || (focus && moved?.querySelector('.photo-move-btn:not(:disabled)')))?.focus();
+    };
+    const smallPhoto = url => (url.startsWith('data:') || !url.includes('/image/upload/') ? url : applyCloudinaryTransform(url, 'w_300,h_300,c_fill,f_auto,q_auto'));
+    let dragged = null;
+
     const renderGallery = () => {
+        const cover = galleryItems.findIndex(isShown);
         photosPreview.replaceChildren(...galleryItems.map((photo, idx) => {
             const item = document.createElement('div');
-            item.className = 'photo-preview-item' + (photo.isAIGenerated ? ' is-ai-generated' : '') + (idx === 0 ? ' is-cover' : '');
+            item.className = 'photo-preview-item' + (photo.isAIGenerated ? ' is-ai-generated' : '') + (idx === cover ? ' is-cover' : '') + (photo.hidden ? ' is-hidden' : '');
+            item.draggable = galleryItems.length > 1;
+            item.addEventListener('dragstart', event => {
+                dragged = photo;
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', '');
+                item.classList.add('is-dragged');
+            });
+            item.addEventListener('dragend', () => { dragged = null; item.classList.remove('is-dragged'); });
+            item.addEventListener('dragover', event => { if (dragged && dragged !== photo) { event.preventDefault(); item.classList.add('is-target'); } });
+            item.addEventListener('dragleave', () => item.classList.remove('is-target'));
+            item.addEventListener('drop', event => {
+                event.preventDefault();
+                item.classList.remove('is-target');
+                if (dragged) movePhoto(dragged, galleryItems.indexOf(photo));
+            });
             item.dataset[photo.url.startsWith('data:') ? 'pending' : 'existing'] = 'true';
 
             const img = document.createElement('img');
-            img.src = photo.url;
+            img.src = smallPhoto(photo.url);
+            img.draggable = false;
             img.alt = photo.isAIGenerated ? `AI-generated image ${idx + 1}` : (photo.name || `Photo ${idx + 1}`);
             item.appendChild(img);
 
@@ -4273,10 +4161,10 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                 item.appendChild(aiBadge);
             }
 
-            if (idx === 0) {
+            if (idx === cover || photo.hidden) {
                 const coverBadge = document.createElement('span');
-                coverBadge.className = 'photo-cover-badge';
-                coverBadge.textContent = 'Cover';
+                coverBadge.className = photo.hidden ? 'photo-hidden-badge' : 'photo-cover-badge';
+                coverBadge.textContent = photo.hidden ? 'Hidden' : 'Cover';
                 item.appendChild(coverBadge);
             } else {
                 const coverBtn = document.createElement('button');
@@ -4302,14 +4190,113 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             removeBtn.addEventListener('click', (evt) => {
                 evt.preventDefault();
                 evt.stopPropagation();
+                if (!photo.hidden && savedArrangement !== null && galleryItems.filter(isShown).length === 1) return keepOne();
                 galleryItems.splice(idx, 1);
                 renderGallery();
             });
-            item.appendChild(removeBtn);
+            if (!photo.library) item.appendChild(removeBtn);
+
+            const controls = document.createElement('div');
+            controls.className = 'photo-controls';
+            const control = (label, text, className, action) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = className;
+                button.textContent = text;
+                button.setAttribute('aria-label', label);
+                button.addEventListener('click', (evt) => {
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    action();
+                });
+                controls.append(button);
+                return button;
+            };
+            const earlier = control(`Move ${img.alt} earlier`, '←', 'photo-move-btn', () => movePhoto(photo, idx - 1, 'earlier'));
+            earlier.dataset.move = 'earlier';
+            earlier.disabled = idx === 0;
+            if (photo.library) {
+                control(`${photo.hidden ? 'Show' : 'Hide'} ${img.alt}`, photo.hidden ? 'Show' : 'Hide', 'photo-hide-btn', () => {
+                    if (!photo.hidden && galleryItems.filter(isShown).length === 1) return keepOne();
+                    photo.hidden = !photo.hidden;
+                    renderGallery();
+                    photosPreview.children[idx]?.querySelector('.photo-hide-btn')?.focus();
+                });
+            }
+            const later = control(`Move ${img.alt} later`, '→', 'photo-move-btn', () => movePhoto(photo, idx + 1, 'later'));
+            later.dataset.move = 'later';
+            later.disabled = idx === galleryItems.length - 1;
+            if (galleryItems.length > 1 || photo.library) item.appendChild(controls);
             return item;
         }));
+        photosHint.textContent = savedArrangement === null || !galleryItems.length ? '' : arrangeHint();
+        photosHint.hidden = !photosHint.textContent;
     };
+    const arrangeHint = () => {
+        const hidden = galleryItems.filter(photo => photo.hidden).length;
+        return `Drag photos, or use the arrows, to put them in order. The first one shown is the cover. ${hidden ? `${hidden} hidden. ` : ''}`
+            + (canEditCatalogFromPage() ? 'Applies in every shop that offers this item.' : 'This is a preview: photo order can only be saved on the live site.');
+    };
+    const keepOne = () => { ui.showToast('Keep at least one photo showing.', 4000, 'error'); };
     renderGallery();
+
+    // Photos from the media library, for publishers of a catalog item
+    let shownBefore = [];
+    if (/^rec/.test(record.id) && !record.catalogReadOnly && api.userHasPublishPermission() && record.fields['Item Type'] !== 'Event') {
+        photosHint.textContent = 'Loading this item’s photos…';
+        photosHint.hidden = false;
+        Promise.all([api.fetchPhotoLibrary(record), api.fetchImagesForRecord(record, state.records.all, new Map())]).then(([{ uploads, photos }, now]) => {
+            const choice = photoChoice(record.id);
+            const custom = new Set(uploads.map(photoKey));
+            const library = photos.filter(photo => !custom.has(photoKey(photo)));
+            if (!library.length) return;
+            shownBefore = now.imageUrls.map(photoKey);
+            // Uploads used to replace the library's photos, so those start hidden, as visitors see it now.
+            const hidden = new Set(choice ? choice.hidden : library.slice(custom.size ? 0 : SHOWN_BY_DEFAULT).map(photoKey));
+            const added = galleryItems.filter(photo => !custom.has(photoKey(photo)));
+            const own = new Map(galleryItems.map(photo => [photoKey(photo), photo]));
+            const placed = orderPhotos(photos, choice, uploads).map(url => own.get(photoKey(url)) || (custom.has(photoKey(url)) ? null : { url, library: true, hidden: hidden.has(photoKey(url)) })).filter(Boolean);
+            galleryItems.splice(0, galleryItems.length, ...placed);
+            savedArrangement = arrangement();
+            galleryItems.push(...added); // chosen while the library was loading
+        }).catch(error => console.warn('[Modal] The photo library could not be loaded:', error.message)).finally(renderGallery);
+    }
+
+    // Client quotes, for the same people. They save as they are arranged, apart from the rest of the form.
+    if (/^rec/.test(record.id) && !record.catalogReadOnly && api.userHasPublishPermission() && record.fields['Item Type'] !== 'Event') {
+        const quotesContainer = document.createElement('div');
+        quotesContainer.className = 'item-edit-container item-edit-quotes';
+        quotesContainer.hidden = true;
+        quotesContainer.innerHTML = '<label class="item-edit-label">Client quotes</label><div></div>';
+        photosContainer.after(quotesContainer);
+        import('./quoteArranger.js').then(({ mountQuoteArranger }) => mountQuoteArranger(quotesContainer.lastElementChild, { storeId: state.ui.activeShopId, itemId: record.id, onSaved: () => {
+            void import('./clientQuotes.js').then(({ forgetClientWords }) => forgetClientWords(record.id));
+            form.needsRedraw = true;
+        } })).then(count => { quotesContainer.hidden = !count; }).catch(error => console.warn('[Modal] Client quotes could not be loaded:', error.message));
+    }
+
+    /** Upload new photos and save the order. Returns false, after saying why, when that didn't work. */
+    photosContainer._saveArrangement = async () => {
+        if (!arrangementChanged()) return true;
+        try {
+            for (const photo of galleryItems.filter(({ url }) => url.startsWith('data:'))) photo.url = await uploadItemPhoto(photo.url, record.id);
+            await api.savePhotoChoice(record.id, {
+                order: galleryItems.map(photoKey),
+                hidden: galleryItems.filter(photo => photo.hidden).map(photoKey),
+                base: shownBefore,
+                lead: galleryItems.find(isShown).url,
+            });
+            savedArrangement = arrangement();
+            window.imageCache?.delete(record.id);
+            window.itemImagesCache?.delete(record.id);
+            return true;
+        } catch (error) {
+            console.warn('[Modal] Photo order not saved:', error.message);
+            ui.showToast(error.message, 6000, 'error');
+            return false;
+        }
+    };
+    photosContainer._arrangementChanged = arrangementChanged;
 
     photoInput.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files);
@@ -4395,7 +4382,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
     });
 
     // Store references for save handler
-    photosContainer._galleryItems = galleryItems;
+    photosContainer._ownPhotos = ownPhotos;
 
     // ============================================================
     // CATEGORIES & TAGS section (inline in edit mode)
@@ -5016,6 +5003,26 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             newPrice === originalPrice && newPricingType === initialPricingType &&
             !galleryChanged() &&
             !categorizationChanged && !extraDetailsChanged && !calendarChanged && !availabilityStatusChanged;
+        // The photos' order is kept apart from the item's version, so it is saved first.
+        const arranged = photosContainer._arrangementChanged();
+        if (arranged && canEditCatalogFromPage()) {
+            const saved = await photosContainer._saveArrangement();
+            if (!saveBtn.isConnected) return;
+            if (!saved) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = '💾 Save Changes';
+                return;
+            }
+            form.needsRedraw = true;
+            window.applyFiltersAndSort?.(window.imageCache);
+            if (otherDetailsUnchanged && !optionsChanged && !(!maturityInput.disabled && maturityTouched)) {
+                disableItemEditMode(record, nameEl, descEl);
+                await refreshDetail();
+                ui.updateEventPlanSection?.();
+                ui.showToast('Photos saved. Every shop that offers this item shows them this way.', 5000, 'success');
+                return;
+            }
+        }
         // Adding the idea to the catalog happens last, once its edits are saved.
         const graduating = canGraduate && publishToggle.checked;
         const showChanges = canShowChanges ? publishToggle.checked : !inCatalog;
@@ -5079,7 +5086,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             const photosContainerEl = document.querySelector('.item-edit-photos-container');
             const allPhotos = [];
             if (photosContainerEl) {
-                const galleryPhotos = photosContainerEl._galleryItems || [];
+                const galleryPhotos = photosContainerEl._ownPhotos();
                 const uploadCount = galleryPhotos.filter(photo => (photo.url || '').startsWith('data:')).length;
                 let failedUploadCount = 0;
                 if (uploadCount > 0) {
@@ -5095,31 +5102,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                             : { url: photoUrl });
                     } else if (photoUrl.startsWith('data:')) {
                         try {
-                            const uploadResponse = await fetch('/.netlify/functions/cloudinary-upload', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    imageData: photoUrl,
-                                    sessionId: state.session?.id || 'unsaved',
-                                    itemId: record.id
-                                })
-                            });
-
-                            if (uploadResponse.ok) {
-                                const uploadResult = await uploadResponse.json();
-                                if (uploadResult.secure_url) {
-                                    allPhotos.push({ url: uploadResult.secure_url });
-                                    log('Modal', `Uploaded photo to Cloudinary: ${uploadResult.secure_url}`);
-                                } else {
-                                    console.warn('[Modal] Upload succeeded but no secure_url returned, result:', uploadResult);
-                                    failedUploadCount++;
-                                }
-                            } else {
-                                const errorText = await uploadResponse.text();
-                                // DO NOT fall back to base64 - it will exceed Airtable field size limits
-                                console.error('[Modal] Failed to upload photo to Cloudinary:', uploadResponse.status, errorText.substring(0, 300));
-                                failedUploadCount++;
-                            }
+                            allPhotos.push({ url: await uploadItemPhoto(photoUrl, record.id) });
                         } catch (uploadError) {
                             // DO NOT fall back to base64 - it will exceed Airtable field size limits
                             console.error('[Modal] Error uploading photo:', uploadError);
@@ -6808,6 +6791,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     }
     isModalRendering = true;
     planInstanceDraft = draft;
+    modalOverlay.classList.toggle('is-plan-item', state.cart.lockedItems.has(record.id) || state.cart.items.has(record.id));
     initializeDetailModalLayout();
     activateWorkspaceSurface('center');
     if (document.body.classList.contains('presentation-active') &&
@@ -8098,7 +8082,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Get the current cover photo index from the plan item (if it's in the plan)
     const isInPlan = state.cart.lockedItems.has(record.id);
     const planItemInfo = isInPlan ? state.cart.lockedItems.get(record.id) : null;
-    const savedCoverIndex = planItemInfo?.selectedImageIndex ?? 0;
+    const savedCoverIndex = planCoverPosition(record.id, planItemInfo, imageUrls);
 
     // Setup "Set as Cover" button functionality
     const setCoverBtn = document.getElementById('set-cover-photo-btn');
@@ -8114,6 +8098,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Update the item info with the new selected image index
         const itemInfo = state.cart.lockedItems.get(record.id);
         itemInfo.selectedImageIndex = newIndex;
+        itemInfo.selectedImageKey = photoKey(imageUrls[newIndex]); // stays on this photo if they are arranged later
         state.cart.lockedItems.set(record.id, itemInfo);
 
         // Trigger save to persist across views and users
@@ -8173,7 +8158,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         if (!setCoverBtn || !setCoverContainer) return;
 
         // Only show if item is in plan and current photo is different from cover
-        const currentCover = state.cart.lockedItems.get(record.id)?.selectedImageIndex ?? 0;
+        const currentCover = planCoverPosition(record.id, state.cart.lockedItems.get(record.id), imageUrls);
         if (isInPlan && selectedIndex !== currentCover && imageUrls.length > 1) {
             setCoverBtn.classList.add('visible');
         } else {
@@ -8208,7 +8193,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     if (existingAiImageSource) existingAiImageSource.remove();
 
     // Check if this item has AI-generated images (either AI-sourced record or manual item with AI image)
-    const hasAIGeneratedImage = record?.fields?._hasAIGeneratedImage === true ||
+    const hasAIGeneratedImage = (record?.fields?._hasAIGeneratedImage === true && imageSource !== 'arranged') ||
                                 imageSource === 'ai_generated' ||
                                 imageSource === 'mixed_ai_custom';
     const shouldShowAIIndicator = (isAIRecord && imageSource) || hasAIGeneratedImage;
@@ -9253,7 +9238,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Dispatch change event with selections
         modalOptionsContainer.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
-            detail: { selections: currentSelections }
+            detail: { selections: currentSelections, opening: !fromClick }
         }));
     };
 
@@ -10118,11 +10103,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         let nudgeHTML = '';
         const currentQuantity = itemState.quantity || 1;
         if (effectiveMin < airtableMin && currentQuantity <= airtableMin) {
-            // Scenario B: UMW is booked, restriction removed (only show when quantity is at or below the original minimum)
-            nudgeHTML = `<div class="umw-benefit-badge">✅ UMW Benefit: ${airtableMin}-person minimum waived.</div>`;
-        } else if (airtableMin > 1 && currentQuantity <= airtableMin) {
+            // Scenario B: UMW is booked, restriction eased (only show when quantity is at or below the original minimum)
+            nudgeHTML = `<div class="umw-benefit-badge">✅ UMW Benefit: minimum lowered from ${airtableMin} to ${effectiveMin} people.</div>`;
+        } else if (airtableMin > HQ_MIN_QUANTITY && currentQuantity <= airtableMin) {
             // Scenario A: Restriction active, suggest UMW (only show when quantity is at or below minimum)
-            nudgeHTML = `<div class="umw-sales-nudge">💡 <strong>Pro Tip:</strong> Host at <a href="#" class="search-link" data-term="Union Machine Works">Union Machine Works</a> to waive the ${airtableMin}-person minimum.</div>`;
+            nudgeHTML = `<div class="umw-sales-nudge">💡 <strong>Pro Tip:</strong> Host at <a href="#" class="search-link" data-term="Union Machine Works">Union Machine Works</a> to lower the ${airtableMin}-person minimum to ${HQ_MIN_QUANTITY}.</div>`;
         }
 
         if (nudgeHTML) {
@@ -10269,13 +10254,13 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 const existingBadge = minimumNote.querySelector('.umw-benefit-badge');
 
                 // Determine if pro-tip should be shown
-                const shouldShowProTip = effectiveMin >= airtableMin && airtableMin > 1 && currentQty <= airtableMin;
+                const shouldShowProTip = effectiveMin >= airtableMin && airtableMin > HQ_MIN_QUANTITY && currentQty <= airtableMin;
                 const shouldShowBadge = effectiveMin < airtableMin && currentQty <= airtableMin;
 
                 // Update pro-tip display
                 if (shouldShowProTip && !existingNudge) {
                     // Add pro-tip if it should be shown and doesn't exist
-                    const nudgeHTML = `<div class="umw-sales-nudge">💡 <strong>Pro Tip:</strong> Host at <a href="#" class="search-link" data-term="Union Machine Works">Union Machine Works</a> to waive the ${airtableMin}-person minimum.</div>`;
+                    const nudgeHTML = `<div class="umw-sales-nudge">💡 <strong>Pro Tip:</strong> Host at <a href="#" class="search-link" data-term="Union Machine Works">Union Machine Works</a> to lower the ${airtableMin}-person minimum to ${HQ_MIN_QUANTITY}.</div>`;
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = nudgeHTML;
                     const nudgeElement = tempDiv.firstElementChild;
@@ -10310,7 +10295,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 // Update benefit badge display
                 if (shouldShowBadge && !existingBadge) {
                     // Add badge if it should be shown and doesn't exist
-                    const badgeHTML = `<div class="umw-benefit-badge">✅ UMW Benefit: ${airtableMin}-person minimum waived.</div>`;
+                    const badgeHTML = `<div class="umw-benefit-badge">✅ UMW Benefit: minimum lowered from ${airtableMin} to ${effectiveMin} people.</div>`;
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = badgeHTML;
                     const badgeElement = tempDiv.firstElementChild;
@@ -10386,6 +10371,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const modalItemDurationSource = document.getElementById('modal-item-duration-source');
 
             if (modalItemStartTimeInput) modalItemStartTimeInput.value = lockedInfo?.itemStartTime || '';
+            if (modalItemDateInput) modalItemDateInput.value = ''; // not the last item's date; set below when this one has its own
 
             // Duration: show catalog default vs override (now using dropdown)
             const catalogDurationHours = parseFloat(record.fields?.['Duration (hours)'] || 0);
@@ -10492,9 +10478,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
             }
 
+            let modalItemDatePicker = null;
+
             // Live-update lockedItems on change (for items already in plan)
             const saveTimeField = (field, value) => {
-                if (!isItemLocked) return; // Will be captured during "Add to Plan"
+                if (!isItemLocked || cannotEditPlan()) return; // Will be captured during "Add to Plan"
                 const info = state.cart.lockedItems.get(record.id);
                 if (!info) return;
                 if (value) {
@@ -10504,6 +10492,18 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
                 state.cart.lockedItems.set(record.id, info);
                 if (typeof triggerSave === 'function') triggerSave();
+            };
+
+            // The same fields serve every item, so handlers are assigned rather than added: one left
+            // from an item opened earlier would write this item's schedule to that one too.
+            /** For a guest: says why the schedule can't change and shows the saved one again. */
+            const scheduleBlocked = () => {
+                if (!isItemLocked || !blockIfCannotEditPlan('change the schedule')) return false;
+                if (modalItemStartTimeInput) modalItemStartTimeInput.value = lockedInfo.itemStartTime || '';
+                if (modalItemDurationInput) modalItemDurationInput.value = lockedInfo.itemDuration ? String(lockedInfo.itemDuration) : '';
+                const saved = lockedInfo.itemDate ? new Date(lockedInfo.itemDate) : null;
+                if (modalItemDatePicker) modalItemDatePicker.setDate(saved, false);
+                return true;
             };
 
             /** Compute and store end time from start time + duration */
@@ -10605,7 +10605,6 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             };
 
             // Initialize date field with Flatpickr single mode (lazy-loaded)
-            let modalItemDatePicker = null;
             if (modalItemDateInput) {
                 // Clean up previous Flatpickr instance and listener from prior modal opens
                 if (modalItemDateInput._flatpickr) {
@@ -10624,6 +10623,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     try {
                         await loadFlatpickr();
                         if (typeof window.flatpickr !== 'function') return;
+                        if (modalItemDateInput._initHandler !== initModalDatePicker) return; // another item was opened meanwhile
 
                         modalItemDatePicker = window.flatpickr(modalItemDateInput, {
                             mode: "single",
@@ -10656,6 +10656,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                                 }
                             },
                             onChange: (selectedDates) => {
+                                if (scheduleBlocked()) return;
                                 if (selectedDates.length >= 1) {
                                     saveTimeField('itemDate', selectedDates[0].toISOString());
                                     saveTimeField('itemDateEnd', null);
@@ -10690,14 +10691,16 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             }
 
             if (modalItemStartTimeInput) {
-                modalItemStartTimeInput.addEventListener('change', () => {
+                modalItemStartTimeInput.onchange = () => {
+                    if (scheduleBlocked()) return;
                     saveTimeField('itemStartTime', modalItemStartTimeInput.value || null);
                     computeItemEndTime();
                     updateModalItemAvailability();
-                });
+                };
             }
             if (modalItemDurationInput) {
-                modalItemDurationInput.addEventListener('change', () => {
+                modalItemDurationInput.onchange = () => {
+                    if (scheduleBlocked()) return;
                     const val = modalItemDurationInput.value;
                     const parsed = val ? parseInt(val, 10) : null;
                     saveTimeField('itemDuration', parsed || null);
@@ -10706,7 +10709,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     }
                     computeItemEndTime();
                     updateModalItemAvailability();
-                });
+                };
             }
 
             // --- "Update plan & all items" — push this item's date/time everywhere ---
@@ -10733,6 +10736,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             if (applyAllBtn) {
                 applyAllBtn.hidden = !!draft;
                 applyAllBtn.onclick = draft ? null : () => {
+                    if (blockIfCannotEditPlan('change the schedule')) return;
                     const selDate = getSelectedModalDate();
                     if (!selDate || isNaN(selDate.getTime())) {
                         showApplyAllMsg('Select a date first.');
@@ -12577,6 +12581,10 @@ function setupPaymentChoices({ keep = false } = {}) {
 }
 
 export async function showCheckoutModal(shopSettings, scope = null) {
+    if (!scope && isTotalHidden()) { // guests of this event don't have its balance to pay
+        ui.showToast(state.session.user.isAuthenticated ? 'The host takes care of this event’s balance.' : 'The host takes care of this event’s balance. If that’s you, sign in to pay it.', 5000, 'info', { atBottom: true });
+        return;
+    }
     currentShopSettings = shopSettings;
     currentCheckoutScope = scope; // { mode: 'item', itemId, itemName, quantity, price, record, selectedOptionIndex, selections, highlightChipIn } or null (plan mode)
     currentChipInAmount = 0; // Reset chip-in on each open

@@ -249,6 +249,18 @@ export function describePlanChanges(before, after, nameOf = id => id) {
         if (id in bv && id in av && bv[id] !== av[id]) push('item', `Switched the version of ${name(id)}`, id);
     }
 
+    const bg = b.guestPage || {}, ag = a.guestPage || {};
+    if (!deepEqual(bg, ag)) {
+        const price = ag.tickets?.general?.price;
+        if (ag.join !== bg.join && (ag.join === 'ticket' || bg.join === 'ticket')) push('guests', ag.join === 'ticket' ? 'Switched guests to a paid ticket' : 'Switched guests to a free RSVP');
+        if (price !== bg.tickets?.general?.price) push('guests', price ? `Set the ticket price to $${price}` : 'Cleared the ticket price');
+        const others = page => Object.fromEntries(Object.entries(page.tickets || {}).filter(([id]) => id !== 'general'));
+        if (!deepEqual(others(bg), others(ag))) push('guests', 'Changed the ticket types');
+        if ((bg.style || '') !== (ag.style || '')) push('guests', 'Changed how the event looks');
+        if (!deepEqual(bg.items || {}, ag.items || {}) || bg.showItemPrices !== ag.showItemPrices) push('guests', 'Changed what guests see');
+        if (!changes.some(change => change.type === 'guests')) push('guests', 'Updated the guest ticket');
+    }
+
     // Collapse duplicate lines (e.g. several fields of the same detail).
     const seen = new Set();
     return changes.filter(c => (seen.has(c.text) ? false : (seen.add(c.text), true)));
