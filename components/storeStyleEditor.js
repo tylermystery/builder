@@ -43,7 +43,7 @@ function buildSway({ id, stageLabel, onMove, onChange }) {
         row.hidden = !sway;
         box.checked = Boolean(sway);
         help.textContent = sway
-            ? 'It moves slowly back and forth between the two points above. Collaborators still see how far along the plan is, and guests who ask their device for less motion see it still, halfway between.'
+            ? 'It moves gently back and forth between the two points above. Collaborators still see how far along the plan is, and guests who ask their device for less motion see it still, halfway between.'
             : 'For now it shows guests how far along the plan is. Turn this on to choose two points it moves between, like a pendulum.';
         if (sway) for (const key of ['min', 'max']) {
             ends[key].value = sway[key];

@@ -49,9 +49,9 @@ async function swing(browser, options) {
     const sway = await saved(host.page);
     assert.match(sway, /-99$/);
     const dot = () => dialog.locator('.style-sway').evaluate(node => Number(node.style.getPropertyValue('--at')));
-    const first = await dot();
-    await host.page.waitForTimeout(3000);
-    assert.ok(await dot() > first + 0.03, 'the sample swings');
+    const dots = [];
+    for (let i = 0; i < 6; i++) { dots.push(await dot()); await host.page.waitForTimeout(500); }
+    assert.ok(spread(dots) > 0.1, 'the sample swings');
     await host.shot('swing');
     assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), 'nothing runs off the side');
     assert.ok(spread(await watch(host.page, 2)) < 0.001, 'collaborators keep the plan’s own progress');
@@ -68,13 +68,28 @@ async function swing(browser, options) {
     const guest = await open(browser, { who: 'visitor', options, guestPage });
     await guest.page.waitForTimeout(1500);
     // More than one whole swing, there and back.
-    const seen = await watch(guest.page, 26);
+    const seen = await watch(guest.page, 14);
     assert.ok(Math.min(...seen) >= 0.299 && Math.min(...seen) < 0.33 && Math.max(...seen) > 0.87 && Math.max(...seen) <= 0.901, `${Math.min(...seen)} to ${Math.max(...seen)}`);
+    assert.ok(spread(seen.slice(0, 11)) > 0.1, 'it moves plainly within two seconds');
     assert.ok(seen.every((value, i) => !i || Math.abs(value - seen[i - 1]) < 0.08), 'no jumps');
     await guest.page.evaluate(async () => (await import('/components/presentation.js')).hidePresentationView());
     await guest.page.waitForTimeout(200);
     assert.equal(await guest.page.evaluate(async () => (await import('/components/planAtmosphere.js')).isSwaying()), false, 'only on the event');
     await guest.done();
+
+    // A phone that manages only three pictures a second swings just as fast.
+    const slow = await open(browser, { who: 'visitor', options, guestPage });
+    const turns = await slow.page.evaluate(async () => {
+        const atmosphere = await import('/components/planAtmosphere.js');
+        (await import('/components/presentation/backgroundEngine.js')).stopAnimation();
+        let now = performance.now() + 1000;
+        const draw = seconds => { const seen = []; for (let i = 0; i < seconds * 3; i++) seen.push(atmosphere.tickAtmosphere(now += 1000 / 3).progress); return seen; };
+        draw(6);
+        const seen = draw(12);
+        return Math.max(...seen) - Math.min(...seen);
+    });
+    assert.ok(turns > 0.5, `one whole swing in its 12 seconds, not ${turns}`);
+    await slow.done();
 
     const calm = await open(browser, { who: 'visitor', options: { ...options, reducedMotion: 'reduce' }, guestPage });
     await calm.page.waitForTimeout(3500);

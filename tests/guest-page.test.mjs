@@ -134,8 +134,9 @@ test('the background swings as a pendulum does', () => {
     assert.equal(encodeSway(range), '20-80');
     assert.equal(decodeSway('50-55'), null, 'too close together to see');
     const at = part => Math.round(swayAt(range, SWAY_SECONDS * part) * 1000) / 1000;
-    assert.deepEqual([0, 0.25, 0.5, 0.75, 1].map(at), [0.2, 0.5, 0.8, 0.5, 0.2]);
-    assert.ok(at(0.05) - at(0) < (at(0.275) - at(0.225)) / 4, 'slow at the ends, fast in the middle');
+    assert.deepEqual([0, 0.25, 0.5, 0.75, 1].map(at), [0.5, 0.8, 0.5, 0.2, 0.5]);
+    assert.ok(swayAt(range, 2) - swayAt(range, 0) > 0.2, 'plainly moving within two seconds of opening the page');
+    assert.ok(at(0.25) - at(0.2) < (at(0.025) - at(-0.025)) / 4, 'slow at the ends, fast in the middle');
 });
 
 test('two people moving the ends at once keep one person’s pair', () => {

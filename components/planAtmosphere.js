@@ -606,9 +606,11 @@ export function tickAtmosphere(timestamp) {
 
     // The clamp keeps the swirl integration sane after a stall. It is above the shimmer
     // throttle interval so a shimmer-only frame still advances by its true elapsed time.
+    // A sway has no such trouble, and keeps its real speed on a phone that draws slowly.
+    const longest = isSwaying() ? 1 : 0.1;
     const dt = lastTickTimestamp < 0
         ? 0.016
-        : Math.min(0.1, (timestamp - lastTickTimestamp) / 1000);
+        : Math.min(longest, (timestamp - lastTickTimestamp) / 1000);
     lastTickTimestamp = timestamp;
 
     energy *= Math.exp(-energyDecayK * dt);
