@@ -60,21 +60,10 @@ body.plan-guest #event-apply-to-items-btn {
 .plan-rsvp-toggle.is-primary { min-height: 40px; padding: 8px 18px; border-radius: 20px; border-color: rgba(0, 0, 0, 0.1); background: var(--store-panel, #fff); color: var(--store-ink, #333); font-size: 0.9em; }
 .plan-rsvp-toggle:disabled { opacity: 0.6; cursor: default; }
 
-/* Calendar links, when the plan is a published event with a date. */
-.presentation-rsvp-section .calendar-export-container { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.25); }
-.presentation-rsvp-section .calendar-export-label { font-size: 0.85em; font-weight: 600; }
-.presentation-rsvp-section .calendar-export-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.presentation-rsvp-section .calendar-export-btn {
-    display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 12px; border-radius: 18px; font: inherit; font-size: 0.82em; cursor: pointer;
-    border: 1px solid rgba(0, 0, 0, 0.1); background: var(--store-panel, #fff); color: var(--store-ink, #333);
-}
-
 /* Whether the date or description is decided, shown when a guest clicks it. */
 body.plan-guest .event-detail-with-status { cursor: pointer; }
 .guest-detail-note { display: table; margin: 6px auto 0; padding: 4px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); color: #ffffff; font-size: 0.82rem; font-weight: 600; }
 
-/* Nothing to say, no gap above the RSVPs. */
-.itinerary-header .itinerary-event-meta:not(:has(.itinerary-date:not(:empty))), .itinerary-header .itinerary-notes:empty { margin: 0; }
 
 /* Who is on the plan: hosts, then guests. */
 .people-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -85,13 +74,6 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
 .people-list-heading { margin: 10px 2px 2px; text-align: left; font-size: 0.8em; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--store-muted, #6c757d); }
 .people-list-heading:first-child { margin-top: 0; }
 .itinerary-header.expanded .people-group:not([hidden]):has(+ .people-group:not([hidden])) { flex: 1 1 100%; } /* hosts have their own row */
-.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline-list { flex-wrap: wrap !important; gap: 8px 14px !important; }
-.itinerary-header:not(.expanded) .people-group { gap: 0; }
-.itinerary-header:not(.expanded) .people-group-label { margin-right: 8px; }
-.itinerary-accordion.itinerary-header:not(.expanded) .collaborators-inline { flex-wrap: wrap !important; }
-.itinerary-header:not(.expanded) #itinerary-guests-list > :nth-child(n + 5) { display: none; } /* the label has the count */
-.itinerary-accordion.itinerary-header:not(.expanded) #collaborators-add-share-btn { margin-left: 0 !important; }
-.itinerary-accordion.itinerary-header:not(.expanded) .people-group-label + .collaborators-inline > :first-child { margin-left: 0 !important; }
 
 /* Sign-in prompt for an RSVP (style.css is not loaded on the page) */
 .rsvp-signup-overlay {

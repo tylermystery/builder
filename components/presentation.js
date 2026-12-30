@@ -783,12 +783,7 @@ export function setupPresentationEventListeners() {
         presentationHeaderTotalBtn.addEventListener('click', () => {
             // Guests pay their own ticket, not the event. A signed-out visitor to a plan that has
             // no RSVPs may be the person it was made for, so they can still pay it.
-            if (isTotalHidden()) {
-                const buy = document.querySelector('#presentation-guest-page [data-get-tickets]');
-                if (buy) { buy.click(); return; }
-                document.getElementById('presentation-guest-page')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                return;
-            }
+            if (isTotalHidden()) return;
             if (isPlanGuest() && (state.session.user.isAuthenticated || rsvpSection.isOpenToGuests())) {
                 showToast(state.session.user.isAuthenticated ? 'The host takes care of this balance.' : 'The host takes care of this balance. If that’s you, sign in to pay it.', 5000, 'info', { atBottom: true });
                 return;
@@ -810,13 +805,12 @@ export function setupPresentationEventListeners() {
             }
             if (!accordionHeader) return;
 
+            if (e.target.closest('.itinerary-accordion-icon')) { accordions.toggleAccordion(accordionHeader.dataset.section); return; }
             // Don't trigger accordion on interactive elements inside
             if (e.target.closest('button') || e.target.closest('a') || e.target.closest('input')) return;
             // The plan context bar (title, goal chips, Go Live, price) lives in the
             // details header but must not collapse/expand the details.
             if (e.target.closest('.plan-context-bar')) return;
-            // The plan status/completion summary must not collapse/expand the details.
-            if (e.target.closest('.plan-completion-summary')) return;
 
             const section = accordionHeader.dataset.section;
             if (section) {

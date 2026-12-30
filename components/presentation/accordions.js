@@ -55,6 +55,7 @@ export function initializeAccordions() {
         }
         if (sectionEl) {
             sectionEl.classList.add('expanded');
+            sectionEl.querySelector('button.itinerary-accordion-icon')?.setAttribute('aria-expanded', 'true');
         }
     });
 }
@@ -81,6 +82,7 @@ export function toggleAccordion(section) {
     } else {
         sectionEl.classList.remove('expanded');
     }
+    sectionEl.querySelector('button.itinerary-accordion-icon')?.setAttribute('aria-expanded', String(accordionState[section]));
 
     log('Presentation', `Accordion ${section} ${accordionState[section] ? 'expanded' : 'collapsed'}`);
 }

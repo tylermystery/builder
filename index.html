@@ -5697,6 +5697,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/plan-packages.css">
     <link rel="stylesheet" href="/css/plan-guests.css">
     <link rel="stylesheet" href="/css/guest-page.css">
+    <link rel="stylesheet" href="/css/event-header.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
     <link rel="stylesheet" href="/css/full-view.css">
@@ -5933,7 +5934,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <div id="header-left">
                 <div id="hamburger-menu-container">
                     <button id="hamburger-menu-btn" class="header-icon-btn" title="Navigation Menu" aria-label="Open navigation menu">
-                        <span class="hamburger-icon">☰</span><span class="hamburger-store" aria-hidden="true"></span>
+                        <span class="hamburger-icon">☰</span>
                     </button>
                     <div id="hamburger-menu-dropdown" class="hamburger-dropdown" style="display: none;">
                         <!-- Browse Section -->
@@ -5984,6 +5985,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </div>
                 <div id="shop-logo-container"></div>
                 <h1 id="main-shop-title"></h1>
+                <!-- For an event's guests, in place of the ☰ and title -->
+                <button type="button" id="event-store-btn"><span class="event-store-name"></span><small>on WTFun</small></button>
             </div>
 
         <div id="header-center">
@@ -6000,6 +6003,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 <p id="header-search-hint">Or add any new idea</p>
             </div>
         <div id="header-right">
+                <button type="button" id="event-menu-btn" class="header-icon-btn" aria-label="More options" title="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="presentation-plan-menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
                 <button id="user-profile-button" class="header-icon-btn" aria-label="Sign in or view my account">&#128100;</button>
         </div>
         </div>
@@ -7041,34 +7045,23 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 <button id="presentation-header-total" class="presentation-header-total" title="View checkout for this plan" aria-label="View checkout for this plan"></button>
                             </div>
                         </div>
+                        <button type="button" class="itinerary-accordion-icon" aria-label="Show or hide the details" title="Show or hide the details" aria-expanded="true"></button>
                         <!-- Hidden elements for logo/shop-title (kept for JS compatibility) -->
                         <div id="presentation-logo-container" class="presentation-logo-container" style="display:none;"></div>
                         <h1 id="presentation-shop-title" class="presentation-shop-title" style="display:none;"></h1>
                         </div>
-                        <div class="itinerary-accordion-title-row">
-                            <!-- People List: hosts, guests, share button -->
-                            <div id="itinerary-collaborators" class="itinerary-collaborators">
-                                <div class="collaborators-inline-list">
-                                    <div class="people-group" role="group" aria-label="Hosts">
-                                        <span class="people-group-label" hidden>Hosts</span>
-                                        <button id="presentation-account-btn" class="presentation-account-btn collaborator-btn" aria-label="Account settings"></button>
-                                        <div id="itinerary-collaborators-list" class="collaborators-list collaborators-inline"></div>
-                                    </div>
-                                    <div class="people-group" role="group" aria-label="Guests" hidden>
-                                        <span class="people-group-label">Guests <span class="people-group-count"></span></span>
-                                        <div id="itinerary-guests-list" class="collaborators-list collaborators-inline"></div>
-                                    </div>
-                                    <button id="collaborators-add-share-btn" class="collaborator-btn add-share-btn" title="Add people or share this plan">
-                                        <span class="add-share-icon">+</span>
-                                        <span class="add-share-text">Share</span>
-                                    </button>
-                                </div>
-                            </div>
-                            <span class="itinerary-accordion-icon" title="Toggle team and plan details" aria-label="Toggle team and plan details" role="button" tabindex="0"></span>
-                        </div>
                         <p class="itinerary-accordion-summary" id="header-summary"></p>
-
-                        <!-- Merged Plan Status & Open Chat Banner inside Plan Header Summary -->
+                    </div>
+                    <div class="itinerary-accordion-content">
+                        <!-- Three parts, the same for guests and hosts: what it is, who's coming, tickets (css/event-header.css) -->
+                        <div class="event-parts"><div class="event-grid">
+                        <div class="event-about">
+                            <div class="itinerary-event-meta">
+                                <span id="summary-event-date" class="itinerary-date"></span>
+                            </div>
+                            <p id="summary-event-notes" class="itinerary-notes"></p>
+                            <div id="presentation-calendar-export" class="presentation-calendar-export calendar-export-compact"></div>
+                            <!-- For collaborators only -->
                         <div id="plan-completion-summary" class="plan-completion-summary plan-header-completion" aria-label="Plan status">
                             <div role="status">
                                 <div class="plan-completion-heading">
@@ -7086,23 +7079,34 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             </div>
                             <progress aria-label="Plan completion" hidden></progress>
                         </div>
-                    </div>
-                    <div class="itinerary-accordion-content">
-                        <!-- Event title is now in the header, removed from here -->
-                        <div class="itinerary-event-meta">
-                            <span id="summary-event-date" class="itinerary-date"></span>
                         </div>
-                        <p id="summary-event-notes" class="itinerary-notes"></p>
-
+                        <section class="event-people" aria-labelledby="event-people-title">
+                            <h2 id="event-people-title" class="event-part-title">People</h2>
+                            <div id="itinerary-collaborators" class="itinerary-collaborators">
+                                <div class="collaborators-inline-list">
+                                    <div class="people-group" role="group" aria-label="Hosts">
+                                        <span class="people-group-label" hidden>Hosts</span>
+                                        <button id="presentation-account-btn" class="presentation-account-btn collaborator-btn" aria-label="Account settings"></button>
+                                        <div id="itinerary-collaborators-list" class="collaborators-list collaborators-inline"></div>
+                                    </div>
+                                    <div class="people-group" role="group" aria-label="Guests" hidden>
+                                        <span class="people-group-label">Guests <span class="people-group-count"></span></span>
+                                        <div id="itinerary-guests-list" class="collaborators-list collaborators-inline"></div>
+                                    </div>
+                                    <button id="collaborators-add-share-btn" class="collaborator-btn add-share-btn" title="Add people or share this plan">
+                                        <span class="add-share-icon">+</span>
+                                        <span class="add-share-text">Share</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="presentation-rsvp-section" class="presentation-rsvp-section" style="display: none;">
+                                <div id="presentation-rsvp-buttons" class="presentation-rsvp-buttons"></div>
+                                <div id="presentation-rsvp-list" class="presentation-rsvp-list"></div>
+                            </div>
+                        </section>
                         <!-- The ticket for guests; for collaborators, what guests pay and see -->
-                        <div id="presentation-guest-page" class="guest-page-panel" hidden></div>
-
-                        <!-- RSVP Section for Events -->
-                        <div id="presentation-rsvp-section" class="presentation-rsvp-section" style="display: none;">
-                            <div id="presentation-rsvp-buttons" class="presentation-rsvp-buttons"></div>
-                            <div id="presentation-rsvp-list" class="presentation-rsvp-list"></div>
-                            <div id="presentation-calendar-export" class="presentation-calendar-export calendar-export-compact"></div>
-                        </div>
+                        <section id="presentation-guest-page" class="guest-page-panel event-tickets" aria-label="Tickets" hidden></section>
+                        </div></div>
 
                         <!-- Expanded collaborators modal -->
                         <div id="collaborators-modal" class="collaborators-modal">
@@ -7163,6 +7167,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
             </div>
         </div>
+
+        <!-- On phones, tickets stay in reach while the button above is off screen (guestPage.js) -->
+        <div id="event-ticket-bar" role="region" aria-label="Get tickets" hidden><span></span><button type="button" class="plan-rsvp-toggle is-primary">Get tickets</button></div>
 
         <!-- Drag-and-Drop Zones for Presentation View (Enhanced) -->
         <!-- Left side: Actions (Goals at top, Archive/Delete at bottom) -->
@@ -7839,6 +7846,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/presentation/backgroundEngine.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/rsvpSection.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/guestPage.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/guestMenu.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/guestPage.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/guestPageData.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/guestBudget.mjs" fetchpriority="low">

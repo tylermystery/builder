@@ -119,7 +119,7 @@ function drawHost(panel) {
     const [title, note, short] = hostLine();
     const row = element('div', '', 'guest-page-row');
     const label = element('div', '', 'presentation-rsvp-label');
-    label.append(element('strong', 'Guests'), ' ', element('span', title));
+    label.append(element('strong', isTicketed(getGuestPage()) ? 'Tickets' : 'Guests'), ' ', element('span', title));
     const button = element('button', 'Event & tickets', 'plan-rsvp-toggle');
     button.type = 'button';
     button.dataset.guestPageOpen = '';
@@ -176,6 +176,7 @@ function drawGuest(panel) {
     const page = getGuestPage();
     if (!isTicketed(page)) return;
     // What is included and where it happens is on the items themselves (planStatusControl.js).
+    panel.append(element('h2', 'Tickets', 'event-part-title'));
     const types = pricedTickets(page);
     const row = element('div', '', 'guest-page-row');
     row.append(types.length > 1 ? kindsList(types) : element('p', priceWords(page) || 'Ticketed event', 'guest-page-price'));
@@ -185,6 +186,22 @@ function drawGuest(panel) {
 
 /** The event's own look, only while its page is open. */
 export const showEventLook = (open = document.body.classList.contains('presentation-active')) => showEventStyle(open ? getGuestPage()?.style : null);
+
+let watching = null;
+
+/** On phones, the price and button stay at the bottom while the panel's own button is off screen. */
+function showTicketBar(panel) {
+    const bar = document.getElementById('event-ticket-bar');
+    if (!bar) return;
+    const show = on => { bar.hidden = !on; document.body.classList.toggle('ticket-bar-showing', on); };
+    watching?.disconnect();
+    watching = null;
+    const buy = panel?.querySelector('[data-get-tickets]');
+    if (!buy) { show(false); return; }
+    bar.querySelector('span').textContent = priceWords();
+    watching = new IntersectionObserver(entries => show(!entries.at(-1).isIntersecting));
+    watching.observe(buy);
+}
 
 /** Draw the panel for whoever is looking. Nothing shows on a plan without guest settings to a guest. */
 export function renderGuestPanel() {
@@ -200,6 +217,7 @@ export function renderGuestPanel() {
         else if (getGuestPage()) drawGuest(panel);
     }
     panel.hidden = !panel.children.length;
+    showTicketBar(panel);
     wantTickets();
     void showReturnedOrder();
     if (focused) panel.querySelector('button')?.focus({ preventScroll: true });
@@ -234,8 +252,9 @@ export function initGuestPage() {
             if (order) (await import('./ticketCheckout.js')).openTicketCheckout({ result: order });
         } else if ('getTickets' in button.dataset) (await import('./ticketCheckout.js')).openTicketCheckout();
     });
+    document.querySelector('#event-ticket-bar button')?.addEventListener('click', async () => (await import('./ticketCheckout.js')).openTicketCheckout());
     window.addEventListener('plan-saved', ticketsMayHaveChanged);
-    document.addEventListener('presentationViewHidden', () => showEventLook(false));
+    document.addEventListener('presentationViewHidden', () => { showEventLook(false); showTicketBar(null); });
     for (const event of ['planStateChanged', 'sessionReady', 'userLoggedIn', 'userLoggedOut']) document.addEventListener(event, renderGuestPanel);
     for (const event of ['plan-access-changed', 'plan-remote-applied', 'linked-plans-balance', 'event-tickets-changed', 'rsvp-setting-shown']) window.addEventListener(event, renderGuestPanel);
 }

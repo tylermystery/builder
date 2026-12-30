@@ -7,9 +7,7 @@
  * Extracted from presentation.js — Phase 6 modularization.
  */
 
-import { getGuestPage, isTicketedPlan, isTotalHidden } from '../../utils/guestPage.js';
-import { ticketPrice } from '../../utils/guestPageData.mjs';
-import { formatMoney } from '../../utils/priceBreakdown.mjs';
+import { isTotalHidden } from '../../utils/guestPage.js';
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
 import { formatEventTimeRange } from '../../utils.js';
@@ -120,16 +118,8 @@ export function updatePresentationHeaderTotal() {
     const totalEl = document.getElementById('presentation-header-total');
     if (!totalEl) return;
 
-    // Guests see what they pay, never the event's own total.
-    const hidden = isTotalHidden();
-    const price = hidden && isTicketedPlan() ? ticketPrice(getGuestPage()) : null;
-    const label = hidden ? 'See the ticket' : 'View checkout for this plan';
-    totalEl.title = label;
-    totalEl.setAttribute('aria-label', price ? `${price.from ? 'From ' : ''}${formatMoney(price.price)} per person. ${label}` : label);
-    if (hidden) {
-        totalEl.textContent = price ? `${price.from ? 'From ' : ''}${formatMoney(price.price).replace(/\.00$/, '')}${price.from ? '' : ' per person'}` : '';
-        return;
-    }
+    // Guests of a ticketed event see what a ticket costs in its own section, never the event's total.
+    if (isTotalHidden()) { totalEl.textContent = ''; return; }
 
     let subtotal = 0;
     let complete = true;

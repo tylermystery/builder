@@ -1,0 +1,92 @@
+/* The top of an event or plan: its title bar, then what it is, who's coming, and tickets. */
+.itinerary-header { container: event-header / inline-size; }
+.itinerary-header .itinerary-accordion-header { padding: 0; }
+#presentation-header.plan-context-bar { margin: 0; padding-right: 24px; } /* clear of the × in the corner */
+body.plan-guest #presentation-header.plan-context-bar { padding-right: 0; }
+.itinerary-header:not(.expanded) #presentation-header.plan-context-bar { padding-bottom: 0; border-bottom: 0; }
+.itinerary-header.expanded #header-summary { display: none; }
+button.itinerary-accordion-icon { width: 36px; height: 36px; padding: 0; border: 0; background: none; }
+button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+
+.event-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; text-align: left; }
+.event-grid > * + * { padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.25); }
+@container event-header (min-width: 680px) {
+    .event-grid:has(> .event-tickets:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(250px, 300px); grid-template-rows: auto 1fr; column-gap: 28px; }
+    .event-grid > .event-tickets:not([hidden]) { grid-column: 2; grid-row: 1 / span 2; }
+}
+.event-part-title { margin: 0 0 10px; font-size: 1.05rem; font-weight: 700; line-height: 1.3; color: #ffffff; text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+
+@container event-header (max-width: 480px) { #presentation-header.plan-context-bar { column-gap: 6px; } body:not(.plan-guest) #presentation-header.plan-context-bar { padding-right: 14px; } #presentation-header.plan-context-bar #presentation-header-center { flex-basis: 84px; } #presentation-header.plan-context-bar #presentation-header-right { margin-left: auto; } }
+
+/* What it is */
+.event-about .itinerary-event-meta { margin: 0; justify-content: flex-start; text-align: left; }
+.event-about .itinerary-date { font-size: 1.1em; font-weight: 600; color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.event-about .itinerary-notes { margin: 8px 0 0; text-align: left; line-height: 1.55; }
+.event-about .itinerary-event-meta:has(> :empty), .event-about .itinerary-notes:empty, .event-about .presentation-calendar-export:empty { display: none; }
+.event-about .guest-detail-note { margin: 6px 0 0; }
+.event-about .calendar-export-container { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 12px 0 0; padding: 0; border: 0; background: none; }
+.event-about .calendar-export-label { font-size: 0.85em; font-weight: 600; color: #ffffff; }
+.event-about .calendar-export-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.event-about .calendar-export-btn {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 12px; border-radius: 18px; font: inherit; font-size: 0.82em; cursor: pointer;
+    border: 1px solid rgba(0, 0, 0, 0.1); background: var(--store-panel, #fff); color: var(--store-ink, #333);
+}
+
+/* Who's coming */
+/* With only hosts on a plan, everyone and Share wrap together. */
+.event-people .people-group:has(+ .people-group[hidden]), .event-people .people-group:has(+ .people-group[hidden]) #itinerary-collaborators-list { display: contents; }
+.event-people .presentation-rsvp-section { margin-top: 14px; padding: 0; border: 0; border-radius: 0; background: none; backdrop-filter: none; }
+
+/* Tickets */
+.event-grid > .event-tickets { align-self: start; margin: 0; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.25); }
+.event-tickets .event-part-title { margin-bottom: 6px; }
+.event-tickets .plan-rsvp-toggle.is-primary { width: 100%; }
+
+/* Guests: always open, without the collaborators' tools. */
+body.plan-guest .itinerary-header :is(.itinerary-accordion-icon, .plan-completion-summary, .plan-menu-container, #collaborators-add-share-btn),
+body.plan-guest #presentation-plan-menu-btn,
+body.plan-guest .event-about .presentation-calendar-export { display: none !important; }
+/* A date or description that isn't settled says so when it is pressed. Only a settled one has its tick. */
+body.plan-guest .event-about .task-status-btn:not(.task-status-gtg):not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+body.plan-guest .itinerary-header .itinerary-accordion-header { cursor: default; }
+body.plan-guest .itinerary-header .itinerary-accordion-content { max-height: none; padding-top: 15px; overflow: visible; }
+/* Whoever is coming, as a row of initials; tapping one opens the whole list. */
+body.plan-guest #itinerary-guests-list { gap: 0; padding-left: 6px; }
+body.plan-guest .itinerary-accordion.itinerary-header .collaborators-inline-list #itinerary-guests-list button {
+    display: grid; place-items: center; width: 36px; min-width: 0; height: 36px; margin-left: -6px; padding: 0; border: 2px solid #ffffff; border-radius: 50%; overflow: hidden;
+}
+body.plan-guest .itinerary-accordion.itinerary-header #itinerary-guests-list .collaborator-avatar { width: 100%; height: 100%; margin: 0; }
+body.plan-guest .itinerary-accordion.itinerary-header .collaborators-inline-list #itinerary-guests-list .collaborator-name-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Their page header: the store, "on WTFun", and one menu. */
+#event-store-btn, #event-menu-btn { display: none; }
+body.plan-guest.presentation-active #main-header :is(#hamburger-menu-container, #main-shop-title, #header-center, #user-profile-button) { display: none !important; }
+body.plan-guest.presentation-active :is(#presentation-close-btn, #brand-bar) { display: none !important; }
+body.plan-guest.presentation-active #main-header .header-content { flex-flow: row nowrap; justify-content: space-between; align-items: center; gap: 10px; min-height: 0; padding: 5px 14px; }
+body.plan-guest.presentation-active #main-header #header-left { display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; width: auto; min-width: 0; margin: 0; padding: 0; }
+body.plan-guest.presentation-active #main-header #header-right { position: static; display: flex; flex: none; width: auto; margin: 0 0 0 auto; padding: 0; }
+body.plan-guest.presentation-active #main-header #shop-logo-container { flex: none; height: 32px; margin: 0; pointer-events: none; }
+body.plan-guest.presentation-active #main-header #shop-logo-container:empty { display: none; }
+body.plan-guest.presentation-active #event-store-btn {
+    display: grid; justify-items: start; align-content: center; min-width: 0; min-height: 44px; padding: 2px 6px; border: 0; border-radius: 8px; background: none;
+    color: inherit; font: inherit; line-height: 1.2; text-align: left; cursor: pointer;
+}
+.event-store-name { max-width: 100%; overflow: hidden; font-size: 1.05rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+#event-store-btn small { font-size: 0.75rem; opacity: 0.85; }
+body.plan-guest.presentation-active #event-menu-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: inherit; }
+#event-store-btn:focus-visible, #event-menu-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+body.plan-guest #presentation-plan-menu { z-index: 2350; }
+
+/* Phones: the price and button, while the section's own button is off screen. */
+#event-ticket-bar { display: none; }
+@media (max-width: 768px) {
+    body.plan-guest.presentation-active #event-ticket-bar:not([hidden]) {
+        position: fixed; inset: auto 0 0; z-index: 1100; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+        padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--store-line, #e2e2e8);
+        background: var(--store-panel, #fff); color: var(--store-ink, #2b2b2b); box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+    }
+    #event-ticket-bar span { min-width: 0; font-weight: 700; }
+    #event-ticket-bar .plan-rsvp-toggle.is-primary { flex: none; min-height: 44px; padding: 8px 24px; border: 0; border-radius: 22px; background: var(--store-main, #5b3fa6); color: #ffffff; font-size: 1rem; }
+    body.plan-guest.presentation-active.ticket-bar-showing .presentation-itinerary-scroll { padding-bottom: 96px; }
+    body.plan-guest.presentation-active.ticket-bar-showing #chat-widget-container { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}

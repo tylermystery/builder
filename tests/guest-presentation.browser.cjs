@@ -58,9 +58,10 @@ async function run(browser, { who, options }) {
     const signedIn = who !== 'visitor';
     const shot = async part => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${part}.png` }); } };
 
-    // The status line: what's left, and how much is settled.
+    // The status line: what's left, and how much is settled. It is for the hosts.
+    assert.equal(await page.locator('.plan-completion-status').isVisible(), !guest);
     await page.waitForFunction(() => /settled/.test(document.querySelector('.plan-completion-status').textContent));
-    assert.match(await page.locator('.plan-completion-status').innerText(), /^\d+ TBD · \d+% settled$/);
+    assert.match(await page.locator('.plan-completion-status').textContent(), /^\d+ TBD · \d+% settled$/);
     assert.equal(await page.locator('.plan-completion-detail').isVisible(), false);
 
     // The date and description.
@@ -69,7 +70,7 @@ async function run(browser, { who, options }) {
     if (guest) {
         await page.locator('#summary-event-date .detail-content').click();
         assert.equal(await note.innerText(), 'Date and time: Confirmed');
-        await page.locator('#summary-event-notes .task-status-btn').click();
+        await page.locator('#summary-event-notes .detail-content').click();
         assert.deepEqual(await note.allInnerTexts(), ['Date and time: Confirmed', 'Description: TBD']);
         await shot('status');
         await page.locator('#summary-event-date .detail-content').click();
@@ -85,13 +86,14 @@ async function run(browser, { who, options }) {
     }
 
     // The menu.
-    await page.locator('#presentation-plan-menu-btn').click();
+    await page.evaluate(() => { document.body.classList.add('workspace-ready'); document.getElementById('main-header').style.display = 'block'; });
+    await page.locator(guest ? '#event-menu-btn' : '#presentation-plan-menu-btn').click();
     const menu = page.locator('#presentation-plan-menu');
     const option = text => menu.getByRole('menuitem', { name: text });
     await shot('menu');
     assert.equal(await option('Invite Collaborator').count(), guest ? 0 : 1);
-    for (const text of ['New Plan', 'My Plans', 'Go Live']) assert.equal(await option(text).isDisabled(), !signedIn, text);
-    assert.equal(await option('Copy Link').isDisabled(), false);
+    if (guest) assert.equal(await option(/New Plan|Go Live/).count(), 0);
+    else for (const text of ['New Plan', 'My Plans', 'Go Live', 'Copy Link']) assert.equal(await option(text).isDisabled(), false, text);
     await option(signedIn ? 'My account' : 'Sign in').click();
     await page.locator('#user-modal-overlay.active').waitFor();
     await page.waitForTimeout(400);

@@ -40,7 +40,18 @@ async function card(browser, options) {
     assert.equal(await page.locator('#plan-rsvp-party').isVisible(), false, 'not before there is an answer to count');
     assert.doesNotMatch(await page.locator('#presentation-rsvp-section').innerText(), /No responses/);
     await shot('on-sale');
-    await page.locator('#presentation-header-total').click(); // the price at the top opens it too
+    // On phones the price and button stay at the bottom while the section's own button is off screen.
+    const bar = page.locator('#event-ticket-bar');
+    await page.evaluate(() => { document.querySelector('.presentation-itinerary-scroll').scrollTo({ top: 99999, behavior: 'instant' }); });
+    if (options.isMobile) {
+        await bar.getByText('$50 per person').waitFor();
+        await shot('bar');
+        await bar.getByRole('button', { name: 'Get tickets' }).click();
+    } else {
+        await page.waitForTimeout(300);
+        assert.equal(await bar.isVisible(), false);
+        await panel(page).getByRole('button', { name: 'Get tickets' }).click();
+    }
     const checkout = page.getByRole('dialog', { name: 'Get tickets' });
     await checkout.getByRole('button', { name: 'Pay $51.75' }).waitFor();
     await checkout.getByText('Paying by card or bank adds a fee; paying the host directly doesn’t.').waitFor();
@@ -104,7 +115,8 @@ async function kinds(browser, options) {
     const { page, sent, shot, done } = await open(browser, { who: 'visitor', options, guestPage: page_, tickets: sale({ types }) });
     await panel(page).getByRole('button', { name: 'Get tickets' }).waitFor();
     assert.match(await panel(page).innerText(), /General\s+\$50[\s\S]*VIP\s+\$120\s+Front row and a drink[\s\S]*Child\s+Sold out/);
-    assert.equal(await page.locator('#presentation-header-total').innerText(), 'From $20');
+    assert.equal(await page.locator('#presentation-header-total').isVisible(), false);
+    assert.equal(await page.locator('#event-ticket-bar span').textContent(), 'From $20');
     await shot('kinds-panel');
     await panel(page).getByRole('button', { name: 'Get tickets' }).click();
     const checkout = page.getByRole('dialog', { name: 'Get tickets' });

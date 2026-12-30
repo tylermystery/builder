@@ -1,5 +1,5 @@
 // Run against any static server on :8889. All reads and writes use fixture data.
-// Event & tickets: kinds of ticket, the event's own look, and the short header its guests get.
+// Event & tickets: kinds of ticket, the event's own look, and the header its guests get.
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
 const { open } = require('./helpers/event-page.cjs');
@@ -82,14 +82,18 @@ async function eventLook(browser, options) {
     await guest.done();
 }
 
-/** Guests of an event get a short header, whose store name opens the plans list. Hosts keep theirs. */
+/** Guests of an event get the store, "on WTFun" and one ⋯ menu. Hosts keep their own header. */
 async function header(browser, who, options) {
     const { page, shot, done } = await open(browser, { who, options });
     await page.evaluate(async () => {
-        document.getElementById('main-shop-title').innerHTML = 'Tyler’s Mystery Tours <sup>Shop</sup>';
+        document.getElementById('main-shop-title').innerHTML = 'Lawn Games Co <sup>Shop</sup>';
+        window.appState.eventDetails.combined.set('goals', 'Games, outside.');
         const { initializeWorkspace } = await import('/utils/workspace.js');
         const panel = document.getElementById('wtf-plans-panel');
         window.central = [];
+        window.copied = [];
+        navigator.clipboard.writeText = async text => { window.copied.push(text); };
+        navigator.share = async data => { window.copied.push(data.url); };
         initializeWorkspace({
             openLeft: () => { panel.style.display = 'flex'; panel.classList.add('open'); }, closeLeft: () => panel.classList.remove('open'), openRight() {}, closeRight() {}, closeChat() {}, closeForum() {}, closeDetail() {},
             setCentralView: async presenting => { window.central.push(presenting); }
@@ -97,20 +101,62 @@ async function header(browser, who, options) {
     });
     const guest = who !== 'host';
     const visible = async selector => page.locator(selector).isVisible();
-    await page.waitForFunction(isGuest => document.getElementById('hamburger-menu-btn').getAttribute('aria-label').startsWith(isGuest ? 'Tyler’s Mystery Tours: Open' : 'Open'), guest);
-    assert.deepEqual([await visible('#name-filter'), await visible('#hamburger-menu-btn .hamburger-icon'), await visible('#presentation-close-btn'), await visible('#main-shop-title')], [!guest, !guest, !guest, !guest]);
-    assert.ok(await visible('#user-profile-button'));
-    const height = await page.locator('#main-header').evaluate(node => node.getBoundingClientRect().height);
-    if (guest) assert.ok(height <= 60, `one short row, not ${height}px`);
+    const store = page.locator('#event-store-btn');
+    await page.waitForFunction(() => document.querySelector('.event-store-name').textContent === 'Lawn Games Co');
+    const hosts = ['#name-filter', '#hamburger-menu-btn', '#presentation-close-btn', '#main-shop-title', '#user-profile-button', '#presentation-plan-menu-btn', '#plan-completion-summary', '#collaborators-add-share-btn', '#presentation-header .itinerary-accordion-icon'];
+    assert.deepEqual(await Promise.all(hosts.map(visible)), hosts.map(() => !guest));
+    assert.deepEqual([await visible('#event-store-btn'), await visible('#event-menu-btn')], [guest, guest]);
     await shot('header');
+    if (!guest) {
+        // The details close and open from the button at the end of the title bar.
+        const fold = page.getByRole('button', { name: 'Show or hide the details' });
+        await fold.click();
+        assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+        await page.locator('#header-summary').getByText('Jun 5, 2027').waitFor();
+        await fold.click();
+        assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    }
+    // What it is, then who's coming, then tickets: under one another, or with tickets at the side.
+    const order = await page.evaluate(() => ['.event-about', '.event-people', '.event-tickets'].map(part => { const { top, left, height } = document.querySelector(part).getBoundingClientRect(); return { top, left, height }; }));
+    assert.ok(order[0].top < order[1].top);
+    if (!guest) assert.ok(options.isMobile ? order[2].top > order[1].top : order[2].left > order[1].left && Math.abs(order[2].top - order[0].top) < 2);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
     await page.locator('#presentation-modal-overlay').click({ position: { x: 5, y: 200 } });
     await page.keyboard.press('Escape');
     assert.deepEqual(await page.evaluate(() => window.central), guest ? [] : [false], 'Escape doesn’t send a guest away');
-    if (guest) {
-        await page.getByRole('button', { name: 'Tyler’s Mystery Tours: Open plans menu' }).click();
-        await page.getByRole('button', { name: 'Browse Tyler’s Mystery Tours' }).waitFor();
-        await shot('header-plans');
-    }
+    if (!guest) return done();
+
+    const height = await page.locator('#main-header').evaluate(node => node.getBoundingClientRect().height);
+    assert.ok(height <= 60, `one short row, not ${height}px`);
+    assert.match(await store.innerText(), /^Lawn Games Co\s+on WTFun$/);
+    const more = page.locator('#event-menu-btn');
+    const menu = page.locator('#presentation-plan-menu');
+    const option = name => menu.getByRole('menuitem', { name });
+    await more.click();
+    await shot('header-menu');
+    for (const name of ['Share', 'Add to Google Calendar', 'Add to Apple or Outlook', /^\W*My /, who === 'guest' ? 'My account' : 'Sign in', 'Browse Lawn Games Co', 'Explore WTFun']) assert.ok(await option(name).first().isVisible(), String(name));
+    assert.equal(await option(/Go Live|Invite|New /).count(), 0);
+    assert.ok(await option('Share').evaluate(node => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.x + 20, box.y + 10)); }), 'the menu is above the header');
+    await page.keyboard.press('Escape');
+    assert.ok(await more.evaluate(node => node === document.activeElement));
+    await more.click();
+    await option('Share').click();
+    await page.waitForFunction(() => window.copied.length);
+    assert.match(await page.evaluate(() => window.copied[0]), /recPlanA/);
+    // Without a start time it is an all-day entry.
+    await more.click();
+    const [file] = await Promise.all([page.waitForEvent('download'), option('Add to Apple or Outlook').click()]);
+    const calendar = require('node:fs').readFileSync(await file.path(), 'utf8');
+    assert.match(calendar, /DTSTART;VALUE=DATE:20270605\r\nDTEND;VALUE=DATE:20270606/);
+    assert.match(calendar, /SUMMARY:Garden party/);
+    await more.click();
+    await option(/^\W*My (?!account)/).click();
+    await page.locator('#wtf-plans-panel.open').waitFor();
+    await shot('header-plans');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('wtf-plans-panel').classList.contains('open'));
+    await store.click();
+    assert.deepEqual(await page.evaluate(() => window.central), [false], 'the store’s name goes to the store');
     await done();
 }
 

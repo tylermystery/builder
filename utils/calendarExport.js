@@ -246,6 +246,13 @@ function formatICalDateFloating(dateObj) {
   return `${year}${month}${day}T${hours}${minutes}${seconds}`;
 }
 
+/** An all-day entry's first day and the day after its last, as calendars want them: ['20270605', '20270606']. */
+function allDayRange(startDate) {
+  const next = new Date(startDate);
+  next.setDate(next.getDate() + 1);
+  return [startDate, next].map(day => formatICalDateFloating(day).slice(0, 8));
+}
+
 /**
  * Fold a single iCal content line to the 75-octet limit required by RFC 5545.
  * Long lines (the DESCRIPTION carries the event text plus a "View & RSVP" link,
@@ -349,8 +356,9 @@ function generateICalFile(event) {
   // Format start/end as floating local times (no Z) so the wall-clock time the
   // host set is preserved exactly in the invitee's calendar, whatever timezone
   // they import it in. DTSTAMP stays UTC, as required.
-  const dtStart = formatICalDateFloating(startDate);
-  const dtEnd = formatICalDateFloating(endDate);
+  const allDay = fields._allDay && allDayRange(startDate);
+  const dtStart = allDay ? allDay[0] : formatICalDateFloating(startDate);
+  const dtEnd = allDay ? allDay[1] : formatICalDateFloating(endDate);
   const dtStamp = formatICalDateUTC(new Date());
 
   // Generate unique ID
@@ -366,8 +374,8 @@ function generateICalFile(event) {
     'BEGIN:VEVENT',
     `UID:${uid}`,
     `DTSTAMP:${dtStamp}`,
-    `DTSTART:${dtStart}`,
-    `DTEND:${dtEnd}`,
+    `DTSTART${allDay ? ';VALUE=DATE' : ''}:${dtStart}`,
+    `DTEND${allDay ? ';VALUE=DATE' : ''}:${dtEnd}`,
     `SUMMARY:${title}`,
     `DESCRIPTION:${description}`,
     `LOCATION:${location}`
@@ -428,7 +436,7 @@ function generateGoogleCalendarUrl(event) {
     return `${year}${month}${day}T${hours}${minutes}${seconds}`;
   };
 
-  const dates = `${formatGoogleDate(startDate)}/${formatGoogleDate(endDate)}`;
+  const dates = fields._allDay ? allDayRange(startDate).join('/') : `${formatGoogleDate(startDate)}/${formatGoogleDate(endDate)}`;
 
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${dates}&details=${description}&location=${location}`;
 }

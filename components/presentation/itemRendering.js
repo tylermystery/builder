@@ -1143,8 +1143,8 @@ export async function renderAllItems() {
                 <div class="welcome-tip-content">
                     <span class="welcome-tip-icon" aria-hidden="true">👋</span>
                     <div class="welcome-tip-text">
-                        <p class="welcome-tip-title">Welcome to the plan!</p>
-                        <p class="welcome-tip-body">Tap the <strong>React</strong> badge on any item to share your opinion, or expand an item to leave a comment.</p>
+                        ${guest ? '<p class="welcome-tip-body">Tap anything below to see more about it, react or leave a comment.</p>' : `<p class="welcome-tip-title">Welcome to the plan!</p>
+                        <p class="welcome-tip-body">Tap the <strong>React</strong> badge on any item to share your opinion, or expand an item to leave a comment.</p>`}
                     </div>
                     <button class="welcome-tip-dismiss" aria-label="Dismiss tip" title="Dismiss">×</button>
                 </div>

@@ -51,12 +51,17 @@ export function initializeWorkspace(actions) {
             leftToggle.setAttribute('aria-expanded', String(leftOpen));
             rightToggle.setAttribute('aria-expanded', String(!!rightOpen));
             leftToggle.setAttribute('aria-controls', 'wtf-plans-panel');
-            // An event's guests get a short header: the store's name opens the plans list, in place of ☰ (css/workspace.css).
+            // An event's guests get a short header: the store, "on WTFun", and one ⋯ menu (css/event-header.css).
             const eventGuest = presenting && document.body.classList.contains('plan-guest');
             const storeName = title?.firstChild?.textContent.trim() || '';
-            const storeLabel = leftToggle.querySelector('.hamburger-store');
-            if (storeLabel && storeLabel.textContent !== (storeName || 'Plans')) storeLabel.textContent = storeName || 'Plans';
-            leftToggle.setAttribute('aria-label', `${eventGuest && storeName ? `${storeName}: ` : ''}${leftOpen ? 'Close plans menu' : 'Open plans menu'}`);
+            const store = byId('event-store-btn');
+            const shownName = store?.querySelector('.event-store-name');
+            if (shownName && shownName.textContent !== (storeName || 'WTFun')) {
+                shownName.textContent = storeName || 'WTFun';
+                store.querySelector('small').hidden = !storeName || /^w(?:hat\s*)?t(?:he\s*)?f(?:un)?$/i.test(storeName);
+                store.setAttribute('aria-label', `Browse ${storeName || 'the store'}`);
+            }
+            leftToggle.setAttribute('aria-label', leftOpen ? 'Close plans menu' : 'Open plans menu');
             const browseText = left?.querySelector('.browse-catalog-text');
             if (browseText) browseText.textContent = eventGuest && storeName ? `Browse ${storeName}` : 'Browse Catalog';
             rightToggle.setAttribute('aria-label', rightOpen ? 'Close conversations and tasks' : 'Open conversations and tasks');
@@ -71,7 +76,7 @@ export function initializeWorkspace(actions) {
             else if (rightOpen && !previousRight) activateWorkspaceSurface('right');
             else if (detailOpen && !previousDetail) activateWorkspaceSurface('center');
             if (!leftOpen && previousLeft) {
-                if (left?.contains(document.activeElement)) focusControl(leftToggle);
+                if (left?.contains(document.activeElement)) focusControl(eventGuest ? byId('event-menu-btn') : leftToggle);
                 if (document.body.dataset.workspaceSurface === 'left') activateWorkspaceSurface('center');
             }
             if (!rightOpen && previousRight) {
@@ -158,6 +163,15 @@ export function initializeWorkspace(actions) {
         update();
     }, true);
     document.addEventListener('workspace-show-plan', () => showCenter(true));
+    const showCatalog = () => { noteUserAction(); void showCenter(false); };
+    byId('event-store-btn')?.addEventListener('click', showCatalog);
+    document.addEventListener('workspace-show-catalog', showCatalog);
+    document.addEventListener('workspace-show-plans', () => {
+        noteUserAction();
+        if (isLeftOpen()) activateWorkspaceSurface('left');
+        else actions.openLeft();
+        update();
+    });
     document.addEventListener('workspace-panel-opening', event => {
         const { surface, panel } = event.detail;
         if (panel === 'chat' && forum.classList.contains('open')) actions.closeForum();

@@ -91,12 +91,10 @@ async function ticketGuest(browser, who, options) {
     await tile('recB').scrollIntoViewIfNeeded();
     await shot('items');
     assert.equal(await panel(page).getByRole('button').count(), 0, 'no settings for guests');
-    assert.equal(await total(page).innerText(), '$65 per person');
+    assert.equal(await total(page).isVisible(), false, 'the price is with the tickets, and the event’s total isn’t shown');
     assert.equal(await page.locator('.compact-card-price:visible').count(), 0);
     await shot('ticket');
-    await total(page).click();
-    await page.waitForTimeout(300);
-    assert.equal(await checkoutOpen(page), 0);
+    assert.equal(await page.locator('#event-ticket-bar').isVisible(), false, 'nothing to buy, no bar');
     await page.evaluate(async () => (await import('/components/modal.js')).showCheckoutModal({}));
     assert.equal(await checkoutOpen(page), 0, 'nor from anywhere else');
     await page.evaluate(async () => { const m = await import('/components/modal.js'); await m.showDetailModal(window.appState.records.all[0]); });
