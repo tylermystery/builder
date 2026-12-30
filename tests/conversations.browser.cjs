@@ -161,7 +161,7 @@ async function run(browser, { name, options }) {
     const listed = () => page.locator('#ucp-content .ucp-msg').evaluateAll(list => list.map(e => e.dataset.messageId));
     assert.deepEqual(await listed(), ['recChatEarly', 'recChatMenu'], 'a chat with only a reply that became a task is still open');
     assert.match(await view.locator('option[value="open"]').textContent(), /Open \(2\)/);
-    assert.match(await page.locator('.ucp-view-note').innerText(), /2 resolved or now tasks/);
+    assert.match(await page.locator('.ucp-view-note').innerText(), /Hidden: 2 now tasks/);
     await shot('open');
     await page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).setUCPItemScope('recItemA'));
     assert.deepEqual(await listed(), ['recChatEarly', 'recChatMenu']);

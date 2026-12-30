@@ -1,5 +1,5 @@
 // Run against Netlify dev (or any static server) on :8889. All reads and writes use fixture data.
-// Panel views, task priority, creating a task somewhere else, and moving chats.
+// Panel views, showing or hiding what is done, links to a view, task priority, creating a task somewhere else, and moving chats.
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -68,6 +68,10 @@ async function run(browser, { name, options }) {
             messages = messages.filter(m => !ids.includes(m.id));
             return route.fulfill({ json: { movedMessageIds: ids } });
         }
+        if (url.pathname === '/api/plan-history') return route.fulfill({ json: { coverage: 'complete', entries: [
+            { createdAt: at(6), userName: 'Sam', changes: [{ type: 'task', text: 'Created task “Pack snacks”' }, { type: 'chat', text: 'Posted a message' }] },
+            { createdAt: at(5), userName: 'Sam', changes: [{ type: 'item', text: 'Added “Sunset kayak tour”' }] }
+        ] } });
         if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
         return route.continue();
     });
@@ -197,6 +201,102 @@ async function run(browser, { name, options }) {
     assert.equal(await page.locator('#ucp-content [data-message-id="recChatBoat"]').count(), 0);
     assert.equal(await chat('recChatMenu').count(), 1);
 
+    // ----- Hide done / Show done: each view keeps its own setting. A link carries what is shown.
+    const add = (id, text, min, extra) => { const m = message(id, text, min, extra); messages.push(m); return m; };
+    add('recChatSettled', 'Shall we meet at nine?', 10);
+    add('recChatDone', 'Print the tickets', 11);
+    add('recChatStill', 'Settled, but a reply is a task', 12);
+    add('recReplyStill', 'Call the marina', 13, { ParentMessageID: 'recChatStill' });
+    tasks.push({ ...task('recTaskDone', 'Print the tickets', null, 8) }, { ...task('recTaskOld', 'Old errand', null, 9) }, task('recTaskMarina', 'Call the marina', null, 10));
+    tasks.find(t => t.id === 'recTaskDone').fields.Status = 'completed';
+    tasks.find(t => t.id === 'recTaskOld').fields.Status = 'archived';
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        const { setThreadResolved } = await import('/utils/openConversations.js');
+        const api = await import('/api.js');
+        const { loadProjectTasks } = await import('/utils/projectTasks.js');
+        state.eventDetails.combined.set('_commentTaskLinks', { recChatDone: 'recTaskDone', recReplyStill: 'recTaskMarina' });
+        for (const id of ['recChatSettled', 'recChatStill']) setThreadResolved(id, true, { id: 'me', name: 'Me' });
+        await loadProjectTasks('recPlanA', api.fetchTasks, { force: true });
+        const panel = await import('/components/unifiedChatPanel.js');
+        panel.hideUnifiedChatPanel();
+        await panel.showUnifiedChatPanel();
+    });
+    const done = page.locator('#ucp-done-toggle');
+    const listed = () => page.locator('#ucp-content .ucp-msg').evaluateAll(list => list.map(e => e.dataset.messageId));
+    const param = key => new URL(page.url()).searchParams.get(key);
+    await chat('recChatSettled').waitFor();
+    assert.deepEqual(await listed(), ['recChatMenu', 'recChatSettled', 'recChatDone', 'recChatStill']);
+    assert.equal((await done.innerText()).trim(), 'Hide done');
+    await done.click();
+    assert.deepEqual(await listed(), ['recChatMenu', 'recChatStill'], 'a chat with an unfinished task in it stays');
+    assert.match(await page.locator('.ucp-view-note').innerText(), /Hidden: 2 done/);
+    assert.equal(param('done'), 'hide');
+    await shot('all-hide-done');
+    assert.ok(await header.evaluate(e => [...e.querySelectorAll('button, select')].every(c => { const a = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return !a.width || (a.left >= b.left && a.right <= b.right + 1); })), 'every control fits');
+    assert.ok(await page.locator('#ucp-attach-select').evaluate(e => e.getBoundingClientRect().width >= 90), 'the item can be read');
+    await view.selectOption('open');
+    assert.equal(param('done'), null, 'Open hides what is done unless asked');
+    assert.deepEqual(await listed(), ['recChatMenu']);
+    await page.locator('.ucp-view-note-show').click();
+    assert.deepEqual(await listed(), ['recChatMenu', 'recChatSettled', 'recChatDone']);
+    assert.equal(param('done'), 'show');
+    await shot('open-show-done');
+    await view.selectOption('tasks');
+    await names.first().waitFor();
+    assert.ok((await names.allTextContents()).includes('Print the tickets'));
+    await done.click();
+    const left = await names.allTextContents();
+    assert.ok(!left.includes('Print the tickets') && !left.includes('Old errand') && left.includes('Call the marina'));
+    await shot('tasks-hide-done');
+
+    // Finishing a task while done is hidden takes its chat away.
+    await view.selectOption('all');
+    assert.deepEqual(await listed(), ['recChatMenu', 'recChatStill']);
+    await page.evaluate(async () => { const api = await import('/api.js'); const result = await api.updateTask('recTaskMarina', { Status: 'completed' }); window.dispatchEvent(new CustomEvent('task-updated-in-chat', { detail: { taskId: 'recTaskMarina', task: result } })); });
+    await page.waitForFunction(() => !document.querySelector('#ucp-content [data-message-id="recChatStill"]'));
+
+    // The link opens the same view, item and setting, also when its plan opens after the panel.
+    await page.locator('#ucp-attach-select').selectOption('recItemA');
+    await page.locator('#ucp-attach-clear').waitFor();
+    await shot('all-item');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } }));
+    await page.locator('#ucp-copy-link-btn').click();
+    await page.waitForFunction(() => window.copied);
+    const link = new URL(await page.evaluate(() => window.copied));
+    assert.deepEqual(Object.fromEntries(link.searchParams), { session: 'recPlanA', chat: 'all', done: 'hide', chatItem: 'recItemA' });
+    const reopened = await page.evaluate(async query => {
+        const { state } = await import('/state.js');
+        const panel = await import('/components/unifiedChatPanel.js');
+        panel.setUCPItemScope(null);
+        panel.hideUnifiedChatPanel();
+        const closed = location.search;
+        state.session.id = null;
+        await panel.syncUCPWithUrl(new URLSearchParams(query));
+        state.session.id = 'recPlanA';
+        document.dispatchEvent(new CustomEvent('planStateChanged'));
+        return { closed, preferences: panel.getUCPWorkspacePreferences() };
+    }, link.search);
+    assert.equal(/chat|done/.test(reopened.closed), false, 'closing clears the address');
+    assert.equal(reopened.preferences.selectedItemId, 'recItemA');
+    assert.equal(reopened.preferences.doneShown.all, false);
+    assert.equal(await page.locator('#ucp-attach-select').inputValue(), 'recItemA');
+    await page.locator('#ucp-attach-clear').click();
+    assert.equal(param('chatItem'), null);
+
+    // History has a filter by type of change in the same place.
+    await view.selectOption('history');
+    await page.locator('.ucp-history-entry').first().waitFor();
+    assert.equal(await done.isVisible(), false);
+    assert.equal(await page.locator('.ucp-history-change').count(), 3);
+    await page.locator('#ucp-history-filter').selectOption('tasks');
+    assert.deepEqual(await page.locator('.ucp-history-change').allTextContents(), ['Created task “Pack snacks”']);
+    assert.equal(param('changes'), 'tasks');
+    await shot('history');
+    await view.selectOption('all');
+    assert.equal(param('changes'), null);
+    await done.click();
+
     // ----- A guest isn't offered the move.
     await page.evaluate(async () => {
         const { state } = await import('/state.js');
@@ -219,5 +319,5 @@ async function run(browser, { name, options }) {
     await browser.close();
     const failed = results.map((r, i) => r.status === 'rejected' ? `${['desktop', 'mobile'][i]}: ${r.reason.stack}` : null).filter(Boolean);
     if (failed.length) { console.error(failed.join('\n\n')); process.exit(1); }
-    console.log('Passed panel views, task priority, create-and-organize, and chat move checks (desktop and mobile).');
+    console.log('Passed panel views, done and link, task priority, create-and-organize, and chat move checks (desktop and mobile).');
 })();
