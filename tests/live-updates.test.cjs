@@ -32,7 +32,7 @@ function person(net, { records = [], tasks = [], user = 'me', stored = null, gue
     const reads = [];
     const target = { visibilityState: 'visible', addEventListener: (type, fn) => (listeners[type] ||= []).push(fn), dispatchEvent: (e) => { fired.push(e.type); (listeners[e.type] || []).forEach(fn => fn(e)); } };
     const state = { session: { id: PLAN, user: {}, reactions: new Map() }, eventDetails: { combined: new Map() }, tasks: { all: new Map(tasks.map(t => [t.id, t])), byProject: new Map([[PLAN, tasks]]) } };
-    const context = vm.createContext({
+    const context = vm.createContext({ workDone: what => (globalThis.workDoneCalls ||= []).push(what),
         state, window: target, document: target, setTimeout, clearTimeout, TextEncoder, isPlanReadOnly: () => false, cannotEditPlan: () => guest, isPlanGuest: () => guest, GUEST_REFRESH_EVENT: 'client-guest-refresh', noteIncomingChat: (m) => unread.push(m.id),
         CustomEvent: class { constructor(type, o = {}) { this.type = type; this.detail = o.detail; } }
     });

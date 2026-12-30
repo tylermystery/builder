@@ -10,6 +10,7 @@ import { guestRoleOf, planRecordForGuest } from '../../utils/guestPageData.mjs';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
 const { getActor, getPlanTeam } = invites;
+const taskPriorities = ['low', 'medium', 'high'];
 const noCache = { 'Cache-Control': 'no-store' };
 const json = (status, data) => Response.json(data, { status, headers: noCache });
 const validId = (value) => typeof value === 'string' && recordId.test(value);
@@ -456,6 +457,12 @@ export async function handlePlanWrite(request, pool) {
         try {
             response = await upstream(`${table}${record ? `/${record}` : ''}${query}`, { method, body: payload });
             body = await response.json();
+            // The base only knows the priorities someone has used before. Add this one and save again.
+            if (response.status === 422 && body?.error?.type === 'INVALID_MULTIPLE_CHOICE_OPTIONS' && table === 'Tasks' &&
+                upstreamEntries.every(entry => taskPriorities.includes(entry.fields.Priority))) {
+                response = await upstream(`${table}${record ? `/${record}` : ''}`, { method, body: JSON.stringify({ ...JSON.parse(payload), typecast: true }) });
+                body = await response.json();
+            }
             if (!response.ok) logWriteFailure(stage, method, table, null, response.status);
         } catch (error) {
             logWriteFailure(stage, method, table, error, response?.status);

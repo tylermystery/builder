@@ -5,15 +5,22 @@ import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../
 
 const labels = { open: 'Open', 'in-progress': 'In progress', complete: 'Complete' };
 
-export function updateCompletionStatus() {
-    const summaryEl = document.getElementById('plan-completion-summary');
-    if (!summaryEl) return;
-
+/** How much of the open plan is done. `completion` is null until its chats and tasks are here. */
+export function getPlanCompletion() {
     const { entries, ready, error } = getPlanConversationStatuses();
     const { completedItems, archivedItems } = state.session;
     const itemIds = [...state.cart.items.keys(), ...state.cart.lockedItems.keys()];
     const details = isPlanGuest() ? [] : planDetailTasks(state.eventDetails.combined, itemIds.length > 0 || entries.length > 0);
     const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details]);
+    return { completion, ready, error };
+}
+
+export function updateCompletionStatus() {
+    const summaryEl = document.getElementById('plan-completion-summary');
+    if (!summaryEl) return;
+
+    const { completion, ready, error } = getPlanCompletion();
+    const { archivedItems } = state.session;
     const pendingLabel = error ? 'Status unavailable' : 'Checking status…';
 
     const statusEl = summaryEl.querySelector('.plan-completion-status');

@@ -7,6 +7,7 @@ import { blockIfCannotEditPlan } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { applyPlanItemRemoval, applyPlanItemStatus, getPlanItemStatus, isAdditionalInstance } from '../utils/planItemStatus.js';
 import { log } from '../utils/debug.js';
+import { workDone } from '../utils/workDone.js';
 import { packageOfItem } from './packages/packageActions.js';
 
 const VERBS = { idea: 'move an item to ideas', confirmed: 'confirm an item', done: 'mark an item done', archived: 'archive an item' };
@@ -103,6 +104,7 @@ export async function setPlanItemStatus(recordId, status, { add = false } = {}) 
 
     const moved = applyPlanItemStatus(state, recordId, status);
     await finish(effects, recordId, record, { moved, toast: RESULTS[status](record?.fields?.Name || 'Item') });
+    if (status === 'done' || status === 'archived') workDone({ kind: 'item', how: status, name: record?.fields?.Name || 'Item' });
     log('PlanItem', `${recordId} is now ${status}`);
     return true;
 }

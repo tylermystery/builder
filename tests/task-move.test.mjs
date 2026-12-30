@@ -32,6 +32,7 @@ test('task moves enforce plan access and preserve converted chats, replies and r
 
     const plan = (id, name, collaborators = [userId]) => ({ id, fields: { Name: name, Collaborators: collaborators } });
     const plans = [plan(sourcePlanId, 'Source'), plan(destinationPlanId, 'Destination'), plan(viewerPlanId, 'Viewer plan'), plan(explicitPlanId, 'Invited plan', [])];
+    Object.assign(plans[1], { createdTime: '2026-05-01T00:00:00.000Z' });
     const permission = (id, Role) => ({ fields: { UserId: [userId], ProjectId: [id], Role } });
     const writes = [];
     const messageWrites = [];
@@ -102,7 +103,7 @@ test('task moves enforce plan access and preserve converted chats, replies and r
     const response = await handler(makeRequest());
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).plans, [
-        { id: destinationPlanId, name: 'Destination' }, { id: explicitPlanId, name: 'Invited plan' }
+        { id: destinationPlanId, name: 'Destination', activeAt: '2026-05-01T00:00:00.000Z' }, { id: explicitPlanId, name: 'Invited plan' }
     ]);
     assert.equal((await handler(makeRequest({ ...move, destinationPlanId: sourcePlanId }))).status, 400);
     assert.equal((await handler(makeRequest({ ...move, sourcePlanId: viewerPlanId }))).status, 403);

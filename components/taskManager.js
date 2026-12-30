@@ -12,6 +12,9 @@ import { showToast } from '../ui.js';
 import { triggerSave } from '../events.js';
 import { showDetailModal } from './modal.js';
 import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCatalog.js';
+import { fillPlanChoices } from '../utils/recentPlans.js';
+import { planHtml, planText } from '../utils/planWording.js';
+import { TASK_PRIORITIES, taskPriority } from '../utils/taskPriority.js';
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
@@ -367,7 +370,7 @@ function renderTaskList(tasks) {
 
     if (statusGroups.archived.length) {
         html += `<details class="task-group task-archived-group">
-            <summary class="task-group-header">Archived Tasks (${statusGroups.archived.length})</summary>
+            <summary class="task-group-header">Archive (${statusGroups.archived.length})</summary>
             <div class="task-group-list">${statusGroups.archived.map(task => renderTaskCard(task)).join('')}</div>
         </details>`;
     }
@@ -436,6 +439,7 @@ function renderTaskCard(task) {
                     <span class="task-name ${isCompleted ? 'task-name-completed' : ''}">${escapeHtml(name)}</span>
                     <div class="task-card-meta">
                         <span class="task-status-badge ${statusBadgeClass}">${statusLabel}</span>
+                        ${taskPriority(task) ? `<span class="task-priority is-${taskPriority(task).id}" title="Priority: ${taskPriority(task).label}">${taskPriority(task).label}</span>` : ''}
                         ${dueDate ? `<span class="task-due-date">${dueDate}</span>` : ''}
                         ${collaborators.length > 0 ? `<span class="task-collaborators">${collaborators.map(c => `<span class="task-collaborator-tag">${escapeHtml(c)}</span>`).join('')}</span>` : ''}
                     </div>
@@ -522,7 +526,7 @@ function getStatusLabel(status) {
         case api.TASK_STATUS.COMPLETED:
             return 'Completed';
         case 'archived':
-            return 'Archived';
+            return 'Archive';
         default:
             return 'Pending';
     }
@@ -705,8 +709,10 @@ async function handleCheckboxChange(e) {
 /**
  * Show the task modal for creating or editing a task
  * @param {Object|null} task - Task to edit, or null for new task
+ * @param {{ organize?: { action: string, planId?: string } }} [options] organize: carry on with what was
+ *   chosen under Organize while the task was being created
  */
-export function showTaskModal(task = null, projectId = null, messageId = null) {
+export function showTaskModal(task = null, projectId = null, messageId = null, { organize = null } = {}) {
     disposeTaskDiscussion?.();
     disposeCollaboratorPicker?.();
     document.getElementById('task-modal-overlay')?.remove();
@@ -730,8 +736,10 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     const canUserEdit = state.session.isOwned === true ||
         (state.permissions?.isLoading === false && api.canEdit(state.permissions.currentRole));
     const readOnly = isEditing && !canUserEdit;
-    const canMove = isEditing && !readOnly && state.session.user?.isAuthenticated &&
-        fields.ProjectId?.length === 1 && fields.ProjectId[0] === currentProjectId;
+    // The form is the same for new and saved tasks; these choices need an account and edit access.
+    const canOrganize = !readOnly && canUserEdit && state.session.user?.isAuthenticated &&
+        (!isEditing || (fields.ProjectId?.length === 1 && fields.ProjectId[0] === currentProjectId));
+    const canMove = isEditing && canOrganize;
     const sourcePlanId = currentProjectId;
     let moveInProgress = false;
 
@@ -775,6 +783,10 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                             </div>
                         </div>
                         <div class="task-form-group">
+                            <label for="task-priority">Priority</label>
+                            <select id="task-priority" name="priority">${priorityOptions(task)}</select>
+                        </div>
+                        <div class="task-form-group">
                             <label for="task-due-date">Due Date</label>
                             <input type="date" id="task-due-date" name="dueDate"
                                    value="${fields.DueDate || ''}">
@@ -789,16 +801,24 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
                         <small class="task-form-hint" id="task-collaborator-hint" role="status">Loading plan collaborators…</small>
                     </div>
                     <div class="task-form-group">
-                        <label for="task-linked-item">${canMove ? 'Organize' : 'Link Plan Item'}</label>
+                        <label for="task-linked-item">Organize</label>
                         <select id="task-linked-item" name="linkedItem">
                             <optgroup label="Link Plan Item">
                                 <option value="">-- No linked item --</option>
                                 ${planItemsOptions}
                             </optgroup>
-                            ${canMove ? `<optgroup label="Plan actions"><option value="move-to-plan">Move to another plan…</option><option value="${CATALOG_ITEM_OPTION}">Make it a catalog item…</option></optgroup>` : ''}
+                            ${canOrganize ? `<optgroup label="Plan actions"><option value="${MOVE_OPTION}">${planHtml(isEditing ? 'Move to another {plan}…' : 'Create in another {plan}…')}</option><option value="${CATALOG_ITEM_OPTION}">Make it a catalog item…</option></optgroup>` : ''}
                         </select>
-                        <small class="task-form-hint">${canMove ? 'Link a plan item, move this task to another plan, or make it a catalog item' : 'Associate a plan item with this task'}</small>
+                        <small class="task-form-hint">${planHtml(!canOrganize ? 'Link a {plan} item to this task' : isEditing ? 'Link a {plan} item, move this task to another {plan}, or make it a catalog item' : 'Link a {plan} item, create this task in another {plan}, or make it a catalog item')}</small>
                     </div>
+                    ${canOrganize && !isEditing ? `
+                    <div class="task-form-group task-move-panel" id="task-create-in-plan" hidden>
+                        <label for="task-create-destination">${planHtml('Create in another {plan}')}</label>
+                        <select id="task-create-destination" aria-describedby="task-create-hint task-create-status" disabled></select>
+                        <small class="task-form-hint" id="task-create-hint">${planHtml(messageId ? 'The chat this task comes from moves with it, along with its replies and reactions, and becomes visible to that {plan}’s collaborators.' : 'The task is added to that {plan} instead of this one.')}</small>
+                        <p class="task-form-hint" id="task-create-status" role="status"></p>
+                    </div>
+                    <p class="task-form-hint" id="task-create-catalog" role="status" hidden>After the task is created, you can review its catalog name and description.</p>` : ''}
                     ${canMove ? `
                     <div class="task-form-group task-move-panel" hidden>
                         <label for="task-move-destination">Move to another plan</label>
@@ -931,9 +951,11 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
     });
 
     if (canMove) {
-        setupTaskMove(form, task, sourcePlanId, closeModal, busy => { moveInProgress = busy; }, picker);
+        const moveTo = setupTaskMove(form, task, sourcePlanId, closeModal, busy => { moveInProgress = busy; }, picker);
         setupTaskCatalogItem(form, task);
-    }
+        if (organize?.action === MOVE_OPTION) void moveTo(organize.planId);
+        if (organize?.action === CATALOG_ITEM_OPTION) chooseOrganize(form, CATALOG_ITEM_OPTION);
+    } else if (canOrganize) setupCreateOrganize(form, sourcePlanId);
 
     // Setup status indicator color sync
     const statusSelect = document.getElementById('task-status');
@@ -966,6 +988,59 @@ export function showTaskModal(task = null, projectId = null, messageId = null) {
 }
 
 const CATALOG_ITEM_OPTION = 'make-catalog-item';
+const MOVE_OPTION = 'move-to-plan';
+
+function priorityOptions(task) {
+    const current = taskPriority(task);
+    const saved = task?.fields?.Priority || '';
+    // The saved value is kept as it is unless someone chooses another.
+    const other = saved && !current ? `<option value="${escapeHtml(saved)}" selected>${escapeHtml(saved)}</option>` : '';
+    return `<option value="">No priority</option>${other}` + TASK_PRIORITIES.map(priority =>
+        `<option value="${priority.id}" ${priority === current ? 'selected' : ''}>${priority.label}</option>`).join('');
+}
+
+function chooseOrganize(form, value) {
+    const organize = form.querySelector('#task-linked-item');
+    organize.value = value;
+    organize.dispatchEvent(new Event('change'));
+}
+
+// Organize while creating: the task is saved first, then the saved task's own window
+// carries on with the move or the catalog item, so both work the same way everywhere.
+function setupCreateOrganize(form, sourcePlanId) {
+    const organize = form.querySelector('#task-linked-item');
+    const panel = form.querySelector('#task-create-in-plan');
+    const destination = form.querySelector('#task-create-destination');
+    const status = form.querySelector('#task-create-status');
+    const catalogNote = form.querySelector('#task-create-catalog');
+    let loading = false;
+    form.dataset.linkedItem = organize.value;
+
+    organize.addEventListener('change', async () => {
+        const moving = organize.value === MOVE_OPTION;
+        panel.hidden = !moving;
+        destination.required = moving;
+        catalogNote.hidden = organize.value !== CATALOG_ITEM_OPTION;
+        if (!moving && catalogNote.hidden) form.dataset.linkedItem = organize.value;
+        if (!moving || loading || destination.value) return;
+        loading = true;
+        destination.disabled = true;
+        destination.replaceChildren(new Option(planText('Loading {plans}…'), ''));
+        status.textContent = '';
+        try {
+            const plans = await api.fetchTaskMoveDestinations(sourcePlanId);
+            fillPlanChoices(destination, plans, planText(plans.length ? 'Choose a {plan}…' : 'No other {plans}'));
+            destination.disabled = !plans.length;
+            if (!plans.length) status.textContent = planText('You don’t have edit access to any other {plan}.');
+        } catch (error) {
+            destination.replaceChildren(new Option(planText('No {plans} loaded'), ''));
+            status.textContent = `${error.message || planText('Unable to load {plans}.')} Choose this option again to retry.`;
+            organize.value = form.dataset.linkedItem;
+        } finally {
+            loading = false;
+        }
+    });
+}
 
 // Organize → "Make it a catalog item…": turns the task (and so the chat it came
 // from) into an item in the current shop's catalog. Store publishers add it to
@@ -990,7 +1065,7 @@ function setupTaskCatalogItem(form, task) {
 
     organize.addEventListener('change', async () => {
         if (organize.value !== CATALOG_ITEM_OPTION) {
-            if (organize.value !== 'move-to-plan') linkedItem = organize.value;
+            if (organize.value !== MOVE_OPTION) linkedItem = organize.value;
             panel.hidden = true;
             return;
         }
@@ -1083,22 +1158,25 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
         // Handled by setupTaskCatalogItem, which restores the linked item.
         if (organize.value === CATALOG_ITEM_OPTION) { panel.hidden = true; return; }
         resetChoice();
-        if (organize.value !== 'move-to-plan') {
+        if (organize.value !== MOVE_OPTION) {
             linkedItem = organize.value;
             panel.hidden = true;
             return;
         }
         organize.value = linkedItem;
         panel.hidden = false;
+        await loadPlans();
+    });
+    async function loadPlans() {
         if (loading) return;
         loading = true;
         destination.disabled = move.disabled = true;
-        destination.replaceChildren(new Option('Choose a plan…', ''));
-        status.textContent = 'Loading plans…';
+        destination.replaceChildren(new Option(planText('Choose a {plan}…'), ''));
+        status.textContent = planText('Loading {plans}…');
         try {
             const plans = await api.fetchTaskMoveDestinations(sourcePlanId);
             if (plans.length) {
-                destination.append(...plans.map(plan => new Option(plan.name, plan.id)));
+                fillPlanChoices(destination, plans, planText('Choose a {plan}…'));
                 destination.disabled = false;
                 status.textContent = '';
                 if (!panel.hidden && document.activeElement === organize) destination.focus();
@@ -1110,7 +1188,7 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
         } finally {
             loading = false;
         }
-    });
+    }
     cancel.addEventListener('click', () => {
         panel.hidden = true;
         resetChoice();
@@ -1175,6 +1253,20 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
     move.addEventListener('click', () => void runMove());
     invite.addEventListener('click', () => void runMove('invite'));
     unassign.addEventListener('click', () => void runMove('remove'));
+
+    /** Carry on with a move chosen while the task was being created. */
+    return async function moveTo(planId) {
+        panel.hidden = false;
+        await loadPlans();
+        if (![...destination.options].some(option => option.value === planId)) {
+            status.textContent ||= planText('The task was created here. Choose a {plan} to move it to.');
+            return;
+        }
+        destination.value = planId;
+        move.disabled = false;
+        await runMove();
+        if (form.isConnected && status.textContent) status.textContent = `The task was created here but hasn’t moved. ${status.textContent}`;
+    };
 }
 
 /**
@@ -1234,7 +1326,7 @@ function buildPlanItemsOptions(selectedItemId = '') {
  * the parts this person hasn't touched follow. What they have written stays.
  */
 function followTaskInForm(form, task) {
-    const inputs = { Name: '#task-name', Description: '#task-description', Status: '#task-status', DueDate: '#task-due-date' };
+    const inputs = { Name: '#task-name', Description: '#task-description', Status: '#task-status', DueDate: '#task-due-date', Priority: '#task-priority' };
     const valueOf = (from, field) => from?.fields?.[field] || (field === 'Status' ? api.TASK_STATUS.PENDING : '');
     let known = task;
     const follow = () => {
@@ -1254,13 +1346,15 @@ function followTaskInForm(form, task) {
 
 function getTaskFormData(form, picker) {
     const formData = new FormData(form);
-    const linkedItemValue = formData.get('linkedItem');
+    const chosen = formData.get('linkedItem');
+    const linkedItemValue = chosen === MOVE_OPTION ? null : chosen === CATALOG_ITEM_OPTION ? form.dataset.linkedItem : chosen;
 
     return {
         Name: formData.get('name')?.trim(),
         Description: formData.get('description')?.trim(),
         Status: formData.get('status'),
         DueDate: formData.get('dueDate') || null,
+        Priority: formData.get('priority') || null,
         LinkedItem: linkedItemValue || null
     };
 }
@@ -1268,6 +1362,13 @@ function getTaskFormData(form, picker) {
 async function handleTaskSubmit(form, closeModal, picker, planId) {
     const taskData = getTaskFormData(form, picker);
     const refs = picker.rosterChanges();
+    const action = form.querySelector('#task-linked-item').value; // a saved task's form never stays on these two
+    const organize = action === MOVE_OPTION ? { action, planId: form.querySelector('#task-create-destination').value }
+        : action === CATALOG_ITEM_OPTION ? { action } : null;
+    if (organize?.action === MOVE_OPTION && !organize.planId) {
+        showToast(planText('Choose the {plan} to create this task in.'), 3000);
+        return;
+    }
     const previousStatus = editingTaskId && state.tasks.all.get(editingTaskId)?.fields?.Status;
     if (editingTaskId && (previousStatus === 'archived') !== (taskData.Status === 'archived') && !state.session.user?.isAuthenticated) {
         showToast('Sign in to archive or restore tasks.', 3000);
@@ -1359,7 +1460,8 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
 
                     // Auto-affiliate task to comment's item if task has no LinkedItem
                     let finalLinkedItemId = linkedItemId;
-                    if (!finalLinkedItemId && typeof getTaskThreadRoots === 'function') {
+                    const moving = organize?.action === MOVE_OPTION; // item links are cleared by the move
+                    if (!moving && !finalLinkedItemId && typeof getTaskThreadRoots === 'function') {
                         const { itemIdsByTask } = getTaskThreadRoots();
                         const inferredItem = [...(itemIdsByTask?.get(result.id) || [])][0];
                         if (inferredItem) {
@@ -1373,7 +1475,7 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
                     }
 
                     // Bidirectional: sync task's LinkedItem to the comment's Item Link
-                    if (finalLinkedItemId?.startsWith('rec')) {
+                    if (!moving && finalLinkedItemId?.startsWith('rec')) {
                         api.updateChatMessageItemLink(sourceMessageId, finalLinkedItemId).catch(err =>
                             console.warn('[TaskManager] Failed to sync comment Item Link:', err)
                         );
@@ -1397,6 +1499,10 @@ async function handleTaskSubmit(form, closeModal, picker, planId) {
             }
             const wasEditing = !!editingTaskId;
             closeModal();
+            if (organize) {
+                showTaskModal(state.tasks.all.get(result.id) || result, planId, null, { organize });
+                return;
+            }
             showToast(result.fields?.Status === 'archived' && previousStatus !== 'archived' ? 'Task archived.'
                 : previousStatus === 'archived' && result.fields?.Status !== 'archived' ? 'Task restored.'
                 : wasEditing ? 'Task updated!' : 'Task created!', 2000);
@@ -1775,7 +1881,8 @@ function handleRealtimeTaskUpdate(action, data) {
             if (data && data.id) {
                 const taskIndex = currentTasks.findIndex(t => t.id === data.id);
                 if (taskIndex >= 0) {
-                    const archiveChanged = (currentTasks[taskIndex].fields?.Status === 'archived') !== (data.fields?.Status === 'archived');
+                    const archiveChanged = (currentTasks[taskIndex].fields?.Status === 'archived') !== (data.fields?.Status === 'archived') ||
+                        taskPriority(currentTasks[taskIndex]) !== taskPriority(data); // drawn again, badge and all
                     currentTasks[taskIndex] = data;
                     if (archiveChanged) {
                         rerenderTaskListSmooth(listContainer);

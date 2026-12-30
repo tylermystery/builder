@@ -19,6 +19,7 @@ stub('../state.js', {
     getAggregateReactions: () => new Map()
 });
 stub('../utils/planAccess.js', { blockIfCannotEditPlan: () => access.readOnly, cannotEditPlan: () => access.readOnly, isPlanReadOnly: () => access.readOnly, isPlanGuest: () => false });
+stub('../utils/workDone.js', { workDone: track('workDone') });
 stub('../components/guestNamePrompt.js', { ensureGuestNameConfirmed: async () => track('guestName')() });
 stub('../ui.js', Object.fromEntries(['showToast', 'updateCardIcon', 'updateCardButtonText', 'updateEventPlanSection',
     'updateIdeasCarousel', 'updateTotalCost', 'updateLockedItemStatusIcons', 'updateMobileBarAvailability'].map(n => [n, track(n)])));
@@ -197,4 +198,13 @@ test('quantity 0, the venue rule, view-only plans and unchanged statuses', async
     cleanup();
     await completeItem('hall'); // no plan view set up
     assert.equal(getPlanItemStatus(state, 'hall'), 'done');
+});
+
+test('Done and Archived are celebrated once saved, other changes are not', async () => {
+    await setPlanItemStatus('item', 'done');
+    await setPlanItemStatus('item', 'done');
+    await setPlanItemStatus('item', 'archived');
+    await setPlanItemStatus('item', 'confirmed');
+    assert.deepEqual(calls.filter(c => c[0] === 'workDone').map(c => c[1]), [
+        { kind: 'item', how: 'done', name: 'Item' }, { kind: 'item', how: 'archived', name: 'Item' }]);
 });

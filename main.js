@@ -533,7 +533,7 @@ function syncUiWithUrl(event) {
     // Sync Forum Panel state with URL (for browser back/forward navigation)
     syncForumPanelWithUrl(params);
 
-    // Sync the conversation panel (?chat=open|all|tasks|history) for shared links and Back/Forward
+    // Sync the conversation panel (?chat=open|all|tasks|history, with what it shows) for shared links and Back/Forward
     // Only Back/Forward closes it; in-app navigations that rebuild the URL leave an open panel alone.
     syncUCPWithUrl(params, prepareChatPanel, { allowClose: event?.type === 'popstate' }).catch(e => console.error('[SYNC-URL] Conversation panel sync failed:', e?.message));
 

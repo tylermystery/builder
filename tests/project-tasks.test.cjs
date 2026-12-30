@@ -6,7 +6,7 @@ const vm = require('node:vm');
 function harness() {
     const state = { session: { id: 'plan-a' }, tasks: { all: new Map(), byProject: new Map() } };
     const events = [];
-    const context = vm.createContext({ state, window: { dispatchEvent: event => events.push(event) },
+    const context = vm.createContext({ workDone: what => (globalThis.workDoneCalls ||= []).push(what), state, window: { dispatchEvent: event => events.push(event) },
         CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } } });
     vm.runInContext(fs.readFileSync('utils/projectTasks.js', 'utf8').replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), context);
     const run = code => vm.runInContext(code, context);
@@ -125,7 +125,7 @@ test('archiving saves the Status on the shared task record and reloads it from t
     const taskId = 'recTask1111111111';
     const planId = 'recPlan1111111111';
     let fields = { Status: 'blocked', ProjectId: [planId], Name: 'Keep me' };
-    const { run, context } = apiHarness(async (url, options = {}) => {
+    const { run, context, state } = apiHarness(async (url, options = {}) => {
         if (url.startsWith('/api/task-archives?')) return response({ archived: [], itemLinks: {} });
         if (url === '/api/task-archives') throw new Error('Archive state is no longer stored per deploy');
         if (options.method === 'PATCH') {
@@ -135,10 +135,14 @@ test('archiving saves the Status on the shared task record and reloads it from t
         return response({ records: [{ id: taskId, fields: { ...fields } }] });
     });
     Object.assign(context, { taskId, planId, publicCatalogAuthHeaders: () => ({}) });
+    state.session.id = planId;
     assert.equal((await run("updateTask(taskId, { Status: 'archived' })")).fields.Status, 'archived');
+    assert.equal(globalThis.workDoneCalls.at(-1).how, 'archived');
+    const celebrated = globalThis.workDoneCalls.length;
     assert.equal(fields.Status, 'archived');
     assert.equal((await run('fetchTasks(planId, { throwOnError: true })'))[0].fields.Status, 'archived');
     assert.equal((await run("updateTask(taskId, { Status: 'pending' })")).fields.Status, 'pending');
+    assert.equal(globalThis.workDoneCalls.length, celebrated, 'reopening is not celebrated');
     assert.equal(fields.Status, 'pending');
 });
 

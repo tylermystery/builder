@@ -12,7 +12,7 @@ function harness() {
     };
     let saves = 0;
     const target = { addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); }, dispatchEvent: (e) => (listeners[e.type] || []).forEach(fn => fn(e)) };
-    const context = vm.createContext({
+    const context = vm.createContext({ workDone: what => (globalThis.workDoneCalls ||= []).push(what),
         state, window: target, document: target, setTimeout, clearTimeout,
         getProjectTaskLoadState: () => ({ loaded: !!state.__tasksLoaded }),
         isPlanReadOnly: () => false, cannotEditPlan: () => false, isPlanGuest: () => !!state.__guest,
@@ -64,6 +64,7 @@ test('resolving a thread removes it from the counts, persists, and can be reopen
     const { state, run, load } = harness();
     load([msg('m1'), msg('m2', { 'Item Link': ['recA'] })]);
     run("setThreadResolved('m2', true, { id: 'u1', name: 'Ann' })");
+    assert.deepEqual({ ...globalThis.workDoneCalls.at(-1), name: undefined }, { kind: 'chat', how: 'resolved', name: undefined });
     assert.equal(run('getOpenConversationCounts().plan.chats'), 1);
     assert.equal(run("getOpenConversationCounts().byItem.get('recA').chats"), 0);
     assert.equal(state.eventDetails.combined.get('_resolvedChatThreads').m2.byName, 'Ann');

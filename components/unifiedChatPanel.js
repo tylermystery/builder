@@ -8,6 +8,8 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
+import { broadcastTaskCreated } from '../utils/realtimeUpdates.js';
+import { priorityRank } from '../utils/taskPriority.js';
 import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { isTaskRoot, taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
@@ -32,7 +34,7 @@ let getCurrentUserFn = null;
 let sendChatMessageFn = null; // Setter-injected from chat.js to avoid circular dep
 let panelOpen = false;
 let currentFilter = 'all'; // 'all' (the plan chat) | 'tasks' | 'history'. ('global' is retired.)
-let chatView = 'open'; // Chat tab: 'open' threads only, or 'all' including resolved/done
+let chatView = 'all'; // Chat tab: 'all' including resolved/done, or 'open' threads only
 let itemCollabScope = null; // scoped to an item: where reactions/comments go ('plan' | 'community')
 let sourceFilter = 'all';   // scoped to an item: 'all' | 'plan' | 'community' comments
 let ucpMessages = [];
@@ -49,7 +51,10 @@ let shouldScrollToBottom = true;
 let waitingDraw = null; // a redraw held back while something in the list is being written
 let drawnTasks = null; // the messages drawn as tasks, and the chats that were not open
 let drawnView = null; // the view currently drawn, so the task list keeps its place when a task changes
-let hideCompleted = false; // Toggle to hide/show completed tasks and their linked comments
+// Whether each view lists what is done: resolved chats, and completed or archived tasks.
+const DONE_SHOWN_DEFAULTS = { all: true, tasks: true, open: false };
+let doneShown = { ...DONE_SHOWN_DEFAULTS };
+let historyFilter = ''; // History: '' for every change, or one of HISTORY_FILTERS
 let isFullscreen = false; // v3.8: Full-screen mode state
 let newSinceTime = null; // Messages from others after this moment are highlighted as new (set on open)
 let scrollToNewOnOpen = false; // First chat render after opening jumps to the "New" divider
@@ -60,6 +65,7 @@ let ucpFocusRecordId = null;
 let selectedItemId = null;
 let scopeSessionId = null;
 let scopeWasPlanItem = false;
+let linkedScope = null; // { sessionId, itemId } from a shared link whose plan is still opening
 
 function planIncludesItem(id) {
     return state.cart?.lockedItems?.has(id) || state.cart?.items?.has(id);
@@ -67,6 +73,7 @@ function planIncludesItem(id) {
 
 // Local browsing scope is deliberately independent of shared live-stream focus.
 export function setUCPItemScope(itemId) {
+    linkedScope = null;
     scopeSessionId = state.session?.id || null;
     if ((itemId || null) !== selectedItemId) { itemCollabScope = null; sourceFilter = 'all'; }
     selectedItemId = itemId || null;
@@ -74,11 +81,22 @@ export function setUCPItemScope(itemId) {
     cancelReply();
     populateAttachSelect();
     shouldScrollToBottom = true;
-    if (panelOpen) renderContent();
+    if (!panelOpen) return;
+    renderContent();
+    writeChatUrl('replace');
 }
 
 function validateItemScope() {
     const sessionId = state.session?.id || null;
+    if (linkedScope && sessionId && linkedScope.sessionId === sessionId) {
+        if (linkedScope.itemId !== selectedItemId) { itemCollabScope = null; sourceFilter = 'all'; }
+        selectedItemId = linkedScope.itemId;
+        scopeSessionId = sessionId;
+        scopeWasPlanItem = false; // its items may not be here yet
+        linkedScope = null;
+        cancelReply();
+    }
+    if (selectedItemId && scopeSessionId === sessionId && planIncludesItem(selectedItemId)) scopeWasPlanItem = true;
     if (scopeSessionId !== sessionId || (selectedItemId && scopeWasPlanItem && !planIncludesItem(selectedItemId))) {
         selectedItemId = null;
         scopeSessionId = sessionId;
@@ -97,42 +115,67 @@ function messageMatchesScope(message) {
 const QUICK_REACTIONS = COLLAB_REACTIONS;
 
 // ===== URL + BROWSER HISTORY =====
-// While the panel is open the address bar carries ?chat=<view> (open | all | tasks | history),
-// so the URL can be shared and Back/Forward reopen or close the panel. Opening and
-// closing add a history step; switching views only rewrites the current one.
+// While the panel is open the address bar carries what it shows, so the URL can be shared and
+// Back/Forward reopen or close the panel. Opening and closing add a history step; changing
+// what is shown only rewrites the current one.
+//   chat=<view>        all | tasks | open | history
+//   done=show|hide     when that isn't the view's usual setting
+//   changes=<type>     history: one type of change
+//   chatItem=<id>      only what is about this item
 const CHAT_URL_PARAM = 'chat';
-const CHAT_URL_VIEWS = ['open', 'all', 'tasks', 'history'];
+const CHAT_URL_PARAMS = [CHAT_URL_PARAM, 'done', 'changes', 'chatItem'];
+const CHAT_URL_VIEWS = ['all', 'tasks', 'open', 'history'];
+
+function panelUrlParams() {
+    const view = currentViewChip();
+    const params = { [CHAT_URL_PARAM]: view };
+    if (view === 'history') { if (historyFilter) params.changes = historyFilter; }
+    else if (doneShown[view] !== DONE_SHOWN_DEFAULTS[view]) params.done = doneShown[view] ? 'show' : 'hide';
+    const itemId = linkedScope ? linkedScope.itemId : selectedItemId;
+    if (itemId) params.chatItem = itemId;
+    return params;
+}
+
+function setPanelUrlParams(url, params) {
+    CHAT_URL_PARAMS.forEach(key => url.searchParams.delete(key));
+    Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
+}
 
 function writeChatUrl(mode = 'push') {
     if (mode !== 'push' && mode !== 'replace') return;
     const url = new URL(window.location.href);
-    if (panelOpen) url.searchParams.set(CHAT_URL_PARAM, currentViewChip());
-    else url.searchParams.delete(CHAT_URL_PARAM);
+    setPanelUrlParams(url, panelOpen ? panelUrlParams() : {});
     if (url.href === window.location.href) return;
     if (mode === 'push') window.history.pushState({}, '', url.toString());
     else window.history.replaceState(window.history.state, '', url.toString());
 }
 
-function applyChatUrlView(view) {
+function applyPanelUrl(params) {
+    const view = params.get(CHAT_URL_PARAM);
     if (view === 'tasks' || view === 'history') currentFilter = view;
-    else { currentFilter = 'all'; chatView = view === 'all' ? 'all' : 'open'; }
+    else { currentFilter = 'all'; chatView = view; }
     if (view === 'all') sourceFilter = 'all';
+    if (view === 'history') historyFilter = HISTORY_FILTERS[params.get('changes')] ? params.get('changes') : '';
+    else doneShown[view] = { show: true, hide: false }[params.get('done')] ?? DONE_SHOWN_DEFAULTS[view];
+    linkedScope = { sessionId: params.get('session') || state.session?.id || null, itemId: params.get('chatItem') || null };
+    validateItemScope();
+    populateAttachSelect();
 }
 
-/** A link to this plan with the conversation panel open on the given view. */
-export function getUCPShareUrl(view = currentViewChip()) {
+/** A link to this plan with the conversation panel open on what it shows now. */
+export function getUCPShareUrl() {
     const url = new URL(window.location.href);
     // Leave out what belongs to this visit: an open item, checkout flows, the side menus.
     ['openItem', 'action', 'qty', 'opts', 'wtfPlans', 'wtfFilter', 'forumPanel', 'forumFilter', 'openChat', 'stream'].forEach(key => url.searchParams.delete(key));
     if (url.pathname.startsWith('/item/')) url.pathname = '/';
     if (state.session?.id && !url.searchParams.get('session')) url.searchParams.set('session', state.session.id);
-    url.searchParams.set(CHAT_URL_PARAM, CHAT_URL_VIEWS.includes(view) ? view : 'open');
+    setPanelUrlParams(url, panelUrlParams());
     url.hash = '';
     return url.toString();
 }
 
-async function copyTasksLink(button) {
-    const link = getUCPShareUrl('tasks');
+async function copyViewLink(button) {
+    const link = getUCPShareUrl();
     let copied = false;
     try {
         await navigator.clipboard.writeText(link);
@@ -149,19 +192,16 @@ async function copyTasksLink(button) {
         try { copied = document.execCommand('copy'); } catch { copied = false; }
         field.remove();
     }
-    if (copied) {
-        showToast('Link copied — it opens this plan\'s tasks', 2500);
-        if (button) {
-            const label = button.querySelector('.ucp-copy-link-label');
-            if (label) {
-                label.textContent = 'Copied';
-                clearTimeout(button._resetTimer);
-                button._resetTimer = setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
-            }
-        }
-    } else {
+    if (!copied) {
         showToast('Could not copy the link. Copy it from the address bar instead.', 3500, 'error');
+        return;
     }
+    const view = currentViewChip();
+    const item = selectedItemId ? ` for ${getRecordById(selectedItemId)?.fields?.Name || packageNameForKey(selectedItemId) || 'this item'}` : '';
+    showToast(`Link copied. It opens ${{ all: 'all conversations', tasks: 'the tasks', open: 'the open chats', history: 'the history' }[view]}${item}.${view === 'history' ? ' Only collaborators can see history.' : ''}`, 3000);
+    button.classList.add('is-copied');
+    clearTimeout(button._resetTimer);
+    button._resetTimer = setTimeout(() => button.classList.remove('is-copied'), 2000);
 }
 
 /**
@@ -176,10 +216,11 @@ export async function syncUCPWithUrl(params, prepare, { allowClose = true } = {}
         if (panelOpen && allowClose) hideUnifiedChatPanel({ history: 'none' });
         return;
     }
-    if (panelOpen && currentViewChip() === view) return;
+    if (panelOpen && Object.entries(panelUrlParams()).every(([key, value]) => params.get(key) === value)
+        && CHAT_URL_PARAMS.every(key => !params.has(key) || key in panelUrlParams())) return;
     if (typeof prepare === 'function') prepare();
     initializeUnifiedChatPanel();
-    applyChatUrlView(view);
+    applyPanelUrl(params);
     if (view === 'tasks') loadTaskData(true);
     if (panelOpen) {
         shouldScrollToBottom = true;
@@ -194,7 +235,8 @@ export async function syncUCPWithUrl(params, prepare, { allowClose = true } = {}
 export function getUCPWorkspacePreferences() {
     return {
         filter: currentFilter,
-        hideCompleted,
+        doneShown,
+        historyFilter,
         chatView,
         scrollTop: document.getElementById('ucp-content')?.scrollTop || 0,
         sessionId: state.session?.id,
@@ -207,12 +249,11 @@ export async function restoreUCPWorkspacePreferences(preferences) {
     initializeUnifiedChatPanel();
     if (!preferences) return showUnifiedChatPanel({ history: 'replace' });
     currentFilter = ['all', 'tasks', 'history'].includes(preferences.filter) ? preferences.filter : 'all';
-    hideCompleted = !!preferences.hideCompleted;
-    chatView = preferences.chatView === 'all' ? 'all' : 'open';
+    doneShown = { ...DONE_SHOWN_DEFAULTS, ...preferences.doneShown };
+    historyFilter = preferences.historyFilter || '';
+    chatView = preferences.chatView === 'open' ? 'open' : 'all';
     ucpFocusRecordId = preferences.sessionId === state.session?.id && getRecordById(preferences.communityItemId)
         ? preferences.communityItemId : null;
-    const checkbox = document.getElementById('ucp-hide-completed-cb');
-    if (checkbox) checkbox.checked = hideCompleted;
     document.querySelectorAll('.ucp-filter-btn').forEach(button => {
         button.classList.toggle('active', button.dataset.filter === currentFilter);
     });
@@ -261,8 +302,9 @@ export function initializeUnifiedChatPanel() {
     setupMessageForm();
     setupChatMenuActions();
     setupTaskCreationListener();
-    setupHideCompletedToggle();
-    document.getElementById('ucp-copy-link-btn')?.addEventListener('click', event => copyTasksLink(event.currentTarget));
+    document.getElementById('ucp-done-toggle')?.addEventListener('click', () => setDoneShown(!doneShown[currentViewChip()]));
+    setupHistoryFilter();
+    document.getElementById('ucp-copy-link-btn')?.addEventListener('click', event => copyViewLink(event.currentTarget));
     setupFullscreenToggle();
     setupFocusBar();
     window.addEventListener('plan-history-changed', () => {
@@ -493,6 +535,8 @@ function setupMessageForm() {
         });
     }
 
+    document.getElementById('ucp-task-details-btn')?.addEventListener('click', openTypedTask);
+
     const cancelReplyBtn = document.querySelector('.ucp-reply-cancel');
     if (cancelReplyBtn) {
         cancelReplyBtn.addEventListener('click', cancelReply);
@@ -532,14 +576,37 @@ function setupMessageForm() {
     }
 }
 
-function setupHideCompletedToggle() {
-    const checkbox = document.getElementById('ucp-hide-completed-cb');
-    if (checkbox) {
-        checkbox.addEventListener('change', () => {
-            hideCompleted = checkbox.checked;
-            renderContent();
-        });
-    }
+/** Show or hide what is done in the current view. */
+function setDoneShown(show) {
+    doneShown[currentViewChip()] = show;
+    renderAround();
+    if (panelOpen) writeChatUrl('replace');
+}
+
+function setupHistoryFilter() {
+    const select = document.getElementById('ucp-history-filter');
+    if (!select) return;
+    select.replaceChildren(new Option('All changes', ''), ...Object.entries(HISTORY_FILTERS).map(([value, { label }]) => new Option(label, value)));
+    select.addEventListener('change', () => {
+        historyFilter = select.value;
+        renderContent();
+        if (panelOpen) writeChatUrl('replace');
+    });
+}
+
+// The header's control beside the view: "Hide done", or in History the type of change.
+function updateViewControls() {
+    const view = currentViewChip();
+    const select = document.getElementById('ucp-history-filter');
+    if (select) { select.hidden = view !== 'history'; select.value = historyFilter; }
+    const toggle = document.getElementById('ucp-done-toggle');
+    if (!toggle) return;
+    toggle.hidden = view === 'history';
+    if (toggle.hidden) return;
+    const shown = doneShown[view];
+    toggle.classList.toggle('is-hiding', !shown);
+    toggle.querySelector('.ucp-done-label').textContent = shown ? 'Hide done' : 'Show done';
+    toggle.title = `${shown ? 'Hide' : 'Show'} ${view === 'tasks' ? 'completed and archived tasks' : 'resolved chats, and completed or archived tasks'}`;
 }
 
 function populateAttachSelect() {
@@ -786,6 +853,8 @@ function updateUCPTabLabels() {
     if (title) {
         title.textContent = state.session?.id && planName ? planName : 'Conversations';
         title.title = title.textContent;
+        const kicker = document.getElementById('ucp-kicker'); // names the panel when the title is the plan's
+        if (kicker) kicker.hidden = title.textContent === 'Conversations';
     }
     updateTabCounts();
 }
@@ -820,32 +889,56 @@ function isThreadOpen(message) {
     return !isThreadResolved(message.id);
 }
 
+const isTaskDone = task => ['completed', 'archived'].includes(task?.fields?.Status);
+
+/** Resolved, or its task is completed or archived. Not while a reply in it is an unfinished task. */
+function isThreadDone(message) {
+    const task = taskOfMessage(message);
+    if (!(task ? isTaskDone(task) : isThreadResolved(message.id))) return false;
+    return !(message.replies || []).some(reply => { const own = taskOfMessage(reply); return own && !isTaskDone(own); });
+}
+
+/** Whether the current chat view (All or Open) lists this chat. */
+function isThreadShown(message) {
+    if (isThreadOpen(message)) return true;
+    return isThreadDone(message) ? doneShown[currentViewChip()] : chatView === 'all';
+}
+
 /** Which messages are shown as tasks, to know when the conversation has to be drawn again. */
 function tasksInConversation() {
     return ucpMessages.flatMap(m => [m, ...(m.replies || [])]).filter(taskOfMessage).map(m => m.id)
-        .concat(ucpMessages.filter(m => !isThreadOpen(m)).map(m => `-${m.id}`)).join();
+        .concat(ucpMessages.filter(m => !isThreadOpen(m)).map(m => `-${m.id}`))
+        .concat(ucpMessages.filter(m => !isThreadShown(m)).map(m => `~${m.id}`)).join();
 }
 
 function followConversationTasks() {
     if (panelOpen && currentFilter === 'all' && drawnTasks !== null && tasksInConversation() !== drawnTasks) renderAround();
 }
 
-// One chat, one row of view chips: Open · All · Tasks · History.
+// The header's views: All · Tasks · Open · History.
 function currentViewChip() {
     if (currentFilter === 'tasks') return 'tasks';
     if (currentFilter === 'history') return 'history';
-    return chatView === 'all' ? 'all' : 'open';
+    return chatView === 'open' ? 'open' : 'all';
 }
 
-function buildViewChips(hiddenCount = 0, hiddenNew = false) {
+/** What the current view leaves out, with a way to bring back what is done. */
+function buildViewChips({ done = 0, tasks = 0, hasNew = false } = {}) {
     syncViewSelect();
     const row = document.createElement('div');
     row.className = 'ucp-view-chips';
-    if (currentViewChip() === 'open' && hiddenCount > 0) {
-        const note = document.createElement('span');
-        note.className = 'ucp-view-note';
-        note.textContent = `${hiddenCount} resolved or now ${hiddenCount === 1 ? 'a task' : 'tasks'}${hiddenNew ? ', with new messages' : ''} · choose “All” to see ${hiddenCount === 1 ? 'it' : 'them'}`;
-        row.appendChild(note);
+    if (!done && !tasks) return row;
+    const note = document.createElement('span');
+    note.className = 'ucp-view-note';
+    note.textContent = `Hidden: ${[done && `${done} done`, tasks && `${tasks} now ${tasks === 1 ? 'a task' : 'tasks'}`].filter(Boolean).join(', ')}${hasNew ? ' · with new messages' : ''}`;
+    row.appendChild(note);
+    if (done) {
+        const show = document.createElement('button');
+        show.type = 'button';
+        show.className = 'ucp-view-note-show';
+        show.textContent = 'Show done';
+        show.addEventListener('click', () => { setDoneShown(true); document.getElementById('ucp-done-toggle')?.focus({ preventScroll: true }); });
+        row.appendChild(show);
     }
     return row;
 }
@@ -856,12 +949,12 @@ function buildScopedItemHeader() {
 }
 
 // Item header (when scoped to an item) and the view chips, above every view.
-function prependPanelTop(container, hiddenCount = 0, hiddenNew = false) {
+function prependPanelTop(container, hidden) {
     const top = document.createDocumentFragment();
     if (selectedItemId) {
         top.appendChild(buildScopedItemHeader());
     }
-    top.appendChild(buildViewChips(hiddenCount, hiddenNew));
+    top.appendChild(buildViewChips(hidden));
     container.insertBefore(top, container.firstChild);
 }
 
@@ -918,13 +1011,7 @@ function renderContent() {
     if (currentFilter === 'global') currentFilter = 'all'; // retired tab
     updateUCPTabLabels();
     updateScopeChip();
-    const scopeBar = document.getElementById('ucp-attach-bar');
-    if (scopeBar) scopeBar.hidden = currentFilter === 'history' && !selectedItemId;
-    // "Hide done" applies to the task list; the chat uses Open / All instead.
-    const hideDoneToggle = document.getElementById('ucp-hide-completed-toggle');
-    if (hideDoneToggle) hideDoneToggle.hidden = currentFilter !== 'tasks';
-    const filtersRow = document.getElementById('ucp-filters-row');
-    if (filtersRow) filtersRow.hidden = currentFilter !== 'tasks';
+    updateViewControls();
     updateInputPlaceholder();
 
     // Tasks view has its own rendering path
@@ -932,8 +1019,8 @@ function renderContent() {
         const scrollTop = drawnView === 'tasks' ? container.scrollTop : 0;
         const archivedOpen = !!container.querySelector('details.ucp-tasks-group')?.open;
         drawnView = 'tasks';
-        renderTasksTab(container);
-        prependPanelTop(container);
+        const hiddenTasks = renderTasksTab(container);
+        prependPanelTop(container, { done: hiddenTasks });
         if (archivedOpen) container.querySelector('details.ucp-tasks-group')?.setAttribute('open', '');
         container.scrollTop = scrollTop;
         return;
@@ -964,20 +1051,22 @@ function renderContent() {
 
     items = items.filter(messageMatchesScope);
     const scopedCount = items.length;
-    const hidden = chatView === 'open' ? items.filter(msg => !isThreadOpen(msg)) : [];
+    const hidden = items.filter(msg => !isThreadShown(msg));
+    const hiddenDone = hidden.filter(isThreadDone).length;
     items = items.filter(msg => !hidden.includes(msg));
     drawnTasks = tasksInConversation();
     const communityComments = selectedItemId ? communityCommentsForRecord(getRecordById(selectedItemId)) : [];
     const community = communityComments.length && sourceFilter !== 'plan'
         ? communityEntries(selectedItemId, communityComments, [...items, ...hidden.filter(taskOfMessage)]) : []; // nor the shared copy of a chat that is now a task
-    prependPanelTop(container, hidden.length, hidden.some(msg => isNewMessage(msg) || (msg.replies || []).some(isNewMessage)));
+    prependPanelTop(container, { done: hiddenDone, tasks: hidden.length - hiddenDone,
+        hasNew: hidden.some(msg => isNewMessage(msg) || (msg.replies || []).some(isNewMessage)) });
     if (communityComments.length > 0 || (selectedItemId && sourceFilter !== 'all')) container.appendChild(buildSourceFilter());
     items = [...items, ...community].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
         const text = scopedCount > 0
-            ? 'No open chats. Everything here is resolved or a task — choose “All” or “Tasks” to see it.'
+            ? (chatView === 'open' ? 'No open chats here. The rest are done or are tasks.' : 'Everything here is done.')
             : selectedItemId && sourceFilter === 'community'
                 ? 'No community comments for this item yet.'
                 : selectedItemId && sourceFilter === 'plan'
@@ -1039,9 +1128,34 @@ function getDateLabel(timestamp) {
     return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+// In the Tasks view the box at the bottom adds tasks; everywhere else it sends messages.
+// What is half-written in one is kept for when the person comes back to it.
+let composerMode = 'message';
+const composerDrafts = { message: '', task: '' };
+
+function updateComposerMode(input) {
+    const mode = currentFilter === 'tasks' ? 'task' : 'message';
+    if (mode === 'task') document.getElementById('ucp-input-area').style.display = cannotEditPlan() ? 'none' : '';
+    if (mode === composerMode) return;
+    composerDrafts[composerMode] = input.value;
+    composerMode = mode;
+    input.value = composerDrafts[mode];
+    const adding = mode === 'task';
+    document.getElementById('ucp-input-area').classList.toggle('is-adding-task', adding);
+    input.setAttribute('aria-label', adding ? 'New task' : 'Message');
+    const send = document.querySelector('#ucp-message-form .ucp-send-btn');
+    if (send) { send.title = adding ? 'Add task' : 'Send'; send.setAttribute('aria-label', send.title); }
+    autoSizeComposer(input);
+}
+
 function updateInputPlaceholder() {
     const input = document.getElementById('ucp-message-input');
     if (!input) return;
+    updateComposerMode(input);
+    if (composerMode === 'task') {
+        input.placeholder = selectedItemId ? `Add a task for ${getRecordById(selectedItemId)?.fields?.Name || 'this item'}...` : 'Add a task...';
+        return;
+    }
 
     if (selectedItemId && currentFilter === 'all') {
         const name = getRecordById(selectedItemId)?.fields?.Name || 'this item';
@@ -1056,15 +1170,11 @@ function updateInputPlaceholder() {
         return;
     }
 
-    switch (currentFilter) {
-        case 'tasks': input.placeholder = 'Message the team...'; break;
-        default: input.placeholder = 'Message the team...'; break;
-    }
+    input.placeholder = 'Message the team...';
 }
 
 function getEmptyMessage() {
     switch (currentFilter) {
-        case 'tasks': return 'No tasks yet. Create one from any message or the Tasks panel.';
         default: return 'No conversations yet. Say hello!';
     }
 }
@@ -1453,6 +1563,13 @@ function createActionsRow(message, isOwn) {
             label: resolved ? '↺ Reopen chat' : '✓ Mark resolved',
             run: () => { setThreadResolved(message.id, !resolved, getCurrentUser()); renderContent(); }
         });
+        if (!resolved) menuItems.push({
+            label: '📁 Move chat…',
+            run: async () => (await import('./moveChatDialog.js')).showMoveChatDialog(message, {
+                shared: !!(message.componentId && findSharedComment(message.componentId, message.id)),
+                trigger: actions.querySelector('.ucp-more-btn')
+            })
+        });
     }
     // Chats live in the plan; a chat about an item can also be shared with the
     // community. It stays one linked comment: edits and removal follow it.
@@ -1667,6 +1784,13 @@ function syncMessageContextFromTask(messageId, task) {
 // ===== PLAN HISTORY TAB =====
 
 const HISTORY_TTL_MS = 30 * 1000;
+// Kinds of change History can be narrowed to, and the recorded types in each.
+const HISTORY_FILTERS = {
+    items: { label: 'Items', types: ['item', 'order', 'status', 'reaction'] },
+    tasks: { label: 'Tasks', types: ['task'] },
+    chats: { label: 'Chats', types: ['chat'] },
+    details: { label: 'Details & people', types: ['details', 'group', 'guests'] }
+};
 let historyCache = { sessionId: null, entries: null, fetchedAt: 0, error: false };
 let historyRequest = null;
 
@@ -1737,7 +1861,8 @@ function renderHistoryTab(container) {
         .map(entry => ({
             ...entry,
             changes: (Array.isArray(entry.changes) ? entry.changes : [])
-                .filter(change => !selectedItemId || change.itemId === selectedItemId)
+                .filter(change => (!selectedItemId || change.itemId === selectedItemId)
+                    && (!historyFilter || HISTORY_FILTERS[historyFilter].types.includes(change.type || 'item')))
         }))
         .filter(entry => entry.changes.length > 0);
 
@@ -1759,7 +1884,7 @@ function renderHistoryTab(container) {
     if (entries.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
-        empty.innerHTML = `<span class="ucp-empty-icon">🕘</span><div>${selectedItemId ? 'No changes for this item on the loaded pages.' : 'No recorded changes yet.'}</div>`;
+        empty.innerHTML = `<span class="ucp-empty-icon">🕘</span><div>${selectedItemId || historyFilter ? 'No changes like this on the loaded pages.' : 'No recorded changes yet.'}</div>`;
         container.appendChild(empty);
     }
 
@@ -1788,7 +1913,8 @@ function renderHistoryTab(container) {
             ${entry.kind === 'legacy' ? '<div class="ucp-history-merged">Legacy summary · not replayable</div>' : ''}
             ${entry.merged ? '<div class="ucp-history-merged" title="Saved on top of newer changes from another device">Merged with other recent changes</div>' : ''}
         `;
-        for (const revision of entry.revisions || []) {
+        const withMessages = !historyFilter || historyFilter === 'chats';
+        for (const revision of withMessages && entry.revisions || []) {
             if (!revision.previousText || (selectedItemId && revision.itemId !== selectedItemId)) continue;
             const details = document.createElement('details');
             const summary = document.createElement('summary');
@@ -1799,7 +1925,7 @@ function renderHistoryTab(container) {
             details.append(summary, text);
             el.appendChild(details);
         }
-        for (const message of entry.liveMessages || []) {
+        for (const message of withMessages && entry.liveMessages || []) {
             const text = document.createElement('div');
             text.textContent = message;
             el.appendChild(text);
@@ -1855,19 +1981,12 @@ function renderTasksTab(container) {
             container.innerHTML = `
                 <div class="ucp-empty">
                     <span class="ucp-empty-icon">☑</span>
-                    <div>${selectedItemId ? 'No tasks for this item yet.' : 'No tasks yet. Create one from any message or the Tasks panel.'}</div>
+                    <div>${selectedItemId ? 'No tasks for this item yet.' : 'No tasks yet.'}${cannotEditPlan() ? '' : ' Add one below.'}</div>
                 </div>
             `;
         }
-        // Hide the input area when in tasks tab
-        const inputArea = document.getElementById('ucp-input-area');
-        if (inputArea) inputArea.style.display = 'none';
         return;
     }
-
-    // Hide message input when viewing tasks (tasks are managed via the modal)
-    const inputArea = document.getElementById('ucp-input-area');
-    if (inputArea) inputArea.style.display = 'none';
 
     // Group tasks by status
     const STATUS_ORDER = [
@@ -1875,7 +1994,7 @@ function renderTasksTab(container) {
         { key: 'pending', label: 'Pending', color: '#ffc107' },
         { key: 'blocked', label: 'Blocked', color: '#dc3545' },
         { key: 'completed', label: 'Completed', color: '#28a745' },
-        { key: 'archived', label: 'Archived', color: '#64748b' }
+        { key: 'archived', label: 'Archive', color: '#64748b' }
     ];
 
     const grouped = {};
@@ -1890,9 +2009,11 @@ function renderTasksTab(container) {
         }
     });
 
-    // Sort each group by Order then createdTime
+    // Sort each group by priority, then Order, then createdTime
     Object.values(grouped).forEach(arr => {
         arr.sort((a, b) => {
+            const byPriority = priorityRank(a) - priorityRank(b);
+            if (byPriority) return byPriority;
             const orderA = a.fields?.Order ?? Infinity;
             const orderB = b.fields?.Order ?? Infinity;
             if (orderA !== orderB) return orderA - orderB;
@@ -1915,17 +2036,23 @@ function renderTasksTab(container) {
     container.appendChild(summaryEl);
 
     // Render each status group
+    const doneKeys = ['completed', 'archived'];
+    const hidden = doneShown.tasks ? 0 : doneKeys.reduce((sum, key) => sum + grouped[key].length, 0);
+    if (hidden && !totalActive) {
+        const empty = document.createElement('div');
+        empty.className = 'ucp-empty';
+        empty.innerHTML = '<span class="ucp-empty-icon">☑</span><div>Every task here is done.</div>';
+        container.appendChild(empty);
+    }
     STATUS_ORDER.forEach(statusDef => {
         const tasks = grouped[statusDef.key];
         if (tasks.length === 0) return;
 
+        if (!doneShown.tasks && doneKeys.includes(statusDef.key)) return;
+
         const isArchived = statusDef.key === 'archived';
         const groupEl = document.createElement(isArchived ? 'details' : 'div');
         groupEl.className = 'ucp-tasks-group';
-        // Hide completed group when toggle is active
-        if (statusDef.key === 'completed' && hideCompleted) {
-            groupEl.classList.add('ucp-completed-group-hidden');
-        }
 
         const headerEl = document.createElement(isArchived ? 'summary' : 'div');
         headerEl.className = 'ucp-tasks-group-header';
@@ -1942,6 +2069,7 @@ function renderTasksTab(container) {
 
         container.appendChild(groupEl);
     });
+    return hidden;
 }
 
 /**
@@ -2316,7 +2444,10 @@ async function revealMessage(id) {
     if (!panelOpen || currentFilter !== 'all' || !messageElement(id)) {
         currentFilter = 'all';
         sourceFilter = 'all';
-        if (!isThreadOpen(root)) chatView = 'all';
+        if (!isThreadShown(root)) {
+            chatView = 'all';
+            if (isThreadDone(root)) doneShown.all = true;
+        }
         await openUCPConversations(root.componentId || null, { focusInput: false });
         // Another read may already be under way; its result is drawn when it arrives.
         for (let tries = 0; !messageElement(id) && tries < 30; tries++) await new Promise(resolve => setTimeout(resolve, 100));
@@ -2431,8 +2562,62 @@ function startEditMessage(message) {
 
 // ===== MESSAGE SUBMISSION =====
 
+/** What is in the box as a task: its first line is the name, any others the description. */
+function typedTask(input) {
+    const [name, ...rest] = input.value.trim().split('\n');
+    return { Name: name.trim(), Description: rest.join('\n').trim(), LinkedItem: selectedItemId };
+}
+
+async function addTypedTask() {
+    const input = document.getElementById('ucp-message-input');
+    const typed = input.value;
+    const task = typedTask(input);
+    if (!task.Name) return;
+    input.value = ''; // straight away, so several can be added in a row
+    autoSizeComposer(input);
+    let saved = null;
+    try {
+        if (!state.session?.id) await api.saveSessionToAirtable();
+        await ensureGuestNameConfirmed({ action: 'add tasks' });
+        const planId = state.session?.id;
+        const orders = (state.tasks.byProject.get(planId) || []).map(other => other.fields?.Order ?? 0);
+        saved = await api.createTask(planId, { ...task, Order: Math.max(0, ...orders) + 1 });
+    } catch (error) {
+        console.error('[UCP] Could not add the task:', error);
+    }
+    if (!saved) {
+        if (composerMode !== 'task') composerDrafts.task ||= typed;
+        else if (!input.value) { input.value = typed; autoSizeComposer(input); }
+        showToast('The task couldn’t be added. Please try again.', 4000, 'error');
+        return;
+    }
+    broadcastTaskCreated(saved);
+    if (!panelOpen || currentFilter !== 'tasks') return;
+    const card = document.querySelector(`#ucp-content .ucp-task-card[data-task-id="${CSS.escape(saved.id)}"]`);
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.classList.add('is-revealed');
+    setTimeout(() => card?.classList.remove('is-revealed'), 1600);
+}
+
+/** The full task window, starting from what has been typed. That stays in the box until the task is created. */
+function openTypedTask() {
+    const input = document.getElementById('ucp-message-input');
+    const typed = input.value;
+    const { Name, Description, LinkedItem } = typedTask(input);
+    const planId = state.session?.id;
+    const known = new Set((state.tasks.byProject.get(planId) || []).map(task => task.id));
+    const clearWhenCreated = () => {
+        if (!(state.tasks.byProject.get(planId) || []).some(task => !known.has(task.id) && task.fields?.Name === Name)) return;
+        window.removeEventListener('tasks-state-updated', clearWhenCreated);
+        if (composerMode === 'task' && input.value === typed) { input.value = ''; autoSizeComposer(input); }
+    };
+    if (Name) window.addEventListener('tasks-state-updated', clearWhenCreated);
+    showTaskModal({ fields: { Name, Description, ...(LinkedItem && { LinkedItem: [LinkedItem] }) } }, state.session?.id);
+}
+
 async function handleMessageSubmit(e) {
     e.preventDefault();
+    if (composerMode === 'task') return addTypedTask();
 
     const input = document.getElementById('ucp-message-input');
     const message = input?.value?.trim();
@@ -3231,7 +3416,7 @@ export function formatMessageContent(content) {
 
 // ===== CHAT MENU ACTIONS (Clear/Archive) =====
 
-// The header's view dropdown: Open (default) · Tasks · All · History.
+// The header's view dropdown: All (default) · Tasks · Open · History.
 function setupChatMenuActions() {
     const select = document.getElementById('ucp-view-select');
     if (!select) return;

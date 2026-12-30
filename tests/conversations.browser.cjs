@@ -161,7 +161,7 @@ async function run(browser, { name, options }) {
     const listed = () => page.locator('#ucp-content .ucp-msg').evaluateAll(list => list.map(e => e.dataset.messageId));
     assert.deepEqual(await listed(), ['recChatEarly', 'recChatMenu'], 'a chat with only a reply that became a task is still open');
     assert.match(await view.locator('option[value="open"]').textContent(), /Open \(2\)/);
-    assert.match(await page.locator('.ucp-view-note').innerText(), /2 resolved or now tasks/);
+    assert.match(await page.locator('.ucp-view-note').innerText(), /Hidden: 2 now tasks/);
     await shot('open');
     await page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).setUCPItemScope('recItemA'));
     assert.deepEqual(await listed(), ['recChatEarly', 'recChatMenu']);
@@ -188,7 +188,7 @@ async function run(browser, { name, options }) {
     await status.focus();
     await page.keyboard.press('Enter');
     await menu.waitFor();
-    assert.deepEqual(await menu.locator('.plan-status-text').allTextContents(), ['Pending', 'In Progress', 'Blocked', 'Completed', 'Archived']);
+    assert.deepEqual(await menu.locator('.plan-status-text').allTextContents(), ['Pending', 'In Progress', 'Blocked', 'Completed', 'Archive']);
     assert.equal(await win.count(), 0, 'the task window stays closed');
     await shot('task-status-menu');
     await page.keyboard.press('ArrowDown');
@@ -296,7 +296,7 @@ async function run(browser, { name, options }) {
         await (await import('/components/unifiedChatPanel.js')).openUCPWorkspaceTab('tasks');
     });
     await taskCard('recTaskBoat').locator('.task-status').click();
-    assert.equal(await menu.locator('.plan-status-option', { hasText: 'Archived' }).getAttribute('aria-disabled'), 'true');
+    assert.equal(await menu.locator('.plan-status-option', { hasText: 'Archive' }).getAttribute('aria-disabled'), 'true');
     await page.keyboard.press('Escape');
 
     // Reopened, the section is closed again; an item with nothing says so.

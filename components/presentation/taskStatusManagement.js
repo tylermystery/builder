@@ -8,6 +8,7 @@
 import { isPlanGuest } from '../../utils/planAccess.js';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 import { updateCompletionStatus } from './completionStatus.js';
+import { workDone } from '../../utils/workDone.js';
 
 let deps = {};
 
@@ -95,6 +96,10 @@ function getElementTaskStatus(elementType, elementId) {
     return elementTaskStatuses.get(key) || ELEMENT_TASK_STATUS.NONE;
 }
 
+// The details that count towards the plan's status (planDetailTasks in utils/planCompletion.js).
+const PLAN_DETAIL_NAMES = { date: 'Event date', goals: 'Description' };
+const isSettled = status => ['gtg', 'no-action'].includes(status);
+
 /**
  * Set task status for an element and persist to state
  * @param {string} elementType - 'item' or 'detail'
@@ -103,6 +108,7 @@ function getElementTaskStatus(elementType, elementId) {
  */
 async function setElementTaskStatus(elementType, elementId, status) {
     const key = `${elementType}:${elementId}`;
+    const wasSettled = isSettled(elementTaskStatuses.get(key));
     elementTaskStatuses.set(key, status);
 
     // Persist task statuses to session state
@@ -111,6 +117,9 @@ async function setElementTaskStatus(elementType, elementId, status) {
     // Update UI
     updateElementTaskStatusUI(elementType, elementId, status);
     if (elementType === 'detail') updateCompletionStatus();
+    if (elementType === 'detail' && PLAN_DETAIL_NAMES[elementId] && isSettled(status) && !wasSettled) {
+        workDone({ kind: 'detail', how: 'settled', name: PLAN_DETAIL_NAMES[elementId] });
+    }
 
     // Trigger save to persist to Airtable
     deps.triggerSave();
