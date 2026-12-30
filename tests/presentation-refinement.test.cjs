@@ -18,6 +18,7 @@ function loadModule(path, globals) {
 function element() {
     return {
         style: {}, value: '', children: [], classList: { add() {} },
+        setAttribute() {},
         appendChild(child) { this.children.push(child); },
         set innerHTML(value) { this.html = value; this.children = []; },
         get innerHTML() { return this.html; }
@@ -53,6 +54,8 @@ test('plan panel and presentation header price fractional quantities without rou
         state, applyDiscount, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems),
         getRecordById: () => ({ fields: { Price: 80 } }),
         getRecordPrice: () => 80,
+        isTotalHidden: () => false,
+        isTicketedPlan: () => false,
         getPlanLineTotal,
         remainingCents,
         balanceText,

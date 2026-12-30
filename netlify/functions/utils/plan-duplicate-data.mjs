@@ -7,7 +7,7 @@ const isPlainObject = value => !!value && typeof value === 'object' && !Array.is
 // Only what is listed here is copied. Chats, payments, live streams, invitations,
 // people who left and editing activity belong to the original, so they stay there.
 const CONTENT_KEYS = ['ideasItems', 'lockedInItems', 'itemPositions', 'planItemOrder', 'archivedItems', 'goalItems',
-    'combinedItems', 'relatedGroups', 'aiRecords', 'itemIterations', 'activeVariationIndices'];
+    'combinedItems', 'relatedGroups', 'aiRecords', 'itemIterations', 'activeVariationIndices', 'guestPage'];
 const PLAN_DATE_KEYS = ['date', 'Date', 'dateEnd', 'startTime', 'endTime', 'duration'];
 // An item's duration stays: hourly items are priced by it.
 const ITEM_DATE_KEYS = ['itemDate', 'itemDateEnd', 'itemStartTime', 'itemEndTime'];
@@ -42,6 +42,8 @@ export function duplicatePlanData(source, { name, actor, dates, reactions, now =
         }
     }
     for (const record of Object.values(copy.aiRecords || {})) RSVP_FIELDS.forEach(field => { if (record?.fields) delete record.fields[field]; });
+
+    for (const ticket of dates ? [] : Object.values(copy.guestPage?.tickets || {})) delete ticket.lastDay;
 
     // Details under "_" keys are links to the original's chats and tasks.
     copy.eventDetails = Object.fromEntries(Object.entries(original.eventDetails || original.favoritedDetails || {})

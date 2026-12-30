@@ -1,6 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS of components/modal.js
 console.log('[MODULE DEBUG] modal.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { isTotalHidden } from '../utils/guestPage.js';
 import { storeEnabledFilters } from '../utils/storeSettingsFields.mjs';
 import { planHtml, planText } from '../utils/planWording.js';
 import { state, getRecordById, getAggregateReactions, invalidateRecordsIndex } from '../state.js';
@@ -6954,6 +6955,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     }
     isModalRendering = true;
     planInstanceDraft = draft;
+    modalOverlay.classList.toggle('is-plan-item', state.cart.lockedItems.has(record.id) || state.cart.items.has(record.id));
     initializeDetailModalLayout();
     activateWorkspaceSurface('center');
     if (document.body.classList.contains('presentation-active') &&
@@ -12743,6 +12745,10 @@ function setupPaymentChoices({ keep = false } = {}) {
 }
 
 export async function showCheckoutModal(shopSettings, scope = null) {
+    if (!scope && isTotalHidden()) { // guests of this event don't have its balance to pay
+        ui.showToast(state.session.user.isAuthenticated ? 'The host takes care of this event’s balance.' : 'The host takes care of this event’s balance. If that’s you, sign in to pay it.', 5000, 'info', { atBottom: true });
+        return;
+    }
     currentShopSettings = shopSettings;
     currentCheckoutScope = scope; // { mode: 'item', itemId, itemName, quantity, price, record, selectedOptionIndex, selections, highlightChipIn } or null (plan mode)
     currentChipInAmount = 0; // Reset chip-in on each open

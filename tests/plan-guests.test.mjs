@@ -178,3 +178,25 @@ test('private realtime channels are for collaborators; the presence channel is u
     role = 'editor';
     assert.equal(await ask(`private-plan-team-${planId}`), 200);
 });
+
+test('the guest version of a plan is what a guest’s save answers with, and is never saved over the plan', async context => {
+    const { plan, write } = world(context);
+    const whole = { lockedInItems: { recItem1111111111: { quantity: 1, overridePrice: 9 }, recStaff11111111: { quantity: 1 } }, planActivity: { createdBy: owner },
+        itemReactions: { recStaff11111111: { [guest]: ['👀'] } }, guestPage: { join: 'ticket', items: { recStaff11111111: 'behind' } } };
+    plan.fields['Items with Variations'] = JSON.stringify(whole);
+    const save = (data, user) => write('PATCH', { table: 'Sessions', record: planId, data: { fields: { 'Items with Variations': JSON.stringify(data) } } }, user);
+    const trimmed = { lockedInItems: { recItem1111111111: { quantity: 1 } }, planActivity: { createdBy: owner }, guestPage: { join: 'ticket' }, guestCopy: true };
+
+    const answer = await save({ ...trimmed, itemReactions: { recItem1111111111: { [guest]: ['🎉'] } } }, guest);
+    assert.equal(answer.status, 200);
+    assert.ok(!JSON.stringify(await answer.json()).includes('recStaff'));
+    const stored = JSON.parse(plan.fields['Items with Variations']);
+    assert.deepEqual([stored.lockedInItems, stored.guestPage, stored.guestCopy], [whole.lockedInItems, whole.guestPage, undefined]);
+    assert.deepEqual(stored.itemReactions, { recStaff11111111: { [guest]: ['👀'] }, recItem1111111111: { [guest]: ['🎉'] } });
+
+    assert.equal((await save(trimmed, editor)).status, 409);
+    assert.deepEqual(JSON.parse(plan.fields['Items with Variations']), stored);
+    const own = await save({ ...stored, goalItems: ['recItem1111111111'] }, owner);
+    assert.equal(own.status, 200);
+    assert.ok(JSON.stringify(await own.json()).includes('recStaff'));
+});

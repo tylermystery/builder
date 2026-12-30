@@ -1,0 +1,65 @@
+/* What guests pay and see, in the event header: the same glass panel as RSVPs. */
+.guest-page-panel {
+    margin: 0 0 10px; padding: 12px 14px; border-radius: 12px; text-align: left; box-sizing: border-box;
+    background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.25); color: #ffffff; backdrop-filter: blur(8px);
+}
+.guest-page-panel[hidden] { display: none; }
+.guest-page-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.guest-page-panel .presentation-rsvp-label { font-size: 0.9em; font-weight: 600; color: #ffffff; }
+.guest-page-panel .presentation-rsvp-label strong { margin-right: 4px; font-size: 1.05em; }
+.guest-page-panel p { margin: 6px 0 0; font-size: 0.88em; line-height: 1.45; color: #ffffff; }
+.guest-page-panel .guest-page-price { margin: 0; font-size: 1.15em; font-weight: 700; }
+.guest-page-panel .is-short { font-weight: 700; }
+.guest-page-panel .plan-rsvp-toggle:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+
+/* Prices guests of a ticketed event aren't shown. The server leaves private ones out as well. */
+body.guest-prices-hidden :is(.compact-card-price, .vv-price, .presentation-bundle-meta strong, .plan-package-group-price, .package-detail-price, .locked-item-pricing),
+body.guest-prices-hidden #detail-modal-overlay.is-plan-item :is(#modal-item-price, #modal-footer-price, #modal-price-breakdown, #modal-price-actions, .price-mod),
+body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, #total-breakdown, #checkout-btn) { display: none !important; }
+
+.guest-dialog {
+    width: min(36rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 2rem); padding: 0; overflow: auto; border: 0; border-radius: 16px;
+    background: var(--store-panel, #fff); color: var(--store-ink, #2b2b2b); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); overflow-wrap: anywhere;
+}
+.guest-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.guest-dialog [hidden] { display: none !important; }
+.guest-dialog-head {
+    position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 12px 20px;
+    border-bottom: 1px solid var(--store-line, #e2e2e8); background: var(--store-panel, #fff);
+}
+.guest-dialog h2 { margin: 0; font-size: 1.2rem; color: inherit; }
+.guest-dialog h3, .guest-dialog legend { margin: 0 0 8px; padding: 0; font-size: 1rem; font-weight: 700; color: inherit; }
+.guest-dialog-close { width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.guest-dialog-close:hover { background: var(--store-panel-2, #f1f1f5); }
+.guest-dialog-body { display: grid; gap: 22px; padding: 18px 20px 24px; font-size: 0.95rem; }
+.guest-dialog section, .guest-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; text-align: left; }
+.guest-join { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 8px; }
+.guest-join label { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--store-line, #cfcfd8); border-radius: 12px; cursor: pointer; }
+.guest-join label:has(:checked) { border-color: var(--store-primary, #6d4bd8); background: var(--store-panel-2, #f5f2fd); }
+.guest-join input, .guest-switch input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--store-primary, #6d4bd8); }
+.guest-dialog strong, .guest-dialog small { display: block; }
+.guest-dialog small, .guest-dialog-note { color: var(--store-muted, #5c5c66); font-size: 0.85rem; line-height: 1.45; }
+.guest-dialog-note, .guest-suggestion { margin: 0 0 8px; }
+.guest-dialog-notice { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--store-panel-2, #f3f3f7); font-size: 0.88rem; line-height: 1.45; }
+.guest-dialog-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin-bottom: 10px; }
+.guest-dialog-fields label { display: grid; gap: 4px; align-content: end; font-size: 0.85rem; font-weight: 600; }
+.guest-dialog-fields input, .guest-items select {
+    width: 100%; min-height: 44px; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px;
+    background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 1rem; font-weight: 400;
+}
+.guest-suggestion { font-size: 0.9rem; }
+.guest-suggestion button { min-height: 36px; margin-left: 4px; padding: 6px 14px; border: 1px solid var(--store-primary, #6d4bd8); border-radius: 18px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.guest-items, .guest-budget-items ul { margin: 0; padding: 0; list-style: none; }
+.guest-items li { padding: 8px 0; border-bottom: 1px solid var(--store-line, #e6e6ec); }
+.guest-items label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9.5rem, auto); align-items: center; gap: 10px; font-weight: 600; }
+.guest-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 6px; cursor: pointer; }
+.guest-switch input { margin: 0; }
+.guest-budget table { width: 100%; margin: 0 0 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.guest-budget th, .guest-budget td { padding: 7px 0; border-bottom: 1px solid var(--store-line, #e6e6ec); background: none; color: inherit; font-weight: 400; text-align: left; }
+.guest-budget td { padding-left: 12px; text-align: right; white-space: nowrap; }
+.guest-budget .is-total :is(th, td) { font-weight: 700; }
+.guest-budget .is-short :is(th, td) { color: var(--store-bad, #a3222f); }
+.guest-budget-items summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; font-weight: 600; }
+.guest-budget-items li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 0.9rem; }
+.guest-budget-items li span:last-child { text-align: right; }
+.guest-dialog :is(button, input, select, summary):focus-visible { outline: 2px solid var(--store-primary, #6d4bd8); outline-offset: 2px; }

@@ -4,6 +4,8 @@
 import { state, getRecordById } from '../../state.js';
 import { planText } from '../../utils/planWording.js';
 import { cannotEditPlan } from '../../utils/planAccess.js';
+import { getGuestPage, guestRole } from '../../utils/guestPage.js';
+import { GUEST_ROLES } from '../../utils/guestPageData.mjs';
 import { PLAN_ITEM_STATUSES, getPlanItemStatus, isAdditionalInstance } from '../../utils/planItemStatus.js';
 import { collabIdeaStageActions, collabStageOf, COLLAB_STAGE_LABELS, isPublicIdeaRecord } from '../publicCatalog.js';
 import { openStatusMenu, returnStatusFocus, wireStatusControl } from './statusMenu.js';
@@ -75,6 +77,13 @@ function buildSections(id, place, part) {
             note: fixed && s.id === 'idea' ? 'Not for an additional instance' : '',
             run: () => (s.id === current ? null : setPlanItemStatus(id, s.id))
         })) });
+        // Only once the event's guests have been set up; before that everyone sees every item.
+        if (getGuestPage() && state.cart.lockedItems.has(id)) {
+            sections.push({ label: 'For guests', visibleLabel: true, entries: GUEST_ROLES.map(role => ({
+                icon: role.icon, text: role.label, checked: role.id === guestRole(id),
+                run: async () => (await import('../presentation/guestPage.js')).setGuestRole(id, role.id)
+            })) });
+        }
         const entries = [];
         if (state.session?.id && state.session.user?.id) {
             entries.push({ icon: '↪', text: planText('Move to another {plan}'), run: async () => {

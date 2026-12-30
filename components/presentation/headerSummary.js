@@ -7,6 +7,9 @@
  * Extracted from presentation.js — Phase 6 modularization.
  */
 
+import { getGuestPage, isTicketedPlan, isTotalHidden } from '../../utils/guestPage.js';
+import { generalTicket } from '../../utils/guestPageData.mjs';
+import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
 import { formatEventTimeRange } from '../../utils.js';
@@ -140,6 +143,17 @@ export function renderPresentationHeader() {
 export function updatePresentationHeaderTotal() {
     const totalEl = document.getElementById('presentation-header-total');
     if (!totalEl) return;
+
+    // Guests see what they pay, never the event's own total.
+    const hidden = isTotalHidden();
+    const price = hidden && isTicketedPlan() ? generalTicket(getGuestPage()).price : null;
+    const label = hidden ? 'See the ticket' : 'View checkout for this plan';
+    totalEl.title = label;
+    totalEl.setAttribute('aria-label', price ? `${formatMoney(price)} per person. ${label}` : label);
+    if (hidden) {
+        totalEl.textContent = price ? `${formatMoney(price).replace(/\.00$/, '')} per person` : '';
+        return;
+    }
 
     let subtotal = 0;
     let complete = true;
@@ -312,3 +326,4 @@ export function generateItemsSummary() {
 }
 
 window.addEventListener('linked-plans-balance', () => updatePresentationHeaderTotal());
+window.addEventListener('plan-access-changed', () => updatePresentationHeaderTotal());

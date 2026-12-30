@@ -4,6 +4,7 @@
  * Extracted from presentation.js — Phase 4A modularization.
  */
 
+import { pricesHidden } from '../../utils/guestPage.js';
 import { planCoverPosition } from '../../utils/itemPhotos.mjs';
 import { log } from '../../utils/debug.js';
 import { escapeHtml as escapeOptionText, renderRichText } from '../../utils.js';
@@ -673,7 +674,7 @@ export async function renderCompactCard(item) {
 
     // Price badge
     let priceBadgeHTML = '';
-    if (itemInfo) {
+    if (itemInfo && !pricesHidden()) {
         const priceParam = (itemInfo.selections && Object.keys(itemInfo.selections).length > 0) ? itemInfo.selections : itemInfo.selectedOptionIndex;
         let unitPrice = applyDiscount(itemInfo.overridePrice ?? _deps.getRecordPrice(record, priceParam), openPlanDiscounts()(itemInfo));
         if (!isNaN(unitPrice) && unitPrice > 0) {

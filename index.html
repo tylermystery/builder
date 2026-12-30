@@ -5723,6 +5723,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/manual-payments.css">
     <link rel="stylesheet" href="/css/plan-packages.css">
     <link rel="stylesheet" href="/css/plan-guests.css">
+    <link rel="stylesheet" href="/css/guest-page.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
     <link rel="stylesheet" href="/css/full-view.css">
@@ -7121,6 +7122,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         </div>
                         <p id="summary-event-notes" class="itinerary-notes"></p>
 
+                        <!-- The ticket for guests; for collaborators, what guests pay and see -->
+                        <div id="presentation-guest-page" class="guest-page-panel" hidden></div>
+
                         <!-- RSVP Section for Events -->
                         <div id="presentation-rsvp-section" class="presentation-rsvp-section" style="display: none;">
                             <div id="presentation-rsvp-buttons" class="presentation-rsvp-buttons"></div>
@@ -7862,6 +7866,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/actionMenu.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/backgroundEngine.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/rsvpSection.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/guestPage.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/guestPage.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/guestPageData.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/guestBudget.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/collaborators.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/reactionRankings.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/accordions.js" fetchpriority="low">

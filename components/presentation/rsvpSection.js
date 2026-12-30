@@ -27,6 +27,8 @@ const LABELS = { yes: "You're going!", maybe: 'Marked as maybe.', no: "Marked as
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // The same heading as the plan status above it: a title, a line, and an action on the right.
 const heading = (title, line, action = '') => `<div class="presentation-rsvp-heading"><div class="presentation-rsvp-label"><strong>${title}</strong> <span>${line}</span></div>${action}</div>`;
+/** Whether guests are invited to answer: RSVPs are on, or the plan is a published event. */
+export const isOpenToGuests = () => !!linkedEventRecord || !!planRsvps?.open;
 const isShowing = () => !!document.getElementById('presentation-modal-overlay')?.classList.contains('active');
 
 // An RSVP made anywhere (the catalog, this view, another device) shows here right away.

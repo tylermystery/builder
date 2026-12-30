@@ -37,6 +37,9 @@ import { openActionMenu, closeActionMenu, isActionMenuOpen, registerActionHandle
 // Phase 1 extracted modules
 import * as backgroundEngine from './presentation/backgroundEngine.js';
 import * as rsvpSection from './presentation/rsvpSection.js';
+import { initGuestPage, renderGuestPanel } from './presentation/guestPage.js';
+import { isTotalHidden } from '../utils/guestPage.js';
+import { isPlanGuest } from '../utils/planAccess.js';
 import * as collaboratorsModule from './presentation/collaborators.js';
 import { refreshPlanInviteRoster } from '../utils/planInviteRoster.js';
 import * as reactionRankings from './presentation/reactionRankings.js';
@@ -584,6 +587,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     headerSummary.renderEventHeader();
     collaboratorsModule.renderCollaborators();
     void refreshPlanInviteRoster();
+    renderGuestPanel();
     await rsvpSection.renderRsvpSection();
     await itemRendering.renderAllItems();
 
@@ -776,6 +780,16 @@ export function setupPresentationEventListeners() {
     const presentationHeaderTotalBtn = document.getElementById('presentation-header-total');
     if (presentationHeaderTotalBtn) {
         presentationHeaderTotalBtn.addEventListener('click', () => {
+            // Guests pay their own ticket, not the event. A signed-out visitor to a plan that has
+            // no RSVPs may be the person it was made for, so they can still pay it.
+            if (isTotalHidden()) {
+                document.getElementById('presentation-guest-page')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
+            if (isPlanGuest() && (state.session.user.isAuthenticated || rsvpSection.isOpenToGuests())) {
+                showToast(state.session.user.isAuthenticated ? 'The host takes care of this balance.' : 'The host takes care of this balance. If that’s you, sign in to pay it.', 5000, 'info', { atBottom: true });
+                return;
+            }
             if (presentationHeaderTotalBtn.textContent.trim()) {
                 const shopSettings = getShopSettings();
                 showCheckoutModal(shopSettings);
@@ -863,6 +877,8 @@ export function setupPresentationEventListeners() {
         headerAccordionContent.addEventListener('click', (e) => taskStatusManagement.handleTaskStatusClick(e));
         headerAccordionContent.addEventListener('click', (e) => rsvpSection.handleRsvpClick(e, modal));
     }
+
+    initGuestPage();
 
     // Also add RSVP click handler to the RSVP section directly
     const rsvpSectionEl = document.getElementById('presentation-rsvp-section');

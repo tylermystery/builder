@@ -10,6 +10,7 @@ import invites from './utils/plan-email-invites.mjs';
 import shared from './utils/airtable-public.js';
 import { ITEMS_TABLE, planAirtableRead } from './utils/airtable-query.mjs';
 import { guestCanSeeMessage, readPlan, readPlanRole, readSharedIds } from './utils/plan-guests.mjs';
+import { hasGuestSettings, planRecordForGuest } from '../../utils/guestPageData.mjs';
 import { readHistoryAccess } from './plan-write.mjs';
 
 const { getActor, isRecordId } = invites;
@@ -89,19 +90,26 @@ async function onlyVisible(table, records, who, access) {
     return records.filter((_, index) => visible[index]);
 }
 
+/** Plans as this visitor may see them: guests get what the plan's guest settings show them. */
+function visiblePlans(records, who, access) {
+    return Promise.all(records.map(async row => (hasGuestSettings(row) && await recentRole(who, row.id, access) === 'guest' ? planRecordForGuest(row) : row)));
+}
+
 async function read(table, record, params, who, access) {
     const plan = planAirtableRead(table, record, params, who);
     if (plan.error) return json(plan.status, { error: plan.error });
     const restricted = (table === 'Messages' && !plan.own) || table === 'Tasks';
     if (restricted && plan.planHint) recentRole(who, plan.planHint, access).catch(() => { /* reported when it is needed */ });
     if (record) {
-        const row = await upstream(plan.path);
+        let row = await upstream(plan.path);
+        if (table === 'Sessions') [row] = await visiblePlans([row], who, access);
         if (restricted && !(await onlyVisible(table, [row], who, access)).length) return json(403, { error: 'This is private to the plan’s collaborators' });
         return json(200, plan.clean(row));
     }
     if (!plan.planId) {
         const page = await upstream(plan.path);
-        const records = restricted ? await onlyVisible(table, page.records, who, access) : page.records;
+        const records = restricted ? await onlyVisible(table, page.records, who, access)
+            : table === 'Sessions' ? await visiblePlans(page.records, who, access) : page.records;
         return json(200, { records: records.map(plan.clean), ...(page.offset ? { offset: page.offset } : {}) });
     }
     const records = [];

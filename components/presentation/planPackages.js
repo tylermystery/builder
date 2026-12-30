@@ -27,7 +27,7 @@ export function getPlanPackages(planId) {
 export const canLinkPackages = () => Boolean(view?.id === state.session.id && view?.canManage);
 
 /** Plans paid with this one: confirmed, for the same store, and not a published package. */
-const isPaidHere = pack => pack.counts !== false && !pack.separate;
+export const isPaidHere = pack => pack.counts !== false && !pack.separate;
 
 function updateBalance() {
     const packages = getPlanPackages(state.session.id);

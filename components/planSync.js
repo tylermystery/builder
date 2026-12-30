@@ -12,7 +12,7 @@ import { state } from '../state.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { syncPlanStateImmediate } from '../utils/planStateSync.js';
-import { blockIfCannotEditPlan, isPlanReadOnly } from '../utils/planAccess.js';
+import { blockIfCannotEditPlan, isPlanGuest, isPlanReadOnly } from '../utils/planAccess.js';
 import { planText } from '../utils/planWording.js';
 import { loadPlanRole } from '../utils/planRole.js';
 import { getSessionChatChannel } from '../chat.js';
@@ -85,7 +85,7 @@ export function initializePlanSync() {
         const reason = event.detail?.reason;
         syncPlanStateImmediate('planSync', 'sessionLoaded');
         updateReadOnlyUI();
-        if (!['readonly', 'item-moved'].includes(reason) && Date.now() - lastUpdateToast > 8000) {
+        if (!['readonly', 'item-moved', 'role'].includes(reason) && Date.now() - lastUpdateToast > 8000) {
             lastUpdateToast = Date.now();
             showToast(reason === 'merge'
                 ? 'Your changes were saved alongside recent changes from collaborators.'
@@ -127,6 +127,8 @@ export function initializePlanSync() {
     window.addEventListener('plan-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
     window.addEventListener('event-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
     window.addEventListener('plan-access-changed', updateReadOnlyUI);
+    // What a guest is given leaves things out: get the whole plan once they turn out to work on it.
+    window.addEventListener('plan-access-changed', () => { if (state.session.guestCopy && !isPlanGuest()) check('role'); });
 
     document.getElementById('plan-readonly-signin')?.addEventListener('click', () => {
         import('../auth.js').then(m => m.showUserModal()).catch(() => {});

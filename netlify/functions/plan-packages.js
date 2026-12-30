@@ -7,10 +7,13 @@ import { sharedPackageLinks } from './utils/shared-package-links.mjs';
 import { catalogAccess } from './utils/published-catalog.mjs';
 import { withPlanHistory } from './plan-write.mjs';
 import { appendPlanRecords } from './utils/plan-replay.mjs';
+import { isOpenPlan } from './utils/plan-guests.mjs';
+import { totalHidden } from '../../utils/guestPageData.mjs';
 
 const MAX_PACKAGES = 25;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+const planRecordData = plan => { try { return JSON.parse(plan?.fields?.['Items with Variations'] || '{}') || {}; } catch { return {}; } };
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 
 export function getActor(request) {
@@ -106,6 +109,14 @@ async function planPackages(request, getPool, load, authenticate, history, readS
             const parent = rows.length || actor ? await load(`Sessions/${parentId}`) : null;
             if (!parent) return json(200, { canManage: false, packages: [], linkedDueCents: 0 });
             const [canManage, summaries] = await Promise.all([canEditPackages(parent, actor, load, pool), readPackageSummaries(parent, rows, actor, pool, load, readShop)]);
+            if (!canManage && !isOpenPlan(parent)) {
+                // Guests with their own price don't see what linked plans cost either.
+                const { guestPage } = planRecordData(parent);
+                if (totalHidden(guestPage)) {
+                    summaries.linkedDueCents = null;
+                    summaries.packages = summaries.packages.map(({ dueCents, totalCents, ...pack }) => pack);
+                }
+            }
             return json(200, { canManage, ...summaries });
         }
 

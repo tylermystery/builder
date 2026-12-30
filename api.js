@@ -553,6 +553,9 @@ async function hydrateSessionState(savedState) {
     state.session.completedItems = new Set(savedState.completedItems || []);
     state.session.goalItems = new Set(savedState.goalItems || []);
 
+    state.session.guestPage = savedState.guestPage && typeof savedState.guestPage === 'object' ? savedState.guestPage : null;
+    state.session.guestCopy = savedState.guestCopy === true;
+
     // Background seed. Absent on plans saved before this existed, in which case
     // planAtmosphere derives it from the session id instead.
     const savedSeed = savedState.background?.seed;
@@ -891,6 +894,8 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
                 state.session.completedItems = new Set();
                 state.session.combinedItems = new Map();
                 state.session.relatedGroups = [];
+                state.session.guestPage = null;
+                state.session.guestCopy = false;
                 state.session.backgroundSeed = null;
                 state.session.chatThreads = new Set();
                 state.session.openConversationsSnapshot = null;
@@ -1067,7 +1072,8 @@ function computePlanContentFingerprint() {
             goals: Array.from(state.session.goalItems || []),
             combined: state.session.combinedItems ? Array.from(state.session.combinedItems.keys()) : [],
             groups: state.session.relatedGroups || [],
-            iterations: serializeAllIterations()
+            iterations: serializeAllIterations(),
+            guestPage: state.session.guestPage || undefined
         }, replacer);
         // djb2 hash keeps the stored baseline small
         let hash = 5381;
@@ -1282,6 +1288,9 @@ function buildSessionData() {
             : {},
         // Related groups (grouped options)
         relatedGroups: state.session.relatedGroups || [],
+        // What guests see and pay (see utils/guestPageData.mjs)
+        guestPage: state.session.guestPage || undefined,
+        guestCopy: state.session.guestCopy || undefined,
         // Store full custom record data for persistence across refreshes
         // Uses 'aiRecords' key for backward compatibility with existing sessions
         // Contains both AI-generated items and manually added items
