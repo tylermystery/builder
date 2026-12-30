@@ -27,6 +27,7 @@ import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
 import { getChatLastRead, setChatPanelOpen } from './chatUnread.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
+import { profileIconHTML } from '../utils/profilePhotos.js';
 
 // ===== MODULE STATE =====
 let pendingUcpImage = null;
@@ -1303,7 +1304,7 @@ function createCommunityEntry(entry) {
     el.innerHTML = `
         <div class="ucp-msg-header">
             <span class="ucp-shared-badge ucp-community-label">Community</span>
-            <span class="ucp-msg-sender">${escapeHtml(entry.senderName)}</span>${supFor(entry)}
+            ${profileIconHTML(entry.userId, entry.senderName, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(entry.senderName)}</span>${supFor(entry)}
             <span class="ucp-msg-time">${formatTime(entry.timestamp)}</span>
         </div>
         <div class="ucp-msg-body">${formatMessageContent(entry.content)}</div>`;
@@ -1314,7 +1315,7 @@ function createCommunityEntry(entry) {
         r.className = 'ucp-community-reply';
         r.innerHTML = `
             <div class="ucp-msg-header">
-                <span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${entry.recordId}::${reply.id}`, `${reply.author}'s reply`)}
+                ${profileIconHTML(reply.userId, reply.author, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${entry.recordId}::${reply.id}`, `${reply.author}'s reply`)}
                 <span class="ucp-msg-time">${formatTime(reply.at)}</span>
             </div>
             <div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
@@ -1389,7 +1390,7 @@ function createTimelineMessage(message) {
     const header = document.createElement('div');
     header.className = 'ucp-msg-header';
     header.innerHTML = `
-        <span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
+        ${profileIconHTML(message.senderId, message.senderName, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
         <span class="ucp-msg-time">${formatTime(message.timestamp)}</span>
     `;
     el.appendChild(header);
@@ -1428,7 +1429,7 @@ function createTimelineMessage(message) {
         for (const reply of communityReplies) {
             const r = document.createElement('div');
             r.className = 'ucp-community-reply';
-            r.innerHTML = `<div class="ucp-msg-header"><span class="ucp-msg-scope" title="Community">🌐</span><span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${message.componentId}::${reply.id}`, `${reply.author}'s reply`)}<span class="ucp-msg-time">${formatTime(reply.at)}</span></div><div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
+            r.innerHTML = `<div class="ucp-msg-header"><span class="ucp-msg-scope" title="Community">🌐</span>${profileIconHTML(reply.userId, reply.author, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(reply.author)}</span>${collabSupHTML('ccomment', `${message.componentId}::${reply.id}`, `${reply.author}'s reply`)}<span class="ucp-msg-time">${formatTime(reply.at)}</span></div><div class="ucp-msg-body">${formatMessageContent(reply.text)}</div>`;
             const replyActions = buildCommunityCommentActions(message.componentId, reply, r.querySelector('.ucp-msg-body'), r, { canReply: false });
             if (replyActions) r.appendChild(replyActions);
             el.appendChild(r);
@@ -2094,7 +2095,7 @@ function createTaskTabCard(task, statusDef) {
     if (chat) {
         body.insertAdjacentHTML('beforeend', `
             <div class="ucp-msg-header">
-                <span class="ucp-msg-sender">${escapeHtml(chat.senderName)}</span>${summary}
+                ${profileIconHTML(chat.senderId, chat.senderName, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(chat.senderName)}</span>${summary}
                 <span class="ucp-msg-time">${formatTime(chat.timestamp)}</span>
             </div>`);
         body.appendChild(createTaskLine(task.id));
@@ -2243,7 +2244,7 @@ function createReplyMessage(reply) {
     const header = document.createElement('div');
     header.className = 'ucp-reply-header';
     header.innerHTML = `
-        <span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
+        ${profileIconHTML(reply.senderId, reply.senderName, 'ucp-msg-icon')}<span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
         <span class="ucp-reply-time">${formatTime(reply.timestamp)}</span>
     `;
     el.appendChild(header);

@@ -4,6 +4,7 @@
 
 import { state } from '../state.js';
 import { log } from '../utils/debug.js';
+import { profileIconHTML } from '../utils/profilePhotos.js';
 
 const MAX_VISIBLE_TOASTS = 3;
 const AUTO_DISMISS_MS = 5000;
@@ -94,7 +95,6 @@ export function showToast({ sender, message, type = 'message', senderId, onView 
     toast.className = 'collab-toast';
     toast.dataset.type = type;
 
-    const initial = (sender || '?').charAt(0).toUpperCase();
     const typeIcons = {
         message: '💬',
         idea: '💡',
@@ -106,7 +106,7 @@ export function showToast({ sender, message, type = 'message', senderId, onView 
     const icon = typeIcons[type] || '💬';
 
     toast.innerHTML = `
-        <div class="collab-toast-avatar">${initial}</div>
+        ${profileIconHTML(senderId, sender, 'collab-toast-avatar')}
         <div class="collab-toast-body">
             <div class="collab-toast-sender">${icon} ${escapeHtml(sender || 'Someone')}</div>
             <div class="collab-toast-message">${escapeHtml(truncate(message, 80))}</div>

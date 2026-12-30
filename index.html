@@ -7547,6 +7547,11 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <button type="button" id="edit-name-cancel" class="account-small-btn">Cancel</button>
                         </form>
                         <span class="account-email" id="profile-email"></span>
+                        <div class="profile-photo-actions">
+                            <button type="button" id="profile-photo-btn" class="auth-link-btn">Add photo</button>
+                            <button type="button" id="profile-photo-remove" class="auth-link-btn" hidden>Remove photo</button>
+                            <input type="file" id="profile-photo-input" accept="image/*" aria-label="Choose a profile photo" hidden>
+                        </div>
                     </div>
                 </div>
 
@@ -7773,6 +7778,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/toastNotifications.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/chatUnread.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/onlinePresence.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/profilePhotos.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/signInAccounts.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/effects/fractal.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/shader.js" fetchpriority="low">

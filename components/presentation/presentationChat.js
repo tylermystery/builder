@@ -11,7 +11,8 @@ import * as api from '../../api.js';
 import { getModalZIndex } from '../../config.js';
 import { log } from '../../utils/debug.js';
 import { taskMessageText } from '../../utils/taskDiscussion.js';
-import { getCurrentUser, ROLE_COLORS, getInitials } from '../../chat.js';
+import { getCurrentUser, ROLE_COLORS } from '../../chat.js';
+import { showProfileIcon } from '../../utils/profilePhotos.js';
 import { triggerSave } from '../../events.js';
 import { showToast } from '../../ui.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
@@ -790,13 +791,12 @@ function updatePresentationPresenceAvatarBar(members) {
         const displayName = member.id === currentUser.id ? currentUser.name : member.info.name;
         const role = member.info?.role || 'viewer';
         const color = ROLE_COLORS[role] || ROLE_COLORS.viewer;
-        const initials = getInitials(displayName);
         const isYou = member.id === currentUser.id;
 
         const avatar = document.createElement('div');
         avatar.className = 'presence-avatar';
         avatar.style.backgroundColor = color;
-        avatar.textContent = initials;
+        showProfileIcon(avatar, member.id, displayName);
         avatar.title = `${displayName}${isYou ? ' (You)' : ''} — ${role}`;
         container.appendChild(avatar);
     });

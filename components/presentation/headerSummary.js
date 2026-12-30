@@ -13,6 +13,7 @@ import { CONSTANTS } from '../../config.js';
 import { formatEventTimeRange } from '../../utils.js';
 import { getCurrentUser } from '../../chat.js';
 import { log } from '../../utils/debug.js';
+import { profileIconHTML } from '../../utils/profilePhotos.js';
 import { triggerSave } from '../../events.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { cannotEditPlan } from '../../utils/planAccess.js';
@@ -166,8 +167,7 @@ export function updatePresentationAccountButton() {
     const currentUser = getCurrentUser();
 
     if (currentUser && currentUser.name) {
-        const initial = currentUser.name.trim().charAt(0).toUpperCase();
-        presentationAccountBtn.innerHTML = `<span class="collaborator-avatar" aria-hidden="true">${initial}</span><span class="collaborator-name-text">${currentUser.name}</span>`;
+        presentationAccountBtn.innerHTML = `${profileIconHTML(currentUser.id, currentUser.name, 'collaborator-avatar')}<span class="collaborator-name-text">${currentUser.name}</span>`;
         presentationAccountBtn.title = state.session.user.isAuthenticated
             ? 'Account settings'
             : 'Sign in to save your plan';

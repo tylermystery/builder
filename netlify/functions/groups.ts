@@ -40,6 +40,7 @@ import jwt from "jsonwebtoken";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { groups, groupMembers } from "../../db/schema.js";
+import { profilePhotoUrls } from "./profile-photos.mjs";
 
 const json = (status: number, payload: unknown) =>
   new Response(JSON.stringify(payload), {
@@ -458,7 +459,11 @@ export default async (req: Request) => {
       }
 
       // Resolve roster display info, admins first then by join time.
-      const userMap = await fetchUsersByIds(memberRows.map((m) => m.userId));
+      const memberIds = memberRows.map((m) => m.userId);
+      const [userMap, ownPhotos] = await Promise.all([
+        fetchUsersByIds(memberIds),
+        profilePhotoUrls(memberIds).catch((): Record<string, string | null> => ({})),
+      ]);
       const roster = memberRows
         .map((m) => {
           const u = userMap.get(m.userId);
@@ -469,7 +474,7 @@ export default async (req: Request) => {
             role: m.role,
             joinedAt: m.joinedAt,
             name: m.displayName || u?.name || "Member",
-            imageUrl: imageUrls[0] || u?.imageUrl || null,
+            imageUrl: imageUrls[0] || ownPhotos[m.userId] || u?.imageUrl || null,
             imageUrls,
             bio: m.bio || u?.bio || "",
             email: canEdit ? m.memberEmail || "" : "",
