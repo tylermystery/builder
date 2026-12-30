@@ -1,3 +1,7 @@
+import { richTextToPlain } from './utils/richText.mjs';
+
+const escapeText = value => value.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
 // --- Configuration ---
 const SESSIONS_TABLE = 'Sessions';
 const MESSAGES_TABLE = 'Messages';
@@ -185,7 +189,7 @@ function renderEventPlan(sessionId) {
         const lockedItems = new Map(Object.entries(data.lockedInItems || {}));
         const favoritedItems = new Map(Object.entries(data.favoritedItems || {}));
         const eventDate = sessionDetails.get('date');
-        planHtml += `<div class="plan-details-grid"><div><strong>Event Name</strong> ${session.fields.Name || 'N/A'}</div><div><strong>Date</strong> ${eventDate ? new Date(eventDate).toLocaleDateString() : 'Not set'}</div><div style="grid-column: 1 / -1;"><strong>Goals/Notes</strong> ${session.fields.Goals || 'N/A'}</div></div>`;
+        planHtml += `<div class="plan-details-grid"><div><strong>Event Name</strong> ${session.fields.Name || 'N/A'}</div><div><strong>Date</strong> ${eventDate ? new Date(eventDate).toLocaleDateString() : 'Not set'}</div><div style="grid-column: 1 / -1;"><strong>Goals/Notes</strong> <span style="white-space: pre-line;">${escapeText(richTextToPlain(session.fields.Goals)) || 'N/A'}</span></div></div>`;
         planHtml += '<h3>Locked-In Items</h3>';
         let totalValue = 0;
         if (lockedItems.size > 0) {

@@ -2,6 +2,7 @@
 // Simplified invitee view for event guests
 // Shows: Event Details, Components Carousel, and Chat
 
+import { richTextToPlain } from '../utils/richText.mjs';
 import { planWriteFetch as fetch } from '../utils/planWriteFetch.js';
 
 // Immediate execution debug - this runs as soon as the bundle loads
@@ -254,7 +255,7 @@ function renderEventDetails(sessionData) {
     // Goals/Notes
     const goals = fields.Goals;
     if (goals) {
-        document.getElementById('event-goals').textContent = goals;
+        document.getElementById('event-goals').textContent = richTextToPlain(goals);
         document.getElementById('event-goals-container').style.display = 'block';
     }
 }

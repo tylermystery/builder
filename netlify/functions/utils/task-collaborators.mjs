@@ -1,5 +1,6 @@
 import { getDatabase } from '@netlify/database';
 import inviteRoster from './plan-email-invites.mjs';
+import { sharedPlanPeople } from './shared-plan-people.mjs';
 
 const pool = () => getDatabase().pool;
 const inviteKey = id => `invite:${id}`;
@@ -47,7 +48,8 @@ export async function readTaskAssignments(taskId, planId, database = pool()) {
     return result.rows[0]?.assignees || [];
 }
 
-export async function saveTaskAssignments(taskId, planId, refs, database = pool()) {
+export async function saveTaskAssignments(taskId, planId, refs, database = pool(), people = sharedPlanPeople) {
+    await people.put(planId, 'assignments', taskId, { refs }, database); // the shared record counts, so it goes first
     if (!refs.length) {
         await database.query('DELETE FROM task_collaborator_assignments WHERE task_id = $1 AND plan_id = $2', [taskId, planId]);
         return;

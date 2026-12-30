@@ -4,6 +4,7 @@ import { getDatabase } from '@netlify/database';
 import invites from './utils/plan-email-invites.mjs';
 import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
+import { sharedPlanPeople } from './utils/shared-plan-people.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
 import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readPlanRole, readSharedIds, setShared } from './utils/plan-guests.mjs';
 import { guestRoleOf, planRecordForGuest } from '../../utils/guestPageData.mjs';
@@ -382,6 +383,7 @@ export async function handlePlanWrite(request, pool) {
         const previous = method === 'POST' ? old : await Promise.all(old.map(row => read(`${table}/${row.id}`)));
         if (previous.some(row => linkedPlans(table, row).some(planId => !planIds.includes(planId)))) return json(409, { error: 'The record moved. Refresh before trying again.' });
         stage = 'access-check';
+        await Promise.all(planIds.map(planId => sharedPlanPeople.sync(planId, pool))); // guests and invitations from other releases
         const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId, { pool }) : { plan: await read(`Sessions/${planId}`) }])));
         const invited = new Map();
         if (table === 'Collaborator_Permissions' && method === 'POST' && actor?.email) {

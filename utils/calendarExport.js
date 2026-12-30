@@ -2,6 +2,7 @@
  * Calendar Export Utilities
  * Provides functions to export events to various calendar formats
  */
+import { richTextToPlain } from './richText.mjs';
 
 /**
  * Parse a time string to hours and minutes.
@@ -186,7 +187,7 @@ function appendWtfLink(description, wtfLink) {
 function buildCalendarDescription(fields, recordId) {
   const parts = [];
 
-  const desc = (fields.Description || '').trim();
+  const desc = richTextToPlain(fields.Description);
   if (desc) parts.push(desc);
 
   // Components included — the items that make up the plan, resolved by the modal

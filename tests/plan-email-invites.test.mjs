@@ -82,18 +82,20 @@ test('an active invitation links the joined account to the same roster entry', a
 
 test('a plan owner can delete a pending invitation', async () => {
     const pool = mockPool([
-        { sql: /SELECT id, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId], rows: [{ id: inviteId, inviter_id: owner.id, joined_user_id: null }] },
-        { sql: /DELETE FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId] }
+        { sql: /SELECT id, email, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId], rows: [{ id: inviteId, email: invitee.email, inviter_id: owner.id, joined_user_id: null }] }
     ]);
-    const result = await deletePlanInvite(sessionId, inviteId, owner, { pool, loadTeam: async () => getPlanTeam(session) });
+    const removed = [];
+    const people = { sync: async () => true, remove: async (...args) => { removed.push(args.slice(0, 3)); } };
+    const result = await deletePlanInvite(sessionId, inviteId, owner, { pool, people, loadTeam: async () => getPlanTeam(session) });
     assert.deepEqual(result, { success: true });
+    assert.deepEqual(removed, [[sessionId, 'invites', [invitee.email]]], 'taken out of every release');
     pool.verify();
 });
 
 test('a non-owner cannot delete another user’s invitation', async () => {
     const pool = mockPool([
         { sql: /SELECT 1 FROM plan_email_invite_owners/, values: [sessionId, guest.id], rows: [] },
-        { sql: /SELECT id, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId], rows: [{ id: inviteId, inviter_id: owner.id, joined_user_id: null }] }
+        { sql: /SELECT id, email, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = \$1 AND id = \$2/, values: [sessionId, inviteId], rows: [{ id: inviteId, inviter_id: owner.id, joined_user_id: null }] }
     ]);
     const result = await deletePlanInvite(sessionId, inviteId, guest, { pool, loadTeam: async () => getPlanTeam(session) });
     assert.equal(result.success, false);

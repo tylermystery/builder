@@ -13,6 +13,7 @@ export function memoryBlobs() {
             entries.set(key, { text: JSON.stringify(value), etag: `"${++version}"` });
             return { modified: true, etag: `"${version}"` };
         },
+        async list({ prefix = '' } = {}) { await pause(); return { blobs: [...entries].filter(([key]) => key.startsWith(prefix)).map(([key, { etag }]) => ({ key, etag })) }; },
         async delete(key) { entries.delete(key); },
     };
     return Object.assign(() => store, { entries });

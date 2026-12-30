@@ -37,8 +37,11 @@ test('moving matches joined collaborators and remaps pending invites to destinat
 test('private assignment storage writes stable IDs, and clearing removes only the chosen plan’s row', async () => {
     const writes = [];
     const database = { query: async (...args) => { writes.push(args); } };
-    await saveTaskAssignments('task', 'plan', ['invite:pending'], database);
-    await saveTaskAssignments('task', 'plan', [], database);
+    const shared = [];
+    const people = { put: async (...args) => { shared.push(args.slice(0, 4)); } };
+    await saveTaskAssignments('task', 'plan', ['invite:pending'], database, people);
+    await saveTaskAssignments('task', 'plan', [], database, people);
+    assert.deepEqual(shared, [['plan', 'assignments', 'task', { refs: ['invite:pending'] }], ['plan', 'assignments', 'task', { refs: [] }]]);
     assert.match(writes[0][0], /ON CONFLICT \(task_id, plan_id\)/);
     assert.deepEqual(writes[0][1], ['task', 'plan', ['invite:pending']]);
     assert.match(writes[1][0], /DELETE.*task_id = \$1 AND plan_id = \$2/);

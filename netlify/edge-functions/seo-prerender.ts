@@ -1,5 +1,6 @@
 import type { Context, Config } from "@netlify/edge-functions";
 import { WTFUN, brandDescription, shareBrand, shareCardUrl } from "../../utils/shareBrand.mjs";
+import { richTextToPlain } from "../../utils/richText.mjs";
 
 const SITE_NAME = "WTFun";
 const DEFAULT_IMAGE =
@@ -83,7 +84,7 @@ function generateStructuredData(item: PreviewItem, canonicalUrl: string, image: 
   const common = {
     "@context": "https://schema.org",
     name: item.name,
-    description: item.description.slice(0, 500),
+    description: richTextToPlain(item.description).slice(0, 500),
     image: [image],
     url: canonicalUrl,
   };
@@ -128,7 +129,7 @@ function generateSummary(item: PreviewItem, brand: Brand): string {
   return `<noscript id="page-summary">
         <h1>${escapeHtml(item.name)}</h1>
         ${item.imageUrl ? `<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" width="600">` : ""}
-        <p style="white-space:pre-line">${escapeHtml(item.description)}</p>
+        <p style="white-space:pre-line">${escapeHtml(richTextToPlain(item.description))}</p>
         ${item.startDate ? `<p>Date: ${escapeHtml(item.startDate)}</p>` : ""}
         ${item.price > 0 ? `<p>Price: from $${escapeHtml(item.price)}</p>` : ""}
         ${item.categories.length ? `<p>Categories: ${escapeHtml(item.categories.join(", "))}</p>` : ""}
@@ -139,7 +140,7 @@ function generateSummary(item: PreviewItem, brand: Brand): string {
 function generateMetaTags(item: PreviewItem, canonicalUrl: string, brand: Brand): string {
   const isWtfun = brand === WTFUN;
   const title = isWtfun ? `${item.name} | ${SITE_NAME} Community Experience` : `${item.name} | ${brand.name}`;
-  const cleanDesc = (item.description || DEFAULT_DESCRIPTION).replace(/\s+/g, " ").slice(0, 130);
+  const cleanDesc = richTextToPlain(item.description || DEFAULT_DESCRIPTION).replace(/\s+/g, " ").slice(0, 130);
   const socialDescription = isWtfun
     ? `${cleanDesc}... · Explore community ideas, suggest variations, add photos, and vote with democratic emoji reactions on ${SITE_NAME}.`
     : brandDescription(brand, { ...item, description: item.description === DEFAULT_DESCRIPTION ? "" : item.description });

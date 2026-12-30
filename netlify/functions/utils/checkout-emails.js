@@ -5,6 +5,7 @@
 // plans where no payment has been taken yet.
 
 const { SENDER_NAME, buildFrom, validEmail, orderNotificationEmail } = require('./email-config');
+const { richTextToPlain } = require('./plain-text');
 const fetch = require('node-fetch');
 
 const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
@@ -205,7 +206,7 @@ function formatItemSchedule(itemInfo, record) {
 function getPlanContext(session, sessionData) {
   const details = sessionData?.eventDetails || {};
   const name = session?.fields?.Name || details.eventName || '';
-  const goals = session?.fields?.Goals || details.goals || '';
+  const goals = richTextToPlain(session?.fields?.Goals || details.goals);
   const date = formatDate(session?.fields?.Date || details.date);
   const time = formatTimeRange(session?.fields?.Start_time || details.startTime, session?.fields?.End_time || details.endTime) || session?.fields?.Time || '';
   return { name, goals, schedule: [date, time].filter(Boolean).join(' · ') };
@@ -280,7 +281,7 @@ function buildPlanContextHtml(plan) {
   return `
           <div style="border-bottom: 1px solid #e5e7eb; padding-bottom: 14px; margin-bottom: 14px;">
             ${plan.name ? `<div style="font-size: 14px; color: #888; margin-bottom: 4px;">Plan</div><div style="font-size: 16px; font-weight: 700; color: #333; margin-bottom: 10px;">${escapeHtml(plan.name)}</div>` : ''}
-            ${plan.goals ? `<div style="font-size: 14px; color: #888; margin-bottom: 4px;">Goals</div><div style="font-size: 14px; color: #444; line-height: 1.45; margin-bottom: 10px;">${escapeHtml(plan.goals)}</div>` : ''}
+            ${plan.goals ? `<div style="font-size: 14px; color: #888; margin-bottom: 4px;">Goals</div><div style="font-size: 14px; color: #444; line-height: 1.45; margin-bottom: 10px; white-space: pre-line;">${escapeHtml(plan.goals)}</div>` : ''}
             ${plan.schedule ? `<div style="font-size: 14px; color: #888; margin-bottom: 4px;">Plan Date &amp; Time</div><div style="font-size: 14px; color: #333;">${escapeHtml(plan.schedule)}</div>` : ''}
           </div>
   `;

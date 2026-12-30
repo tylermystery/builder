@@ -5,7 +5,11 @@
 //   open            nobody has signed in to this plan yet, so whoever has the link works on it
 //
 // Guests are the people in plan_guests, plus anyone who only has the plan's link.
+// Each release has its own copy of these tables; shared-plan-people.mjs keeps them the same.
 import invites from './plan-email-invites.mjs';
+import { sharedPlanPeople } from './shared-plan-people.mjs';
+
+export { connectSharedPeople } from './shared-plan-people.mjs';
 
 const { getPlanTeam, isRecordId } = invites;
 
@@ -29,21 +33,26 @@ export const isOpenPlan = plan => {
 };
 
 /** Plans where this person is a guest, in the shape of role records the access checks already use. */
-export async function guestRoleRecords(userId, pool) {
-    const { rows } = await (pool || await openPool()).query('SELECT plan_id FROM plan_guests WHERE user_id = $1', [userId]);
-    return rows.map(row => ({ fields: { ProjectId: [row.plan_id], UserId: [userId], Role: 'Viewer' } }));
+export async function guestRoleRecords(userId, pool, people = sharedPlanPeople) {
+    const plans = await people.guestPlans(userId, pool || await openPool());
+    return plans.map(planId => ({ fields: { ProjectId: [planId], UserId: [userId], Role: 'Viewer' } }));
 }
 
-export async function readGuestIds(planId, pool) {
-    const { rows } = await (pool || await openPool()).query('SELECT user_id FROM plan_guests WHERE plan_id = $1', [planId]);
+export async function readGuestIds(planId, pool, people = sharedPlanPeople) {
+    pool ||= await openPool();
+    await people.sync(planId, pool);
+    const { rows } = await pool.query('SELECT user_id FROM plan_guests WHERE plan_id = $1', [planId]);
     return rows.map(row => row.user_id);
 }
 
-export async function addGuests(planId, userIds, pool, { lock = false } = {}) {
+export async function addGuests(planId, userIds, pool, { lock = false, people = sharedPlanPeople } = {}) {
     if (!userIds.length) return;
-    await (pool || await openPool()).query(`INSERT INTO plan_guests (plan_id, user_id, locked_at)
+    pool ||= await openPool();
+    await people.sync(planId, pool, { fresh: true });
+    await pool.query(`INSERT INTO plan_guests (plan_id, user_id, locked_at)
         SELECT $1, unnest($2::text[]), CASE WHEN $3 THEN now() END
         ON CONFLICT (plan_id, user_id) DO UPDATE SET locked_at = COALESCE(EXCLUDED.locked_at, plan_guests.locked_at)`, [planId, userIds, lock]);
+    await people.sync(planId, pool, { fresh: true });
 }
 
 export async function isStorePublisher(plan, userId, load = airtableRecord) {
@@ -59,14 +68,16 @@ export async function hasEditorInvite(planId, email, pool) {
 }
 
 /** Someone who came in as a guest and was then invited to edit becomes a collaborator. */
-export async function acceptEditorInvite(planId, actor, pool) {
+export async function acceptEditorInvite(planId, actor, pool, people = sharedPlanPeople) {
     if (!actor?.email) return;
-    await pool.query(`DELETE FROM plan_guests g USING plan_email_invites i
-        WHERE g.plan_id = $1 AND g.user_id = $2 AND i.session_id = g.plan_id AND i.email = $3 AND i.role = 'editor'
+    await people.sync(planId, pool);
+    const { rows } = await pool.query(`SELECT g.user_id FROM plan_guests g JOIN plan_email_invites i ON i.session_id = g.plan_id
+        WHERE g.plan_id = $1 AND g.user_id = $2 AND i.email = $3 AND i.role = 'editor'
         AND i.expires_at > now() AND i.sent_at > COALESCE(g.locked_at, '-infinity'::timestamptz)`, [planId, actor.id, actor.email]);
+    if (rows.length) await people.remove(planId, 'guests', [actor.id], pool);
 }
 
-export async function readPlanRole(actor, plan, { pool, load = airtableRecord } = {}) {
+export async function readPlanRole(actor, plan, { pool, load = airtableRecord, people = sharedPlanPeople } = {}) {
     if (isOpenPlan(plan)) return 'open';
     if (!actor) return 'guest';
     const { members, creatorId, owners } = getPlanTeam(plan);
@@ -78,7 +89,9 @@ export async function readPlanRole(actor, plan, { pool, load = airtableRecord } 
         const storeId = (await load(`Users/${actor.id}`))?.fields?.OwnedStore?.[0];
         if (storeId && plan.fields.Stores.includes(storeId)) return 'owner';
     }
-    const { rows } = await (pool || await openPool()).query('SELECT 1 FROM plan_guests WHERE plan_id = $1 AND user_id = $2', [plan.id, actor.id]);
+    pool ||= await openPool();
+    await people.sync(plan.id, pool);
+    const { rows } = await pool.query('SELECT 1 FROM plan_guests WHERE plan_id = $1 AND user_id = $2', [plan.id, actor.id]);
     if (rows.length) return 'guest';
     if (members.includes(actor.id)) return 'editor';
     return await isStorePublisher(plan, actor.id, load) ? 'editor' : 'guest';
@@ -86,17 +99,21 @@ export async function readPlanRole(actor, plan, { pool, load = airtableRecord } 
 
 export const readPlan = planId => airtableRecord(`Sessions/${planId}`);
 
-export async function readSharedIds(planId, pool) {
-    const { rows } = await (pool || await openPool()).query('SELECT record_id FROM plan_guest_shares WHERE plan_id = $1', [planId]);
+export async function readSharedIds(planId, pool, people = sharedPlanPeople) {
+    pool ||= await openPool();
+    await people.sync(planId, pool);
+    const { rows } = await pool.query('SELECT record_id FROM plan_guest_shares WHERE plan_id = $1', [planId]);
     return new Set(rows.map(row => row.record_id));
 }
 
-export async function setShared(planId, recordIds, shared, actorId, pool) {
+export async function setShared(planId, recordIds, shared, actorId, pool, people = sharedPlanPeople) {
     pool ||= await openPool();
+    await people.sync(planId, pool, { fresh: true });
     if (shared) {
         await pool.query(`INSERT INTO plan_guest_shares (plan_id, record_id, shared_by) SELECT $1, unnest($2::text[]), $3
             ON CONFLICT DO NOTHING`, [planId, recordIds, actorId]);
-    } else await pool.query('DELETE FROM plan_guest_shares WHERE plan_id = $1 AND record_id = ANY($2::text[])', [planId, recordIds]);
+        await people.sync(planId, pool, { fresh: true });
+    } else await people.remove(planId, 'shares', recordIds, pool);
 }
 
 // A task's discussion starts with a message that names the task, so it follows the task.

@@ -62,7 +62,7 @@ exports.handler = async (event) => {
 
     // Joining by link makes someone a guest, recorded before they are added (see plan-write.mjs).
     if (!(sessionRecord.fields['Collaborators'] || []).includes(userId)) {
-      const { addGuests, isOpenPlan } = await loadPlanGuests();
+      const { addGuests, isOpenPlan } = await loadPlanGuests(event);
       if (!isOpenPlan(sessionRecord)) await addGuests(sessionId, [userId]);
     }
 

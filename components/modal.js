@@ -18,13 +18,14 @@ import { describeDuration, formatPriceChange, priceBreakdown } from '../utils/pr
 import { fitDescription, moveAddToPlanIntoMenu, renderFooterPrice, renderKeyFacts, resetItemFooter, setDetailsSummary, showItemFooter, syncMoreMenu, updateRowSummaries } from './itemWindow.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
-import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, computeEndFromStartDuration, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText } from '../utils.js';
+import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
 import { triggerSave, updateAllCardAvailabilityIcons, handleUmwAddition } from '../events.js';
+import { setPlanSchedule, applyScheduleToItems } from '../utils/planSchedule.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
 import { blockIfCannotEditPlan, cannotEditPlan } from '../utils/planAccess.js';
@@ -10751,50 +10752,10 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                         return;
                     }
 
-                    // 1) Write the plan-level date/time.
-                    const combined = state.eventDetails.combined;
-                    combined.set(CONSTANTS.DETAIL_TYPES.DATE, dateISO);
-                    if (startTime) combined.set(CONSTANTS.DETAIL_TYPES.START_TIME, startTime);
-                    else combined.delete(CONSTANTS.DETAIL_TYPES.START_TIME);
-                    if (durationMin > 0) combined.set(CONSTANTS.DETAIL_TYPES.DURATION, durationMin);
-                    else combined.delete(CONSTANTS.DETAIL_TYPES.DURATION);
-                    const planEnd = computeEndFromStartDuration(startTime, durationMin, dateISO);
-                    if (planEnd.endTime) combined.set(CONSTANTS.DETAIL_TYPES.END_TIME, planEnd.endTime);
-                    else combined.delete(CONSTANTS.DETAIL_TYPES.END_TIME);
-                    if (planEnd.dateEnd) combined.set(CONSTANTS.DETAIL_TYPES.DATE_END, planEnd.dateEnd);
-                    else combined.delete(CONSTANTS.DETAIL_TYPES.DATE_END);
-
-                    // 2) Write each locked item, keeping time-priced durations tied to quantity.
-                    for (const [recordId, info] of state.cart.lockedItems.entries()) {
-                        const itemRecord = state.records.all.find(r => r.id === recordId);
-                        info.itemDate = dateISO;
-                        if (startTime) info.itemStartTime = startTime; else delete info.itemStartTime;
-
-                        const unitMinutes = itemRecord ? getTimeUnitMinutes(itemRecord) : null;
-                        let effDuration;
-                        if (unitMinutes) {
-                            const qty = parseFloat(info.quantity) || 1;
-                            effDuration = Math.round(qty * unitMinutes);
-                            info.itemDuration = effDuration;
-                        } else if (durationMin > 0) {
-                            effDuration = durationMin;
-                            info.itemDuration = durationMin;
-                        } else {
-                            effDuration = info.itemDuration || 0;
-                        }
-                        const itemEnd = computeEndFromStartDuration(info.itemStartTime, effDuration, dateISO);
-                        if (itemEnd.endTime) info.itemEndTime = itemEnd.endTime; else delete info.itemEndTime;
-                        if (itemEnd.dateEnd) info.itemDateEnd = itemEnd.dateEnd; else delete info.itemDateEnd;
-                        state.cart.lockedItems.set(recordId, info);
-                    }
-
-                    // 3) Refresh the plan toolbar controls and both surfaces.
-                    const planStartSelect = document.getElementById('event-start-time');
-                    if (planStartSelect) planStartSelect.value = startTime || '';
-                    const planDurSelect = document.getElementById('event-duration-input');
-                    if (planDurSelect) planDurSelect.value = durationMin > 0 ? String(durationMin) : '';
-                    const planDurDisplay = document.getElementById('event-duration-display');
-                    if (planDurDisplay) planDurDisplay.textContent = planEnd.endTime ? `(ends ${planEnd.endTime})` : '';
+                    // Write the plan's date/time, and every item's (time-priced ones keep their durations).
+                    const schedule = { date: dateISO, startTime, duration: durationMin };
+                    setPlanSchedule(schedule);
+                    applyScheduleToItems(schedule);
 
                     if (typeof triggerSave === 'function') triggerSave();
                     if (typeof ui.updateEventPlanDateDisplay === 'function') ui.updateEventPlanDateDisplay();
@@ -12138,7 +12099,7 @@ function buildCheckoutPlanContextElement() {
     };
 
     addRow(planText('{Plan}'), planName);
-    addRow('Goals', goals);
+    addRow('Goals', richTextToPlain(goals));
     addRow('Date & Time', schedule);
     return contextEl;
 }

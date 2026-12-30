@@ -1284,35 +1284,8 @@ export function escapeHtml(value) {
     return div.innerHTML;
 }
 
-/**
- * Render Airtable rich text/markdown-ish long text safely.
- * Airtable rich text is returned through the API as formatted text, so this
- * keeps paragraph breaks and common inline formatting without trusting raw HTML.
- * @param {string} value
- * @returns {string}
- */
-export function renderRichText(value) {
-    const text = value == null ? '' : String(value);
-    if (!text.trim()) return '';
-
-    const renderInline = (input) => escapeHtml(input)
-        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-        .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
-        .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
-        .replace(/(^|[^_])_([^_\n]+)_(?!_)/g, '$1<em>$2</em>');
-
-    const blocks = text.trim().split(/\n{2,}/);
-    return blocks.map(block => {
-        const lines = block.split(/\n/);
-        const isList = lines.every(line => /^\s*[-*]\s+/.test(line));
-        if (isList) {
-            const items = lines.map(line => `<li>${renderInline(line.replace(/^\s*[-*]\s+/, ''))}</li>`).join('');
-            return `<ul>${items}</ul>`;
-        }
-        return `<p>${renderInline(block).replace(/\n/g, '<br>')}</p>`;
-    }).join('');
-}
+/** Stored rich text as safe HTML, and without its marks. See utils/richText.mjs. */
+export { renderRichText, richTextToPlain } from './utils/richText.mjs';
 
 /** The fewest people an item can be booked for at Union Machine Works. */
 export const HQ_MIN_QUANTITY = 2;

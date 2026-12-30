@@ -1,5 +1,7 @@
 // A plan as an event: what its emails say about when and where it is.
 
+import { richTextToPlain } from '../../../utils/richText.mjs';
+
 /** What a confirmation email says about a plan. */
 export function planEventData(plan, baseUrl) {
     const fields = plan.fields || {};
@@ -11,7 +13,7 @@ export function planEventData(plan, baseUrl) {
     url.searchParams.set('view', 'present');
     return {
         name: fields.Name || details.eventName || 'Your event',
-        description: fields.Goals || details.goals || '',
+        description: richTextToPlain(fields.Goals || details.goals),
         location: typeof details.location === 'string' ? details.location : '',
         date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
         time: details.startTime || '',
