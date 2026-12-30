@@ -453,7 +453,8 @@ body.workspace-ready .presentation-search-content {
 
 /* Something was finished (components/planCelebration.js) */
 .plan-celebration { position: fixed; inset: 0; z-index: 100000; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: none; pointer-events: none; }
-.plan-celebration canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plan-celebration canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity 0.35s; }
+.plan-celebration.is-out canvas { opacity: 0; }
 .plan-celebration-card { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; gap: 18px; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 32px)); padding: 18px 24px 18px 18px; border-radius: 24px; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 18px 60px rgba(20, 10, 60, 0.35); transform: translate(-50%, -50%); transition: opacity 0.35s; }
 .plan-celebration-card.is-out { opacity: 0; }
 .plan-celebration-card.is-finale { box-shadow: 0 0 0 4px #ffb703, 0 18px 60px rgba(20, 10, 60, 0.45); }

@@ -197,7 +197,11 @@ async function run(browser, { name, options }) {
     });
     await party.getByText('Everything is done!').waitFor();
     assert.match(await party.innerText(), /100%[\s\S]*0 open/);
-    assert.equal(await party.locator('canvas').evaluate(c => c.width), 300, 'no confetti with reduced motion');
+    const still = () => party.locator('canvas').evaluate(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let sum = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) sum += i % 9973; return sum; });
+    await page.waitForTimeout(100);
+    const first = await still();
+    await page.waitForTimeout(200);
+    assert.ok(first > 0 && first === await still(), 'reduced motion: confetti that stays still');
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/organize-${name}-finale-still.png` });
     await page.evaluate(async () => {
         const { state } = await import('/state.js');
@@ -210,6 +214,21 @@ async function run(browser, { name, options }) {
     });
     await party.waitFor({ state: 'detached' });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // A busy phone can stamp the first frame earlier than the confetti was thrown. It still shows.
+    const painted = await page.evaluate(async () => {
+        const real = window.requestAnimationFrame;
+        let early = 120;
+        window.requestAnimationFrame = draw => real.call(window, now => { const by = early; early = 0; draw(now - by); });
+        const { celebrate } = await import('/components/planCelebration.js');
+        celebrate({ kind: 'chat', how: 'resolved', name: 'Early frame' });
+        window.requestAnimationFrame = real;
+        await new Promise(resolve => setTimeout(resolve, 450));
+        const canvas = document.querySelector('.plan-celebration canvas');
+        return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value);
+    });
+    assert.equal(painted, true, 'confetti is there after an early first frame');
+    await party.waitFor({ state: 'detached' });
 
     // ----- Creating a task has Priority and Organize, and can put it in another plan.
     const win = page.locator('#task-modal-overlay');

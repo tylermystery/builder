@@ -67,22 +67,38 @@ function burst(x, y, count, { angle = 90, spread = 360, speed = [5, 11], cheers 
         particles.push({
             x, y, vx: Math.cos(turn) * pace, vy: -Math.sin(turn) * pace,
             emoji: i % 6 === 0 ? pick(cheers) : null, color: pick(COLORS), round: i % 3 === 0,
-            size: between(6, 11), turn: between(0, 6), spin: between(-0.2, 0.2), wobble: between(0, 6), life: between(110, 170)
+            size: between(6, 11), turn: between(0, 6), spin: between(-0.2, 0.2), wobble: between(0, 6), life: between(130, 200)
         });
     }
 }
 
-function animate() {
+/** Confetti that drifts down from above the screen, so it passes over whatever is open. */
+function rain(count, cheers) {
+    const from = particles.length;
+    for (let i = 0; i < count; i++) burst(between(0, innerWidth), between(-innerHeight * 0.35, -10), 1, { spread: 60, angle: 270, speed: [1, 4], cheers });
+    particles.slice(from).forEach((p, i) => { if (i % 6) p.emoji = null; p.round = i % 3 === 0; });
+}
+
+/** For people who asked for less motion: confetti that is simply there, then fades with the card. */
+function scatter(count, cheers) {
+    burst(0, 0, count, { cheers });
+    for (const p of particles) Object.assign(p, { x: between(0, innerWidth), y: between(0, innerHeight), life: Infinity });
+    animate(true);
+}
+
+function animate(still = false) {
     const canvas = layer.querySelector('canvas');
     const pen = canvas.getContext('2d');
     if (!pen) return;
     const scale = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = innerWidth * scale;
     canvas.height = innerHeight * scale;
-    let before = performance.now();
+    // Timed from the first frame drawn: on a busy phone that frame can be stamped earlier than
+    // this moment, and going backwards would drop everything off the bottom of the screen.
+    let before = null;
     cancelAnimationFrame(frame);
     const draw = now => {
-        const step = Math.min((now - before) / 16.7, 3); // the same speed on every screen
+        const step = still || before === null ? 0 : Math.min(Math.max(now - before, 0) / 16.7, 3); // the same speed on every screen
         before = now;
         pen.setTransform(scale, 0, 0, scale, 0, 0);
         pen.clearRect(0, 0, innerWidth, innerHeight);
@@ -109,7 +125,7 @@ function animate() {
             }
             pen.restore();
         }
-        frame = requestAnimationFrame(draw);
+        if (!still) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
 }
@@ -165,21 +181,26 @@ export function celebrate({ kind, how, name = '' }) {
     layer.querySelector('.plan-celebration-streak').textContent = streak > 1 ? `🔥 ${streak} in a row` : '';
     showProgress(completion, still);
 
-    if (!still) {
-        const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : kind] || CHEERS.task;
-        const count = innerWidth < 700 ? 45 : 85;
+    const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : kind] || CHEERS.task;
+    const count = innerWidth < 700 ? 45 : 85;
+    if (still) {
+        particles = [];
+        scatter(count, cheers);
+    } else {
         const reach = Math.sqrt(innerHeight) * 0.78; // throws to above the middle of the screen, whatever its height
         const side = { spread: 45, speed: [reach * 0.6, reach], cheers };
         if (particles.length < 500) {
             burst(0, innerHeight, count, { ...side, angle: 68 });
             burst(innerWidth, innerHeight, count, { ...side, angle: 112 });
+            rain(count, cheers);
         }
         if (allDone) {
             for (let i = 0; i < 7; i++) later(() => burst(between(0.12, 0.88) * innerWidth, between(0.12, 0.5) * innerHeight, count, { cheers }), 350 + i * 450);
         }
         animate();
     }
+    layer.classList.remove('is-out');
     const shownFor = allDone ? FINALE_MS : SHOWN_MS;
-    later(() => card.classList.add('is-out'), shownFor);
+    later(() => { card.classList.add('is-out'); layer?.classList.add('is-out'); }, shownFor);
     later(finish, shownFor + 400);
 }
