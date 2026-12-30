@@ -5,7 +5,7 @@ import invites from './utils/plan-email-invites.mjs';
 import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
-import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readSharedIds, setShared } from './utils/plan-guests.mjs';
+import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readPlanRole, readSharedIds, setShared } from './utils/plan-guests.mjs';
 import { guestRoleOf, planRecordForGuest } from '../../utils/guestPageData.mjs';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
@@ -288,6 +288,16 @@ function restrictViewerSave(fields, plan, actorId) {
     return { 'Items with Variations': JSON.stringify({ ...previous, itemReactions: Object.fromEntries(changes) }) };
 }
 
+// Someone who left the plan (or was removed) and opened its link again is a guest on it, though
+// not a member. Their reactions are saved like any guest's; other changes are still refused.
+async function isReactingGuest(fields, access, actor, pool) {
+    if (!actor || !access?.plan || access.member || isOpenPlan(access.plan)) return false;
+    const own = data => Object.entries(data.itemReactions || {}).map(([key, people]) => [key, [].concat(people?.[actor.id] || []).sort()])
+        .filter(([, emojis]) => emojis.length).sort(([first], [second]) => (first < second ? -1 : 1));
+    if (isDeepStrictEqual(own(planData({ fields: restrictViewerSave(fields, access.plan, actor.id) })), own(planData(access.plan)))) return false;
+    return await readPlanRole(actor, access.plan, { pool, load: read }) === 'guest';
+}
+
 const isLeaving = (fields, current, actorId) => Array.isArray(fields.Collaborators) &&
     isDeepStrictEqual(fields.Collaborators, (current.Collaborators || []).filter(id => id !== actorId)) &&
     planData({ fields }).leftCollaborators?.includes(actorId);
@@ -380,7 +390,8 @@ export async function handlePlanWrite(request, pool) {
         for (const [index, entry] of entries.entries()) {
             const plans = [...new Set([...linkedPlans(table, previous[index]), ...linkedPlans(table, proposed[index])])];
             const access = accesses.get(plans[0]);
-            if (table === 'Sessions' && method === 'PATCH' && access?.member && !access.editor && Object.hasOwn(entry.fields, 'Items with Variations')) {
+            if (table === 'Sessions' && method === 'PATCH' && Object.hasOwn(entry.fields, 'Items with Variations') &&
+                (access?.member ? !access.editor : await isReactingGuest(entry.fields, access, actor, pool))) {
                 const leaving = isLeaving(entry.fields, previous[index].fields || {}, actor.id);
                 const { Collaborators } = entry.fields;
                 entry.fields = restrictViewerSave(entry.fields, access.plan, actor.id);
