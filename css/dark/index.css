@@ -2533,6 +2533,8 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .modal-collab-thread:hover .modal-collab-text{text-decoration:underline}
 [data-theme="dark"] .modal-collab-none{color:var(--store-muted, #babac8)}
 [data-theme="dark"] .wtf-plans-appearance{border-top:1px solid var(--store-line, #404347);color:var(--store-ink, #ced2d8)}
+[data-theme="dark"] .ucp-msg-icon{background:var(--store-primary, #007bff);color:#ffffff}
+[data-theme="dark"] #user-profile-button.signed-in{color:var(--store-ink, #ced2d8)}
 [data-theme="dark"] .manual-payments-dialog{border:1px solid var(--store-line, #44464f);color:var(--store-ink, #d4d5f1);background:var(--store-panel, #1b1d22);box-shadow:0 1rem 3rem #17162940}
 [data-theme="dark"] .manual-payments-dialog::backdrop{background:#1413258c}
 [data-theme="dark"] .manual-payments-dialog-header h2,[data-theme="dark"] .manual-payments h4{color:var(--store-ink, #d4d5f1)}

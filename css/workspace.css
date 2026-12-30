@@ -1029,3 +1029,24 @@ html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu
 .account-appearance .theme-picker { flex: 1; font-size: 1em; }
 /* Clear of the round conversations button on phones. */
 @media (max-width: 600px) { .wtf-plans-appearance .theme-picker { justify-content: flex-start; } }
+
+/* People's icons: a profile picture fills the icon in place of initials (utils/profilePhotos.js). */
+.profile-photo { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.ucp-msg-icon {
+    display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: none; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--store-primary, #007bff); color: #ffffff; font-size: 10px; font-weight: 700; line-height: 1; user-select: none;
+}
+.ucp-reply-header .ucp-msg-icon, .ucp-community-reply .ucp-msg-icon { width: 20px; height: 20px; font-size: 9px; }
+#user-profile-button.signed-in { font-size: 0.85rem; font-weight: 700; color: var(--store-ink, #333333); }
+#user-profile-button.shows-photo { border-radius: 50%; overflow: hidden; }
+#user-profile-button.shows-name { width: auto; padding: 0 10px; white-space: nowrap; }
+#user-profile-button.shows-name .user-icon-initials { display: none; }
+@media (max-width: 768px) {
+    #user-profile-button.signed-in { font-size: 0.75rem; }
+    #user-profile-button.shows-name { width: 32px; padding: 0; }
+    #user-profile-button.shows-name .user-icon-name { display: none; }
+    #user-profile-button.shows-name .user-icon-initials { display: inline; }
+}
+#profile-avatar { cursor: pointer; }
+.profile-photo-actions { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.profile-photo-actions button:disabled { opacity: 0.6; cursor: default; }

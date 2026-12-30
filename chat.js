@@ -17,6 +17,7 @@ import { refreshUnifiedChatPanel, onUCPNewItem, updateUCPOnlineCount } from './c
 import { registerChatThread, registerRealtimeChatThread } from './components/planAtmosphere.js';
 import { seedChatUnread, noteIncomingChat } from './components/chatUnread.js';
 import { setOnlineMembers } from './utils/onlinePresence.js';
+import { showProfileIcon } from './utils/profilePhotos.js';
 import { bindLiveUpdates } from './components/collab/liveUpdates.js';
 import { openPlanChannel, planChannelAuth } from './utils/planChannel.js';
 
@@ -1065,18 +1066,6 @@ const ROLE_COLORS = {
 };
 
 /**
- * Get initials from a display name (up to 2 characters)
- */
-function getInitials(name) {
-    if (!name) return '?';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) {
-        return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-    }
-    return name.substring(0, 2).toUpperCase();
-}
-
-/**
  * Update the presence avatar bar in the catalog view (near chat toggle)
  */
 function updatePresenceAvatarBar(members) {
@@ -1095,13 +1084,12 @@ function updatePresenceAvatarBar(members) {
         const displayName = member.id === currentUser.id ? currentUser.name : member.info.name;
         const role = member.info?.role || 'viewer';
         const color = ROLE_COLORS[role] || ROLE_COLORS.viewer;
-        const initials = getInitials(displayName);
         const isYou = member.id === currentUser.id;
 
         const avatar = document.createElement('div');
         avatar.className = 'presence-avatar';
         avatar.style.backgroundColor = color;
-        avatar.textContent = initials;
+        showProfileIcon(avatar, member.id, displayName);
         avatar.title = `${displayName}${isYou ? ' (You)' : ''} — ${role}`;
         avatar.setAttribute('data-member-id', member.id);
         container.appendChild(avatar);
@@ -1120,7 +1108,7 @@ function updatePresenceAvatarBar(members) {
 }
 
 // Export for use in other modules
-export { updatePresenceAvatarBar, ROLE_COLORS, getInitials };
+export { updatePresenceAvatarBar, ROLE_COLORS };
 
 /**
  * Adds a plan event entry to the chat UI (system events like plan creation, AI interpretation, etc.)

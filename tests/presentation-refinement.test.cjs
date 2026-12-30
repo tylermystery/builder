@@ -297,6 +297,7 @@ test('item chat shows linked community comments once and All restores hidden com
             createElement: () => ({ ...element(), dataset: {}, setAttribute() {}, addEventListener() {}, querySelector: () => null, get childElementCount() { return this.children.length; } })
         },
         getRecordById: () => record,
+        profileIconHTML: () => '',
         communityCommentsForRecord: () => comments,
         isOwnCommunityComment: () => false,
         findSharedComment: (_recordId, id) => comments.find(comment => comment.linkedMessageId === id),

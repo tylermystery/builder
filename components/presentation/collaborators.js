@@ -20,6 +20,7 @@ import { getCurrentUser } from '../../chat.js';
 import { triggerSave } from '../../events.js';
 import { log } from '../../utils/debug.js';
 import { applyOnlineDots } from '../../utils/onlinePresence.js';
+import { showProfileIcon } from '../../utils/profilePhotos.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 import {
     createPendingInviteChip,
@@ -185,7 +186,7 @@ export function renderCollaborators() {
         const avatar = document.createElement('span');
         avatar.className = 'collaborator-avatar';
         avatar.setAttribute('aria-hidden', 'true');
-        avatar.textContent = String(name || 'C').trim().charAt(0).toUpperCase();
+        showProfileIcon(avatar, userId, name || 'Collaborator');
         const label = document.createElement('span');
         label.className = 'collaborator-name-text';
         label.textContent = name;
@@ -405,7 +406,7 @@ export function showCollaboratorsModal() {
 
         const avatar = document.createElement('span');
         avatar.className = 'collaborator-avatar';
-        avatar.textContent = String(name || '?').charAt(0).toUpperCase();
+        showProfileIcon(avatar, userId, name);
 
         const info = document.createElement('div');
         info.className = 'collaborator-info';

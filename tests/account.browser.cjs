@@ -4,16 +4,22 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const SHOTS = process.env.ACCOUNT_SHOTS;
 
+// The header is hidden behind the account window, so read what its icon is set to show.
+const headerIcon = page => page.locator('#user-profile-button').evaluate(button => [...button.children]
+    .filter(child => getComputedStyle(child).display !== 'none').map(child => child.tagName === 'IMG' ? 'photo' : child.textContent).join());
+
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = (userId, name, email) => `${encode({ alg: 'none' })}.${encode({ userId, name, email, exp: 9999999999 })}.x`;
 const PHONE = { width: 360, height: 780 };
 const DESKTOP = { width: 1280, height: 900 };
 
-async function open(browser, name, { viewport = PHONE, signedIn = true, publisher = false, passkey = false, others = true, profile = {}, failSaves = false } = {}) {
+async function open(browser, name, { viewport = PHONE, signedIn = true, photo = false, publisher = false, passkey = false, others = true, profile = {}, failSaves = false } = {}) {
     const page = await browser.newPage({ viewport });
     page.setDefaultTimeout(6000);
     const errors = [];
     const saves = [];
+    const photos = [];
+    let picture = null;
     page.on('pageerror', error => errors.push(error.message));
     const html = fs.readFileSync('index.html', 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
     const saved = { name: 'Pat Doe', notificationFrequency: 'Digest', ...profile };
@@ -32,6 +38,15 @@ async function open(browser, name, { viewport = PHONE, signedIn = true, publishe
             if (newName) saved.name = newName;
             return route.fulfill({ json: { user: saved, ...(newName && { token: token('recA', newName, 'pat@example.test') }) } });
         }
+        if (url.pathname === '/api/profile-photos') {
+            if (request.method() === 'GET') return route.fulfill({ json: { photos: { recA: photo ? '/api/profile-photos/recA?v=1' : null } } });
+            assert.match(request.headers().authorization, /^Bearer /);
+            if (failSaves) return route.fulfill({ status: 503, json: { error: 'Your picture could not be saved.' } });
+            if (request.method() === 'PUT') picture = request.postDataBuffer();
+            photos.push({ method: request.method(), type: request.headers()['content-type'], bytes: picture });
+            return route.fulfill({ json: { photo: request.method() === 'PUT' ? '/api/profile-photos/recA?v=2' : null } });
+        }
+        if (url.pathname === '/api/profile-photos/recA') return picture ? route.fulfill({ contentType: 'image/jpeg', body: picture }) : route.fulfill({ status: 404, json: {} });
         if (/^\/(api|\.netlify)\//.test(url.pathname)) return route.fulfill({ json: { records: [] } });
         return route.continue();
     });
@@ -65,7 +80,7 @@ async function open(browser, name, { viewport = PHONE, signedIn = true, publishe
     const fits = await modal.evaluate(el => el.scrollWidth <= el.clientWidth);
     assert.ok(fits, `${name}: nothing overflows sideways`);
     assert.doesNotMatch(await modal.innerText(), /\bplans?\b/i);
-    return { page, modal, saves, shot: async label => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}${label ? `-${label}` : ''}.png` }); },
+    return { page, modal, saves, photos, shot: async label => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}${label ? `-${label}` : ''}.png` }); },
         done: async () => { assert.deepEqual(errors, []); await page.close(); console.log(`${name}: ok`); } };
 }
 
@@ -92,7 +107,7 @@ const scenarios = {
         await page.keyboard.press('Enter');
         await modal.getByText('Name saved.').waitFor();
         assert.equal(await page.locator('#profile-name').innerText(), 'Zoe Doe');
-        assert.equal(await page.locator('#user-profile-button').textContent(), 'Z');
+        assert.equal(await headerIcon(page), 'ZD', 'initials on a phone, where a name would not fit');
         assert.equal(await page.evaluate(() => JSON.parse(atob(localStorage.getItem('jwt').split('.')[1])).name), 'Zoe Doe');
 
         await page.getByRole('button', { name: 'Edit your name' }).click();
@@ -100,6 +115,54 @@ const scenarios = {
         assert.ok(await page.locator('#profile-name').isVisible(), 'Escape cancels the edit first');
         await page.keyboard.press('Escape');
         await modal.waitFor({ state: 'hidden' });
+        await done();
+    },
+    async photo(browser, name) {
+        const { page, modal, photos, shot, done } = await open(browser, name, { viewport: DESKTOP });
+        assert.equal(await headerIcon(page), 'Pat', 'a first name fits on a computer');
+        assert.equal(await page.locator('#profile-avatar').innerText(), 'PD');
+        assert.ok(!await page.getByRole('button', { name: 'Remove photo' }).isVisible());
+        await shot('none');
+        // A wide picture: red at the sides, green in the middle.
+        const wide = Buffer.from(await page.evaluate(() => {
+            const canvas = Object.assign(document.createElement('canvas'), { width: 900, height: 300 });
+            const context = canvas.getContext('2d');
+            context.fillStyle = 'red'; context.fillRect(0, 0, 900, 300);
+            context.fillStyle = 'green'; context.fillRect(300, 0, 300, 300);
+            return canvas.toDataURL('image/png').split(',')[1];
+        }), 'base64');
+        const choose = file => page.locator('#profile-photo-input').setInputFiles(file);
+        await choose({ name: 'notes.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') });
+        await modal.getByText('That picture couldn’t be opened.').waitFor();
+        assert.equal(photos.length, 0);
+        await choose({ name: 'wide.png', mimeType: 'image/png', buffer: wide });
+        await modal.getByText('Photo saved.').waitFor();
+        assert.equal(photos[0].type, 'image/jpeg');
+        assert.ok(photos[0].bytes.length < 100_000);
+        const pixel = await page.locator('#profile-avatar img').evaluate(async image => {
+            await image.decode();
+            const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 320 });
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            return { size: [image.naturalWidth, image.naturalHeight], edge: [...context.getImageData(4, 160, 1, 1).data] };
+        });
+        assert.deepEqual(pixel.size, [320, 320]);
+        assert.ok(pixel.edge[1] > 90 && pixel.edge[0] < 60, 'only the middle is kept');
+        assert.equal(await headerIcon(page), 'photo');
+        await shot('saved');
+        await page.getByRole('button', { name: 'Remove photo' }).click();
+        await modal.getByText('Photo removed.').waitFor();
+        assert.equal(photos[1].method, 'DELETE');
+        assert.equal(await page.locator('#profile-avatar').innerText(), 'PD');
+        assert.equal(await headerIcon(page), 'Pat');
+        await done();
+    },
+    async 'photo-gone'(browser, name) {
+        const { page, modal, done } = await open(browser, name, { photo: true });
+        // The address is known but the picture no longer loads.
+        await page.waitForFunction(() => !document.querySelector('img.profile-photo'));
+        assert.equal(await headerIcon(page), 'PD');
+        await modal.getByRole('button', { name: 'Add photo' }).waitFor();
         await done();
     },
     async 'never-chose'(browser, name) {
@@ -115,6 +178,10 @@ const scenarios = {
         await page.getByLabel('Email updates').selectOption('None');
         await modal.getByText('Could not save that.').waitFor();
         assert.equal(await page.getByLabel('Email updates').inputValue(), 'Digest', 'goes back to what is saved');
+        const png = await page.screenshot({ clip: { x: 0, y: 0, width: 20, height: 20 } });
+        await page.locator('#profile-photo-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+        await modal.getByText('Your picture could not be saved.').waitFor();
+        assert.equal(await page.locator('#profile-avatar').innerText(), 'PD', 'the icon is unchanged');
         await done();
     },
     async 'sign-in'(browser, name) {

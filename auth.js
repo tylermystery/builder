@@ -8,6 +8,7 @@ import { showToast } from './ui.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
 import { planText } from './utils/planWording.js';
 import { forgetCurrentPlan } from './utils/currentPlan.js';
+import { firstNameOf, initialsOf, profilePhotoUrl, removeProfilePhoto, saveProfilePhoto, showProfileIcon } from './utils/profilePhotos.js';
 import { readAccounts, rememberAccount, rememberTokenAccount, signOutAccount, removeAccount } from './utils/signInAccounts.js';
 
 import fractalEffect from './components/effects/fractal.js';
@@ -587,7 +588,7 @@ function accountRow(account, { onPick, onRemove }) {
     const avatar = document.createElement('span');
     avatar.className = 'account-avatar';
     avatar.setAttribute('aria-hidden', 'true');
-    avatar.textContent = (account.name || account.email).charAt(0).toUpperCase();
+    showProfileIcon(avatar, account.id, account.name || account.email);
     const text = document.createElement('span');
     text.className = 'account-text';
     const name = document.createElement('span');
@@ -899,7 +900,32 @@ function renderProfileHeader() {
     const shownName = name || email || '';
     profileNameEl.textContent = shownName;
     profileEmailEl.textContent = email || '';
-    document.getElementById('profile-avatar').textContent = shownName.charAt(0).toUpperCase();
+    showProfileIcon(document.getElementById('profile-avatar'), state.session.user.id, shownName);
+    renderPhotoButtons();
+}
+
+function renderPhotoButtons() {
+    const hasPhoto = Boolean(profilePhotoUrl(state.session.user.id));
+    document.getElementById('profile-photo-btn').textContent = hasPhoto ? 'Change photo' : 'Add photo';
+    document.getElementById('profile-photo-remove').hidden = !hasPhoto;
+}
+
+// `run` gets the account and its token, so an answer that arrives after switching
+// accounts still belongs to the account that asked.
+async function updatePhoto(run, doneText) {
+    const buttons = [document.getElementById('profile-photo-btn'), document.getElementById('profile-photo-remove')];
+    const { id } = state.session.user;
+    buttons.forEach(button => { button.disabled = true; });
+    showAccountMessage('Saving…');
+    try {
+        await run(id, localStorage.getItem('jwt'));
+        if (state.session.user.id === id) showAccountMessage(doneText);
+    } catch (error) {
+        if (state.session.user.id === id) showAccountMessage(error.message, 'error');
+    } finally {
+        buttons.forEach(button => { button.disabled = false; });
+        buttons[0].focus();
+    }
 }
 
 // `frequency` is null for someone who has never chosen: updates are off, and the
@@ -1061,13 +1087,24 @@ export function handleSignOut() {
     document.dispatchEvent(new CustomEvent('userLoggedOut'));
 }
 
+const MAX_ICON_NAME = 9; // letters of a first name that fit in the header
+
 export function updateUserProfileIcon() {
     if (state.session.user.isAuthenticated && state.session.user.name) {
         userProfileButton.classList.add('signed-in');
-        userProfileButton.textContent = state.session.user.name.charAt(0).toUpperCase();
+        const { id, name } = state.session.user;
+        const firstName = firstNameOf(name);
+        const photo = profilePhotoUrl(id);
+        const part = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
+        // Their picture, or their first name where it fits, or their initials.
+        const showsName = !photo && [...firstName].length <= MAX_ICON_NAME;
+        userProfileButton.classList.toggle('shows-name', showsName);
+        userProfileButton.classList.toggle('shows-photo', Boolean(photo));
+        if (photo) userProfileButton.replaceChildren(Object.assign(part('img', 'profile-photo', ''), { src: photo, alt: '' }));
+        else userProfileButton.replaceChildren(...(showsName ? [part('span', 'user-icon-name', firstName)] : []), part('span', 'user-icon-initials', initialsOf(name)));
         userProfileButton.title = `Logged in as ${state.session.user.name}`;
     } else {
-        userProfileButton.classList.remove('signed-in');
+        userProfileButton.classList.remove('signed-in', 'shows-name', 'shows-photo');
         userProfileButton.innerHTML = '&#128100;';
         userProfileButton.title = 'Sign In / My Account';
     }
@@ -1122,6 +1159,21 @@ export function setupAuthEventListeners() {
     signinForm.addEventListener('submit', handleSignIn);
     signoutBtn.addEventListener('click', handleSignOut);
     profileNotificationsSelect.addEventListener('change', saveEmailUpdates);
+    const photoInput = document.getElementById('profile-photo-input');
+    ['profile-photo-btn', 'profile-avatar'].forEach(id => document.getElementById(id)?.addEventListener('click', () => {
+        if (!document.getElementById('profile-photo-btn').disabled) photoInput.click();
+    }));
+    photoInput?.addEventListener('change', () => {
+        const [file] = photoInput.files;
+        photoInput.value = ''; // so the same picture can be chosen again
+        if (file) updatePhoto((id, token) => saveProfilePhoto(id, token, file), 'Photo saved.');
+    });
+    document.getElementById('profile-photo-remove')?.addEventListener('click', () => updatePhoto(removeProfilePhoto, 'Photo removed.'));
+    document.addEventListener('profile-photo-changed', ({ detail }) => {
+        if (!state.session.user.isAuthenticated || detail.id !== state.session.user.id) return;
+        updateUserProfileIcon();
+        renderPhotoButtons();
+    });
     document.getElementById('edit-name-btn')?.addEventListener('click', openNameEditor);
     document.getElementById('edit-name-form')?.addEventListener('submit', saveName);
     const cancelNameEdit = () => {
