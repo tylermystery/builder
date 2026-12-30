@@ -89,6 +89,9 @@ export function composePost({ text, hashtags = [] }, { platformId, quote, link }
     return [body, more, tags].filter(Boolean).join('\n\n');
 }
 
+/** Whether a network's copy went out, is on its way, or may have gone out. A failed one can be tried again. */
+export const isOut = (post, platformId) => Boolean(post.posted?.[platformId]) || Boolean(post.sends?.[platformId] && post.sends[platformId].state !== 'failed');
+
 export const lastPosted = post => Object.values(post.posted || {}).sort().at(-1) || null;
 
 /** Activities in the order to post about them: never posted before ones posted a while ago. */
@@ -109,7 +112,9 @@ export function rankItems(items, posts) {
 /** One line about whether this week's post is done. */
 export function weekStatus(posts, now = Date.now()) {
     const last = posts.map(lastPosted).filter(Boolean).sort().at(-1);
-    const waiting = posts.filter(post => post.status === 'approved' && !lastPosted(post)).length;
+    const next = posts.flatMap(post => Object.values(post.sends || {}).filter(send => send.state === 'scheduled' && send.dueAt).map(send => send.dueAt)).sort()[0];
+    if (next) return `Your next post goes out ${new Date(next).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
+    const waiting = posts.filter(post => post.status === 'approved' && !PLATFORMS.some(({ id }) => isOut(post, id))).length;
     if (waiting) return `${waiting === 1 ? 'One approved post is' : `${waiting} approved posts are`} waiting to be shared.`;
     if (posts.some(post => post.status === 'draft')) return 'You have a draft to check.';
     if (!last) return 'No posts shared yet. Start with the activity below.';

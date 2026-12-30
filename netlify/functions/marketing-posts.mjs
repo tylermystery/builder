@@ -3,8 +3,12 @@
 //   GET  ?storeId                         The store's posts, and its activities in the order to post about.
 //   GET  ?storeId&itemId                  One activity's photos and public quotes.
 //   POST { storeId, action, … }           draft | save | approve | reopen | shared | remove
+//                                         send | cancel | resolve | refresh      (posting through linked accounts)
+//                                         link | unlink | recheck | account      (linking them: utils/social-connections.mjs)
 //
-// Nothing is ever sent to a social network. A person edits and approves each post, then copies it.
+// Only an approved post can go out, and only when a person asks for it. Each network's copy is claimed
+// before it's sent, so two clicks or two people can't post it twice; when it's unclear whether one went
+// out, a person has to look before it can be tried again. Previews only save drafts in Buffer.
 // Posts are kept in Netlify Blobs, one record per store, so they are there in every release. Previews
 // keep practice posts of their own.
 import { randomUUID } from 'node:crypto';
@@ -12,7 +16,7 @@ import { getDatabase } from '@netlify/database';
 import { getStore } from 'netlify-blobs-conditional';
 import { applyVersionData } from '../../utils/catalogVersionData.mjs';
 import { arrangePhotos, originalPhoto, photoKey } from '../../utils/itemPhotos.mjs';
-import { MAX_POST_PHOTOS, PLATFORMS, checkPost, platform, rankItems } from '../../utils/marketingPosts.mjs';
+import { MAX_POST_PHOTOS, PLATFORMS, checkPost, isOut, photoFor, platform, rankItems } from '../../utils/marketingPosts.mjs';
 import { WTFUN, shareBrand } from '../../utils/shareBrand.mjs';
 import cloudinary from './cloudinary.js';
 import { readPhotoChoices } from './item-photos.mjs';
@@ -22,10 +26,13 @@ import { writePosts } from './utils/marketing-post-writer.mjs';
 import { availableItems, isPlaceholderName, itemSlug, itemTags, plainText } from './utils/public-index.mjs';
 import { catalogAccess } from './utils/published-catalog.mjs';
 import { sharedEmailInsights } from './utils/shared-email-insights.mjs';
+import { createConnections } from './utils/social-connections.mjs';
 import { isRecordId, requestUser } from './utils/wtf-directory.mjs';
 
 const ATTEMPTS = 5;
 const KEPT = 200;
+const MINUTE = 60000;
+const CHECK_AT_ONCE = 8;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const CORPORATE = 'people planning team-building events for companies in the San Francisco Bay Area';
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -73,7 +80,7 @@ export function itemFacts({ Name, Description, Capacity, Duration }) {
         .filter(Boolean).join('\n');
 }
 
-export function createMarketingPostsHandler({ store = openStore, authenticate = requestUser, loadStore = loadStoreForPublisher, loadItems = () => availableItems(['Item Type', 'Categories', 'Capacity', 'Duration', 'Media Tags']), extras = loadExtras, quotesFor = loadQuotes, photosFor = findPhotos, choices = readPhotoChoices, write = writePosts, access = url => catalogAccess(url, process.env.NETLIFY_DEV), now = () => new Date() } = {}) {
+export function createMarketingPostsHandler({ store = openStore, authenticate = requestUser, loadStore = loadStoreForPublisher, loadItems = () => availableItems(['Item Type', 'Categories', 'Capacity', 'Duration', 'Media Tags']), extras = loadExtras, quotesFor = loadQuotes, photosFor = findPhotos, choices = readPhotoChoices, write = writePosts, connections = createConnections(), access = url => catalogAccess(url, process.env.NETLIFY_DEV), now = () => new Date() } = {}) {
     const isPractice = url => access(url) === 'read-only';
     const read = async (practice, storeId) => (await store(practice).get(storeId, { type: 'json' }))?.posts || [];
 
@@ -95,6 +102,35 @@ export function createMarketingPostsHandler({ store = openStore, authenticate = 
         const next = { ...post, ...edit(post), version: post.version + 1, updatedAt: now().toISOString() };
         return { posts: posts.map(entry => (entry === post ? next : entry)), result: next };
     });
+
+    /** Records what came of one network's copy, whatever else changed meanwhile. */
+    const settle = (practice, storeId, postId, platformId, claim, outcome) => change(practice, storeId, posts => {
+        const post = posts.find(entry => entry.id === postId);
+        if (post?.sends?.[platformId]?.claim !== claim) return { posts, result: post || null };
+        const sends = { ...post.sends };
+        if (outcome) sends[platformId] = { ...sends[platformId], ...outcome };
+        else delete sends[platformId];
+        const next = { ...post, sends, posted: outcome?.state === 'sent' ? { ...post.posted, [platformId]: outcome.sentAt || now().toISOString() } : post.posted, version: post.version + 1, updatedAt: now().toISOString() };
+        return { posts: posts.map(entry => (entry === post ? next : entry)), result: next };
+    });
+
+    async function checkQuote(storeId, post) {
+        if (post.quote && !(await quotesFor(storeId, post.itemId)).some(quote => quote.text === post.quote.text && quote.credit === post.quote.credit)) {
+            fail(409, 'The client’s quote was changed or taken off the site since this was written. Write the post again.');
+        }
+    }
+    const findPost = async (practice, { storeId, postId }) => (await read(practice, storeId)).find(entry => entry.id === postId) || fail(404, 'That post is no longer here. Refresh the page.');
+    const linked = async storeId => (await connections.open(storeId)) || fail(409, 'Link your accounts first.');
+
+    /** When to post: null for now. */
+    function dueTime(value) {
+        if (value === null || value === undefined || value === '') return null;
+        const at = new Date(value);
+        const wait = at - now();
+        if (typeof value !== 'string' || !(wait > 2 * MINUTE)) fail(400, 'Choose a time at least a few minutes from now.');
+        if (wait > 180 * 24 * 60 * MINUTE) fail(400, 'Choose a time within the next six months.');
+        return at.toISOString();
+    }
 
     async function itemsOf(storeId) {
         const [records, { versions, quotes }] = await Promise.all([loadItems(), extras(storeId)]);
@@ -166,10 +202,7 @@ export function createMarketingPostsHandler({ store = openStore, authenticate = 
         async approve(data, practice, _, user) {
             if (data.photosAllowed !== true) fail(400, 'Confirm that the people in the photos agreed to be shown.');
             const next = { texts: texts(data.texts) };
-            const post = (await read(practice, data.storeId)).find(entry => entry.id === data.postId) || fail(404, 'That post is no longer here. Refresh the page.');
-            if (post.quote && !(await quotesFor(data.storeId, post.itemId)).some(quote => quote.text === post.quote.text && quote.credit === post.quote.credit)) {
-                fail(409, 'The client’s quote was changed or taken off the site since this was written. Write the post again.');
-            }
+            await checkQuote(data.storeId, await findPost(practice, data));
             return changePost(practice, data.storeId, data, saved => {
                 for (const { id, name } of PLATFORMS) {
                     const stop = checkPost(next.texts[id], { platformId: id, quote: saved.quote, facts: `${saved.facts} ${saved.note}` }).find(entry => entry.stop);
@@ -178,11 +211,15 @@ export function createMarketingPostsHandler({ store = openStore, authenticate = 
                 return { ...next, status: 'approved', approvedAt: now().toISOString(), approvedBy: user.userId };
             });
         },
-        reopen: (data, practice) => changePost(practice, data.storeId, data, () => ({ status: 'draft', approvedAt: null, approvedBy: null })),
+        reopen: (data, practice) => changePost(practice, data.storeId, data, post => {
+            if (PLATFORMS.some(({ id }) => isOut(post, id))) fail(409, 'This post already went out or is scheduled. Cancel what’s scheduled first.');
+            return { status: 'draft', approvedAt: null, approvedBy: null, sends: {} };
+        }),
         async shared(data, practice) {
             if (!platform(data.platform)) fail(400, 'Choose a network.');
             return changePost(practice, data.storeId, data, post => {
                 if (post.status !== 'approved') fail(409, 'Approve the post first.');
+                if (post.sends?.[data.platform] && post.sends[data.platform].state !== 'failed') fail(409, 'The dashboard is handling this one.');
                 const posted = { ...post.posted };
                 if (data.done === false) delete posted[data.platform];
                 else posted[data.platform] = now().toISOString();
@@ -190,9 +227,95 @@ export function createMarketingPostsHandler({ store = openStore, authenticate = 
             });
         },
         async remove(data, practice) {
-            await change(practice, data.storeId, posts => ({ posts: posts.filter(post => post.id !== data.postId) }));
+            await change(practice, data.storeId, posts => {
+                const post = posts.find(entry => entry.id === data.postId);
+                if (post && PLATFORMS.some(({ id }) => isOut(post, id))) fail(409, 'This post already went out or is scheduled. Cancel what’s scheduled first.');
+                return { posts: posts.filter(entry => entry !== post) };
+            });
             return null;
         },
+
+        /** Sends one network's copy now or at a chosen time. A failure comes back on the post, to show beside it. */
+        async send(data, practice) {
+            const place = platform(data.platform) || fail(400, 'Choose a network.');
+            const dueAt = dueTime(data.dueAt);
+            const link = await linked(data.storeId);
+            const account = link.accountFor(place.id) || fail(409, `No ${place.name} account is linked.`);
+            if (account.problem) fail(409, `${place.name}: ${account.problem}`);
+            await checkQuote(data.storeId, await findPost(practice, data));
+            const claim = randomUUID();
+            const post = await changePost(practice, data.storeId, data, saved => {
+                if (saved.status !== 'approved') fail(409, 'Approve the post first.');
+                if (isOut(saved, place.id)) fail(409, `This is already posted or scheduled on ${place.name}.`);
+                return { sends: { ...saved.sends, [place.id]: { claim, state: 'starting', provider: link.provider, accountId: account.id, accountName: account.name, at: now().toISOString() } } };
+            });
+            let outcome;
+            try {
+                outcome = await link.send({
+                    account, dueAt, draft: practice, text: post.texts[place.id],
+                    photos: post.photos.slice(0, place.photos).map((url, index) => ({ url: photoFor(url, place.id), name: `${post.campaign}-${index + 1}` })),
+                });
+            } catch (error) {
+                console.warn('[marketing-posts] A post was not sent.', { platform: place.id, uncertain: Boolean(error?.uncertain) });
+                outcome = error?.uncertain || !error?.status ? { state: 'unknown' } : { state: 'failed', error: error.message };
+            }
+            return settle(practice, data.storeId, post.id, place.id, claim, outcome);
+        },
+
+        /** Takes back a copy that hasn't gone out yet. */
+        async cancel(data, practice) {
+            const post = await findPost(practice, data);
+            const send = post.sends?.[data.platform];
+            if (!['scheduled', 'draft'].includes(send?.state)) fail(409, 'There is nothing to cancel.');
+            const link = await linked(data.storeId);
+            if (!link.has(send.accountId)) fail(409, 'This was scheduled through an account that is no longer linked. Cancel it in Buffer.');
+            const current = await link.status(send.externalId);
+            if (current && !['scheduled', 'draft', 'failed'].includes(current.state)) {
+                await settle(practice, data.storeId, post.id, data.platform, send.claim, current);
+                fail(409, 'Too late to cancel: this post already went out.');
+            }
+            if (current) await link.cancel(send.externalId);
+            return settle(practice, data.storeId, post.id, data.platform, send.claim, null);
+        },
+
+        /** A person looked at the network and says whether an unclear one went out. */
+        async resolve(data, practice) {
+            if (typeof data.wentOut !== 'boolean') fail(400, 'Say whether it went out.');
+            return changePost(practice, data.storeId, data, post => {
+                const send = post.sends?.[data.platform];
+                const stuck = send?.state === 'starting' && now() - new Date(send.at) > 2 * MINUTE;
+                if (send?.state !== 'unknown' && !stuck) fail(409, 'There is nothing to settle here.');
+                const sends = { ...post.sends };
+                delete sends[data.platform];
+                return data.wentOut ? { sends, posted: { ...post.posted, [data.platform]: send.at } } : { sends };
+            });
+        },
+
+        /** Asks what became of posts that were on their way. */
+        async refresh(data, practice) {
+            const waiting = (await read(practice, data.storeId)).flatMap(post => PLATFORMS
+                .filter(({ id }) => ['scheduled', 'sending'].includes(post.sends?.[id]?.state)).map(({ id }) => ({ post, id, send: post.sends[id] })))
+                .sort((a, b) => String(a.send.dueAt || '').localeCompare(String(b.send.dueAt || ''))).slice(0, CHECK_AT_ONCE);
+            const link = waiting.length ? await connections.open(data.storeId) : null;
+            if (!link) return null;
+            const found = await Promise.all(waiting.map(entry => (link.has(entry.send.accountId) ? link.status(entry.send.externalId).then(current => ({ ...entry, current }), () => null) : null)));
+            for (const entry of found.filter(Boolean)) {
+                const current = entry.current ? (entry.current.state === 'draft' && !practice ? { ...entry.current, state: 'failed', error: 'This was moved to drafts in Buffer.' } : entry.current)
+                    : { state: 'failed', error: 'This was deleted in Buffer before it went out.' };
+                if (current.state !== entry.send.state || (current.dueAt || null) !== (entry.send.dueAt || null)) await settle(practice, data.storeId, entry.post.id, entry.id, entry.send.claim, current);
+            }
+            return null;
+        },
+
+        async link(data, _, __, user) {
+            const key = typeof data.key === 'string' ? data.key.trim() : '';
+            if (!/^[\x21-\x7e]{16,4000}$/.test(key)) fail(400, 'Paste the whole key from Buffer.');
+            await connections.link(data.storeId, 'buffer', key, user.userId);
+            return null;
+        },
+        async unlink(data) { await connections.unlink(data.storeId); return null; },
+        async recheck(data) { await connections.recheck(data.storeId); return null; },
+        async account(data) { await connections.pick(data.storeId, data.platform, data.accountId); return null; },
     };
 
     return async function marketingPosts(request) {
@@ -217,9 +340,9 @@ export function createMarketingPostsHandler({ store = openStore, authenticate = 
                 const [photos, quotes] = await Promise.all([photosOf(item), quotesFor(storeId, itemId)]);
                 return Response.json({ photos, quotes }, { headers: NO_STORE });
             }
-            const [items, posts] = await Promise.all([itemsOf(storeId), read(practice, storeId)]);
+            const [items, posts, social] = await Promise.all([itemsOf(storeId), read(practice, storeId), connections.view(storeId)]);
             return Response.json({
-                practice, posts,
+                practice, posts, social,
                 items: rankItems(items, posts).map(({ id, name, quotes, lastPosted }) => ({ id, name, quotes, lastPosted })),
             }, { headers: NO_STORE });
         } catch (error) {

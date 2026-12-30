@@ -1,10 +1,13 @@
 // "Weekly post" on the store dashboard: choose an activity, its photos and a client's quote, and get
-// a post written for each network. A person edits and approves it, then copies it and saves the
-// photos. Nothing is sent to a network from here.
-import { MAX_POST_PHOTOS, PLATFORMS, checkPost, lastPosted, photoFor, trackedLink, weekStatus } from '../utils/marketingPosts.mjs';
+// a post written for each network. A person edits and approves it, then posts it now or at a chosen time
+// through the store's linked accounts, or copies it and posts it by hand.
+import { MAX_POST_PHOTOS, PLATFORMS, checkPost, isOut, lastPosted, photoFor, trackedLink, weekStatus } from '../utils/marketingPosts.mjs';
 
 const endpoint = '/api/marketing-posts';
 const PHOTOS_AT_ONCE = 12;
+const CHECK_AFTER = [4000, 10000, 25000, 60000, 120000]; // a post that's on its way
+const moment = value => new Date(value).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const names = list => new Intl.ListFormat('en').format(list.map(({ name }) => name));
 const day = value => new Date(value).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
 function el(tag, props = {}, ...children) {
@@ -51,23 +54,42 @@ export function mountMarketingPosts(container, { storeId } = {}) {
     async function load() {
         data = await request();
         render();
+        followUp();
         if (!choice && data.items.length) await pick(data.items[0].id);
     }
 
-    /** Runs one change. What was typed stays put if it's refused. */
-    async function run(message, payload, done = '') {
+    /** Finds out what became of posts that are on their way, now and a few times after sending one. */
+    let checks = 0;
+    let timer = null;
+    const underWay = state => data.posts.some(post => Object.values(post.sends || {}).some(send => send.state === state));
+    async function check() {
+        if (!container.isConnected) return;
+        if (!busy) {
+            try {
+                await request({ action: 'refresh' });
+                const latest = await request();
+                if (!busy && JSON.stringify(latest.posts) !== JSON.stringify(data.posts)) {
+                    data = latest;
+                    render();
+                }
+            } catch { /* The next look, or the next visit, tries again. */ }
+        }
+        if (underWay('sending') && checks < CHECK_AFTER.length) timer = setTimeout(check, CHECK_AFTER[checks++]);
+    }
+    function followUp() {
+        clearTimeout(timer);
+        checks = 0;
+        if (underWay('sending') || underWay('scheduled')) void check();
+    }
+
+    /** Holds the page still while something is saved. */
+    async function hold(message, work) {
         if (busy) return null;
         busy = true;
         container.inert = true;
         say(message);
         try {
-            const { post } = await request(payload);
-            if (payload.postId) edits.delete(payload.postId);
-            if (payload.replaces) edits.delete(payload.replaces);
-            data = await request();
-            render();
-            say(done);
-            return post || true;
+            return await work();
         } catch (error) {
             say(error.message, true);
             status.scrollIntoView?.({ block: 'center' });
@@ -76,6 +98,137 @@ export function mountMarketingPosts(container, { storeId } = {}) {
             busy = false;
             container.inert = false;
         }
+    }
+
+    /** Runs one change. What was typed stays put if it's refused. */
+    const run = (message, payload, done = '') => hold(message, async () => {
+        const { post } = await request(payload);
+        if (payload.postId) edits.delete(payload.postId);
+        if (payload.replaces) edits.delete(payload.replaces);
+        data = await request();
+        render();
+        say(done);
+        return post || true;
+    });
+
+    const accountFor = id => data.social?.accounts.find(account => account.id === data.social.chosen[id]) || null;
+    const ready = id => Boolean(accountFor(id)) && !accountFor(id).problem;
+
+    /** Posts an approved post on some networks, one after another. One that fails doesn't stop the rest. */
+    async function send(post, networks, dueAt) {
+        await hold('Posting…', async () => {
+            let latest = post;
+            const wrong = [];
+            for (const { id, name } of networks) {
+                say(`${dueAt ? 'Scheduling' : 'Posting'} on ${name}…`);
+                try {
+                    latest = (await request({ action: 'send', postId: post.id, version: latest.version, platform: id, dueAt })).post;
+                    if (['failed', 'unknown'].includes(latest.sends?.[id]?.state)) wrong.push({ name });
+                } catch (error) {
+                    wrong.push({ name, message: error.message });
+                    break; // The version on this page may be out of date now.
+                }
+            }
+            data = await request();
+            render();
+            const refused = wrong.find(entry => entry.message);
+            if (refused) say(`${refused.name}: ${refused.message}`, true);
+            else if (wrong.length) say(`Something needs a look on ${names(wrong)}. See below.`, true);
+            else say(data.practice ? 'Saved as drafts in Buffer. Nothing was published.' : dueAt ? `Scheduled for ${moment(dueAt)}.` : 'Sent. It can take a minute to appear.');
+        });
+        show(post);
+        followUp();
+    }
+
+    /** Linking the store's accounts. */
+    function accounts() {
+        const { social } = data;
+        if (!social) {
+            const key = el('input', { type: 'password', id: 'post-maker-key', autocomplete: 'off', spellcheck: false });
+            const site = (href, textContent) => el('a', { href, textContent, target: '_blank', rel: 'noopener' });
+            const form = el('form', { className: 'post-maker-accounts', onsubmit: event => {
+                event.preventDefault();
+                if (!key.value.trim()) { say('Paste the key from Buffer first.', true); key.focus(); return; }
+                void run('Linking your accounts…', { action: 'link', key: key.value }, 'Your accounts are linked.');
+            } },
+            el('p', { textContent: 'Post to LinkedIn, Instagram and Facebook from this page. It goes through Buffer, a posting service with a free plan.' }),
+            el('ol', {},
+                el('li', {}, 'Make an account at ', site('https://buffer.com', 'buffer.com'), ' and connect your LinkedIn page, Instagram and Facebook page there.'),
+                el('li', {}, 'Open ', site('https://publish.buffer.com/settings/api', 'Settings → API'), ' in Buffer and make a key. Allow it to read your account, read and write posts, and read and write assets.'),
+                el('li', {}, 'Paste the key here.')),
+            el('label', { htmlFor: key.id }, el('strong', { textContent: 'Buffer key' }), el('small', { textContent: 'It’s saved encrypted and never shown again. Anyone who can publish for this store can post with it.' })), key,
+            el('div', { className: 'post-maker-row' }, el('button', { type: 'submit', className: 'btn-primary', textContent: 'Link my accounts' })));
+            return el('details', { className: 'post-maker-card', open: true }, el('summary', {}, el('strong', { textContent: 'Link your social accounts' })), form);
+        }
+        const rows = PLATFORMS.map(({ id, name }) => {
+            const mine = social.accounts.filter(account => account.platform === id);
+            const account = accountFor(id);
+            const select = mine.length > 1 && el('select', { onchange: () => run('Saving…', { action: 'account', platform: id, accountId: select.value }, 'Saved.') },
+                ...mine.map(entry => el('option', { value: entry.id, selected: entry === account, textContent: `${entry.name} (${entry.type})` })));
+            if (select) select.setAttribute('aria-label', `${name} account`);
+            return el('li', {}, el('strong', { textContent: `${name}: ` }), select || (account ? account.name : 'not linked in Buffer yet'),
+                account?.problem && el('span', { className: 'is-error', textContent: ` ${account.problem}` }));
+        });
+        const working = PLATFORMS.filter(({ id }) => ready(id));
+        return el('details', { className: 'post-maker-card', open: working.length < PLATFORMS.length },
+            el('summary', {}, el('strong', { textContent: 'Your social accounts' }), el('span', { textContent: working.length ? `Ready: ${names(working)}` : 'None ready' })),
+            el('ul', { className: 'post-maker-accounts' }, ...rows),
+            el('div', { className: 'post-maker-row' }, button('Check again', () => run('Asking Buffer…', { action: 'recheck' }, 'Checked.')),
+                button('Unlink', () => { if (confirm('Unlink your accounts from this dashboard, on the live site too? Posts already scheduled still go out from Buffer.')) void run('Unlinking…', { action: 'unlink' }, 'Your accounts are unlinked. You can delete the key in Buffer too.'); }, 'btn-link')));
+    }
+
+    /** Choosing where and when an approved post goes out. */
+    function sender(post) {
+        const open_ = PLATFORMS.filter(({ id }) => ready(id) && !isOut(post, id));
+        if (!open_.length) return null;
+        const boxes = open_.map(entry => ({ entry, box: el('input', { type: 'checkbox', checked: true, onchange: () => refresh() }) }));
+        const group = `post-when-${post.id}`;
+        const local = date => new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        tomorrow.setHours(9, 0, 0, 0);
+        const soon = el('input', { type: 'radio', name: group, checked: true, onchange: () => refresh() });
+        const later = el('input', { type: 'radio', name: group, onchange: () => refresh() });
+        const time = el('input', { type: 'datetime-local', value: local(tomorrow), min: local(new Date(Date.now() + 5 * 60000)) });
+        time.setAttribute('aria-label', 'Day and time to post');
+        const go = button('Post now', () => {
+            const networks = boxes.filter(({ box }) => box.checked).map(({ entry }) => entry);
+            if (!networks.length) return say('Choose at least one network.', true);
+            const at = later.checked ? new Date(time.value) : null;
+            if (at && !(at - Date.now() > 3 * 60000)) { say('Choose a time at least a few minutes from now.', true); return time.focus(); }
+            if (!data.practice && !at && !confirm(`Post this on ${names(networks)} now? Everyone can see it right away.`)) return undefined;
+            return void send(post, networks, at && at.toISOString());
+        }, 'btn-primary');
+        const refresh = () => {
+            time.hidden = !later.checked;
+            go.textContent = data.practice ? 'Save as drafts in Buffer' : later.checked ? 'Schedule' : 'Post now';
+        };
+        refresh();
+        const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'long' }).formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value;
+        return el('fieldset', { className: 'post-maker-send' }, el('legend', { textContent: 'Post it' }),
+            el('div', { className: 'post-maker-row' }, ...boxes.map(({ entry, box }) => el('label', {}, box, ` ${entry.name}`))),
+            el('div', { className: 'post-maker-row' }, el('label', {}, soon, ' Now'), el('label', {}, later, ' At a day and time'), time),
+            el('small', { textContent: `Times are in ${zone}. To use different times, schedule one network, then the next.` }),
+            boxes.some(({ entry }) => entry.bioLink) && el('small', { textContent: 'Instagram links only work in your bio: change that one by hand in Instagram.' }),
+            el('div', { className: 'post-maker-row' }, go));
+    }
+
+    /** What happened to one network's copy, and what can be done about it. */
+    function sendState(post, { id, name }) {
+        const sent = post.sends?.[id];
+        if (!sent) return null;
+        const target = { postId: post.id, version: post.version, platform: id };
+        const line = (className, ...content) => el('p', { className }, ...content);
+        const cancel = label => button(label, () => run('Cancelling…', { action: 'cancel', ...target }, `Cancelled. Nothing goes out on ${name}.`), 'btn-link');
+        if (sent.state === 'sent') return line('post-maker-shared', `Posted ${day(post.posted[id])} `, sent.link && el('a', { href: sent.link, textContent: `See it on ${name}`, target: '_blank', rel: 'noopener' }));
+        if (sent.state === 'scheduled') return line('post-maker-shared', `Goes out ${moment(sent.dueAt)} on ${sent.accountName} `, cancel('Cancel'));
+        if (sent.state === 'draft') return line('post-maker-shared', 'Saved as a draft in Buffer. It isn’t published. ', cancel('Delete the draft'));
+        if (sent.state === 'failed') return line('is-error', `This didn’t go out. ${sent.error || 'Buffer didn’t say why.'}`);
+        const unsure = sent.state === 'unknown' || (sent.state === 'starting' && Date.now() - new Date(sent.at) > 3 * 60000);
+        if (!unsure) return line('post-maker-shared', 'On its way…');
+        return el('div', { className: 'post-maker-notice' }, el('p', { textContent: `It’s not clear whether this went out. Look at ${name} and at Buffer before trying again, so it isn’t posted twice.` }),
+            el('div', { className: 'post-maker-row' }, button('It was posted', () => run('Saving…', { action: 'resolve', ...target, wentOut: true }, 'Saved.')),
+                button('It wasn’t. Let me try again', () => run('Saving…', { action: 'resolve', ...target, wentOut: false }, 'You can post it again.'))));
     }
 
     /** Shows an activity's photos and quotes to choose from. */
@@ -206,11 +359,11 @@ export function mountMarketingPosts(container, { storeId } = {}) {
         return el('div', { className: 'post-maker-network' }, el('h4', { textContent: name }),
             el('img', { src: photoFor(post.photos[0], id, { width: 480 }), alt: `First photo as ${name} shows it`, loading: 'lazy', width, height }),
             area, count, notes,
-            approved && el('div', { className: 'post-maker-use' },
-                button('Copy the words', event => copy(area.value, event.currentTarget), 'btn-primary'),
+            approved && el('div', { className: 'post-maker-use' }, sendState(post, network_),
+                button('Copy the words', event => copy(area.value, event.currentTarget), ready(id) || isOut(post, id) ? 'btn-secondary' : 'btn-primary'),
                 bioLink && button('Copy the link for your bio', event => copy(shareLink(post, id), event.currentTarget)),
                 el('p', {}, el('strong', { textContent: 'Save ' }), ...files.flatMap((file, index) => (index ? [' · ', file] : [file]))),
-                sharedAt ? el('p', { className: 'post-maker-shared' }, `Shared ${day(sharedAt)} `, button('Undo', () => run('Saving…', { action: 'shared', postId: post.id, version: post.version, platform: id, done: false }), 'btn-link'))
+                post.sends?.[id] && post.sends[id].state !== 'failed' ? null : sharedAt ? el('p', { className: 'post-maker-shared' }, `Shared ${day(sharedAt)} `, button('Undo', () => run('Saving…', { action: 'shared', postId: post.id, version: post.version, platform: id, done: false }), 'btn-link'))
                     : button(`I shared this on ${name}`, () => run('Saving…', { action: 'shared', postId: post.id, version: post.version, platform: id }, `Marked as shared on ${name}.`))));
     }
 
@@ -222,8 +375,8 @@ export function mountMarketingPosts(container, { storeId } = {}) {
         const changed = () => { edits.set(post.id, words); save.disabled = false; };
         const columns = el('div', { className: 'post-maker-networks' }, ...PLATFORMS.map(entry => network(post, entry, words, changed)));
         if (post.status === 'approved') {
-            return el('div', {}, columns, el('div', { className: 'post-maker-row' },
-                !lastPosted(post) && button('Edit again', () => run('Opening…', { action: 'reopen', ...target }, 'You can change this post again. It needs approving afterwards.'))));
+            return el('div', {}, sender(post), columns, el('div', { className: 'post-maker-row' },
+                !PLATFORMS.some(({ id }) => isOut(post, id)) && button('Edit again', () => run('Opening…', { action: 'reopen', ...target }, 'You can change this post again. It needs approving afterwards.'))));
         }
         const allowed = el('input', { type: 'checkbox' });
         const approve = button('Approve these posts', async () => {
@@ -232,7 +385,7 @@ export function mountMarketingPosts(container, { storeId } = {}) {
                 allowed.focus();
                 return;
             }
-            const done = await run('Approving…', { action: 'approve', ...target, texts: words, photosAllowed: true }, 'Approved. Copy the words, save the photos, and post them.');
+            const done = await run('Approving…', { action: 'approve', ...target, texts: words, photosAllowed: true }, PLATFORMS.some(({ id }) => ready(id)) ? 'Approved. Nothing is posted yet: choose where and when.' : 'Approved. Copy the words, save the photos, and post them.');
             if (done) show(post);
         }, 'btn-primary');
         return el('div', {}, columns,
@@ -248,7 +401,11 @@ export function mountMarketingPosts(container, { storeId } = {}) {
 
     const state = post => {
         const shared = PLATFORMS.filter(({ id }) => post.posted?.[id]).map(({ name }) => name);
-        return post.status === 'draft' ? 'Draft' : shared.length ? `Shared on ${shared.join(', ')}` : 'Approved, not shared yet';
+        const sends = PLATFORMS.map(({ id, name }) => ({ name, state: post.sends?.[id]?.state }));
+        const having = (...states) => sends.filter(entry => states.includes(entry.state));
+        const parts = [shared.length && `Shared on ${shared.join(', ')}`, having('scheduled').length && `Scheduled on ${names(having('scheduled'))}`, having('draft').length && `Draft in Buffer for ${names(having('draft'))}`,
+            having('starting', 'sending').length && `Posting on ${names(having('starting', 'sending'))}`, having('failed', 'unknown').length && `Needs a look: ${names(having('failed', 'unknown'))}`].filter(Boolean);
+        return post.status === 'draft' ? 'Draft' : parts.join(' · ') || 'Approved, not shared yet';
     };
 
     /** Brings one post's card into view. */
@@ -276,8 +433,9 @@ export function mountMarketingPosts(container, { storeId } = {}) {
         const unfinished = data.posts.filter(post => !PLATFORMS.every(({ id }) => post.posted?.[id]));
         const finished = data.posts.filter(post => !unfinished.includes(post));
         body.replaceChildren(
-            ...(data.practice ? [el('p', { className: 'post-maker-notice', textContent: 'This is a preview of the site. Posts you make here are for practice and don’t appear on the live site.' })] : []),
+            ...(data.practice ? [el('p', { className: 'post-maker-notice', textContent: 'This is a preview of the site. Posts you make here are for practice: they don’t appear on the live site, and posting them only saves drafts in Buffer.' })] : []),
             el('p', { textContent: weekStatus(data.posts) }),
+            accounts(),
             ...(unfinished.length ? [el('div', { className: 'post-maker-list' }, ...unfinished.map(card))] : []),
             el('h4', { textContent: 'Make a post' }),
             data.items.length ? maker : el('p', { className: 'post-maker-hint', textContent: 'This store has no activities yet.' }),

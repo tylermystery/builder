@@ -91,7 +91,7 @@ function setup({ user = { userId: USER }, access = 'live' } = {}) {
         };
     };
     const handler = createMarketingPostsHandler({
-        store, authenticate: () => world.user, access: () => access,
+        store, connections: { view: async () => null }, authenticate: () => world.user, access: () => access,
         loadStore: async id => { if (id !== STORE) throw Object.assign(new Error('Only publishers'), { status: 403 }); return { fields: { Name: 'Shop' } }; },
         loadItems: async () => [
             { id: ITEM, fields: { Name: 'Fort Battle', Description: 'Build a fort.', Capacity: '2+', Duration: '1.5', Stores: [STORE], Categories: 'Activities', 'Media Tags': 'fort' } },

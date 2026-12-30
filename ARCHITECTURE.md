@@ -126,7 +126,9 @@ Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` co
 
 ## Weekly Post Maker
 
-- **What it is:** a store dashboard section (`components/marketingPosts.js`, `/api/marketing-posts`) that drafts a LinkedIn, Instagram and Facebook post from one activity. A publisher edits, approves, copies and posts by hand; nothing is sent to a network.
+- **What it is:** a store dashboard section (`components/marketingPosts.js`, `/api/marketing-posts`) that drafts a LinkedIn, Instagram and Facebook post from one activity. A publisher edits and approves, then posts it through the store's linked accounts or copies it and posts by hand.
+- **Linked accounts:** `utils/social-connections.mjs` keeps one per store in Netlify Blobs (`social-connections`), shared by every release. The key is encrypted and never sent to the browser. Buffer (`utils/buffer-posting.mjs`) is the only provider; to post straight to the networks, add another to `PROVIDERS` with the same four functions (`accounts`, `send`, `status`, `cancel`) and a way to link it in `components/marketingPosts.js`.
+- **Never posting twice:** each network's copy is claimed on the post (`sends[platform]`, `starting`) before it's sent. If Buffer may have taken it but didn't answer, it becomes `unknown` and a person has to look before trying again. Keep `uncertain` errors apart from ones where nothing was posted. Previews only save drafts in Buffer.
 - **What the writer sees:** only the activity's public details and a quote as `publicQuote` shows it (`utils/marketing-post-writer.mjs`). It marks where the quote goes and the server puts the exact words in. Claude writes, with `ai-provider.js` as the backup.
 - **Checks:** `utils/marketingPosts.mjs`, used by the page and the server. Invented quotes block approval; numbers and claims that aren't on the activity's page are pointed out. Approval also needs confirmation that people in the photos agreed, and that the quote is still on the site.
 - **Storage:** Netlify Blobs, one record per store (`marketing-posts`), so posts survive releases. Previews use `marketing-posts-practice`.

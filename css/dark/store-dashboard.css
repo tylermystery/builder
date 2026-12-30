@@ -34,7 +34,7 @@
 [data-theme="dark"] .post-maker .is-error{color:#fda1a1}
 [data-theme="dark"] .post-maker-hint{color:#bbbed5}
 [data-theme="dark"] .post-maker-notice{border:1px solid #5b4908;background:#272214}
-[data-theme="dark"] .post-maker select,[data-theme="dark"] .post-maker input[type=text],[data-theme="dark"] .post-maker textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
+[data-theme="dark"] .post-maker select,[data-theme="dark"] .post-maker input[type=text],[data-theme="dark"] .post-maker input[type=password],[data-theme="dark"] .post-maker textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
 [data-theme="dark"] .post-maker textarea[readonly]{background:#212428}
 [data-theme="dark"] .post-maker fieldset{border:0}
 [data-theme="dark"] .post-maker-photos img{background:#282b2f}
@@ -49,6 +49,9 @@
 [data-theme="dark"] .post-maker-checks .is-stop{background:#342628;color:#fdaead}
 [data-theme="dark"] .post-maker-use a{color:#acb0fe}
 [data-theme="dark"] .post-maker-shared{color:#98d7a5}
+[data-theme="dark"] .post-maker-accounts a{color:#acb0fe}
+[data-theme="dark"] .post-maker .post-maker-send{border:1px solid #574d79;background:#212328}
+[data-theme="dark"] .post-maker input[type=datetime-local]{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
 [data-theme="dark"] .style-sample-card{background:var(--store-dock, #1b1d22c7);color:var(--store-dock-ink, #ced2d8);border:1px solid transparent}
 [data-theme="dark"] .style-sample-card p{color:var(--store-dock-muted, #bfc6ce)}
 [data-theme="dark"] .style-sample-button{background:var(--store-primary, #007bff);color:#fff;border:2px solid transparent}
