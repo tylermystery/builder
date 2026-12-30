@@ -93,7 +93,8 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .guest-page-panel .plan-rsvp-toggle.is-primary { min-height: 44px; padding: 8px 24px; border-radius: 22px; font-size: 1em; }
 @media (max-width: 480px) { .guest-page-panel .plan-rsvp-toggle.is-primary { width: 100%; } }
 .guest-page-mine { font-weight: 700; }
-.ticket-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; overflow: auto; background: rgba(0, 0, 0, 0.55); }
+/* Above the site header and chat button (2300, workspace.css): the page behind is out of reach while this is open. */
+.ticket-overlay { position: fixed; inset: 0; z-index: 2400; display: grid; place-items: center; overflow: auto; background: rgba(0, 0, 0, 0.55); }
 .ticket-window { width: min(30rem, calc(100% - 1.5rem)); }
 .ticket-window p { margin: 0; }
 .ticket-event { font-size: 1.05rem; font-weight: 700; }
