@@ -5,6 +5,7 @@
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
 const { sendRsvpEmail } = require('./utils/rsvp-email');
+const { rsvpEventLink } = require('./utils/rsvp-event-link');
 
 const { AIRTABLE_PAT, BASE_ID, SITE_URL, URL } = process.env;
 
@@ -14,7 +15,7 @@ exports.handler = async (event) => {
   }
 
   try {
-    const { eventRecordId, userId, rsvpType, storeId } = JSON.parse(event.body);
+    const { eventRecordId, userId, rsvpType, storeId, planId } = JSON.parse(event.body);
 
     if (!eventRecordId || !userId || !rsvpType) {
       return { statusCode: 400, body: JSON.stringify({ error: 'eventRecordId, userId, and rsvpType are required.' }) };
@@ -66,21 +67,14 @@ exports.handler = async (event) => {
     };
 
     const baseUrl = SITE_URL || URL;
-    // Shareable link back to the published event's detail modal, shown over the
-    // catalog. Included in the calendar entries so invitees can open the event
-    // and RSVP from their calendar. Built as a pretty /item/<slug> URL (the
-    // public detail-modal view); the plan's "present" view is reserved for
-    // collaborators, so it is no longer linked here. The event's store rides
-    // along as ?shopId so the correct catalog loads for a fresh visitor.
-    const eventSlug = eventData.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .substring(0, 60);
     const eventStoreId = Array.isArray(eventRecord.fields.Stores) && eventRecord.fields.Stores.length
       ? eventRecord.fields.Stores[0]
       : null;
-    eventData.wtfLink = `${baseUrl}/item/${eventSlug ? `${eventSlug}-` : ''}${eventRecordId}${eventStoreId ? `?shopId=${eventStoreId}` : ''}`;
+    // The link in the email and its calendar entries.
+    eventData.wtfLink = await rsvpEventLink({ event: eventRecord, planId, baseUrl, loadPlan: async id => {
+      const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/Sessions/${id}`, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
+      return response.ok ? response.json() : null;
+    } });
     await sendRsvpEmail({ to: userEmail, storeId: eventStoreId || storeId, eventData, rsvpType, userName });
     console.log(`[send-rsvp-confirmation] Sent confirmation for event ${eventRecordId} (${rsvpType})`);
 

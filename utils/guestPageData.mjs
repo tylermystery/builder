@@ -7,12 +7,15 @@
 //                   { expected, max, lastDay, onSale, terms, termsMode }, even once it was `removed`. `max` is for all kinds together. `onSale`
 //                   starts selling; `terms` is added to the store's own, or replaces them when termsMode is 'replace'
 //   style           a look for this event, as a code from storeStyle.mjs, in place of the store's
+//   sway            how the background of that look swings for guests, as a code from backgroundSway.mjs; without one it follows the plan
 //   items           { itemId: 'location' | 'behind' }; anything not listed is 'included'
 //   showItemPrices  whether guests of a ticketed event also see each item's price
 //
 // Used by the page and the server. The server gives guests a trimmed copy, marked
 // `guestCopy`, so what they shouldn't see never reaches them, and refuses to save such a
 // copy over the plan (see plan-write.mjs).
+import { decodeSway } from './backgroundSway.mjs';
+
 export const GUEST_ROLES = [
     { id: 'included', icon: '🎟️', label: 'Included', note: 'Marked “Included” on its tile' },
     { id: 'location', icon: '📍', label: 'Location', note: 'Marked “Location” on its tile' },
@@ -87,7 +90,7 @@ export function planDataForGuest(data) {
         showItemPrices: page.showItemPrices === true,
         items: Object.fromEntries(Object.keys(page.items || {}).filter(id => guestRoleOf(page, id) === 'location').map(id => [id, 'location'])),
         ...(behind.size ? { hasHidden: true } : {}),
-        ...(typeof page.style === 'string' && page.style ? { style: page.style } : {}),
+        ...(typeof page.style === 'string' && page.style ? { style: page.style, ...(decodeSway(page.sway) && { sway: page.sway }) } : {}),
         ...(isTicketed(page) && (Object.keys(general).length || others.length) ? { tickets: { general, ...Object.fromEntries(others) } } : {})
     };
     copy.guestCopy = true;

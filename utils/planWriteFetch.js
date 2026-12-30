@@ -1,6 +1,8 @@
 // Every Airtable request the app makes passes through here. Callers keep describing
 // it as an Airtable URL, but nothing is sent to Airtable from the browser: the site's
 // own endpoints hold the key and decide what each person may read or change.
+import { earlyOr } from './earlyData.js';
+
 const airtableRoot = 'https://api.airtable.com/v0/';
 const planTables = new Set(['Sessions', 'Tasks', 'Messages', 'Collaborator_Permissions']);
 const MAX_QUERY = 4000; // longer filters are sent in the request body instead of the URL
@@ -19,7 +21,10 @@ function airtableDataFetch(target, method, options) {
     const query = target.searchParams.toString();
     const send = (url, init) => globalThis.fetch(url, { signal: options.signal, ...init });
     if (method !== 'GET') return send(path, { method, body: options.body, headers: { 'Content-Type': 'application/json', ...identityHeaders() } });
-    if (query.length <= MAX_QUERY) return send(query ? `${path}?${query}` : path, { headers: identityHeaders() });
+    if (query.length <= MAX_QUERY) {
+        const address = query ? `${path}?${query}` : path;
+        return earlyOr(address, () => send(address, { headers: identityHeaders() }));
+    }
     return send(path, { method: 'POST', body: query, headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...identityHeaders() } });
 }
 

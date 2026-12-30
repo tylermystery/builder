@@ -10,7 +10,8 @@
  *
  * It previously drifted on a timer (autoProgressDrift), which meant the background moved
  * without any user action. That drift is gone — like the catalog, this view only advances
- * when the user moves their plan forward or back.
+ * when the user moves their plan forward or back, unless its host lets the background sway
+ * for guests (setSway in planAtmosphere.js).
  */
 
 import { log } from '../../utils/debug.js';
@@ -20,6 +21,8 @@ import {
     tickAtmosphere,
     isAtmosphereSettled,
     isShimmering,
+    isSwaying,
+    SWAY_FRAME_MS,
     SHIMMER_FRAME_MS,
     onAtmosphereChange,
 } from '../planAtmosphere.js';
@@ -143,6 +146,8 @@ function animate(timestamp) {
     // Park once everything has settled; a plan edit or a resize re-arms the loop.
     if (wasFirstFrame || !isAtmosphereSettled()) {
         requestRender();
+    } else if (isSwaying()) {
+        requestRender(SWAY_FRAME_MS);
     } else if (isShimmering()) {
         // Journey settled, but the plan is crystallizing — keep the glint moving, throttled.
         requestRender(SHIMMER_FRAME_MS);

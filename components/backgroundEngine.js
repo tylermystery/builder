@@ -5,6 +5,7 @@ import {
     tickAtmosphere,
     isAtmosphereSettled,
     isShimmering,
+    isSwaying,
     SHIMMER_FRAME_MS,
     getAtmosphereFrame,
     refreshFromPlan,
@@ -150,7 +151,7 @@ function animationLoop(timestamp) {
 
     if (shouldKeepAnimating()) {
         requestRender();
-    } else if (currentEffect.type === 'webgl' && isShimmering()) {
+    } else if (currentEffect.type === 'webgl' && isShimmering() && !isSwaying()) { // swaying is the event page's, in front of this one
         // Journey settled, but the plan is crystallizing — keep the glint moving, throttled.
         requestRender(SHIMMER_FRAME_MS);
     }

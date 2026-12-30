@@ -405,7 +405,7 @@ export function handleRsvpClick(e, modal) {
             closeRsvpSignupPopup();
             showToast('RSVP removed.');
         } else {
-            tempRsvps[recordId] = { ...(tempRsvps[recordId] || {}), rsvpType, quantity: tempRsvps[recordId]?.quantity || 1 };
+            tempRsvps[recordId] = { ...(tempRsvps[recordId] || {}), rsvpType, quantity: tempRsvps[recordId]?.quantity || 1, planId: state.session.id };
             showToast(LABELS[rsvpType] || 'RSVP updated!');
             if (rsvpType === 'yes' || rsvpType === 'maybe') {
                 showRsvpSignupPopup({ eventId: recordId, rsvpType, eventRecord: linkedEventRecord });
@@ -427,7 +427,7 @@ export function handleRsvpClick(e, modal) {
         try {
             const newRsvpType = currentlyActive ? null : rsvpType;
 
-            const result = await api.updateRsvpForEvent(recordId, userId, newRsvpType);
+            const result = await api.updateRsvpForEvent(recordId, userId, newRsvpType, state.session.id);
             // The party size is asked for in the catalog; from here it is one person.
             if (result) await (newRsvpType ? api.saveEventRsvpQuantity(recordId, newRsvpType, 1) : api.clearEventRsvpQuantity(recordId));
 

@@ -770,6 +770,7 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
 
         // Cache session for offline access
         cacheSession(sessionId, record);
+        if (new URLSearchParams(window.location.search).get('view') === 'present') setMemCachedSession(`id:${sessionId}`, record); // the RSVPs ask for it next
 
         console.log(`[SESSION-LOAD] ✅ Session loaded: "${record.fields?.Name}" (${record.id})`);
         console.log(`[SESSION-LOAD] Plan details - Date: ${record.fields.Date}, Goals: ${record.fields.Goals?.substring(0, 50)}...`);
@@ -4227,7 +4228,8 @@ export const fetchPlanRsvps = () => planRsvpRequest('GET');
 export const answerPlanRsvp = (response, partySize = 1, sessionId) => planRsvpRequest('POST', { response, partySize }, sessionId);
 export const setPlanRsvpsOpen = open => planRsvpRequest('PUT', { open });
 
-export async function updateRsvpForEvent(eventId, userId, rsvpType) {
+/** @param {string|null} planId the plan whose presentation view it was answered in; the email leads back there */
+export async function updateRsvpForEvent(eventId, userId, rsvpType, planId = null) {
     if (!eventId || !userId) {
          log('API', 'updateRsvpForEvent: Missing eventId or userId.');
          return null;
@@ -4293,7 +4295,7 @@ export async function updateRsvpForEvent(eventId, userId, rsvpType) {
             fetch('/api/send-rsvp-confirmation', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt') || ''}` },
-                body: JSON.stringify({ eventRecordId: eventId, userId, rsvpType, storeId: state.session.storeId || '' })
+                body: JSON.stringify({ eventRecordId: eventId, userId, rsvpType, storeId: state.session.storeId || '', planId })
             }).then(response => { if (!response.ok) throw new Error(`Status ${response.status}`); return true; })
                 .catch(err => { console.error('RSVP confirmation email failed:', err); return false; })
                 .then(sent => reportRsvpEmail(sent));

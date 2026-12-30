@@ -54,6 +54,22 @@ async function card(browser, options) {
     }
     const checkout = page.getByRole('dialog', { name: 'Get tickets' });
     await checkout.getByRole('button', { name: 'Pay $51.75' }).waitFor();
+    // The site header and chat button, which the real page shows over the event, stay behind the window.
+    await page.evaluate(() => document.body.classList.add('workspace-ready'));
+    await shot('window-top');
+    const onTop = await checkout.evaluate(node => {
+        // What is switched off is skipped when asking what is on top, so it is switched on for the question.
+        const off = [...document.body.children].filter(each => each.inert);
+        off.forEach(each => { each.inert = false; });
+        const found = [document.getElementById('main-header'), document.getElementById('chat-toggle-button'), node.querySelector('.guest-dialog-close')].map(each => {
+            const { left, top, width, height } = each.getBoundingClientRect();
+            return width > 0 && height > 0 && !!document.elementFromPoint(left + width / 2, top + height / 2)?.closest('.ticket-overlay');
+        });
+        off.forEach(each => { each.inert = true; });
+        return found;
+    });
+    assert.deepEqual(onTop, [true, true, true]);
+    await page.evaluate(() => document.body.classList.remove('workspace-ready'));
     await checkout.getByText('Paying by card or bank adds a fee; paying the host directly doesn’t.').waitFor();
     await checkout.getByText('Saturday, June 5, 2027').waitFor();
     await checkout.getByRole('button', { name: 'One more' }).click();

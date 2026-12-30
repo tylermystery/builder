@@ -94,6 +94,25 @@ test('a guest’s save keeps only their reactions, and they cannot touch tasks',
     assert.equal(plan.fields.Name, 'Hijacked');
 });
 
+test('someone who left and came back by link can react as a guest, and change nothing else', async context => {
+    const { plan, write } = world(context);
+    const before = { ...JSON.parse(plan.fields['Items with Variations']), leftCollaborators: [guest], itemReactions: { recItem1111111111: { [owner]: ['👍'] } } };
+    plan.fields['Items with Variations'] = JSON.stringify(before);
+    const save = (reactions, extra = {}) => write('PATCH', { table: 'Sessions', record: planId, data: { fields: { Name: 'Hijacked', Stores: null,
+        'Items with Variations': JSON.stringify({ ...before, leftCollaborators: undefined, lockedInItems: {}, itemReactions: { recItem1111111111: reactions }, ...extra }) } } }, guest);
+    const stored = () => JSON.parse(plan.fields['Items with Variations']);
+
+    assert.equal((await save({ [owner]: ['🤢'], [guest]: ['🎉'] })).status, 200);
+    assert.deepEqual(stored(), { ...before, itemReactions: { recItem1111111111: { [owner]: ['👍'], [guest]: ['🎉'] } } });
+    assert.equal(plan.fields.Name, 'Picnic');
+    // Taking the reaction back is saved too. A save without a reaction of theirs is refused, not silently dropped.
+    assert.equal((await save({ [owner]: ['👍'] })).status, 200);
+    assert.deepEqual(stored(), before);
+    assert.equal((await save({ [owner]: ['👍'] })).status, 403);
+    assert.equal((await save({ [owner]: ['🤢'] })).status, 403);
+    assert.deepEqual(stored(), before);
+});
+
 test('a guest can leave a plan', async context => {
     const { plan, write } = world(context);
     const data = { ...JSON.parse(plan.fields['Items with Variations']), lockedInItems: {}, leftCollaborators: [guest] };

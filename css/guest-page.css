@@ -93,7 +93,8 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .guest-page-panel .plan-rsvp-toggle.is-primary { min-height: 44px; padding: 8px 24px; border-radius: 22px; font-size: 1em; }
 @media (max-width: 480px) { .guest-page-panel .plan-rsvp-toggle.is-primary { width: 100%; } }
 .guest-page-mine { font-weight: 700; }
-.ticket-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; overflow: auto; background: rgba(0, 0, 0, 0.55); }
+/* Above the site header and chat button (2300, workspace.css): the page behind is out of reach while this is open. */
+.ticket-overlay { position: fixed; inset: 0; z-index: 2400; display: grid; place-items: center; overflow: auto; background: rgba(0, 0, 0, 0.55); }
 .ticket-window { width: min(30rem, calc(100% - 1.5rem)); }
 .ticket-window p { margin: 0; }
 .ticket-event { font-size: 1.05rem; font-weight: 700; }
@@ -119,6 +120,23 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .guest-dialog :is(.style-stage-label, .style-colour small) { color: var(--store-muted, #5c5c66); }
 .guest-dialog .style-part select { min-height: 44px; padding: 8px 10px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px; background: var(--store-panel, #fff); color: inherit; font: inherit; }
 .guest-dialog .style-sample { height: 200px; }
+/* The two ends the background swings between: one slider laid over another, where only the handles can be touched. */
+.guest-dialog .style-stage-label { min-height: 44px; }
+.guest-dialog .style-stage-label[hidden] { display: none; }
+.style-sway { --thumb: 26px; position: relative; flex: 1; min-width: 110px; height: 44px; }
+@media (max-width: 600px) { .style-sway-row { flex-wrap: wrap; justify-content: space-between; } .style-sway-row .style-sway { order: 1; flex-basis: 100%; } }
+.style-sway::before, .style-sway::after { content: ''; position: absolute; top: 19px; height: 6px; border-radius: 3px; }
+.style-sway::before { left: 0; right: 0; background: var(--store-line, #cfd2dc); }
+.style-sway::after { left: calc(var(--thumb) / 2 + var(--min) * (100% - var(--thumb))); width: calc((var(--max) - var(--min)) * (100% - var(--thumb))); background: var(--store-primary, #6d4bd8); }
+.style-sway-dot { position: absolute; z-index: 1; top: 17px; left: calc(var(--thumb) / 2 + var(--at, 0) * (100% - var(--thumb)) - 5px); width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid var(--store-primary, #6d4bd8); box-sizing: border-box; pointer-events: none; }
+.style-sway input { -webkit-appearance: none; appearance: none; position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: none; pointer-events: none; }
+.style-sway input::-webkit-slider-runnable-track { background: none; border: 0; }
+.style-sway input::-moz-range-track { background: none; border: 0; }
+.style-sway input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 3px solid #fff; border-radius: 50%; background: var(--store-primary, #6d4bd8); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); cursor: grab; touch-action: none; }
+.style-sway input::-moz-range-thumb { pointer-events: auto; box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 3px solid #fff; border-radius: 50%; background: var(--store-primary, #6d4bd8); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); cursor: grab; touch-action: none; }
+.style-editor .style-sway input:focus-visible { outline: none; }
+.style-sway input:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--store-primary, #6d4bd8); outline-offset: 2px; }
+.style-sway input:focus-visible::-moz-range-thumb { outline: 3px solid var(--store-primary, #6d4bd8); outline-offset: 2px; }
 .guest-page-kinds { display: grid; flex: 1 1 14rem; max-width: 34rem; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none; }
 .guest-page-kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; font-size: 1.02em; font-weight: 700; }
 .guest-page-kinds small { grid-column: 1 / -1; font-size: 0.82em; font-weight: 400; }
