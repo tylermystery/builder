@@ -9400,7 +9400,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Dispatch change event with selections
         modalOptionsContainer.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
-            detail: { selections: currentSelections }
+            detail: { selections: currentSelections, opening: !fromClick }
         }));
     };
 
@@ -10533,6 +10533,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             const modalItemDurationSource = document.getElementById('modal-item-duration-source');
 
             if (modalItemStartTimeInput) modalItemStartTimeInput.value = lockedInfo?.itemStartTime || '';
+            if (modalItemDateInput) modalItemDateInput.value = ''; // not the last item's date; set below when this one has its own
 
             // Duration: show catalog default vs override (now using dropdown)
             const catalogDurationHours = parseFloat(record.fields?.['Duration (hours)'] || 0);
@@ -10639,9 +10640,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
             }
 
+            let modalItemDatePicker = null;
+
             // Live-update lockedItems on change (for items already in plan)
             const saveTimeField = (field, value) => {
-                if (!isItemLocked) return; // Will be captured during "Add to Plan"
+                if (!isItemLocked || cannotEditPlan()) return; // Will be captured during "Add to Plan"
                 const info = state.cart.lockedItems.get(record.id);
                 if (!info) return;
                 if (value) {
@@ -10651,6 +10654,18 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
                 state.cart.lockedItems.set(record.id, info);
                 if (typeof triggerSave === 'function') triggerSave();
+            };
+
+            // The same fields serve every item, so handlers are assigned rather than added: one left
+            // from an item opened earlier would write this item's schedule to that one too.
+            /** For a guest: says why the schedule can't change and shows the saved one again. */
+            const scheduleBlocked = () => {
+                if (!isItemLocked || !blockIfCannotEditPlan('change the schedule')) return false;
+                if (modalItemStartTimeInput) modalItemStartTimeInput.value = lockedInfo.itemStartTime || '';
+                if (modalItemDurationInput) modalItemDurationInput.value = lockedInfo.itemDuration ? String(lockedInfo.itemDuration) : '';
+                const saved = lockedInfo.itemDate ? new Date(lockedInfo.itemDate) : null;
+                if (modalItemDatePicker) modalItemDatePicker.setDate(saved, false);
+                return true;
             };
 
             /** Compute and store end time from start time + duration */
@@ -10752,7 +10767,6 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             };
 
             // Initialize date field with Flatpickr single mode (lazy-loaded)
-            let modalItemDatePicker = null;
             if (modalItemDateInput) {
                 // Clean up previous Flatpickr instance and listener from prior modal opens
                 if (modalItemDateInput._flatpickr) {
@@ -10771,6 +10785,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     try {
                         await loadFlatpickr();
                         if (typeof window.flatpickr !== 'function') return;
+                        if (modalItemDateInput._initHandler !== initModalDatePicker) return; // another item was opened meanwhile
 
                         modalItemDatePicker = window.flatpickr(modalItemDateInput, {
                             mode: "single",
@@ -10803,6 +10818,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                                 }
                             },
                             onChange: (selectedDates) => {
+                                if (scheduleBlocked()) return;
                                 if (selectedDates.length >= 1) {
                                     saveTimeField('itemDate', selectedDates[0].toISOString());
                                     saveTimeField('itemDateEnd', null);
@@ -10837,14 +10853,16 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             }
 
             if (modalItemStartTimeInput) {
-                modalItemStartTimeInput.addEventListener('change', () => {
+                modalItemStartTimeInput.onchange = () => {
+                    if (scheduleBlocked()) return;
                     saveTimeField('itemStartTime', modalItemStartTimeInput.value || null);
                     computeItemEndTime();
                     updateModalItemAvailability();
-                });
+                };
             }
             if (modalItemDurationInput) {
-                modalItemDurationInput.addEventListener('change', () => {
+                modalItemDurationInput.onchange = () => {
+                    if (scheduleBlocked()) return;
                     const val = modalItemDurationInput.value;
                     const parsed = val ? parseInt(val, 10) : null;
                     saveTimeField('itemDuration', parsed || null);
@@ -10853,7 +10871,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     }
                     computeItemEndTime();
                     updateModalItemAvailability();
-                });
+                };
             }
 
             // --- "Update plan & all items" — push this item's date/time everywhere ---
@@ -10880,6 +10898,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             if (applyAllBtn) {
                 applyAllBtn.hidden = !!draft;
                 applyAllBtn.onclick = draft ? null : () => {
+                    if (blockIfCannotEditPlan('change the schedule')) return;
                     const selDate = getSelectedModalDate();
                     if (!selDate || isNaN(selDate.getTime())) {
                         showApplyAllMsg('Select a date first.');

@@ -12,8 +12,9 @@ import { state } from '../state.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { syncPlanStateImmediate } from '../utils/planStateSync.js';
-import { isPlanReadOnly } from '../utils/planAccess.js';
+import { blockIfCannotEditPlan, isPlanReadOnly } from '../utils/planAccess.js';
 import { planText } from '../utils/planWording.js';
+import { loadPlanRole } from '../utils/planRole.js';
 import { getSessionChatChannel } from '../chat.js';
 import { getChannel as getPresentationChannel } from './presentation/presentationChat.js';
 
@@ -98,11 +99,27 @@ export function initializePlanSync() {
         api.refreshSessionFromRemote({ force: true, reason: 'readonly' }).catch(() => {});
     });
     window.addEventListener('plan-readonly-blocked', (event) => {
-        const { guest, requireAuth } = event.detail || {};
+        const { guest, requireAuth, reaction } = event.detail || {};
         const signedIn = state.session.user?.isAuthenticated;
-        showToast(planText(guest && !requireAuth
+        showToast(planText(reaction ? 'Sign in to keep your reactions to items on this {plan}.' : guest && !requireAuth
             ? `You’re a guest on this {plan}, so you can’t change it. You can still comment, react and RSVP.${signedIn ? ' Start a new {plan} to add your own items.' : ''}`
-            : 'Sign in to collaborate on this {plan}. You can still view everything.'), 5000, 'info');
+            : 'Sign in to collaborate on this {plan}. You can still view everything.'), 5000, 'info', { atBottom: true });
+    });
+
+    window.addEventListener('plan-save-failed', async (event) => {
+        const { message, refused, edited } = event.detail || {};
+        if (!refused) {
+            showToast(planText(`Could not save your {plan}: ${message}.`), 6000, 'error', { atBottom: true });
+            return;
+        }
+        // The server knows this person's role better than this page does. A save the app made
+        // by itself was only bookkeeping, so there is nothing to tell them.
+        await loadPlanRole(state.session.id, { fresh: true });
+        if (!edited) return;
+        if (!blockIfCannotEditPlan('save changes')) {
+            showToast(planText('That change wasn’t saved. You don’t have permission to change this {plan}.'), 5000, 'info', { atBottom: true });
+        }
+        window.dispatchEvent(new CustomEvent('plan-readonly-revert'));
     });
 
     // Someone's role or RSVP changed on this device: everyone else with the plan open reads it again.

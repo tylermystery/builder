@@ -23,7 +23,7 @@ import { initializeProjectSelector, wasLongPress, resetLongPress } from './compo
 import { broadcastItemAdded, broadcastItemRemoved } from './utils/realtimeUpdates.js';
 import { showWtfPlansPanel, initializeWtfPlansPanel, refreshWtfFavorites } from './components/wtfPlansPanel.js';
 import { syncPlanState, initializePlanStateSync } from './utils/planStateSync.js';
-import { blockIfCannotEditPlan, isPlanGuest } from './utils/planAccess.js';
+import { blockIfCannotEditPlan, cannotEditPlan, isPlanGuest } from './utils/planAccess.js';
 import { planHtml, planText } from './utils/planWording.js';
 import { ensureGuestNameConfirmed } from './components/guestNamePrompt.js';
 import { buildPlanShareUrl } from './utils/planShareLinks.js';
@@ -262,7 +262,7 @@ export function triggerSave() {
             state.ui.saveState = 'SAVED';
             updateSaveShareButton();
         }
-    }, 1500);
+    }, isPlanGuest() ? 300 : 1500); // a guest's change isn't kept, so they are told soon
 }
 
 // Reflect a single RSVP selection across a Yes / Maybe / No button group without
@@ -3464,6 +3464,15 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             updates.selectedOptionIndex = e.detail.selectedOptionIndex;
             // Also create selections object for new format
             updates.selections = { group0: e.detail.selectedOptionIndex };
+        }
+
+        // A guest can try options and quantities in the item's window, but the plan stays as it is.
+        if (Object.keys(updates).length > 0 && cannotEditPlan()) {
+            if ((isLocked || isInIdeas) && !e.detail?.opening) {
+                blockIfCannotEditPlan('change an item');
+                if (updates.note !== undefined) target.value = (state.cart.lockedItems.get(recordId) || state.cart.items.get(recordId)).note || '';
+            }
+            return;
         }
 
         if (Object.keys(updates).length > 0) {

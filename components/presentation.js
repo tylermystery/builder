@@ -112,6 +112,7 @@ async function handlePlanSyncUpdate(changeType, summary, changeData) {
         case 'detailsChanged':
         case 'fullRefresh':
         case 'sessionLoaded':
+            taskStatusManagement.loadElementTaskStatuses(); // someone else may have changed them
             headerSummary.renderEventHeader();
             itemRendering.scheduleRenderAllItems();
             initializeAccordions();

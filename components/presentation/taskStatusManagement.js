@@ -7,6 +7,7 @@
 
 import { isPlanGuest } from '../../utils/planAccess.js';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
+import { updateCompletionStatus } from './completionStatus.js';
 
 let deps = {};
 
@@ -109,6 +110,7 @@ async function setElementTaskStatus(elementType, elementId, status) {
 
     // Update UI
     updateElementTaskStatusUI(elementType, elementId, status);
+    if (elementType === 'detail') updateCompletionStatus();
 
     // Trigger save to persist to Airtable
     deps.triggerSave();
@@ -763,7 +765,7 @@ function handleTaskStatusClick(e) {
     } else if (elementType === 'detail') {
         // For details, use a friendly name based on the detail type
         const detailNames = {
-            'goals': 'Goals/Notes',
+            'goals': 'Description',
             'date': 'Event Date',
             'eventName': 'Event Name'
         };

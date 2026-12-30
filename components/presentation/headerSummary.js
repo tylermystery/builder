@@ -13,6 +13,7 @@ import { formatEventTimeRange } from '../../utils.js';
 import { getCurrentUser } from '../../chat.js';
 import { log } from '../../utils/debug.js';
 import { triggerSave } from '../../events.js';
+import { updateCompletionStatus } from './completionStatus.js';
 import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { getLinkedPlanBalance } from '../../utils/linkedPlanBalance.js';
@@ -93,6 +94,7 @@ export function renderEventHeader() {
             summaryEventDateEl.innerHTML = '';
         }
     }
+    updateCompletionStatus(); // the date and description are listed there too
 }
 
 /**

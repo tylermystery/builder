@@ -1410,11 +1410,19 @@ export function refreshSessionFromRemote({ force = false, reason = 'check' } = {
 // A new plan has no id until its first save returns. A second save in that time waits for
 // it and then updates that plan, instead of creating another.
 let planCreation = null;
+let toldAboutReactions = null; // a signed-out guest's reactions that they were told aren't saved
 export async function saveSessionToAirtable() {
     if (!state.session.id && planCreation) await planCreation.catch(() => {});
     if (state.session.id) return savePlanNow();
     planCreation = savePlanNow();
     try { return await planCreation; } finally { planCreation = null; }
+}
+
+/** One person's reactions to the plan's items, to compare. Others' arrive live and aren't theirs to save. */
+function ownReactions(data, userId) {
+    return JSON.stringify(Object.entries(safeClone(data.itemReactions) || {})
+        .map(([itemId, people]) => [itemId, [].concat(people?.[userId] || []).sort()])
+        .filter(([, emojis]) => emojis.length).sort());
 }
 
 async function savePlanNow() {
@@ -1449,10 +1457,30 @@ async function savePlanNow() {
         return false;
     }
 
-    // Guests' reactions are saved with the plan. Anything else they changed on screen isn't:
-    // the server leaves it out, and the plan is put back as it is stored.
+    // Guests' reactions are saved with the plan, once they are signed in. Anything else they
+    // changed on screen isn't, and the plan is put back as it is stored. Opening a plan also
+    // asks for a save (who is here); for a guest there is nothing to send, so nothing is said.
     const undoEdits = isPlanGuest() && computePlanContentFingerprint() !== state.session.contentFingerprint;
-    if (undoEdits && describePlanChanges(state.session.syncBase || {}, buildSessionData()).length) blockIfCannotEditPlan('save changes');
+    if (isPlanGuest()) {
+        const stored = state.session.syncBase;
+        const shown = buildSessionData();
+        const edited = undoEdits && !!stored && describePlanChanges(stored, shown).length > 0;
+        const signedIn = !!state.session.user?.isAuthenticated;
+        const me = signedIn ? state.session.user.id : localStorage.getItem('chatUserId');
+        const reactions = ownReactions(shown, me);
+        const reacted = !stored || reactions !== ownReactions(stored, me);
+        if (edited) blockIfCannotEditPlan('save changes');
+        else if (stored && reacted && !signedIn && reactions !== toldAboutReactions) {
+            toldAboutReactions = reactions;
+            announcePlanEvent('plan-readonly-blocked', { reaction: true });
+        }
+        if (!signedIn || !reacted) {
+            state.ui.saveState = 'SAVED';
+            if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
+            if (undoEdits) announcePlanEvent('plan-readonly-revert', {});
+            return !edited;
+        }
+    }
 
     const sessionStatus = state.session.id ? `UPDATE (id: ${state.session.id})` : 'CREATE (new session)';
     log('API', `saveSessionToAirtable: Triggered for ${sessionStatus}`);
@@ -1659,7 +1687,9 @@ async function savePlanNow() {
 
         state.ui.saveState = 'ERROR';
         if (typeof ui !== 'undefined' && ui.updateSaveShareButton) ui.updateSaveShareButton();
-        alert(`Could not save your plan: ${error.message}.`);
+        // Said in passing, never in a window over the plan. Whether this was a change someone
+        // made, or a save the app does by itself, decides if there is anything to say.
+        announcePlanEvent('plan-save-failed', { message: error.message, refused: error.status === 403, edited: isEditSave });
         return false;
     }
 }

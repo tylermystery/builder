@@ -37,6 +37,20 @@ export function calculatePlanCompletion(itemIds, completedItems, archivedItems, 
     return { ...summarize(done, byItem.size + conversations.length), byItem, counts };
 }
 
+/**
+ * The event's date and description as tasks, for collaborators. They count once the plan has
+ * something on it, whether or not they are filled in: a date nobody has set is still to decide.
+ * @param {Map} details - the plan's details; `_taskStatuses` holds what was chosen for each
+ */
+export function planDetailTasks(details, started) {
+    if (!started && !details.get('date') && !details.get('goals')) return [];
+    const statuses = details.get('_taskStatuses') || {};
+    return [['date', 'Event date'], ['goals', 'Description']].map(([id, name]) => {
+        const status = statuses[`detail:${id}`] || 'none';
+        return { type: 'tasks', id, name, status, done: ['gtg', 'no-action'].includes(status), itemIds: [] };
+    });
+}
+
 /** What's left to decide and how much is settled: "7 TBD · 41% settled". */
 export function planStatusText({ done, total, percent }) {
     if (!total) return 'Nothing here yet';
