@@ -62,7 +62,7 @@ exports.handler = async (event) => {
 
     // 4. Filter for users who want real-time SMS and didn't send the message
     // Guests hear only about conversations they can see.
-    const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests();
+    const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests(event);
     const guests = new Set(await readGuestIds(sessionId));
     const guestsMayRead = !guests.size || await guestCanSeeMessage(message, {
       shared: await readSharedIds(sessionId), selfId: null,

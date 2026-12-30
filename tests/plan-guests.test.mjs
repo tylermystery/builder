@@ -6,6 +6,7 @@ import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
 import { createPlanAccessHandler } from '../netlify/functions/plan-access.mjs';
 import { createPlanRsvpHandler } from '../netlify/functions/plan-rsvp.mjs';
 import { planEventData } from '../netlify/functions/utils/plan-event.mjs';
+import { createSharedPlanPeople } from '../netlify/functions/utils/shared-plan-people.mjs';
 import { sharedRecords } from '../netlify/functions/utils/shared-record.mjs';
 import { planRsvps } from '../netlify/functions/utils/shared-plan-rsvps.mjs';
 import { memoryBlobs } from './helpers/memory-blobs.mjs';
@@ -25,17 +26,20 @@ function world(context, { collaborators = [owner, editor, guest], invites = [] }
     const messages = { recOpen11111111111: { SessionID: [planId], Content: 'Open' }, recSecret11111111: { SessionID: [planId], Content: 'Secret' } };
     const tables = { guests: new Map(collaborators.includes(guest) ? [[guest, null]] : []), shares: new Set(['recOpen11111111111']) };
     const log = [];
+    const joinedAt = new Date().toISOString(), lockedAt = new Date(Date.now() + 1).toISOString();
     const query = async (sql, params = []) => {
         const has = text => sql.includes(text);
         if (has('INSERT INTO plan_guests')) { log.push('guest'); for (const id of params[1]) tables.guests.set(id, params[2]); }
-        else if (has('DELETE FROM plan_guests g')) { if (invites.includes(params[2]) && !tables.guests.get(params[1])) tables.guests.delete(params[1]); }
+        else if (has('json_agg')) return { rows: [{ guests: [...tables.guests].map(([user_id, locked]) => ({ user_id, added_at: joinedAt, locked_at: locked ? lockedAt : null })),
+            shares: [...tables.shares].map(record_id => ({ record_id, shared_by: null, created_at: joinedAt })) }] };
+        else if (has('FROM plan_guests g JOIN')) return { rows: invites.includes(params[2]) && tables.guests.has(params[1]) && !tables.guests.get(params[1]) ? [{}] : [] };
         else if (has('DELETE FROM plan_guests')) tables.guests.delete(params[1]);
-        else if (has('SELECT plan_id FROM plan_guests')) return { rows: tables.guests.has(params[0]) ? [{ plan_id: planId }] : [] };
+        else if (has('FROM plan_guests WHERE user_id')) return { rows: tables.guests.has(params[0]) ? [{ plan_id: planId, added_at: joinedAt, locked_at: null }] : [] };
         else if (has('SELECT user_id FROM plan_guests')) return { rows: [...tables.guests.keys()].map(user_id => ({ user_id })) };
         else if (has('SELECT 1 FROM plan_guests')) return { rows: tables.guests.has(params[1]) ? [{}] : [] };
         else if (has('FROM plan_email_invites')) return { rows: invites.includes(params[1]) ? [{}] : [] };
         else if (has('INSERT INTO plan_guest_shares')) params[1].forEach(id => tables.shares.add(id));
-        else if (has('DELETE FROM plan_guest_shares')) params[1].forEach(id => tables.shares.delete(id));
+        else if (has('DELETE FROM plan_guest_shares')) tables.shares.delete(params[1]);
         else if (has('FROM plan_guest_shares')) return { rows: [...tables.shares].map(record_id => ({ record_id })) };
         else if (has('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
         return { rows: [] };
@@ -138,7 +142,7 @@ test('what guests write is shared with guests; collaborators’ chats stay priva
 
 test('plan access: collaborators share, owners change roles, guests see only their role and who is on the plan', async context => {
     const { tables, pool, plan } = world(context, { invites: [`${guest}@example.test`.toLowerCase()] });
-    const handler = createPlanAccessHandler({ getPool: async () => pool, load: async () => plan });
+    const handler = createPlanAccessHandler({ getPool: async () => pool, load: async () => plan, people: createSharedPlanPeople({ open: memoryBlobs() }) });
     const call = async (body, user) => { const response = await handler(request('plan-access', 'POST', { sessionId: planId, ...body }, user)); return [response.status, await response.json()]; };
     const asGuest = { role: 'guest', guests: [guest], members: [owner, editor, guest] };
     assert.deepEqual(await call({}, visitor), [200, asGuest]);

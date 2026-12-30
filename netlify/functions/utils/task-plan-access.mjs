@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { guestRoleRecords } from './plan-guests.mjs';
+import { guestRoleRecords, openPool } from './plan-guests.mjs';
+import { sharedPlanPeople } from './shared-plan-people.mjs';
 
 const recordId = /^rec[A-Za-z0-9]{10,20}$/;
 let nextAirtableRequest = 0;
@@ -43,11 +44,13 @@ async function getOwnedStore(user) {
     return store?.fields?.OwnerDashboardID ? storeId : null;
 }
 
-export async function readTaskPlanAccess(user, planId, { pool } = {}) {
+export async function readTaskPlanAccess(user, planId, { pool, people = sharedPlanPeople } = {}) {
+    pool ||= await openPool();
+    await people.sync(planId, pool); // guests, invitations and assignments from other releases
     const [plan, storeId, permissions, guestRoles] = await Promise.all([
         airtable(`Sessions/${planId}`), getOwnedStore(user),
         listRecords('Collaborator_Permissions', `FIND('${user.userId}', ARRAYJOIN({UserId}))`, ['UserId', 'ProjectId', 'Role']),
-        guestRoleRecords(user.userId, pool)
+        guestRoleRecords(user.userId, pool, people)
     ]);
     return { plan, storeId, permissions: [...permissions.filter(row => row.fields?.UserId?.includes(user.userId)), ...guestRoles] };
 }

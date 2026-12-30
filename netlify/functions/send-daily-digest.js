@@ -38,7 +38,7 @@ exports.handler = async (event) => {
             };
         }
 
-        const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests();
+        const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests(event);
         let emailsSent = 0;
 
         // 2. Process each user

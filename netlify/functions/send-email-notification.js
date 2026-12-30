@@ -85,7 +85,7 @@ exports.handler = async (event) => {
   }
 
   try {
-    const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests();
+    const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests(event);
     const body = JSON.parse(event.body);
     const { recordId, notificationType, sessionId: directSessionId, senderName: directSenderName, senderId: directSenderId, content: directContent, rsvpType, taskAction } = body;
 

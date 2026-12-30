@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import { getPlanTeam, isRecordId } from './plan-team.mjs';
+import { sharedPlanPeople } from './shared-plan-people.mjs';
 
 async function openPool() {
     const { getDatabase } = await import('@netlify/database');
     return getDatabase().pool;
 }
 
-const isRecordId = value => typeof value === 'string' && /^rec[A-Za-z0-9]{10,20}$/.test(value);
 const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
 function getActor(req) {
@@ -21,20 +22,6 @@ function getActor(req) {
     }
 }
 
-function getPlanTeam(session) {
-    const fields = session?.fields || {};
-    const members = Array.isArray(fields.Collaborators) ? fields.Collaborators.filter(isRecordId) : [];
-    let activity;
-    try {
-        activity = JSON.parse(fields['Items with Variations'] || '{}')?.planActivity;
-    } catch {
-        return { members, creatorId: null, owners: [] };
-    }
-    const creatorId = activity?.createdBy || (!activity ? members[0] : null);
-    const owners = Array.isArray(activity?.owners) ? activity.owners.filter(isRecordId) : [];
-    return { members, creatorId: isRecordId(creatorId) ? creatorId : null, owners };
-}
-
 async function canReadTeamInvites(pool, sessionId, team, actor) {
     if (!team.members.includes(actor.id)) return false;
     const result = await pool.query(`SELECT 1 FROM plan_email_invite_owners WHERE session_id = $1 AND user_id = $2
@@ -43,8 +30,9 @@ async function canReadTeamInvites(pool, sessionId, team, actor) {
     return result.rows.length > 0 || (Array.isArray(team.owners) && team.owners.includes(actor.id));
 }
 
-async function recordSentInvite(actor, { sessionId, session, email, role, expiresAt }, pool) {
+async function recordSentInvite(actor, { sessionId, session, email, role, expiresAt }, pool, people = sharedPlanPeople) {
     pool ??= await openPool();
+    await people.sync(sessionId, pool, { fresh: true });
     const team = getPlanTeam(session);
     if (actor && (team.creatorId === actor.id || (Array.isArray(team.owners) && team.owners.includes(actor.id))) && team.members.includes(actor.id)) {
         await pool.query(`INSERT INTO plan_email_invite_owners (session_id, user_id)
@@ -58,6 +46,7 @@ async function recordSentInvite(actor, { sessionId, session, email, role, expire
         WHERE EXCLUDED.team_invite OR (NOT plan_email_invites.team_invite
             AND plan_email_invites.inviter_id IS NOT DISTINCT FROM EXCLUDED.inviter_id)`,
     [randomUUID(), sessionId, normalizeEmail(email), role, actor?.id || null, isTeamInvite, expiresAt]);
+    await people.sync(sessionId, pool, { fresh: true });
 }
 
 async function loadPlanTeam(sessionId) {
@@ -69,17 +58,19 @@ async function loadPlanTeam(sessionId) {
     return getPlanTeam(await response.json());
 }
 
-async function readInviteRoster(sessionId, actor, { pool, loadTeam = loadPlanTeam, includeJoinedEmail = false } = {}) {
+async function readInviteRoster(sessionId, actor, { pool, loadTeam = loadPlanTeam, includeJoinedEmail = false, people = sharedPlanPeople } = {}) {
     pool ??= await openPool();
+    await people.sync(sessionId, pool); // invitations sent in other releases
     const existing = await pool.query('SELECT 1 FROM plan_email_invites WHERE session_id = $1 LIMIT 1', [sessionId]);
     if (!existing.rows.length) return [];
     const team = await loadTeam(sessionId);
     if (!team?.members.includes(actor.id)) return [];
 
     if (actor.email) {
-        await pool.query(`UPDATE plan_email_invites SET joined_user_id = $3, joined_name = $4
+        const joined = await pool.query(`UPDATE plan_email_invites SET joined_user_id = $3, joined_name = $4
             WHERE session_id = $1 AND email = $2 AND joined_user_id IS NULL AND expires_at > now()`,
         [sessionId, actor.email, actor.id, actor.name || null]);
+        if (joined.rowCount) await people.sync(sessionId, pool, { fresh: true });
     }
 
     const isTeamMember = await canReadTeamInvites(pool, sessionId, team, actor);
@@ -96,8 +87,9 @@ async function readInviteRoster(sessionId, actor, { pool, loadTeam = loadPlanTea
     }));
 }
 
-async function deletePlanInvite(sessionId, inviteId, actor, { pool, loadTeam = loadPlanTeam } = {}) {
+async function deletePlanInvite(sessionId, inviteId, actor, { pool, loadTeam = loadPlanTeam, people = sharedPlanPeople } = {}) {
     pool ??= await openPool();
+    await people.sync(sessionId, pool);
     const team = await loadTeam(sessionId);
     if (!team) return { success: false, status: 404, error: 'Plan not found.' };
 
@@ -106,7 +98,7 @@ async function deletePlanInvite(sessionId, inviteId, actor, { pool, loadTeam = l
         (await canReadTeamInvites(pool, sessionId, team, actor));
 
     const inviteRes = await pool.query(
-        'SELECT id, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = $1 AND id = $2',
+        'SELECT id, email, inviter_id, joined_user_id FROM plan_email_invites WHERE session_id = $1 AND id = $2',
         [sessionId, inviteId]
     );
     if (!inviteRes.rows.length) return { success: false, status: 404, error: 'Invitation not found.' };
@@ -115,7 +107,7 @@ async function deletePlanInvite(sessionId, inviteId, actor, { pool, loadTeam = l
     const canDelete = isOwner || invite.inviter_id === actor.id;
     if (!canDelete) return { success: false, status: 403, error: 'Only plan owners or the inviter can remove invitations.' };
 
-    await pool.query('DELETE FROM plan_email_invites WHERE session_id = $1 AND id = $2', [sessionId, inviteId]);
+    await people.remove(sessionId, 'invites', [invite.email], pool);
     return { success: true };
 }
 

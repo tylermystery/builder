@@ -24,14 +24,19 @@
 //   DELETE /api/event-rsvp            (auth)  remove the caller's party-size row
 //            body: { eventId }   (used when a guest clears their RSVP)
 //
+// Each release has its own database, so the rows are kept the same in all of them by
+// utils/shared-event-spots.mjs.
+//
 // Auth mirrors groups.ts / promotions.ts: a Bearer JWT whose `userId` claim is
 // the Airtable user record id. The guest is always taken from the verified
 // token, never from the request body, so one guest can never write another's row.
 
 import jwt from "jsonwebtoken";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { eventRsvps } from "../../db/schema.js";
+import { getDatabase } from "@netlify/database";
+import { sharedEventSpots } from "./utils/shared-event-spots.mjs";
 
 const json = (status: number, payload: unknown) =>
   new Response(JSON.stringify(payload), {
@@ -63,6 +68,7 @@ export default async (req: Request) => {
       const eventId = url.searchParams.get("eventId");
       if (!eventId) return json(400, { error: "eventId is required" });
 
+      await sharedEventSpots.sync(eventId, getDatabase().pool);
       const rows = await db
         .select()
         .from(eventRsvps)
@@ -100,6 +106,7 @@ export default async (req: Request) => {
       if (!Number.isFinite(quantity) || quantity < 1) quantity = 1;
       if (quantity > 999) quantity = 999;
 
+      await sharedEventSpots.sync(eventId, getDatabase().pool);
       const [row] = await db
         .insert(eventRsvps)
         .values({ eventId, userId, rsvpType, quantity })
@@ -108,14 +115,13 @@ export default async (req: Request) => {
           set: { rsvpType, quantity, updatedAt: new Date() },
         })
         .returning();
+      await sharedEventSpots.sync(eventId, getDatabase().pool, { fresh: true });
 
       return json(200, { saved: true, mine: { quantity: row.quantity, rsvpType: row.rsvpType } });
     }
 
     if (req.method === "DELETE") {
-      await db
-        .delete(eventRsvps)
-        .where(and(eq(eventRsvps.eventId, eventId), eq(eventRsvps.userId, userId)));
+      await sharedEventSpots.remove(eventId, "spots", [userId], getDatabase().pool);
       return json(200, { removed: true });
     }
 
