@@ -640,6 +640,11 @@ export function initializeShareMenu() {
         });
     }
 
+    document.getElementById('plan-account-btn')?.addEventListener('click', () => {
+        shareMenuDropdown.style.display = 'none';
+        import('../auth.js').then(({ showUserModal }) => showUserModal()).catch(error => console.error('Could not open sign-in:', error));
+    });
+
     // Invite Collaborator handler - opens the invite popup
     if (shareInviteBtn) {
         shareInviteBtn.addEventListener('click', () => {
@@ -1372,6 +1377,14 @@ export function preparePlanOptionsMenu() {
     return updateShareMenuState().catch(() => { /* publish options just stay as they were */ });
 }
 
+/** Grays an option out until the visitor signs in. */
+function needSignIn(id, needed) {
+    const option = document.getElementById(id);
+    if (!option) return;
+    option.disabled = needed;
+    option.title = needed ? 'Sign in to use this' : planText(option.dataset.planTitle || '');
+}
+
 function updatePlanManageMenu() {
     const dropdown = document.getElementById('share-menu-dropdown');
     if (!dropdown) return;
@@ -1406,6 +1419,15 @@ function updatePlanManageMenu() {
     const duplicateBtn = document.getElementById('plan-duplicate-btn');
     if (duplicateBtn) duplicateBtn.style.display = isMember && !isPlanGuest() && !api.isViewer(state.permissions?.currentRole) ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
+
+    const accountLabel = document.getElementById('plan-account-btn')?.querySelector('.plan-menu-label');
+    if (accountLabel) accountLabel.textContent = user.isAuthenticated ? 'My account' : 'Sign in';
+    // The presentation view copies this menu, so what guests can't use is hidden here and not only by CSS.
+    const inviteBtn = document.getElementById('share-invite-btn');
+    if (inviteBtn) inviteBtn.style.display = isPlanGuest() ? 'none' : '';
+    needSignIn('plan-save-new-btn', !user.isAuthenticated);
+    needSignIn('plan-see-sessions-btn', !user.isAuthenticated);
+    needSignIn('share-golive-btn', !user.isAuthenticated && !state.stream?.isActive);
 
     const canManagePayments = Boolean(manualPaymentStoreId());
     if (manualPaymentsBtn) manualPaymentsBtn.style.display = canManagePayments ? '' : 'none';

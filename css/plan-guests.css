@@ -68,6 +68,10 @@ body.plan-guest #event-apply-to-items-btn {
     border: 1px solid rgba(0, 0, 0, 0.1); background: var(--store-panel, #fff); color: var(--store-ink, #333);
 }
 
+/* Whether the date or description is decided, shown when a guest clicks it. */
+body.plan-guest .event-detail-with-status { cursor: pointer; }
+.guest-detail-note { display: table; margin: 6px auto 0; padding: 4px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); color: #ffffff; font-size: 0.82rem; font-weight: 600; }
+
 /* Nothing to say, no gap above the RSVPs. */
 .itinerary-header .itinerary-event-meta:not(:has(.itinerary-date:not(:empty))), .itinerary-header .itinerary-notes:empty { margin: 0; }
 

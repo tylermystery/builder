@@ -96,7 +96,7 @@ function openMenu() {
     menuEl.hidden = false;
     menuBtn.setAttribute('aria-expanded', 'true');
     positionMenu();
-    menuEl.querySelector('button')?.focus();
+    menuEl.querySelector('button:not(:disabled)')?.focus();
     // Publish options depend on a quick lookup; refresh them if the menu is still open.
     Promise.resolve(publishing).then(() => {
         if (isOpen()) { renderMenu(); positionMenu(); }

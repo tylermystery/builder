@@ -36,3 +36,9 @@ export function calculatePlanCompletion(itemIds, completedItems, archivedItems, 
     }
     return { ...summarize(done, byItem.size + conversations.length), byItem, counts };
 }
+
+/** What's left to decide and how much is settled: "7 TBD · 41% settled". */
+export function planStatusText({ done, total, percent }) {
+    if (!total) return 'Nothing here yet';
+    return done === total ? 'All settled' : `${total - done} TBD · ${percent}% settled`;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePlanCompletion } from '../utils/planCompletion.js';
+import { calculatePlanCompletion, planStatusText } from '../utils/planCompletion.js';
 
 test('items start open and require their own completion plus every linked conversation', () => {
     const itemIds = ['venue', 'food'];
@@ -57,4 +57,11 @@ test('empty and archive-only plans are not complete, but standalone chats can co
     assert.equal(calculatePlanCompletion(itemIds, completed, archived, [chat]).status, 'open');
     chat.done = true;
     assert.equal(calculatePlanCompletion(itemIds, completed, archived, [chat]).status, 'complete');
+});
+
+test('the status line says what is left and how much is settled', () => {
+    assert.equal(planStatusText({ done: 5, total: 12, percent: 41 }), '7 TBD · 41% settled');
+    assert.equal(planStatusText({ done: 0, total: 1, percent: 0 }), '1 TBD · 0% settled');
+    assert.equal(planStatusText({ done: 3, total: 3, percent: 100 }), 'All settled');
+    assert.equal(planStatusText({ done: 0, total: 0, percent: 0 }), 'Nothing here yet');
 });

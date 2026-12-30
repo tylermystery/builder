@@ -29,7 +29,10 @@ let _deps = null;
  * @param {Function} deps.getPresState — returns the presState module
  */
 export function init(deps) {
-    if (!_deps) for (const event of ['plan-access-changed', 'plan-people-changed']) window.addEventListener(event, generateHeaderSummary);
+    if (!_deps) {
+        for (const event of ['plan-access-changed', 'plan-people-changed']) window.addEventListener(event, generateHeaderSummary);
+        window.addEventListener('plan-access-changed', renderEventHeader); // guests' statuses open differently
+    }
     _deps = deps;
 }
 

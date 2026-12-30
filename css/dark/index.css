@@ -2609,6 +2609,7 @@ html[data-theme="dark"].app-booting #main-shop-title:empty{background:rgba(44, 6
 [data-theme="dark"] .plan-rsvp-toggle.is-primary{border-color:#ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
 [data-theme="dark"] .presentation-rsvp-section .calendar-export-container{border-top:1px solid rgba(255, 255, 255, 0.25)}
 [data-theme="dark"] .presentation-rsvp-section .calendar-export-btn{border:1px solid #ffffff21;background:var(--store-panel, #1b1d22);color:var(--store-ink, #ced2d8)}
+[data-theme="dark"] .guest-detail-note{background:rgba(0, 0, 0, 0.35);color:#ffffff}
 [data-theme="dark"] .people-group-label{color:#ffffff;text-shadow:0 1px 2px rgba(0, 0, 0, 0.3)}
 [data-theme="dark"] .people-list-heading{color:var(--store-muted, #abb5bd)}
 [data-theme="dark"] .rsvp-signup-overlay{background:rgba(22, 27, 34, 0.52)}
