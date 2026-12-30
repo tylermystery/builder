@@ -130,12 +130,12 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
         if (eventIds.length > 0) {
             log('Auth', `Flushing ${eventIds.length} pending guest RSVP(s)`);
             const flushPromises = eventIds.map(async (eventId) => {
-                const { rsvpType = 'yes', quantity = 1 } = tempRsvps[eventId] || {};
+                const { rsvpType = 'yes', quantity = 1, planId = null } = tempRsvps[eventId] || {};
                 if (eventId.startsWith('plan:')) { // an RSVP to a plan (see rsvpSection.js)
                     await api.answerPlanRsvp(rsvpType, quantity, eventId.slice(5));
                     return;
                 }
-                await api.updateRsvpForEvent(eventId, state.session.user.id, rsvpType);
+                await api.updateRsvpForEvent(eventId, state.session.user.id, rsvpType, planId);
                 try { await api.saveEventRsvpQuantity(eventId, rsvpType, quantity); } catch (e) { /* party size is best-effort */ }
             });
             await Promise.allSettled(flushPromises);
