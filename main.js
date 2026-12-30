@@ -667,7 +667,7 @@ function syncUiWithUrl(event) {
     };
 
     // Small initial delay for DOM to stabilize, then handle modal/view
-    setTimeout(handleModalOrViewFromUrl, 100);
+    setTimeout(handleModalOrViewFromUrl, view === 'present' ? 0 : 100);
 }
 
 
@@ -1146,6 +1146,9 @@ async function initialize() {
         }
     }
 
+    // Hearts are asked for while the event loads, not after it.
+    const favoritesLoading = isInPresentationMode && state.session.user.isAuthenticated ? api.loadUserFavorites() : null;
+
     if (shopId) {
         activeShop = state.stores.all.find(s => s.id === shopId);
         log('Main', `Shop ID found in URL: ${shopId}. Found shop: ${!!activeShop}`);
@@ -1443,8 +1446,7 @@ async function initialize() {
         if (existingFavicon) existingFavicon.remove();
         
         const logoTag = activeShop.fields.LogoTag;
-        if (logoTag) {
-            const imageUrls = await logoImagesPromise;
+        const showLogo = imageUrls => {
             if (imageUrls && imageUrls.length > 0) {
                 // Logos get a dedicated render path (separate from event imagery):
                 // start from the base Cloudinary asset so we are not stuck with the
@@ -1488,7 +1490,9 @@ async function initialize() {
                     if (headerLeft) headerLeft.prepend(headerLogo);
                 }
             }
-        }
+        };
+        if (logoTag && isInPresentationMode) logoImagesPromise.then(showLogo).catch(() => {}); // an event doesn't wait for it
+        else if (logoTag) showLogo(await logoImagesPromise);
 
         const shopSettings = {
             shopType: activeShop.fields.ShopType || 'Events',
@@ -1549,7 +1553,7 @@ async function initialize() {
             }
         
         } else if (state.session.user.isAuthenticated) {
-            await api.loadUserFavorites();
+            await (favoritesLoading || api.loadUserFavorites());
             const recordIds = Array.from(document.querySelectorAll('.event-card[data-record-id]')).map(card => card.dataset.recordId);
             ui.batchUpdateCardIcons(recordIds);
         }

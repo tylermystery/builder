@@ -447,6 +447,11 @@
 [data-theme="dark"] #bg-placeholder{background:var(--store-boot, linear-gradient(160deg, #7a3df0 0%, #5b4bea 50%, #3f6fe6 100%))}
 html[data-theme="dark"].app-booting #loading-message{color:#fff}
 html[data-theme="dark"].app-booting #main-shop-title:empty{background:rgba(44, 62, 80, 0.12)}
+html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff}
+[data-theme="dark"] #event-cover::before{background:var(--event-cover)}
+[data-theme="dark"] .event-cover-card{border:1px solid rgba(255, 255, 255, 0.3);background:rgba(12, 13, 20, 0.35)}
+[data-theme="dark"] .event-cover-card .event-cover-name{border-bottom:1px solid rgba(255, 255, 255, 0.3)}
+[data-theme="dark"] .event-cover-card :is(p:empty, i)::before{background:rgba(255, 255, 255, 0.16)}
 [data-theme="dark"] #right-sidebar h3,[data-theme="dark"] #left-sidebar h3{border-bottom:1px solid var(--store-line, #43464b);color:var(--store-ink, #ced2d8)}
 [data-theme="dark"] #filter-controls{background-color:#1b1d22b3;box-shadow:0 2px 4px rgba(0,0,0,0.05);border:1px solid rgba(255, 255, 255, 0.2)}
 [data-theme="dark"] #event-plan-panel{background-color:#1b1d22b3;box-shadow:0 2px 4px rgba(0,0,0,0.05);border:1px solid rgba(255, 255, 255, 0.2)}

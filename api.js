@@ -770,6 +770,7 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
 
         // Cache session for offline access
         cacheSession(sessionId, record);
+        if (new URLSearchParams(window.location.search).get('view') === 'present') setMemCachedSession(`id:${sessionId}`, record); // the RSVPs ask for it next
 
         console.log(`[SESSION-LOAD] ✅ Session loaded: "${record.fields?.Name}" (${record.id})`);
         console.log(`[SESSION-LOAD] Plan details - Date: ${record.fields.Date}, Goals: ${record.fields.Goals?.substring(0, 50)}...`);
