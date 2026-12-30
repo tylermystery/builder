@@ -10230,7 +10230,7 @@ details.ucp-tasks-group[open] > summary::after {
 
 .task-form-row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
     gap: 16px;
 }
 
@@ -10326,10 +10326,6 @@ details.ucp-tasks-group[open] > summary::after {
     .task-modal {
         width: 95%;
         max-height: 95vh;
-    }
-
-    .task-form-row {
-        grid-template-columns: 1fr;
     }
 
     .task-card-actions {
@@ -10554,6 +10550,8 @@ details.ucp-tasks-group[open] > summary::after {
     color: var(--store-ink, #4a5568);
     white-space: nowrap;
 }
+
+.task-form-hint[hidden] { display: none; }
 
 .task-form-hint {
     display: block;

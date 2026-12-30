@@ -1,5 +1,6 @@
 import * as api from '../api.js';
 import { planHtml, planText } from '../utils/planWording.js';
+import { fillPlanChoices } from '../utils/recentPlans.js';
 import { showToast } from '../ui.js';
 import { state, getRecordById } from '../state.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
@@ -87,7 +88,7 @@ export async function showMoveItemDialog(itemId, trigger = document.activeElemen
                 status.textContent = planText('You don’t have edit access to any other {plan}.');
                 return;
             }
-            select.replaceChildren(new Option('Choose a destination', ''), ...plans.map(plan => new Option(plan.name, plan.id)));
+            fillPlanChoices(select, plans, 'Choose a destination');
             select.disabled = false;
             select.focus();
         } catch (error) {

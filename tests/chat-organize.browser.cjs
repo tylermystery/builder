@@ -1,0 +1,223 @@
+// Run against Netlify dev (or any static server) on :8889. All reads and writes use fixture data.
+// Panel views, task priority, creating a task somewhere else, and moving chats.
+const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const SHOTS = process.env.CONVERSATION_SHOTS;
+
+async function run(browser, { name, options }) {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const shot = async (label) => { if (SHOTS) { await page.waitForTimeout(350); await page.screenshot({ path: `${SHOTS}/organize-${name}-${label}.png` }); } };
+    const html = fs.readFileSync('index.html', 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const at = min => new Date(Date.UTC(2026, 11, 20, 10, min)).toISOString();
+    const message = (id, Content, min, extra = {}) => ({ id, createdTime: at(min), fields: { Content, SenderID: 'u2', SenderName: 'Sam', Timestamp: at(min), SessionID: ['recPlanA'], ...extra } });
+    let messages = [
+        message('recChatBoat', 'Can someone book the boats?', 1),
+        message('recReplyBoat', 'I can do it', 2, { ParentMessageID: 'recChatBoat' }),
+        message('recChatMenu', 'What about lunch?', 3, { 'Item Link': ['recItemA'] })
+    ];
+    const task = (id, Name, Priority, Order) => ({ id, createdTime: at(5), fields: { Name, Status: 'pending', ProjectId: ['recPlanA'], Order, ...(Priority && { Priority }) } });
+    let tasks = [task('recTaskPlain', 'Buy sunscreen', null, 1), task('recTaskLow', 'Pack snacks', 'low', 2), task('recTaskHigh', 'Book the captain', 'High', 3)];
+    const plans = [
+        { id: 'recPlanOld', name: 'Alpha, edited long ago', activeAt: at(0) },
+        { id: 'recPlanGone', name: 'Archived plan', activeAt: at(9), archived: true },
+        { id: 'recPlanNew', name: 'Zulu, edited lately', activeAt: at(8) },
+        { id: 'recPlanOpened', name: 'Opened here' }
+    ];
+    const calls = [];
+    let made = 0, failMove = true;
+    await page.route('**/*', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const isData = url.pathname.startsWith('/api/airtable-data/');
+        if (url.hostname !== 'localhost') return route.abort();
+        if (isData) {
+            const one = [...messages, ...tasks].find(record => url.pathname.endsWith(`/${record.id}`));
+            return route.fulfill({ json: one || { records: /Messages/.test(url.pathname) ? messages : /Tasks/.test(url.pathname) ? tasks : [] } });
+        }
+        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+        if (url.pathname === '/api/task-archives') return route.fulfill({ json: { archived: [], itemLinks: {} } });
+        if (url.pathname === '/api/plan-write') {
+            const { table, record, data } = request.postDataJSON();
+            const list = /task/i.test(table) ? tasks : /message/i.test(table) ? messages : null;
+            if (!list) return route.fulfill({ json: {} });
+            calls.push({ table, record, fields: data.fields || data.records?.[0].fields });
+            if (record) { const found = list.find(r => r.id === record); Object.assign(found.fields, data.fields); return route.fulfill({ json: found }); }
+            const created = { id: `recMade${++made}`, createdTime: at(20), fields: { ...(data.fields || data.records[0].fields) } };
+            list.push(created);
+            return route.fulfill({ json: { records: [created], ...created } });
+        }
+        if (url.pathname === '/api/task-move') {
+            if (request.method() === 'GET') return route.fulfill({ json: { plans } });
+            const body = request.postDataJSON();
+            if (body.previewAssignments) return route.fulfill({ json: { missing: 0, invitable: 0, fingerprint: 'f', people: [] } });
+            calls.push({ move: 'task', ...body });
+            const moved = tasks.find(t => t.id === body.taskId);
+            tasks = tasks.filter(t => t !== moved);
+            return route.fulfill({ json: { task: { ...moved, fields: { ...moved.fields, ProjectId: [body.destinationPlanId], LinkedItem: [] } }, movedMessageIds: [] } });
+        }
+        if (url.pathname === '/api/chat-move') {
+            if (failMove) { failMove = false; return route.fulfill({ status: 502, json: { error: 'The chat could not be moved. Nothing was changed. Try again.' } }); }
+            const body = request.postDataJSON();
+            calls.push({ move: 'chat', ...body });
+            const ids = messages.filter(m => m.id === body.messageId || m.fields.ParentMessageID === body.messageId).map(m => m.id);
+            messages = messages.filter(m => !ids.includes(m.id));
+            return route.fulfill({ json: { movedMessageIds: ids } });
+        }
+        if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
+        return route.continue();
+    });
+    await page.goto('http://localhost:8889/');
+    await page.evaluate(async () => {
+        document.getElementById('loading-message').hidden = true;
+        document.querySelectorAll('link[as="style"]').forEach(l => { l.rel = 'stylesheet'; });
+        document.getElementById('right-sidebar')?.remove();
+        localStorage.setItem('jwt', 'fixture');
+        localStorage.setItem('wtf_recent_plan_ids', JSON.stringify(['recPlanA', 'recPlanOpened']));
+        const { getCurrentUser } = await import('/chat.js');
+        const { state, invalidateRecordsIndex } = await import('/state.js');
+        Object.assign(state.session, { id: 'recPlanA', isOwned: true, user: { id: 'me', name: 'Me', isAuthenticated: true } });
+        state.permissions = { ...state.permissions, currentRole: 'Owner', isLoading: false };
+        state.cart.lockedItems = new Map([['recItemA', { quantity: 1 }]]);
+        state.cart.items = new Map([['manual-1', { quantity: 1 }]]);
+        state.records.all = [{ id: 'recItemA', fields: { Name: 'Sunset kayak tour' } }, { id: 'manual-1', fields: { Name: 'Beach picnic' } }];
+        invalidateRecordsIndex();
+        (await import('/components/collab/collabControl.js')).initCollabControl();
+        const panel = await import('/components/unifiedChatPanel.js');
+        panel.setUCPGetCurrentUser(getCurrentUser);
+        panel.openUCPWorkspaceTab();
+    });
+    const view = page.locator('#ucp-view-select');
+    const chat = id => page.locator(`#ucp-content [data-message-id="${id}"]`).first();
+    const groups = select => select.evaluate(e => [...e.querySelectorAll('optgroup')].map(g => [g.label, [...g.children].map(o => o.textContent)]));
+    const order = [['Recently opened', ['Opened here']], ['Other plans', ['Zulu, edited lately', 'Alpha, edited long ago']], ['Archive', ['Archived plan']]];
+
+    // ----- The panel starts on All, and lists its views in this order.
+    await chat('recChatBoat').waitFor();
+    assert.equal(await view.inputValue(), 'all');
+    assert.deepEqual((await view.locator('option:not([hidden])').allTextContents()).map(text => text.replace(/[^A-Za-z]/g, '')), ['All', 'Tasks', 'Open', 'History']);
+    const header = page.locator('#unified-chat-panel .ucp-header').first();
+    assert.ok(await header.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'the header fits');
+    await shot('header-all');
+
+    // ----- Tasks sort by priority, and a card's priority can be changed.
+    await view.selectOption('tasks');
+    const names = page.locator('.ucp-task-card .task-line-name span');
+    await names.first().waitFor();
+    assert.deepEqual(await names.allTextContents(), ['Book the captain', 'Pack snacks', 'Buy sunscreen']);
+    await shot('tasks');
+    await page.locator('[data-task-priority-id="recTaskPlain"]').first().click();
+    await shot('priority-menu');
+    await page.locator('.plan-status-menu .plan-status-option', { hasText: 'Medium' }).click();
+    await page.waitForFunction(() => /Medium/.test(document.querySelector('[data-task-priority-id="recTaskPlain"]')?.textContent));
+    assert.deepEqual(calls.at(-1).fields, { Priority: 'medium' });
+    assert.deepEqual(await names.allTextContents(), ['Book the captain', 'Buy sunscreen', 'Pack snacks']);
+
+    // ----- Creating a task has Priority and Organize, and can put it in another plan.
+    const win = page.locator('#task-modal-overlay');
+    const create = messageId => page.evaluate(async id => { (await import('/components/taskManager.js')).showTaskModal(null, 'recPlanA', id); }, messageId);
+    await create(null);
+    await page.locator('#task-name').fill('Rent a van');
+    await page.locator('#task-priority').selectOption('high');
+    assert.ok((await page.locator('#task-status option').allTextContents()).every(text => !/Archived/.test(text)));
+    await page.getByLabel('Organize').selectOption('recItemA');
+    await win.locator('button[type="submit"]').click();
+    await win.waitFor({ state: 'detached' });
+    const made1 = calls.find(call => call.fields?.Name === 'Rent a van');
+    assert.equal(made1.fields.Priority, 'high');
+    assert.deepEqual([made1.fields.LinkedItem].flat(), ['recItemA']);
+
+    await create(null);
+    await page.locator('#task-name').fill('Task for elsewhere');
+    await page.getByLabel('Organize').selectOption('move-to-plan');
+    const destination = page.locator('#task-create-destination');
+    await page.waitForFunction(() => !document.querySelector('#task-create-destination').disabled);
+    assert.deepEqual(await groups(destination), order);
+    assert.equal(await page.locator('#task-create-catalog').isVisible(), false);
+    await destination.scrollIntoViewIfNeeded();
+    await shot('create-organize');
+    assert.ok(await win.locator('form').evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'the form fits');
+    await destination.selectOption('recPlanNew');
+    await win.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => !document.querySelector('#task-modal-overlay'));
+    const moved = calls.find(call => call.move === 'task');
+    assert.equal(moved.destinationPlanId, 'recPlanNew');
+    assert.equal(tasks.some(t => t.fields.Name === 'Task for elsewhere'), false);
+
+    // Making it a catalog item saves the task, then carries on in the saved task's window.
+    await create(null);
+    await page.locator('#task-name').fill('Sunrise yoga');
+    await page.getByLabel('Organize').selectOption('make-catalog-item');
+    assert.equal(await page.locator('#task-create-catalog').isVisible(), true);
+    await win.locator('button[type="submit"]').click();
+    await page.locator('#task-catalog-name').waitFor();
+    assert.equal(await page.locator('#task-catalog-name').inputValue(), 'Sunrise yoga');
+    assert.equal(tasks.filter(t => t.fields.Name === 'Sunrise yoga').length, 1);
+    await page.locator('#task-modal-close').click();
+    await win.waitFor({ state: 'detached' });
+
+    // ----- An open chat moves to an item, to a custom item, or back to the whole plan.
+    await view.selectOption('all');
+    const dialog = page.locator('#move-chat-dialog');
+    const openMove = async id => {
+        await chat(id).locator('.ucp-more-btn').first().click();
+        await page.getByText('Move chat…').click();
+        await dialog.waitFor();
+    };
+    const submit = dialog.locator('[type="submit"]');
+    for (const [item, link, content] of [['recItemA', ['recItemA'], undefined], ['manual-1', null, '[PLAN_COMMENT:item:manual-1] Can someone book the boats?'], ['', null, 'Can someone book the boats?']]) {
+        await openMove('recChatBoat');
+        assert.equal(await submit.isDisabled(), true, 'nothing to do until another place is chosen');
+        await dialog.locator('#move-chat-item').selectOption(item);
+        if (item === 'recItemA') await shot('move-item');
+        await submit.click();
+        await dialog.waitFor({ state: 'detached' });
+        const saved = calls.filter(call => call.record === 'recChatBoat').at(-1).fields;
+        assert.deepEqual(saved['Item Link'], link);
+        assert.equal(saved.Content, content);
+    }
+
+    // ----- Or to another plan, with its replies. A failure can be tried again.
+    await openMove('recChatBoat');
+    await dialog.getByLabel('Another plan').check();
+    await page.waitForFunction(() => !document.querySelector('#move-chat-plan').disabled);
+    assert.deepEqual(await groups(dialog.locator('#move-chat-plan')), order);
+    await dialog.locator('#move-chat-plan').selectOption('recPlanOpened');
+    await shot('move-plan');
+    await submit.click();
+    await dialog.getByText('Nothing was changed').waitFor();
+    await submit.click();
+    await dialog.getByText('Moved to Opened here.').waitFor();
+    assert.deepEqual(calls.at(-1), { move: 'chat', messageId: 'recChatBoat', sourcePlanId: 'recPlanA', destinationPlanId: 'recPlanOpened' });
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    assert.equal(await page.locator('#ucp-content [data-message-id="recChatBoat"]').count(), 0);
+    assert.equal(await chat('recChatMenu').count(), 1);
+
+    // ----- A guest isn't offered the move.
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        state.planAccess = { planId: 'recPlanA', userId: 'me', role: 'guest' };
+    });
+    await view.selectOption('open');
+    await view.selectOption('all');
+    const more = chat('recChatMenu').locator('.ucp-more-btn').first();
+    if (await more.isVisible()) { await more.click(); assert.equal(await page.getByText('Move chat…').count(), 0); }
+    assert.deepEqual(errors, []);
+    await context.close();
+}
+
+(async () => {
+    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    const results = await Promise.allSettled([
+        run(browser, { name: 'desktop', options: { viewport: { width: 1280, height: 900 } } }),
+        run(browser, { name: 'mobile', options: { viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true } })
+    ]);
+    await browser.close();
+    const failed = results.map((r, i) => r.status === 'rejected' ? `${['desktop', 'mobile'][i]}: ${r.reason.stack}` : null).filter(Boolean);
+    if (failed.length) { console.error(failed.join('\n\n')); process.exit(1); }
+    console.log('Passed panel views, task priority, create-and-organize, and chat move checks (desktop and mobile).');
+})();

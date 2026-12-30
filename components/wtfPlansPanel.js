@@ -14,6 +14,7 @@ import { showDetailModal } from './modal.js';
 import { CONSTANTS } from '../config.js';
 import { registerSyncCallback, getPlanSummary } from '../utils/planStateSync.js';
 import { getOpenConversationSnapshot, readSavedOpenConversations, describeOpenCounts } from '../utils/openConversations.js';
+import { RECENT_PLANS_KEY, getRecentPlanIds } from '../utils/recentPlans.js';
 import { isPlanDataBlank, isSavedPlanBlank } from '../utils/planBlank.js';
 import { showLinkPlanDialog } from './linkPlanDialog.js';
 import { applyDiscount, packageDiscounts } from '../utils/packageInstances.mjs';
@@ -91,23 +92,7 @@ const selectedPlans = new Map(); // id -> list item
 
 
 // ---- localStorage-backed recent plans tracking ----
-const RECENT_PLANS_KEY = 'wtf_recent_plan_ids';
 const MAX_RECENT_PLANS = 50;
-
-/**
- * Get recently visited/created plan session IDs from localStorage
- * @returns {string[]} Array of session IDs (most recent first)
- */
-function getRecentPlanIds() {
-    try {
-        const raw = localStorage.getItem(RECENT_PLANS_KEY);
-        if (!raw) return [];
-        const ids = JSON.parse(raw);
-        return Array.isArray(ids) ? ids : [];
-    } catch {
-        return [];
-    }
-}
 
 /**
  * Track a plan session ID in localStorage so it persists across page loads.

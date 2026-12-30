@@ -279,6 +279,30 @@ test('organizing a task persists plan-only links without sending them to Airtabl
     assert.equal(itemLinks.has(taskId), false);
 });
 
+test('saves a task priority the base has not used before, and only that', async (context) => {
+    const query = async sql => ({ rows: sql.startsWith('SELECT 1 FROM plan_replay_events') ? [{}] : [] });
+    const pool = { connect: async () => ({ query, release() {} }), query };
+    const sent = [];
+    context.mock.method(globalThis, 'fetch', async (input, options = {}) => {
+        const task = { id: taskId, fields: { Name: 'Book venue', ProjectId: [planId] } };
+        if (options.method !== 'PATCH') return Response.json(task);
+        const body = JSON.parse(options.body);
+        sent.push(body);
+        if (!body.typecast) return Response.json({ error: { type: 'INVALID_MULTIPLE_CHOICE_OPTIONS' } }, { status: 422 });
+        return Response.json({ ...task, fields: { ...task.fields, ...body.fields } });
+    });
+    const save = (Priority, suffix) => handlePlanWrite(new Request('https://example.test/api/plan-write', {
+        method: 'PATCH', body: JSON.stringify({ table: 'Tasks', record: taskId,
+            operationId: `877caea7-011c-4412-affa-7e38f675d84${suffix}`, data: { fields: { Priority } } })
+    }), pool);
+    const saved = await save('high', 0);
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).fields.Priority, 'high');
+    assert.deepEqual(sent.map(body => !!body.typecast), [false, true]);
+    assert.equal((await save('made up', 1)).status, 422);
+    assert.equal(sent.length, 3);
+});
+
 test('save failures handle string errors, empty HTTP reason phrases, and non-JSON responses', async () => {
     const rejected = await planWriteError(Response.json({ error: 'Sign in again to save changes' }, { status: 401 }));
     assert.equal(rejected.message, 'Sign in again to save changes');

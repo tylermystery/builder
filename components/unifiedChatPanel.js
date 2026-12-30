@@ -8,6 +8,7 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
+import { priorityRank } from '../utils/taskPriority.js';
 import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
 import { isTaskRoot, taskMessageId, taskMessageText } from '../utils/taskDiscussion.js';
@@ -32,7 +33,7 @@ let getCurrentUserFn = null;
 let sendChatMessageFn = null; // Setter-injected from chat.js to avoid circular dep
 let panelOpen = false;
 let currentFilter = 'all'; // 'all' (the plan chat) | 'tasks' | 'history'. ('global' is retired.)
-let chatView = 'open'; // Chat tab: 'open' threads only, or 'all' including resolved/done
+let chatView = 'all'; // Chat tab: 'all' including resolved/done, or 'open' threads only
 let itemCollabScope = null; // scoped to an item: where reactions/comments go ('plan' | 'community')
 let sourceFilter = 'all';   // scoped to an item: 'all' | 'plan' | 'community' comments
 let ucpMessages = [];
@@ -97,11 +98,11 @@ function messageMatchesScope(message) {
 const QUICK_REACTIONS = COLLAB_REACTIONS;
 
 // ===== URL + BROWSER HISTORY =====
-// While the panel is open the address bar carries ?chat=<view> (open | all | tasks | history),
+// While the panel is open the address bar carries ?chat=<view> (all | tasks | open | history),
 // so the URL can be shared and Back/Forward reopen or close the panel. Opening and
 // closing add a history step; switching views only rewrites the current one.
 const CHAT_URL_PARAM = 'chat';
-const CHAT_URL_VIEWS = ['open', 'all', 'tasks', 'history'];
+const CHAT_URL_VIEWS = ['all', 'tasks', 'open', 'history'];
 
 function writeChatUrl(mode = 'push') {
     if (mode !== 'push' && mode !== 'replace') return;
@@ -115,7 +116,7 @@ function writeChatUrl(mode = 'push') {
 
 function applyChatUrlView(view) {
     if (view === 'tasks' || view === 'history') currentFilter = view;
-    else { currentFilter = 'all'; chatView = view === 'all' ? 'all' : 'open'; }
+    else { currentFilter = 'all'; chatView = view === 'open' ? 'open' : 'all'; }
     if (view === 'all') sourceFilter = 'all';
 }
 
@@ -126,7 +127,7 @@ export function getUCPShareUrl(view = currentViewChip()) {
     ['openItem', 'action', 'qty', 'opts', 'wtfPlans', 'wtfFilter', 'forumPanel', 'forumFilter', 'openChat', 'stream'].forEach(key => url.searchParams.delete(key));
     if (url.pathname.startsWith('/item/')) url.pathname = '/';
     if (state.session?.id && !url.searchParams.get('session')) url.searchParams.set('session', state.session.id);
-    url.searchParams.set(CHAT_URL_PARAM, CHAT_URL_VIEWS.includes(view) ? view : 'open');
+    url.searchParams.set(CHAT_URL_PARAM, CHAT_URL_VIEWS.includes(view) ? view : 'all');
     url.hash = '';
     return url.toString();
 }
@@ -208,7 +209,7 @@ export async function restoreUCPWorkspacePreferences(preferences) {
     if (!preferences) return showUnifiedChatPanel({ history: 'replace' });
     currentFilter = ['all', 'tasks', 'history'].includes(preferences.filter) ? preferences.filter : 'all';
     hideCompleted = !!preferences.hideCompleted;
-    chatView = preferences.chatView === 'all' ? 'all' : 'open';
+    chatView = preferences.chatView === 'open' ? 'open' : 'all';
     ucpFocusRecordId = preferences.sessionId === state.session?.id && getRecordById(preferences.communityItemId)
         ? preferences.communityItemId : null;
     const checkbox = document.getElementById('ucp-hide-completed-cb');
@@ -786,6 +787,8 @@ function updateUCPTabLabels() {
     if (title) {
         title.textContent = state.session?.id && planName ? planName : 'Conversations';
         title.title = title.textContent;
+        const kicker = document.getElementById('ucp-kicker'); // names the panel when the title is the plan's
+        if (kicker) kicker.hidden = title.textContent === 'Conversations';
     }
     updateTabCounts();
 }
@@ -830,11 +833,11 @@ function followConversationTasks() {
     if (panelOpen && currentFilter === 'all' && drawnTasks !== null && tasksInConversation() !== drawnTasks) renderAround();
 }
 
-// One chat, one row of view chips: Open · All · Tasks · History.
+// The header's views: All · Tasks · Open · History.
 function currentViewChip() {
     if (currentFilter === 'tasks') return 'tasks';
     if (currentFilter === 'history') return 'history';
-    return chatView === 'all' ? 'all' : 'open';
+    return chatView === 'open' ? 'open' : 'all';
 }
 
 function buildViewChips(hiddenCount = 0, hiddenNew = false) {
@@ -1453,6 +1456,13 @@ function createActionsRow(message, isOwn) {
             label: resolved ? '↺ Reopen chat' : '✓ Mark resolved',
             run: () => { setThreadResolved(message.id, !resolved, getCurrentUser()); renderContent(); }
         });
+        if (!resolved) menuItems.push({
+            label: '📁 Move chat…',
+            run: async () => (await import('./moveChatDialog.js')).showMoveChatDialog(message, {
+                shared: !!(message.componentId && findSharedComment(message.componentId, message.id)),
+                trigger: actions.querySelector('.ucp-more-btn')
+            })
+        });
     }
     // Chats live in the plan; a chat about an item can also be shared with the
     // community. It stays one linked comment: edits and removal follow it.
@@ -1875,7 +1885,7 @@ function renderTasksTab(container) {
         { key: 'pending', label: 'Pending', color: '#ffc107' },
         { key: 'blocked', label: 'Blocked', color: '#dc3545' },
         { key: 'completed', label: 'Completed', color: '#28a745' },
-        { key: 'archived', label: 'Archived', color: '#64748b' }
+        { key: 'archived', label: 'Archive', color: '#64748b' }
     ];
 
     const grouped = {};
@@ -1890,9 +1900,11 @@ function renderTasksTab(container) {
         }
     });
 
-    // Sort each group by Order then createdTime
+    // Sort each group by priority, then Order, then createdTime
     Object.values(grouped).forEach(arr => {
         arr.sort((a, b) => {
+            const byPriority = priorityRank(a) - priorityRank(b);
+            if (byPriority) return byPriority;
             const orderA = a.fields?.Order ?? Infinity;
             const orderB = b.fields?.Order ?? Infinity;
             if (orderA !== orderB) return orderA - orderB;
@@ -3231,7 +3243,7 @@ export function formatMessageContent(content) {
 
 // ===== CHAT MENU ACTIONS (Clear/Archive) =====
 
-// The header's view dropdown: Open (default) · Tasks · All · History.
+// The header's view dropdown: All (default) · Tasks · Open · History.
 function setupChatMenuActions() {
     const select = document.getElementById('ucp-view-select');
     if (!select) return;

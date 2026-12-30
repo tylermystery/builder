@@ -385,7 +385,7 @@ body.presentation-active #header-search-wrapper #filter-toggle-btn { display: no
 }
 .ucp-community-label { margin: 0 4px 0 0; }
 
-/* Conversations panel header: view dropdown (Open · Tasks · All · History) */
+/* Conversations panel header: view dropdown (All · Tasks · Open · History) */
 .ucp-view-select-wrap { display: inline-flex; align-items: center; }
 .ucp-view-select-wrap .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ucp-view-select {
@@ -414,20 +414,31 @@ body.workspace-ready .presentation-search-content {
     body.workspace-ready .presentation-search-close { width: 44px; height: 44px; flex-shrink: 0; }
 }
 
-/* Conversations panel header: never push the controls (expand · view · close) off-screen.
-   The title side shrinks and the plan name truncates with "…"; the controls keep their size. */
-.ucp-header { gap: 8px; min-width: 0; }
-.ucp-header-left { flex: 1 1 auto; min-width: 0; }
-.ucp-header-left .ucp-title { flex: 0 1 auto; min-width: 0; }
-.ucp-header-left .ucp-online-badge,
-.ucp-header-left .ucp-live-badge { flex-shrink: 0; }
-.ucp-header-right { flex: 0 0 auto; }
-@media (max-width: 480px) {
-    .ucp-header { padding: 12px 10px 12px 14px; }
-    .ucp-header-left { gap: 6px; }
-    .ucp-header-left .ucp-title { max-width: none; }
-    .ucp-close-btn { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+/* Conversations panel header: the plan's name on its own line with expand and close beside it,
+   then what is showing and who is here. Long names wrap to two lines before they truncate. */
+.ucp-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 12px 10px 10px 16px; background: var(--store-panel, #fff); border-bottom: 1px solid var(--store-line, #e4e1ee); }
+.ucp-header-left { display: block; align-self: center; min-width: 0; }
+.ucp-kicker { display: block; margin-bottom: 1px; color: var(--store-muted, #5f5f6b); font-size: 0.75rem; line-height: 1.3; }
+.ucp-kicker[hidden] { display: none; }
+.ucp-header-left .ucp-title {
+    max-width: none; color: var(--store-ink, #241942); font-size: 1.125rem; font-weight: 700; line-height: 1.25; white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
+.ucp-header-right { gap: 2px; }
+.ucp-header-right :is(.ucp-fullscreen-btn, .ucp-close-btn) { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; color: var(--store-ink, #3d3a4a); }
+.ucp-header-right :is(.ucp-fullscreen-btn, .ucp-close-btn):focus-visible { outline: 2px solid var(--store-primary, #8b5cf6); outline-offset: 1px; }
+.ucp-header-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; padding-right: 6px; }
+.ucp-header-meta .ucp-online-badge { margin-left: auto; font-size: 0.78rem; }
+.ucp-view-label { margin-right: 8px; color: var(--store-muted, #5f5f6b); font-size: 0.82rem; }
+.ucp-header-meta .ucp-view-select { min-height: 34px; font-size: 0.88rem; }
+
+/* Moving a chat to an item or another plan */
+.move-chat-where { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; margin: 0; padding: 0; border: 0; }
+.link-plan-dialog .move-chat-where label { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.2rem; font-weight: 600; cursor: pointer; }
+.move-chat-where input { accent-color: #5835a3; }
+.move-chat-dialog [data-for] > label { display: block; margin-bottom: 0.35rem; }
+.move-chat-dialog .move-chat-note { margin: 0.45rem 0 0; font-size: 0.82rem; }
+.move-chat-dialog .link-plan-description { overflow-wrap: anywhere; }
 
 /* Plan options (☰) menu in the presentation summary header. Mirrors the plan panel's menu. */
 #presentation-header.plan-context-bar .presentation-plan-menu-btn {
@@ -874,6 +885,20 @@ button.task-status:hover { filter: brightness(0.95); }
 .task-status.is-blocked { background: #fde7e7; border-color: #f5c3c3; color: #98201b; }
 .task-status.is-completed { background: #e0f4e6; border-color: #b4dfc1; color: #14602f; }
 .task-status.is-archived { background: var(--store-panel-2, #eceef1); border-color: var(--store-line, #d5d9de); color: var(--store-ink, #454d57); }
+/* Priority sits beside the status; a flag stands in when there is none */
+.task-priority {
+    position: relative; display: inline-flex; align-items: center; gap: 3px; flex: none; min-height: 26px; padding: 2px 9px;
+    border: 1px solid var(--store-line, #d5d9de); border-radius: 13px; background: var(--store-panel, #fff); color: var(--store-ink, #454d57); font: inherit; font-size: 0.76rem; font-weight: 600; line-height: 1.2; white-space: nowrap;
+}
+button.task-priority { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.task-priority::after { content: ''; position: absolute; inset: -8px -4px; }
+button.task-priority:hover { filter: brightness(0.95); }
+button.task-priority:focus-visible { outline: 2px solid var(--store-primary, #7c3aed); outline-offset: 1px; }
+.task-priority.is-saving { opacity: 0.55; }
+.task-priority.is-high { background: #fff; border-color: #c93a32; color: #a3231c; }
+.task-priority.is-medium { background: #fff; border-color: #c98a1b; color: #7a4d00; }
+.task-priority.is-low { background: #fff; border-color: #5b8fc9; color: #1f5488; }
+.task-priority.is-none { border-color: transparent; background: none; color: var(--store-muted, #6b6b76); }
 .ucp-task-card-head { display: flex; align-items: flex-start; gap: 8px; }
 .ucp-task-card-head .task-line { flex: 1; margin: 0; }
 .ucp-task-card-head .collab-sup { flex: none; margin-top: 7px; }

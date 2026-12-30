@@ -188,7 +188,7 @@ async function run(browser, { name, options }) {
     await status.focus();
     await page.keyboard.press('Enter');
     await menu.waitFor();
-    assert.deepEqual(await menu.locator('.plan-status-text').allTextContents(), ['Pending', 'In Progress', 'Blocked', 'Completed', 'Archived']);
+    assert.deepEqual(await menu.locator('.plan-status-text').allTextContents(), ['Pending', 'In Progress', 'Blocked', 'Completed', 'Archive']);
     assert.equal(await win.count(), 0, 'the task window stays closed');
     await shot('task-status-menu');
     await page.keyboard.press('ArrowDown');
@@ -296,7 +296,7 @@ async function run(browser, { name, options }) {
         await (await import('/components/unifiedChatPanel.js')).openUCPWorkspaceTab('tasks');
     });
     await taskCard('recTaskBoat').locator('.task-status').click();
-    assert.equal(await menu.locator('.plan-status-option', { hasText: 'Archived' }).getAttribute('aria-disabled'), 'true');
+    assert.equal(await menu.locator('.plan-status-option', { hasText: 'Archive' }).getAttribute('aria-disabled'), 'true');
     await page.keyboard.press('Escape');
 
     // Reopened, the section is closed again; an item with nothing says so.

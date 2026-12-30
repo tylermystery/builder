@@ -23,6 +23,13 @@ export function getUser(request) {
     }
 }
 
+// When a plan was last edited, as the plans list sorts by.
+function planActiveAt(plan) {
+    let edited;
+    try { edited = JSON.parse(plan.fields?.['Items with Variations'] || '{}')?.planActivity?.lastEditedAt; } catch { /* unreadable: use its creation */ }
+    return (typeof edited === 'string' && edited) || plan.createdTime;
+}
+
 export function canEditPlan(plan, userId, storeId, permissions) {
     if (!plan) return false;
     const roles = permissions.filter(row => row.fields?.ProjectId?.includes(plan.id));
@@ -149,7 +156,7 @@ async function handleTaskMove(request, { readAssignments = readTaskAssignments, 
         if (listing) {
             const collaborator = `FIND('${user.userId}', ARRAYJOIN({Collaborators}))`;
             const formula = storeId ? `OR(${collaborator}, FIND('${storeId}', ARRAYJOIN({Stores})))` : collaborator;
-            const plans = await listRecords('Sessions', formula, ['Name', 'Collaborators', 'Stores']);
+            const plans = await listRecords('Sessions', formula, ['Name', 'Collaborators', 'Stores', 'Archived', 'Items with Variations']);
             const knownIds = new Set(plans.map(plan => plan.id));
             const otherIds = new Set(permissions.flatMap(row => row.fields?.ProjectId || [])
                 .filter(id => isRecordId(id) && !knownIds.has(id) && id !== sourcePlanId));
@@ -158,7 +165,8 @@ async function handleTaskMove(request, { readAssignments = readTaskAssignments, 
                 if (plan) plans.push(plan);
             }
             const destinations = plans.filter(plan => plan.id !== sourcePlanId && canEditPlan(plan, user.userId, storeId, permissions))
-                .map(plan => ({ id: plan.id, name: plan.fields?.Name || 'Untitled plan' }))
+                .map(plan => ({ id: plan.id, name: plan.fields?.Name || 'Untitled plan',
+                    activeAt: planActiveAt(plan), archived: plan.fields?.Archived ? true : undefined }))
                 .sort((first, second) => first.name.localeCompare(second.name));
             return json(200, { plans: destinations });
         }

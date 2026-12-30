@@ -1,6 +1,6 @@
-// The task part of a chat's card: "☑ Book the boats · Pending ▾ · Due Jan 8 · Alex".
+// The task part of a chat's card: "☑ Book the boats · Pending ▾ · High ▾ · Due Jan 8 · Alex".
 // It is the same wherever a task shows up: under the chat (or reply) it was made from,
-// and in the Tasks view. The status is also the control that changes it.
+// and in the Tasks view. The status and priority are also the controls that change them.
 import { state } from '../../state.js';
 import { planHtml, planText } from '../../utils/planWording.js';
 import * as api from '../../api.js';
@@ -8,6 +8,7 @@ import { showToast } from '../../ui.js';
 import { cannotEditPlan } from '../../utils/planAccess.js';
 import { getTaskInProject } from '../../utils/projectTasks.js';
 import { getTaskCollaboratorLabels } from '../../utils/taskCollaborators.js';
+import { TASK_PRIORITIES, taskPriority } from '../../utils/taskPriority.js';
 import { broadcastTaskUpdated } from '../../utils/realtimeUpdates.js';
 import { openStatusMenu, returnStatusFocus, wireStatusControl } from './statusMenu.js';
 
@@ -18,7 +19,7 @@ export const TASK_STATUSES = [
     { id: 'in_progress', label: 'In Progress', icon: '▶' },
     { id: 'blocked', label: 'Blocked', icon: '⛔' },
     { id: 'completed', label: 'Completed', icon: '✅' },
-    { id: 'archived', label: 'Archived', icon: '📦' }
+    { id: 'archived', label: 'Archive', icon: '📦' }
 ];
 const statusOf = (task) => TASK_STATUSES.find(s => s.id === task?.fields?.Status) || TASK_STATUSES[0];
 export const taskStatusLabel = (task) => statusOf(task).label;
@@ -53,9 +54,14 @@ function lineHTML(taskId) {
     const pill = canChangeTasks()
         ? `<button type="button" class="task-status is-${status}${busy ? ' is-saving' : ''}" data-task-status-id="${esc(taskId)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(change)}" title="${esc(change)}">${label}<span class="plan-status-caret" aria-hidden="true">▾</span></button>`
         : `<span class="task-status is-${status}">${label}</span>`;
+    const priority = taskPriority(task);
+    const changePriority = `Priority: ${priority?.label || 'none'}. Change the priority of ${name}`;
+    const priorityPill = canChangeTasks()
+        ? `<button type="button" class="task-priority is-${priority?.id || 'none'}${busy ? ' is-saving' : ''}" data-task-priority-id="${esc(taskId)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(changePriority)}" title="${esc(changePriority)}">${priority ? `${priority.label}<span class="plan-status-caret" aria-hidden="true">▾</span>` : '<span aria-hidden="true">⚑</span>'}</button>`
+        : priority ? `<span class="task-priority is-${priority.id}" title="Priority: ${priority.label}">${priority.label}</span>` : '';
     const due = dueParts(task);
     const people = getTaskCollaboratorLabels(state.session.id, taskId);
-    return `<button type="button" class="task-line-name" aria-label="Open task: ${esc(name)}" title="${esc(name)}">☑ <span>${esc(name)}</span></button>${pill}`
+    return `<button type="button" class="task-line-name" aria-label="Open task: ${esc(name)}" title="${esc(name)}">☑ <span>${esc(name)}</span></button>${pill}${priorityPill}`
         + (due ? `<span class="task-line-due${due.overdue ? ' is-overdue' : ''}">${due.overdue ? 'Overdue' : 'Due'} ${due.text}</span>` : '')
         + (people.length ? `<span class="task-line-people">${people.map(esc).join(', ')}</span>` : '');
 }
@@ -103,19 +109,55 @@ export async function setTaskStatus(taskId, status) {
         showToast('Sign in to archive or restore tasks.', 3000);
         return null;
     }
+    return saveTask(taskId, { Status: status }, 'The task’s status couldn’t be saved. Please try again.', result =>
+        status === 'archived' ? 'Task archived.' : before === 'archived' ? 'Task restored.' : `Task marked ${statusOf(result).label}.`);
+}
+
+/** Change a task's priority straight away. `priority` is an id from TASK_PRIORITIES, or null for none. */
+export async function setTaskPriority(taskId, priority) {
+    const task = taskById(taskId);
+    if (!task || (taskPriority(task)?.id || null) === priority || saving.has(taskId)) return null;
+    if (!canChangeTasks()) { showToast(planText('You have view-only access to this {plan}’s tasks.'), 3000); return null; }
+    return saveTask(taskId, { Priority: priority }, 'The task’s priority couldn’t be saved. Please try again.', result =>
+        priority ? `${taskPriority(result)?.label || 'New'} priority set.` : 'Priority removed.');
+}
+
+async function saveTask(taskId, fields, failed, done) {
     const planId = state.session.id;
     saving.add(taskId);
     refreshTaskLines(taskId);
     let result = null;
-    try { result = await api.updateTask(taskId, { Status: status }); } catch (error) { console.error('[Task status] Could not save:', error); }
+    try { result = await api.updateTask(taskId, fields); } catch (error) { console.error('[Task] Could not save:', error); }
     saving.delete(taskId);
     refreshTaskLines(taskId);
-    if (!result) { showToast('The task’s status couldn’t be saved. Please try again.', 4000, 'error'); return null; }
+    if (!result) { showToast(failed, 4000, 'error'); return null; }
     if (state.session?.id !== planId) return result;
-    broadcastTaskUpdated(result, { Status: status });
+    broadcastTaskUpdated(result, fields);
     window.dispatchEvent(new CustomEvent('task-updated-in-chat', { detail: { taskId, task: result } }));
-    showToast(status === 'archived' ? 'Task archived.' : before === 'archived' ? 'Task restored.' : `Task marked ${statusOf(result).label}.`, 2000);
+    showToast(done(result), 2000);
     return result;
+}
+
+/** Finds a control again after it is redrawn. The same task can be on screen twice (under its chat, and in the task list). */
+function findControl(control, selector) {
+    const host = control.closest('[data-message-id], .ucp-task-card');
+    const within = host?.dataset.messageId ? `[data-message-id="${CSS.escape(host.dataset.messageId)}"] > .task-line` : '.ucp-task-card';
+    return () => document.querySelector(`${within} ${selector}`);
+}
+
+function openTaskPriorityMenu(control) {
+    const taskId = control.dataset.taskPriorityId;
+    if (saving.has(taskId)) return;
+    const task = taskById(taskId);
+    const current = taskPriority(task)?.id || null;
+    openStatusMenu({
+        control,
+        find: findControl(control, `button.task-priority[data-task-priority-id="${CSS.escape(taskId)}"]`),
+        label: `Priority of ${task?.fields?.Name || 'this task'}`,
+        sections: [{ label: 'Priority', visibleLabel: true, entries: [...TASK_PRIORITIES, { id: null, label: 'No priority', icon: '⚪' }].map(p => ({
+            icon: p.icon, text: p.label, checked: p.id === current, run: () => setTaskPriority(taskId, p.id)
+        })) }]
+    });
 }
 
 function openTaskStatusMenu(control) {
@@ -124,12 +166,9 @@ function openTaskStatusMenu(control) {
     const task = taskById(taskId);
     const current = statusOf(task).id;
     const signedIn = !!state.session?.user?.isAuthenticated;
-    // The same task can be on screen twice (under its chat, and in the task list).
-    const host = control.closest('[data-message-id], .ucp-task-card');
-    const within = host?.dataset.messageId ? `[data-message-id="${CSS.escape(host.dataset.messageId)}"] > .task-line` : '.ucp-task-card';
     openStatusMenu({
         control,
-        find: () => document.querySelector(`${within} button.task-status[data-task-status-id="${CSS.escape(taskId)}"]`),
+        find: findControl(control, `button.task-status[data-task-status-id="${CSS.escape(taskId)}"]`),
         label: `Status of ${task?.fields?.Name || 'this task'}`,
         sections: [{ label: 'Status', entries: TASK_STATUSES.map(s => ({
             icon: s.icon, text: s.label, checked: s.id === current,
@@ -144,6 +183,7 @@ export function initTaskCards() {
     if (wired) return;
     wired = true;
     wireStatusControl('button.task-status', openTaskStatusMenu);
+    wireStatusControl('button.task-priority', openTaskPriorityMenu);
     document.addEventListener('click', (e) => {
         const name = e.target.closest?.('.task-line-name');
         if (!name) return;

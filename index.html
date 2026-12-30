@@ -7476,31 +7476,34 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <div id="unified-chat-panel" role="region" aria-label="Conversations and tasks" class="unified-chat-panel">
         <div class="ucp-header">
             <div class="ucp-header-left">
+                <span id="ucp-kicker" class="ucp-kicker" hidden>Conversations</span>
                 <h3 class="ucp-title">Conversations</h3>
-                <span id="ucp-online-count" class="ucp-online-badge" title="People here right now">0 online</span>
-                <span id="ucp-live-badge" class="ucp-live-badge" style="display: none;">
-                    <span class="live-dot"></span>
-                    <span>LIVE</span>
-                </span>
             </div>
             <div class="ucp-header-right">
                 <button id="ucp-fullscreen-btn" class="ucp-fullscreen-btn" title="Expand to full screen" aria-label="Toggle full screen">
                     <span id="ucp-fullscreen-icon">&#x26F6;</span>
                 </button>
+                <button id="ucp-close-btn" class="ucp-close-btn" title="Close panel" aria-label="Close chat panel">
+                    <span>&times;</span>
+                </button>
+            </div>
+            <div class="ucp-header-meta">
                 <label class="ucp-view-select-wrap" title="Show">
-                    <span class="visually-hidden">Show</span>
+                    <span class="ucp-view-label">Show</span>
                     <select id="ucp-view-select" class="ucp-view-select" aria-label="Show">
-                        <option value="open">Open</option>
-                        <option value="tasks">Tasks</option>
                         <option value="all">All</option>
+                        <option value="tasks">Tasks</option>
+                        <option value="open">Open</option>
                         <option value="history">History</option>
                         <option value="toggle-community" hidden>Hide community</option>
                         <option value="filtered-all" hidden disabled>All · this plan</option>
                     </select>
                 </label>
-                <button id="ucp-close-btn" class="ucp-close-btn" title="Close panel" aria-label="Close chat panel">
-                    <span>&times;</span>
-                </button>
+                <span id="ucp-live-badge" class="ucp-live-badge" style="display: none;">
+                    <span class="live-dot"></span>
+                    <span>LIVE</span>
+                </span>
+                <span id="ucp-online-count" class="ucp-online-badge" title="People here right now">0 online</span>
             </div>
         </div>
         <!-- v3.8: Video area (shown in full-screen mode when stream is active) -->
@@ -7857,6 +7860,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/storeStatuses.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/storeTaxonomy.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/projectTasks.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/taskPriority.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/taskItemIds.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/openConversations.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planMerge.js" fetchpriority="low">
@@ -7979,6 +7983,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/planCompletion.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/appRoot.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/currentPlan.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/recentPlans.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/brandBar.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/shopLabel.mjs" fetchpriority="low">
     <script type="module" src="/main.js" onerror="window.__appBoot.finish()"></script>

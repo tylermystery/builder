@@ -6,7 +6,7 @@ import { creditedAmount, paymentTotal, preserveManualPayments } from './utils/pa
 import { isLocalManualItem } from './utils/storeTaxonomy.mjs';
 import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
 import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
-import { getOpenConversationSnapshotForSave } from './utils/openConversations.js';
+import { getOpenConversationSnapshotForSave, updatePlanMessage } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, isPlanGuest, blockIfReadOnly, blockIfCannotEditPlan } from './utils/planAccess.js';
 import { loadPlanRole, openPlanRole } from './utils/planRole.js';
@@ -5474,6 +5474,12 @@ async function taskMoveRequest(url, options = {}) {
     return data;
 }
 
+// Moves read the saved plan, so this device's pending edits go first.
+async function savePendingPlanEdits(planId) {
+    if (state.session.id === planId && ['MODIFIED', 'SAVING'].includes(state.ui.saveState)) await saveSessionToAirtable();
+}
+
+/** Plans the person can move things to: { id, name, activeAt, archived }. List them with utils/recentPlans.js. */
 export async function fetchTaskMoveDestinations(sourcePlanId) {
     const data = await taskMoveRequest(`/api/task-move?${new URLSearchParams({ sourcePlanId })}`);
     return data.plans;
@@ -5486,6 +5492,7 @@ export function previewTaskMoveAssignments(taskId, sourcePlanId, destinationPlan
 }
 
 export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, assignmentChoice, assignmentPreview) {
+    await savePendingPlanEdits(sourcePlanId); // the chat this task came from is known from the saved plan
     const wasArchived = state.tasks.all.get(taskId)?.fields?.Status === 'archived';
     const links = state.session.id === sourcePlanId ? state.eventDetails.combined.get('_commentTaskLinks') || {} : {};
     const knownMessageIds = Object.keys(links).filter(messageId => links[messageId] === taskId);
@@ -5503,6 +5510,44 @@ export async function moveTaskToPlan(taskId, sourcePlanId, destinationPlanId, as
     recordTaskHistory(sourcePlanId, `Moved the task “${taskHistoryName(task)}” to another plan`, task);
     recordTaskHistory(destinationPlanId, `Moved the task “${taskHistoryName(task)}” into this plan`, task);
     return task;
+}
+
+/** Move an open chat, with its replies and reactions, to another plan. Throws with a message to show. */
+export async function moveChatToPlan(messageId, sourcePlanId, destinationPlanId) {
+    await savePendingPlanEdits(sourcePlanId);
+    const { movedMessageIds } = await taskMoveRequest('/api/chat-move', {
+        method: 'POST', body: JSON.stringify({ messageId, sourcePlanId, destinationPlanId })
+    });
+    if (state.session.id === sourcePlanId) {
+        window.dispatchEvent(new CustomEvent('task-conversation-moved', { detail: { movedMessageIds } }));
+        window.dispatchEvent(new CustomEvent('plan-chat-activity'));
+    }
+    announceLive({ type: 'refresh', sessionId: sourcePlanId });
+    scheduleAtmosphereRefresh('chat-moved');
+}
+
+/**
+ * Put a chat under one of the plan's items, or the whole plan when itemId is null. Catalog items
+ * are linked; custom items are named in the message's text, as when a chat about one is posted.
+ */
+export async function moveChatToItem(messageId, itemId) {
+    if (blockIfCannotEditPlan('move chats')) throw new Error('You can’t move chats in this plan.');
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}/${messageId}`;
+    const failed = 'The chat could not be moved. Please try again.';
+    const original = await fetch(url).then(response => response.ok ? response.json() : null).catch(() => null);
+    if (!original?.fields) throw new Error(failed);
+    const content = original.fields.Content || '';
+    const linked = !!itemId?.startsWith('rec');
+    const fields = { 'Item Link': linked ? [itemId] : null };
+    const text = content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '');
+    const nextContent = itemId && !linked ? `[PLAN_COMMENT:item:${itemId}] ${text}` : text;
+    if (nextContent !== content) fields.Content = nextContent;
+    const response = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) }).catch(() => null);
+    if (!response?.ok) throw new Error(failed);
+    updatePlanMessage(messageId, fields);
+    window.dispatchEvent(new CustomEvent('plan-messages-changed'));
+    announceLive({ type: 'message-fields', id: messageId, fields });
+    window.dispatchEvent(new CustomEvent('plan-chat-activity'));
 }
 
 async function duplicatePlanRequest(url, options = {}) {
