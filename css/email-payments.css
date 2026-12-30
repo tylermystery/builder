@@ -46,6 +46,8 @@
 .email-insights blockquote { flex: 1 1 18rem; margin: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
 .email-insights .email-payments-heading > strong { flex: 1 1 18rem; }
 .email-insights .email-payments-badge { flex: none; }
+.email-insights-arrange { display: grid; gap: .6rem; padding: .7rem .8rem; border: 1px solid #c9bff2; border-radius: 6px; }
+.email-insights .email-insights-arrange > * + * { margin-top: .6rem; }
 .email-insights-setup { display: grid; gap: .75rem; }
 .email-insights-setup > * { margin: 0; }
 .email-insights-preview { padding: .5rem .75rem; border-radius: 6px; background: #f4f3fa; overflow-wrap: anywhere; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { currentPlanId, forgetCurrentPlan, rememberCurrentPlan } from '../utils/currentPlan.js';
+import { belongsHere, currentPlanId, forgetCurrentPlan, rememberCurrentPlan } from '../utils/currentPlan.js';
 
 function browser(t, homeStore) {
     const saved = new Map();
@@ -45,4 +45,12 @@ test('whatthefun.wtf is unchanged: nothing is remembered', t => {
     rememberCurrentPlan('recPlan', 'recStore');
     assert.equal(saved.size, 0);
     assert.equal(currentPlanId(), null);
+});
+
+test("coming back never reopens another shop's plan, which would open that shop instead", t => {
+    browser(t, 'recStore');
+    assert.equal(belongsHere(['recPartner']), false);
+    assert.equal(belongsHere(['recPartner', 'recStore']), true);
+    assert.equal(belongsHere([]), true, 'a plan without a shop');
+    assert.equal(belongsHere(undefined), true);
 });

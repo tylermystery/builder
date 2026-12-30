@@ -28,6 +28,7 @@
 [data-theme="dark"] .email-payments-badge.good{background:#212e25;color:#98d7a5}
 [data-theme="dark"] .email-payments-badge.warn{background:#31280f;color:#e2bd7f}
 [data-theme="dark"] .email-insights textarea{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
+[data-theme="dark"] .email-insights-arrange{border:1px solid #574d79}
 [data-theme="dark"] .email-insights-preview{background:#23252a}
 [data-theme="dark"] .post-maker h4{color:#ced2d8}
 [data-theme="dark"] .post-maker small{color:#bbbed5}
@@ -52,6 +53,18 @@
 [data-theme="dark"] .post-maker-accounts a{color:#acb0fe}
 [data-theme="dark"] .post-maker .post-maker-send{border:1px solid #574d79;background:#212328}
 [data-theme="dark"] .post-maker input[type=datetime-local]{border:1px solid #545763;background:#1b1d22;color:#d4d5f1}
+[data-theme="dark"] .quote-arranger-status{color:var(--store-muted, #bbbed5)}
+[data-theme="dark"] .quote-arranger-status.is-error{color:#fda1a1}
+[data-theme="dark"] .quote-arranger li{border:1px solid var(--store-line, #484b53);background:var(--store-panel, #1b1d22);color:var(--store-ink, #d4d5f1)}
+[data-theme="dark"] .quote-arranger li.is-lead{border-color:#8077d7;box-shadow:inset 4px 0 #4d409a}
+[data-theme="dark"] .quote-arranger li.is-hidden{border-style:dashed}
+[data-theme="dark"] .quote-arranger li.is-target{outline:3px solid #8077d7}
+[data-theme="dark"] .quote-arranger blockquote{border:0}
+[data-theme="dark"] .quote-arranger small{color:var(--store-muted, #bbbed5)}
+[data-theme="dark"] .quote-arranger-badge{background:#4d409a;color:#fff}
+[data-theme="dark"] .quote-arranger .is-hidden .quote-arranger-badge{background:#5c606b}
+[data-theme="dark"] .quote-arranger-controls button{border:1px solid var(--store-line, #545763);background:var(--store-panel-2, #212428);color:var(--store-ink, #d4d5f1)}
+[data-theme="dark"] .quote-arranger-controls button:focus-visible{outline:2px solid #8077d7;outline-offset:2px}
 [data-theme="dark"] .style-sample-card{background:var(--store-dock, #1b1d22c7);color:var(--store-dock-ink, #ced2d8);border:1px solid transparent}
 [data-theme="dark"] .style-sample-card p{color:var(--store-dock-muted, #bfc6ce)}
 [data-theme="dark"] .style-sample-button{background:var(--store-primary, #007bff);color:#fff;border:2px solid transparent}

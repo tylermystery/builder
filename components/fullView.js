@@ -12,6 +12,7 @@ import { loadClientWords } from './clientQuotes.js';
 const byId = id => document.getElementById(id);
 const overlay = () => byId('detail-modal-overlay');
 const QUOTES = 3;
+const FIRST_QUOTES = 5;
 const FAQS = 5;
 let mounted = null; // { recordId, nodes, stop }
 
@@ -224,9 +225,16 @@ function mount(record, { brand, ask, openPhoto }) {
     void loadClientWords(record).then(words => {
         if (mounted?.recordId !== record.id) return;
         const said = fillWith(words.quotes, story?.quotes, QUOTES);
-        if (said.length) quotes.replaceWith(section('What clients say', 'fv-quotes', ...said.map(quote => el('figure', {},
-            el('blockquote', { textContent: `“${quote.text}”`, className: quote.text.length > 220 ? 'is-long' : '' }),
-            el('figcaption', { textContent: quote.credit })))));
+        if (said.length) {
+            const figures = said.map((quote, index) => el('figure', { hidden: index >= FIRST_QUOTES },
+                el('blockquote', { textContent: `“${quote.text}”`, className: quote.text.length > 220 ? 'is-long' : '' }),
+                el('figcaption', { textContent: quote.credit })));
+            const more = said.length > FIRST_QUOTES && el('button', { type: 'button', className: 'fv-button fv-more-quotes', textContent: `Show ${said.length - FIRST_QUOTES} more`, onclick: () => {
+                figures.forEach(figure => { figure.hidden = false; });
+                more.remove();
+            } });
+            quotes.replaceWith(section('What clients say', 'fv-quotes', ...figures, more));
+        }
         const asked = fillWith(words.faqs, story?.faqs, FAQS);
         if (asked.length) faqs.replaceWith(section('Good to know', 'fv-faqs', ...asked.map(({ question, answer }) => el('details', {},
             el('summary', { textContent: question }), el('p', { textContent: answer })))));

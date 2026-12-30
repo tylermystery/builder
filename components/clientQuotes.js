@@ -8,6 +8,7 @@ function el(tag, props = {}, ...children) {
 }
 
 const loaded = new Map();
+const changed = new Set(); // items whose quotes were arranged here since they were read
 
 /** Approved quotes and answers for an item: { quotes, faqs }. Never throws; the item is complete without them. */
 export function loadClientWords(record) {
@@ -15,7 +16,7 @@ export function loadClientWords(record) {
     if (!/^rec[A-Za-z0-9]{14}$/.test(record.id) || !stores.length) return Promise.resolve({ quotes: [], faqs: [] });
     const saved = loaded.get(record.id);
     if (saved && Date.now() - saved.at < 60000) return saved.words;
-    const words = fetch(`/api/client-quotes?${new URLSearchParams({ itemId: record.id, stores: stores.join(',') })}`)
+    const words = fetch(`/api/client-quotes?${new URLSearchParams({ itemId: record.id, stores: stores.join(',') })}`, changed.delete(record.id) ? { cache: 'reload' } : {})
         .then(response => response.ok ? response.json() : Promise.reject(new Error(String(response.status))))
         .then(({ quotes = [], faqs = [] }) => ({ quotes, faqs }))
         .catch(() => {
@@ -24,6 +25,12 @@ export function loadClientWords(record) {
         });
     loaded.set(record.id, { at: Date.now(), words });
     return words;
+}
+
+/** Read an item's words again, after its quotes were arranged. */
+export function forgetClientWords(itemId) {
+    loaded.delete(itemId);
+    changed.add(itemId);
 }
 
 /** Fill `section` with quotes about the item, or leave it hidden when there are none. */

@@ -1,0 +1,21 @@
+/* Ordering an item's client quotes (components/quoteArranger.js), in Edit Item and on the store dashboard. */
+.quote-arranger { display: grid; gap: 8px; min-width: 0; }
+.quote-arranger-status { margin: 0; font-size: 0.85em; line-height: 1.45; color: var(--store-muted, #54566a); }
+.quote-arranger-status.is-error { color: #a71c32; }
+.quote-arranger .quote-arranger-list { display: grid; gap: 8px; max-height: 60vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.quote-arranger li { padding: 10px 12px; border: 1px solid var(--store-line, #d5d8e2); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #25253a); }
+.quote-arranger li[draggable="true"] { cursor: grab; }
+.quote-arranger li.is-lead { border-color: #4d409a; box-shadow: inset 4px 0 #4d409a; }
+.quote-arranger li.is-hidden { border-style: dashed; }
+.quote-arranger li.is-hidden :is(blockquote, small) { opacity: 0.6; }
+.quote-arranger li.is-target { outline: 3px solid #4d409a; }
+.quote-arranger blockquote { margin: 0; padding: 0; border: 0; font-size: 0.95em; line-height: 1.45; overflow-wrap: anywhere; }
+.quote-arranger small { display: block; margin-top: 4px; color: var(--store-muted, #54566a); }
+.quote-arranger-badge { display: inline-block; margin-bottom: 6px; padding: 2px 10px; border-radius: 10px; background: #4d409a; color: #fff; font-size: 0.75em; font-weight: 600; }
+.quote-arranger .is-hidden .quote-arranger-badge { background: #5c606b; }
+.quote-arranger-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.quote-arranger-controls button { min-width: 40px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--store-line, #bfc2d0); border-radius: 6px; background: var(--store-panel-2, #f6f6fa); color: var(--store-ink, #25253a); font: inherit; font-size: 0.85em; cursor: pointer; }
+.quote-arranger-controls button:disabled { opacity: 0.4; cursor: default; }
+.quote-arranger-controls button:focus-visible { outline: 2px solid #4d409a; outline-offset: 2px; }
+.item-edit-quotes { margin-bottom: 15px; }
+.item-edit-quotes[hidden] { display: none; }

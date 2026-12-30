@@ -10,7 +10,7 @@ import { getOpenConversationSnapshotForSave } from './utils/openConversations.js
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, isPlanGuest, blockIfReadOnly, blockIfCannotEditPlan } from './utils/planAccess.js';
 import { loadPlanRole, openPlanRole } from './utils/planRole.js';
-import { rememberCurrentPlan, forgetCurrentPlan } from './utils/currentPlan.js';
+import { belongsHere, rememberCurrentPlan, forgetCurrentPlan } from './utils/currentPlan.js';
 import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions, setPlanOnlyOptions } from './utils/planItemInstances.js';
 import { isSavedPlanBlank } from './utils/planBlank.js';
 import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.js';
@@ -763,6 +763,7 @@ export async function loadSessionFromAirtable(sessionId, { resuming = false } = 
         }
         record = await response.json();
         if (resuming && record.fields?.Archived) throw Object.assign(new Error('The plan is archived'), { gone: true });
+        if (resuming && !belongsHere(record.fields?.Stores)) throw Object.assign(new Error('The plan belongs to another shop'), { gone: true });
 
         // Cache session for offline access
         cacheSession(sessionId, record);

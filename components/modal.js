@@ -4425,6 +4425,19 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
         }).catch(error => console.warn('[Modal] The photo library could not be loaded:', error.message)).finally(renderGallery);
     }
 
+    // Client quotes, for the same people. They save as they are arranged, apart from the rest of the form.
+    if (/^rec/.test(record.id) && !record.catalogReadOnly && api.userHasPublishPermission() && record.fields['Item Type'] !== 'Event') {
+        const quotesContainer = document.createElement('div');
+        quotesContainer.className = 'item-edit-container item-edit-quotes';
+        quotesContainer.hidden = true;
+        quotesContainer.innerHTML = '<label class="item-edit-label">Client quotes</label><div></div>';
+        photosContainer.after(quotesContainer);
+        import('./quoteArranger.js').then(({ mountQuoteArranger }) => mountQuoteArranger(quotesContainer.lastElementChild, { storeId: state.ui.activeShopId, itemId: record.id, onSaved: () => {
+            void import('./clientQuotes.js').then(({ forgetClientWords }) => forgetClientWords(record.id));
+            form.needsRedraw = true;
+        } })).then(count => { quotesContainer.hidden = !count; }).catch(error => console.warn('[Modal] Client quotes could not be loaded:', error.message));
+    }
+
     /** Upload new photos and save the order. Returns false, after saying why, when that didn't work. */
     photosContainer._saveArrangement = async () => {
         if (!arrangementChanged()) return true;

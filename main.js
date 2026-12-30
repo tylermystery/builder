@@ -1170,7 +1170,8 @@ async function initialize() {
     if (sessionId) {
          log('Main', `Session ID: ${sessionId}. Loading session...`);
          if (!resuming) await api.loadSessionFromAirtable(sessionId);
-         if (!activeShop && state.session.storeId) {
+         // Coming back opens the brand's own shop, whichever shops the plan is also in.
+         if (!activeShop && state.session.storeId && !resuming) {
               activeShop = state.stores.all.find(s => s.id === state.session.storeId);
               log('Main', `Determined shop from loaded session: ${state.session.storeId}. Found shop: ${!!activeShop}`);
          }

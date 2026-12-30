@@ -87,6 +87,8 @@ a.fv-brand:hover { text-decoration: underline; text-underline-offset: 5px; }
 
 .fv-quotes { padding: clamp(28px, 4cqi, 52px); border-radius: 6px; background: var(--fv-deep); color: var(--fv-on-deep); }
 .fv-quotes figure { margin: 0; }
+.fv-quotes figure[hidden] { display: none; }
+.fv-more-quotes { margin-top: 32px; }
 .fv-quotes figure + figure { margin-top: 32px; padding-top: 32px; border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
 .fv-quotes blockquote { margin: 0; padding: 0; border: 0; color: inherit; font-size: clamp(1.4rem, 2.2cqi, 1.8rem); font-weight: 500; font-style: italic; line-height: 1.35; text-wrap: pretty; overflow-wrap: anywhere; }
 .fv-quotes blockquote.is-long { font-size: 1.22rem; line-height: 1.55; }
