@@ -50,6 +50,7 @@ body.plan-guest #event-apply-to-items-btn {
 
 .plan-rsvp-note { margin: 0 0 10px; font-size: 0.88em; color: rgba(255, 255, 255, 0.92); }
 .plan-rsvp-party { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: #ffffff; }
+.plan-rsvp-party[hidden] { display: none; }
 .plan-rsvp-party input { width: 64px; min-height: 36px; padding: 4px 10px; border: 1px solid rgba(0, 0, 0, 0.1); border-radius: 18px; box-sizing: border-box; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; }
 .plan-rsvp-toggle {
     padding: 5px 14px; min-height: 32px; border-radius: 16px; font: inherit; font-size: 0.82em; font-weight: 600; cursor: pointer;
@@ -258,3 +259,7 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
     }
 }
 .rsvp-signup-check[hidden] { display: none; }
+
+/* The store's idea board isn't part of an event for its guests. */
+body.plan-guest #presentation-collab-board-toggle { display: none !important; }
+.guest-plan-empty { margin: 24px auto; padding: 12px 20px; width: fit-content; border-radius: 12px; background: rgba(0, 0, 0, 0.55); color: #ffffff; }

@@ -264,7 +264,7 @@ function drawItems() {
     for (const { id, role } of items) {
         const select = list.querySelector(`select[data-item-id="${CSS.escape(id)}"]`);
         select.value = role;
-        select.closest('li').querySelector('small').textContent = role === 'included' && !ticketed ? 'Guests see it on the event' : GUEST_ROLES.find(option => option.id === role).note;
+        select.closest('li').querySelector('small').textContent = GUEST_ROLES.find(option => option.id === role).note;
     }
 }
 

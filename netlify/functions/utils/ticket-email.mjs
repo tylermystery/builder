@@ -1,4 +1,5 @@
-// Emails about event tickets: to the guest who ordered, and to the store.
+// Emails about event tickets. An order's first one goes to the guest and the store together, with the plan's hosts
+// in Bcc so buyers don't see their addresses. Anything after that goes to the guest.
 import sgMail from '@sendgrid/mail';
 import emailConfig from './email-config.js';
 import rsvpEmail from './rsvp-email.js';
@@ -6,6 +7,8 @@ import { getPaymentAppConfig } from '../../../utils/paymentApps.mjs';
 import { decodeStyle, resolvePalette } from '../../../utils/storeStyle.mjs';
 import { orderCode, ticketWords } from '../../../utils/ticketFees.mjs';
 import { planEventData } from './plan-event.mjs';
+
+const { validEmail } = emailConfig;
 
 const { escapeHtml: esc, buildGoogleCalendarUrl, buildICalContent, buildOutlookCalendarUrl, formatDisplayDate } = rsvpEmail;
 const money = cents => `$${(cents / 100).toFixed(2)}`;
@@ -37,8 +40,11 @@ function shell({ title, lead, rows, extra = '', button, link, colour }) {
 ${extra}<p style="margin:24px 0 0;"><a href="${esc(link)}" style="display:inline-block;padding:13px 28px;background:${colour};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">${esc(button)}</a></p></div></div></body></html>`;
 }
 
-/** @param {'confirmed'|'processing'|'reserved'|'cancelled'|'failed'|'store'} kind */
-export function buildTicketEmail(kind, { plan, order, store, baseUrl }) {
+/**
+ * @param {'confirmed'|'processing'|'reserved'|'cancelled'|'failed'} kind
+ * @param {string[]} [details.hosts] given for an email to everyone: the hosts' addresses
+ */
+export function buildTicketEmail(kind, { plan, order, store, baseUrl, hosts = null }) {
     const event = planEventData(plan, baseUrl);
     const when = event.date ? `${formatDisplayDate(event.date)}${event.time ? ` at ${event.time}` : ''}` : 'Date to be decided';
     const tickets = ticketWords(order);
@@ -50,21 +56,9 @@ export function buildTicketEmail(kind, { plan, order, store, baseUrl }) {
     const fee = order.feeCents ? ` (${money(Math.round(order.unitCents * order.quantity))} + ${money(order.feeCents)} fee)` : '';
     const facts = [['Event', event.name], ['When', when], ['Where', event.location], ['Tickets', lines.map(line => `${line.quantity}${order.lines && line.name ? ` ${line.name}` : ''} at ${money(line.unitCents)}`).join(', ')]];
 
-    if (kind === 'store') {
-        const waiting = order.status === 'pending';
-        const lead = waiting ? `${order.name} reserved ${tickets} and is paying with ${order.methodName}. When the money arrives, open the event, choose “Event & tickets” and mark the order as paid. If this store’s payment emails are connected, a payment with the order code in its note is matched by itself.`
-            : order.status === 'processing' ? `${order.name} ordered ${tickets} by bank transfer. The payment is on its way.` : `${order.name} bought ${tickets}.`;
-        const rows = [...facts, ['Guest', `${order.name}, ${order.email}`], ['Order code', orderCode(order.id)], [waiting ? 'To collect' : 'Paid', `${money(order.totalCents)}${fee} with ${order.methodName}`]];
-        return {
-            to: storeAddress, from, replyTo: order.email, subject: oneLine(`${test}${waiting ? 'Tickets reserved' : 'Tickets sold'}: ${tickets} for ${event.name}`),
-            text: [lead, ...rows.filter(([, value]) => value).map(row => row.join(': ')), `Open the event: ${event.wtfLink}`].join('\n'),
-            html: shell({ title: waiting ? 'Tickets reserved' : 'Tickets sold', lead: `<p style="margin:0;">${esc(lead)}</p>`, rows, button: 'Open the event', link: event.wtfLink, colour }),
-        };
-    }
-
     const { title, subject, line, paid } = KINDS[kind];
     const lead = `${order.test ? 'This was a test; no money was taken. ' : ''}${line({ order })}`;
-    const rows = [...facts, [paid, `${money(order.totalCents)}${fee}, ${order.methodName}`], ['Order code', orderCode(order.id)]];
+    const rows = [...facts, ...(hosts ? [['Guest', `${order.name}, ${order.email}`]] : []), [paid, `${money(order.totalCents)}${fee}, ${order.methodName}`], ['Order code', orderCode(order.id)]];
     let payText = '';
     let extra = '';
     if (kind === 'reserved') {
@@ -80,9 +74,16 @@ export function buildTicketEmail(kind, { plan, order, store, baseUrl }) {
     }
     const dated = event.date && ['confirmed', 'processing', 'reserved'].includes(kind);
     if (dated && kind === 'confirmed') extra += `<p style="margin:0;">Add it to your calendar: <a href="${esc(buildGoogleCalendarUrl(event))}">Google</a> or <a href="${esc(buildOutlookCalendarUrl(event))}">Outlook</a>, or open the attached file.</p>`;
+    const forHosts = hosts && kind === 'reserved' ? 'For the hosts: when the money arrives, open the event, choose “Event & tickets” and mark this order as paid. If the store’s payment emails are connected, a payment with the order code in its note is matched by itself.' : '';
+    if (forHosts) extra += `<p style="margin:16px 0 0;color:#666;font-size:14px;">${esc(forHosts)}</p>`;
+    // SendGrid refuses an email that lists an address twice, or one that isn't an address.
+    const seen = new Set();
+    const fresh = list => list.map(validEmail).filter(email => email && !seen.has(email.toLowerCase()) && seen.add(email.toLowerCase()));
+    const to = hosts ? fresh([order.email, storeAddress]) : [order.email];
+    const bcc = fresh(hosts || []);
     return {
-        to: order.email, from, replyTo: storeAddress, subject: oneLine(`${test}${subject(event.name)}`),
-        text: [`Hi ${order.name},`, lead, payText, ...rows.filter(([, value]) => value).map(row => row.join(': ')), `See the event: ${event.wtfLink}`].filter(Boolean).join('\n'),
+        to, from, ...(bcc.length && { bcc }), ...(hosts ? { replyToList: to.map(email => ({ email })) } : { replyTo: storeAddress }), subject: oneLine(`${test}${subject(event.name)}${hosts ? ` (${order.name})` : ''}`),
+        text: [`Hi ${order.name},`, lead, payText, ...rows.filter(([, value]) => value).map(row => row.join(': ')), forHosts, `See the event: ${event.wtfLink}`].filter(Boolean).join('\n'),
         html: shell({ title, lead: `<p style="margin:0 0 8px;">Hi ${esc(order.name)},</p><p style="margin:0;">${esc(lead)}</p>`, rows, extra, button: 'See the event', link: event.wtfLink, colour }),
         ...(dated && kind === 'confirmed' && { attachments: [{ content: Buffer.from(buildICalContent(event)).toString('base64'), filename: 'event.ics', type: 'text/calendar', disposition: 'attachment' }] }),
     };

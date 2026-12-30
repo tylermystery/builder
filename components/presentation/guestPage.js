@@ -1,4 +1,4 @@
-// The guest side of an event in its header: the ticket and what it includes for guests, and
+// The guest side of an event in its header: the ticket for guests, and
 // for collaborators one line on what guests pay, which opens "Event & tickets"
 // (guestPageDialog.js). The rules are in utils/guestPageData.mjs, the sums in utils/guestBudget.mjs.
 import { state, getRecordById } from '../../state.js';
@@ -92,8 +92,6 @@ export const setGuestRole = (id, role) => updateGuestPage(page => {
     if (role === 'included') delete page.items[id]; else page.items[id] = role;
 });
 
-const joined = names => names.join(', ');
-
 /** Collaborators: what guests pay, and whether it covers the event. */
 function hostLine() {
     const page = getGuestPage();
@@ -139,7 +137,7 @@ const OWN = {
 };
 
 /** Guests: the tickets they have, and buying more. */
-function drawTickets(panel, page) {
+function drawTickets(panel, page, row) {
     const info = ticketInfo();
     for (const order of info?.mine || []) {
         const line = element('p', `${order.test ? 'Test order: ' : ''}${OWN[order.status](order)}`, 'guest-page-line guest-page-mine');
@@ -157,10 +155,8 @@ function drawTickets(panel, page) {
     buy.type = 'button';
     buy.dataset.getTickets = '';
     buy.setAttribute('aria-haspopup', 'dialog');
-    panel.append(buy);
-    const facts = [info?.left != null && info.left <= 10 && `Only ${info.left} left.`,
-        info?.card && (info.direct.length ? 'Paying by card or bank adds a fee; paying the host directly doesn’t.' : 'Paying by card or bank adds a fee.')].filter(Boolean);
-    if (facts.length) panel.append(element('p', facts.join(' '), 'guest-page-note'));
+    row.append(buy);
+    if (info?.left != null && info.left <= 10) panel.append(element('p', `Only ${info.left} left.`, 'guest-page-note'));
 }
 
 /** The kinds of ticket, with what each costs and is. */
@@ -178,24 +174,13 @@ function kindsList(types) {
 
 function drawGuest(panel) {
     const page = getGuestPage();
-    const items = confirmedItems();
-    const places = items.filter(item => item.role === 'location').map(item => item.name);
-    const ticketed = isTicketed(page);
-    if (!ticketed && !places.length) return;
-    const line = (label, text) => {
-        const row = element('p', '', 'guest-page-line');
-        row.append(element('strong', label), ' ', text);
-        panel.append(row);
-    };
-    if (ticketed) {
-        const types = pricedTickets(page);
-        if (types.length > 1) panel.append(kindsList(types));
-        else panel.append(element('p', priceWords(page) || 'Ticketed event', 'guest-page-price'));
-        const included = items.filter(item => item.role === 'included').map(item => item.name);
-        if (included.length) line('Your ticket includes:', joined(included));
-    }
-    if (places.length) line('Where:', joined(places));
-    if (ticketed) drawTickets(panel, page);
+    if (!isTicketed(page)) return;
+    // What is included and where it happens is on the items themselves (planStatusControl.js).
+    const types = pricedTickets(page);
+    const row = element('div', '', 'guest-page-row');
+    row.append(types.length > 1 ? kindsList(types) : element('p', priceWords(page) || 'Ticketed event', 'guest-page-price'));
+    panel.append(row);
+    drawTickets(panel, page, row);
 }
 
 /** The event's own look, only while its page is open. */

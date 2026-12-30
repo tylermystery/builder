@@ -784,6 +784,8 @@ export function setupPresentationEventListeners() {
             // Guests pay their own ticket, not the event. A signed-out visitor to a plan that has
             // no RSVPs may be the person it was made for, so they can still pay it.
             if (isTotalHidden()) {
+                const buy = document.querySelector('#presentation-guest-page [data-get-tickets]');
+                if (buy) { buy.click(); return; }
                 document.getElementById('presentation-guest-page')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 return;
             }

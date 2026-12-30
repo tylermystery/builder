@@ -24,7 +24,7 @@ function sale(tickets = kinds) {
     const ledger = { withLock: (_, work) => work(), request: async (_, options) => { if (options) Object.assign(fields, JSON.parse(options.body).fields); return plan; } };
     const office = createTicketOffice({
         records: sharedRecords('t', memoryBlobs()), waiting: sharedRecords('w', memoryBlobs()), loadPlan: async () => plan, loadStore: async () => store,
-        accounts: { forStore: async () => null, forOrder: async () => null }, record: (id, order) => recordTicketPayment(id, order, ledger), sendEmail: async (kind, { order }) => { emails.push([kind, order.name]); },
+        accounts: { forStore: async () => null, forOrder: async () => null }, record: (id, order) => recordTicketPayment(id, order, ledger), loadHosts: async () => [], sendEmail: async (kind, { order }) => { emails.push([kind, order.name]); },
     });
     const buy = async (tickets_, extra = {}) => (await office.payDirect(planId, { tickets: tickets_, name: 'Ann Lee', email: `a${Math.random()}@example.test`, method: 'cashapp',
         totalCents: orderAmounts(Object.entries(tickets_).map(([id, quantity]) => ({ price: tickets[id]?.price || 0, quantity }))).totalCents, ...extra })).order;

@@ -16,6 +16,7 @@ import { showDetailModal } from '../modal.js';
 import { collabSupHTML } from '../collab/collabControl.js';
 import { isVideoFile, optimizeImageUrl } from '../../utils/imageOptimizer.js';
 import { applyItemDraftPaper } from '../itemDraftPaper.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
 
 let showingBoard = false;      // board toggled on while the plan has items
 let awaitedLoad = null; // the ideas load we've already scheduled a redraw for
@@ -167,5 +168,7 @@ export function initCollabBoardToggle(rerender) {
         setCollabBoardToggled(!showingBoard);
         rerender();
     });
+    // Whether someone is a guest can be known only after the first drawing.
+    window.addEventListener('plan-access-changed', () => { if (document.querySelector(isPlanGuest() ? '#itinerary-items-list .collab-board' : '.guest-plan-empty')) rerender(); });
     updateToggleButton();
 }

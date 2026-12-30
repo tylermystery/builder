@@ -14,8 +14,8 @@
 // `guestCopy`, so what they shouldn't see never reaches them, and refuses to save such a
 // copy over the plan (see plan-write.mjs).
 export const GUEST_ROLES = [
-    { id: 'included', icon: '🎟️', label: 'Included', note: 'Listed under “Your ticket includes”' },
-    { id: 'location', icon: '📍', label: 'Location', note: 'Shown as where it happens' },
+    { id: 'included', icon: '🎟️', label: 'Included', note: 'Marked “Included” on its tile' },
+    { id: 'location', icon: '📍', label: 'Location', note: 'Marked “Location” on its tile' },
     { id: 'behind', icon: '🔧', label: 'Behind the scenes', note: 'Only collaborators see it' }
 ];
 

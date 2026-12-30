@@ -441,11 +441,6 @@
 [data-theme="dark"] .plan-completion-summary{border:1px solid rgba(222, 235, 241, 0.25);background:rgba(21, 29, 34, 0.88);color:#f1f5f7}
 [data-theme="dark"] .plan-completion-detail{color:#d0dade}
 [data-theme="dark"] .plan-completion-summary[data-status="complete"] .plan-completion-status{color:#a8e8d3}
-[data-theme="dark"] .plan-detail-task{border:1px solid rgba(222, 235, 241, 0.3);background:transparent;color:#f1f5f7}
-[data-theme="dark"] .plan-detail-task:hover{background:rgba(222, 235, 241, 0.12)}
-[data-theme="dark"] .plan-detail-task:focus-visible{outline:2px solid #236452;outline-offset:2px}
-[data-theme="dark"] .plan-detail-task-status{color:#f3d08a}
-[data-theme="dark"] .plan-detail-task.is-done .plan-detail-task-status{color:#a8e8d3}
 [data-theme="dark"] .item-completion-badge{color:var(--store-ink, #bdd6dd);background:var(--store-panel-2, #282a2f)}
 [data-theme="dark"] .item-completion-badge[data-status="in-progress"]{color:#dcc18d;background:#30260b}
 [data-theme="dark"] .item-completion-badge[data-status="complete"]{color:#a2d8c5;background:#20312a}
@@ -2477,6 +2472,7 @@ html[data-theme="dark"].app-booting #main-shop-title:empty{background:rgba(44, 6
 [data-theme="dark"] .compact-card-lifecycle-badge.plan-status{border:0}
 [data-theme="dark"] .compact-card-lifecycle-badge.plan-status:is(.lifecycle-locked, .lifecycle-completed){background:rgba(21, 128, 61, 0.94)}
 [data-theme="dark"] .compact-card-lifecycle-badge.plan-status.lifecycle-archived{background:rgba(86, 96, 106, 0.94)}
+[data-theme="dark"] .plan-status.lifecycle-locked.guest-role-location{background:#1d4ed8;color:#fff}
 [data-theme="dark"] .plan-status-menu{border:0;background:var(--store-panel, #1b1d22);color:var(--store-ink, #d7dbe1);box-shadow:0 12px 36px rgba(20, 10, 50, 0.3), 0 2px 6px rgba(0, 0, 0, 0.1)}
 [data-theme="dark"] .plan-status-menu::backdrop{background:transparent}
 [data-theme="dark"] .plan-status-option{border:0;background:none;color:inherit;box-shadow:none}
@@ -2638,6 +2634,7 @@ html[data-theme="dark"].app-booting #main-shop-title:empty{background:rgba(44, 6
 [data-theme="dark"] .rsvp-signup-primary:hover:not(:disabled){background:#218838}
 [data-theme="dark"] .rsvp-signup-secondary{border:1px solid #43464b;background:#1b1d22;color:#bdc5cd}
 [data-theme="dark"] .rsvp-signup-secondary:hover{background:#1f2226}
+[data-theme="dark"] .guest-plan-empty{background:rgba(0, 0, 0, 0.55);color:#ffffff}
 [data-theme="dark"] .guest-page-panel{background:rgba(0, 0, 0, 0.2);border:1px solid rgba(255, 255, 255, 0.25);color:#ffffff}
 [data-theme="dark"] .guest-page-panel .presentation-rsvp-label{color:#ffffff}
 [data-theme="dark"] .guest-page-panel p{color:#ffffff}

@@ -3,7 +3,7 @@
 // People who can only view the plan see the status as a plain label.
 import { state, getRecordById } from '../../state.js';
 import { planText } from '../../utils/planWording.js';
-import { cannotEditPlan } from '../../utils/planAccess.js';
+import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
 import { getGuestPage, guestRole } from '../../utils/guestPage.js';
 import { GUEST_ROLES } from '../../utils/guestPageData.mjs';
 import { PLAN_ITEM_STATUSES, getPlanItemStatus, isAdditionalInstance } from '../../utils/planItemStatus.js';
@@ -36,7 +36,11 @@ export function planStatusHTML(id, place) {
     const onPhoto = place === 'tile' ? 'compact-card-lifecycle-badge ' : '';
     const control = (part, badge, text, label) => `<button type="button" class="${onPhoto}plan-status ${badge}" data-plan-status-id="${esc(id)}" data-place="${place}" data-part="${part}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(label)}" title="${esc(label)}">${text}<span class="plan-status-caret" aria-hidden="true">▾</span></button>`;
     let html = '';
-    if (status) {
+    // Guests of an event see what an item is to them, instead of that it is confirmed.
+    const role = status?.id === 'confirmed' && isPlanGuest() && getGuestPage() ? GUEST_ROLES.find(each => each.id === guestRole(id)) : null;
+    if (role) {
+        html = `<span class="${onPhoto}plan-status is-static ${status.badgeClass} guest-role-${role.id}" data-plan-status-id="${esc(id)}" data-place="${place}" data-part="plan"><span aria-hidden="true">${role.icon}</span> ${role.label}</span>`;
+    } else if (status) {
         const text = `<span aria-hidden="true">${status.icon}</span> ${status.label}`;
         html = canChange
             ? control('plan', status.badgeClass, text, `Status: ${status.label}. Change the status of ${itemName(id)}`)
@@ -128,4 +132,5 @@ export function initPlanStatusControl() {
         refreshPlanStatuses();
         returnStatusFocus();
     });
+    for (const event of ['plan-access-changed', 'plan-remote-applied']) window.addEventListener(event, () => refreshPlanStatuses());
 }

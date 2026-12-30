@@ -32,14 +32,19 @@ async function fill(checkout) {
 
 async function card(browser, options) {
     const { page, sent, shot, done } = await open(browser, { who: 'visitor', options, guestPage, rsvps: true, tickets: sale() });
-    await panel(page).getByText('Only 6 left. Paying by card or bank adds a fee; paying the host directly doesn’t.').waitFor();
+    await panel(page).getByText('Only 6 left.').waitFor();
+    assert.doesNotMatch(await panel(page).innerText(), /fee/);
     const rsvp = page.locator('#presentation-rsvp-buttons');
     assert.match(await rsvp.innerText(), /Not getting a ticket\?/);
     assert.equal(await rsvp.getByRole('button', { name: 'Yes', exact: true }).count(), 0, 'going means having a ticket');
+    assert.equal(await page.locator('#plan-rsvp-party').isVisible(), false, 'not before there is an answer to count');
+    assert.doesNotMatch(await page.locator('#presentation-rsvp-section').innerText(), /No responses/);
     await shot('on-sale');
-    await panel(page).getByRole('button', { name: 'Get tickets' }).click();
+    await page.locator('#presentation-header-total').click(); // the price at the top opens it too
     const checkout = page.getByRole('dialog', { name: 'Get tickets' });
     await checkout.getByRole('button', { name: 'Pay $51.75' }).waitFor();
+    await checkout.getByText('Paying by card or bank adds a fee; paying the host directly doesn’t.').waitFor();
+    await checkout.getByText('Saturday, June 5, 2027').waitFor();
     await checkout.getByRole('button', { name: 'One more' }).click();
     assert.match(await checkout.locator('.ticket-sums').innerText(), /2 tickets at \$50\.00\s+\$100\.00\s+Card fee\s+\$3\.20\s+Total\s+\$103\.20/);
     await page.evaluate(() => window.choosePayment('us_bank_account'));

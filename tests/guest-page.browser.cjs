@@ -58,6 +58,8 @@ async function host(browser, options) {
     await dialog.waitFor({ state: 'detached' });
     assert.match(await panel(page).innerText(), /\$50 per person[\s\S]*you now need \$65 a ticket to break even/);
     assert.equal(await page.locator('.compact-card').count(), 3, 'the host still has every item');
+    assert.match(await page.locator('.plan-status[data-plan-status-id="recB"][data-place="tile"]').innerText(), /Confirmed/i);
+    assert.ok(await page.locator('#presentation-collab-board-toggle').isVisible());
     await shot('panel');
     const settings = await page.evaluate(() => window.appState.session.guestPage);
     assert.deepEqual(settings, { join: 'ticket', items: { recB: 'location', recC: 'behind' }, tickets: { general: { price: 50, max: 60 } } });
@@ -78,7 +80,16 @@ async function ticketGuest(browser, who, options) {
     const { page, shot, done } = await open(browser, { who, options, guestPage, rsvps: true });
     await page.waitForFunction(() => document.body.classList.contains('guest-prices-hidden'));
     const text = await panel(page).innerText();
-    assert.match(text, /\$65 per person[\s\S]*Your ticket includes: Giant games, Security team[\s\S]*Where: Rose garden[\s\S]*aren’t on sale right now/);
+    assert.match(text, /\$65 per person\s+Tickets aren’t on sale right now/);
+    assert.doesNotMatch(text, /Giant games|Rose garden/);
+    // Each item says what it is to a guest, on its tile and when opened.
+    const tile = id => page.locator(`.plan-status[data-plan-status-id="${id}"][data-place="tile"]`);
+    assert.match(await tile('recA').innerText(), /Included/i);
+    assert.match(await tile('recB').innerText(), /Location/i);
+    assert.equal(await page.locator('#presentation-collab-board-toggle').isVisible(), false);
+    assert.equal(await page.locator('[data-completion-item-id]:visible').count(), 0, 'not “Open” as well');
+    await tile('recB').scrollIntoViewIfNeeded();
+    await shot('items');
     assert.equal(await panel(page).getByRole('button').count(), 0, 'no settings for guests');
     assert.equal(await total(page).innerText(), '$65 per person');
     assert.equal(await page.locator('.compact-card-price:visible').count(), 0);
@@ -92,6 +103,7 @@ async function ticketGuest(browser, who, options) {
     await page.locator('#detail-modal-overlay.active').waitFor();
     assert.equal(await page.locator('#modal-footer-price').isVisible(), false);
     assert.doesNotMatch(await page.locator('#detail-modal-overlay').innerText(), /\$\d/);
+    assert.match(await page.locator('#detail-modal-overlay').innerText(), /Included/i);
     await shot('item');
     await done();
 }
@@ -101,12 +113,32 @@ async function freeGuest(browser, who, options, { rsvps, opens }) {
     assert.equal(await panel(page).isVisible(), false, 'nothing new on a plan without guest settings');
     assert.equal(await total(page).innerText(), '$2000.00');
     assert.ok(await page.locator('.compact-card-price:visible').count() > 0);
+    assert.match(await page.locator('.plan-status[data-place="tile"]').first().innerText(), /Confirmed/i);
     await total(page).click();
     if (opens) await page.locator('#checkout-modal-overlay.active').waitFor();
     else {
         await page.getByText('The host takes care of this balance.').waitFor();
         assert.equal(await checkoutOpen(page), 0);
     }
+    await done();
+}
+
+/** A guest of a plan with nothing on it isn't shown the store's idea board, even when that is known only later. */
+async function emptyPlan(browser, options) {
+    const { page, done } = await open(browser, { who: 'guest', options });
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        const access = state.planAccess;
+        state.planAccess = null;
+        state.cart.lockedItems = new Map();
+        await (await import('/components/presentation/itemRendering.js')).renderAllItems();
+        window.sawBoard = !!document.querySelector('.collab-board');
+        state.planAccess = access;
+        window.dispatchEvent(new CustomEvent('plan-access-changed', { detail: { planId: 'recPlanA', role: 'guest', before: null } }));
+    });
+    await page.getByText('Nothing to show here yet.').waitFor();
+    assert.equal(await page.evaluate(() => window.sawBoard), true);
+    assert.equal(await page.locator('.collab-board').count(), 0);
     await done();
 }
 
@@ -119,6 +151,7 @@ async function freeGuest(browser, who, options, { rsvps, opens }) {
         await host(browser, phone);
         await ticketGuest(browser, 'guest', computer);
         await ticketGuest(browser, 'visitor', phone);
+        await emptyPlan(browser, computer);
         await freeGuest(browser, 'guest', computer, { rsvps: true, opens: false });
         await freeGuest(browser, 'visitor', computer, { rsvps: true, opens: false });
         await freeGuest(browser, 'visitor', phone, { rsvps: false, opens: true });

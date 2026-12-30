@@ -7,6 +7,7 @@ import paymentIntents from '../netlify/functions/create-payment-intent.js';
 import { createTicketOffice, salesClosed } from '../netlify/functions/utils/event-ticket-orders.mjs';
 import { sharedRecords } from '../netlify/functions/utils/shared-record.mjs';
 import { buildTicketEmail } from '../netlify/functions/utils/ticket-email.mjs';
+import { hostEmails } from '../netlify/functions/utils/plan-hosts.mjs';
 import { recordTicketPayment } from '../netlify/functions/utils/ticket-ledger.mjs';
 import { creditedAmount, isManualPayment, preserveManualPayments } from '../utils/paymentHistory.mjs';
 import { processingFee, ticketAmounts } from '../utils/ticketFees.mjs';
@@ -40,7 +41,8 @@ function event({ ticket = {}, others = {}, join = 'ticket', account = {}, store 
     const blobs = memoryBlobs();
     const office = createTicketOffice({
         waiting: sharedRecords('waiting', memoryBlobs()), records: sharedRecords('tickets', blobs), loadPlan: async id => (id === planId ? plan : null), loadStore: async () => stores, accounts,
-        record: async (id, order) => { ledger.push([order.status, order.totalCents, order.refundedCents || 0]); }, sendEmail: async (kind, { order }) => { emails.push(`${kind}:${order.quantity}`); },
+        record: async (id, order) => { ledger.push([order.status, order.totalCents, order.refundedCents || 0]); }, loadHosts: async () => ['host@example.test'],
+        sendEmail: async (kind, { order, hosts }) => { emails.push(`${kind}:${order.quantity}${hosts ? ` to ${hosts.length} host` : ''}`); },
     });
     const orders = () => JSON.parse(blobs.entries.get(planId).text).orders;
     const edit = change => { const saved = { orders: orders() }; change(saved.orders); blobs.entries.set(planId, { text: JSON.stringify(saved), etag: '"edited"' }); };
@@ -69,7 +71,7 @@ test('a card purchase: held, paid, recorded once and emailed once, however often
     await Promise.all([office.finish(planId, { orderId: order.id, key: order.key }), office.fromStripe(account, 'pi_1')]);
     await office.fromStripe(account, 'pi_1');
     assert.equal(orders()[0].status, 'paid');
-    assert.deepEqual(emails.sort(), ['confirmed:2', 'store:2']);
+    assert.deepEqual(emails, ['confirmed:2 to 1 host']);
     assert.ok(ledger.length >= 1 && ledger.every(entry => entry[0] === 'paid' && entry[1] === 10320));
     const seen = await office.info(planId, { keys: [{ id: order.id, key: order.key }] });
     assert.equal(seen.mine[0].status, 'paid');
@@ -143,7 +145,7 @@ test('bank payments hold the spots while they are on their way, and give them ba
     await office.fromStripe(account, 'pi_1');
     assert.equal((await office.info(planId)).left, 4);
     assert.deepEqual(ledger.map(([status]) => status), ['processing', 'failed']);
-    assert.deepEqual(emails, ['processing:1', 'store:1', 'failed:1']);
+    assert.deepEqual(emails, ['processing:1 to 1 host', 'failed:1']);
 });
 
 test('direct payments wait for the host; a repeated request is one order', async () => {
@@ -162,7 +164,7 @@ test('direct payments wait for the host; a repeated request is one order', async
     await office.byHand(planId, { orderId: ids.orderId, action: 'refunded' }, host);
     assert.equal((await office.info(planId)).left, 4);
     assert.deepEqual(ledger.map(([status]) => status), ['paid', 'refunded']);
-    assert.deepEqual(emails, ['reserved:2', 'store:2', 'confirmed:2']);
+    assert.deepEqual(emails, ['reserved:2 to 1 host', 'confirmed:2']);
 });
 
 test('a cancelled reservation frees its spots and tells the guest; three unpaid orders is the most for one address', async () => {
@@ -258,18 +260,53 @@ test('emails: escaped, with what was paid and how to pay', () => {
     const { plan, stores } = event();
     const order = { id: 'abcdef12-0', name: '<b>Ann</b>', email: 'ann@example.test', quantity: 2, unitCents: 5000, feeCents: 320, totalCents: 10320, method: 'card', methodName: 'Card', status: 'paid' };
     const paid = buildTicketEmail('confirmed', { plan, order, store: stores, baseUrl: 'https://example.test' });
-    assert.equal(paid.to, 'ann@example.test');
+    assert.deepEqual(paid.to, ['ann@example.test']);
+    assert.equal(paid.bcc, undefined);
     assert.equal(paid.replyTo, 'shop@example.test');
     assert.ok(!paid.html.includes('<b>Ann'));
     assert.match(paid.text, /\$103\.20 \(\$100\.00 \+ \$3\.20 fee\)/);
     assert.equal(paid.attachments.length, 1);
     const reserved = buildTicketEmail('reserved', { plan, store: stores, baseUrl: 'https://example.test', order: { ...order, status: 'pending', method: 'venmo', methodName: 'Venmo', feeCents: 0, totalCents: 10000 } });
     assert.match(reserved.text, /venmo\.com\/shop\?txn=pay&amount=100\.00/);
-    const notice = buildTicketEmail('store', { plan, store: stores, baseUrl: 'https://example.test', order: { ...order, status: 'pending' } });
-    assert.equal(notice.to, 'shop@example.test');
-    assert.match(notice.text, /Event & tickets[\s\S]*Order code: ABCDEF12/);
+    assert.doesNotMatch(reserved.text, /For the hosts/);
+    // The first email goes to everyone. The guest sees the store's address, never the hosts' own.
+    const group = (kind, hosts, extra) => buildTicketEmail(kind, { plan, store: stores, baseUrl: 'https://example.test', hosts, order: { ...order, name: 'Ann Lee', ...extra } });
+    const shared = group('reserved', ['Host@example.test', 'host@example.test', 'SHOP@example.test', 'ann@example.test', 'not an address'], { status: 'pending', method: 'venmo', methodName: 'Venmo' });
+    assert.deepEqual([shared.to, shared.bcc], [['ann@example.test', 'shop@example.test'], ['Host@example.test']], 'nobody twice');
+    assert.deepEqual(shared.replyToList, [{ email: 'ann@example.test' }, { email: 'shop@example.test' }]);
+    assert.equal(shared.subject, 'Tickets reserved: Garden party (Ann Lee)');
+    assert.match(shared.text, /Guest: Ann Lee, ann@example\.test[\s\S]*Order code: ABCDEF12[\s\S]*For the hosts: when the money arrives/);
+    assert.doesNotMatch(shared.text + shared.html, /host@example/i);
+    assert.deepEqual(group('confirmed', []).to, ['ann@example.test', 'shop@example.test'], 'the store hears of it without any hosts');
     assert.match(reserved.text, /put your order code, ABCDEF12, in the note/);
     assert.match(reserved.text, /note=ABCDEF12/);
+});
+
+test('an email that failed goes to everyone again; hosts who can’t be looked up don’t hold it back', async () => {
+    const { plan, stores } = event();
+    const sent = [];
+    let fails = true;
+    const office = createTicketOffice({
+        waiting: sharedRecords('waiting', memoryBlobs()), records: sharedRecords('tickets', memoryBlobs()), loadPlan: async () => plan, loadStore: async () => stores,
+        accounts: { forStore: async () => null, forOrder: async () => null }, record: async () => {}, loadHosts: async () => { throw new Error('no answer'); },
+        sendEmail: async (kind, { hosts }) => { if (fails) throw new Error('no email'); sent.push([kind, hosts]); },
+    });
+    const ids = { orderId: crypto.randomUUID(), key: crypto.randomUUID() };
+    await office.payDirect(planId, direct(1, ids));
+    fails = false;
+    await office.byHand(planId, { orderId: ids.orderId, action: 'paid' }, host);
+    assert.deepEqual(sent, [['confirmed', []]]);
+});
+
+test('the hosts of a plan: its collaborators, not its guests, people who left or who want no email', async () => {
+    const id = name => `rec${name.padEnd(14, '1')}`;
+    const plan = { id: planId, fields: { Collaborators: ['Ed', 'Guest', 'Left', 'Quiet'].map(id), 'Items with Variations': JSON.stringify({ leftCollaborators: [id('Left')], planActivity: { createdBy: id('Owner'), owners: [id('Owner')] } }) } };
+    const asked = [];
+    const users = async ids => { asked.push(...ids); return ids.map(each => ({ id: each, fields: { Email: `${each}@example.test`, NotificationFrequency: each === id('Quiet') ? 'None' : 'Digest' } })); };
+    assert.deepEqual(await hostEmails(plan, { guestIds: async () => [id('Guest')], users }), [`${id('Ed')}@example.test`, `${id('Owner')}@example.test`]);
+    assert.deepEqual(asked, ['Ed', 'Quiet', 'Owner'].map(id));
+    await assert.rejects(hostEmails(plan, { guestIds: async () => { throw new Error('down'); }, users }), /down/, 'guests are never mistaken for hosts');
+    assert.deepEqual(await hostEmails({ id: planId, fields: {} }, { users }), []);
 });
 
 test('the endpoint: buyers’ details are for hosts, and only hosts change orders', async () => {

@@ -10,6 +10,7 @@ import { getPaymentAppConfig } from '../../utils/paymentApps.mjs';
 import { buyTickets, loadTickets, rememberOrder, ticketInfo } from '../../utils/ticketSales.js';
 import { MOST_TICKETS, orderAmounts, orderCode, ticketWords } from '../../utils/ticketFees.mjs';
 import { element } from '../packages/packageView.js';
+import { eventWhen } from './headerSummary.js';
 
 const money = cents => `$${(cents / 100).toFixed(2)}`;
 const eventName = () => state.eventDetails.combined.get('eventName') || 'this event';
@@ -19,6 +20,7 @@ const TEMPLATE = `
 <header class="guest-dialog-head"><h2 id="ticket-title">Get tickets</h2><button type="button" class="guest-dialog-close" aria-label="Close">×</button></header>
 <form class="guest-dialog-body" novalidate>
     <p class="ticket-event"></p>
+    <p class="ticket-when" hidden></p>
     <p class="guest-dialog-notice" data-test hidden>Test mode: no money is taken, and this order won’t count.</p>
     <div class="ticket-kinds"></div>
     <div class="guest-dialog-fields">
@@ -29,8 +31,9 @@ const TEMPLATE = `
         <button type="button" class="payment-method-tab" data-pay="card">Card or bank</button>
         <button type="button" class="payment-method-tab" data-pay="direct">Pay direct</button>
     </div>
+    <p class="guest-dialog-note" data-fee hidden></p>
     <div data-panel="card"><div id="ticket-payment-element"></div><p class="guest-dialog-note" data-loading>Loading payment…</p></div>
-    <fieldset data-panel="direct"><legend class="guest-dialog-note">Pay the host yourself, without a fee. Your spots are held, and the host confirms when the money arrives.</legend></fieldset>
+    <fieldset data-panel="direct"><legend class="guest-dialog-note">Pay the host yourself. Your spots are held, and the host confirms when the money arrives.</legend></fieldset>
     <table class="ticket-sums"><tbody></tbody></table>
     <section class="ticket-terms" hidden><h3>Terms &amp; Conditions</h3><div></div></section>
     <p class="ticket-error" role="alert"></p>
@@ -277,6 +280,8 @@ export async function openTicketCheckout({ result = null } = {}) {
 
     if (result) { showResult(result); return; }
     $('.ticket-event').textContent = eventName();
+    $('.ticket-when').textContent = eventWhen();
+    $('.ticket-when').hidden = !eventWhen();
     form.hidden = true;
     info = await loadTickets() || info;
     if (!isOpen()) return;
@@ -292,6 +297,8 @@ export async function openTicketCheckout({ result = null } = {}) {
     if (user?.isAuthenticated) { form.elements.name.value = user.name || ''; form.elements.email.value = user.email || ''; }
     pay = info.card ? 'card' : 'direct';
     $('.payment-method-tabs').hidden = !(info.card && info.direct.length);
+    $('[data-fee]').hidden = !info.card;
+    $('[data-fee]').textContent = `Paying by card or bank adds a fee${info.direct.length ? '; paying the host directly doesn’t' : ''}.`;
     $('fieldset').append(...info.direct.map((option, index) => directRow(option, index === 0)));
     if (info.terms) {
         $('.ticket-terms').hidden = false;

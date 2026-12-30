@@ -10,6 +10,7 @@ import { log } from '../../utils/debug.js';
 import { showToast } from '../../ui.js';
 import { getTempRsvps, setTempRsvps } from '../../utils.js';
 import { needsTicket } from '../../utils/guestPage.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../../utils/calendarExport.js';
 
@@ -32,6 +33,8 @@ export const isOpenToGuests = () => !!linkedEventRecord || !!planRsvps?.open;
 /** For "Event & tickets", where RSVPs are turned on and off. `open` is null while it isn't known. */
 export const rsvpSetting = () => ({ published: !!linkedEventRecord, open: linkedEventRecord ? true : planRsvps ? !!planRsvps.open : null, canManage: !!planRsvps?.canManage });
 const announce = () => window.dispatchEvent(new CustomEvent('rsvp-setting-shown'));
+// Useful to hosts; to a guest it only looks like nobody is coming.
+const nobodyYet = () => (isPlanGuest() ? '' : '<div class="rsvp-empty-state">No responses yet</div>');
 const isShowing = () => !!document.getElementById('presentation-modal-overlay')?.classList.contains('active');
 
 // An RSVP made anywhere (the catalog, this view, another device) shows here right away.
@@ -85,7 +88,7 @@ function drawPlanRsvps() {
     const button = (type, text, active) => `<button type="button" class="rsvp-btn rsvp-${type} ${mine === type ? 'active' : ''}" data-plan-rsvp="${type}" aria-pressed="${mine === type}">${mine === type ? active : text}</button>`;
     buttons.innerHTML = `${heading('RSVP', ticket ? 'Not getting a ticket?' : 'Are you going?')}
         <div class="rsvp-button-group">${ticket && mine !== 'yes' ? '' : button('yes', 'Yes', 'Going \u2705')}${button('maybe', 'Maybe', 'Maybe \u2753')}${button('no', 'No', "Can't Go \u274c")}</div>
-        <label class="plan-rsvp-party">How many people, including you?
+        <label class="plan-rsvp-party"${ticket && !['yes', 'maybe'].includes(mine) ? ' hidden' : ''}>How many people, including you?
             <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
         ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}`;
 
@@ -94,7 +97,7 @@ function drawPlanRsvps() {
         const names = (responses || []).filter(r => r.response === type)
             .map(r => escapeHtml(r.name) + (r.partySize > 1 ? ` (+${r.partySize - 1})` : '')).join(', ');
         return `<div class="rsvp-list-group"><div class="rsvp-list-label">${label} (${counts[type]})</div>${names ? `<div class="rsvp-list-items">${names}</div>` : ''}</div>`;
-    }).join('') : '<div class="rsvp-empty-state">No responses yet</div>';
+    }).join('') : nobodyYet();
 }
 
 async function handlePlanRsvpClick(target) {
@@ -299,7 +302,7 @@ async function renderRsvpList(container, eventRecord) {
     const run = container._run = (container._run || 0) + 1;
 
     if (lists.yes.length === 0 && lists.maybe.length === 0 && lists.no.length === 0) {
-        container.innerHTML = '<div class="rsvp-empty-state">No responses yet</div>';
+        container.innerHTML = nobodyYet();
         return;
     }
 

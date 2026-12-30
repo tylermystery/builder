@@ -82,7 +82,11 @@ async function emailThem(kind, details) {
     return sendTicketEmail(kind, details);
 }
 
-export function createTicketOffice({ records = sharedRecords('event-tickets'), loadPlan, loadStore, accounts = createStoreStripe(), record = recordTicketPayment, sendEmail = emailThem, waiting = sharedRecords('ticket-payments') } = {}) {
+const hostsOf = async plan => (await import('./plan-hosts.mjs')).hostEmails(plan);
+/** What an order's first email can be. It goes to everyone; later ones are for the guest alone. */
+const ORDERED = ['confirmed', 'processing', 'reserved'];
+
+export function createTicketOffice({ records = sharedRecords('event-tickets'), loadPlan, loadStore, accounts = createStoreStripe(), record = recordTicketPayment, sendEmail = emailThem, loadHosts = hostsOf, waiting = sharedRecords('ticket-payments') } = {}) {
     const ordersOf = async planId => (await records.read(planId))?.orders || [];
     const find = (orders, id, key) => orders.find(order => order.id === id && (key === undefined || order.key === key));
 
@@ -100,17 +104,25 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
     /** Send an email once: whoever marks it first sends it, and it can be tried again when that fails. */
     async function emailOnce(planId, order, kind) {
         let mine = false;
+        let marks = {};
         await changeOrder(planId, order.id, latest => {
             mine = !latest.emails?.[kind];
-            return mine ? { ...latest, emails: { ...latest.emails, [kind]: new Date().toISOString() } } : undefined;
+            const now = new Date().toISOString();
+            // `store`: the store and hosts have been told. Earlier releases sent the store its own email, under the same mark.
+            marks = { [kind]: now, ...(ORDERED.includes(kind) && !latest.emails?.store && { store: now }) };
+            return mine ? { ...latest, emails: { ...latest.emails, ...marks } } : undefined;
         });
         if (!mine) return;
         try {
             const plan = await loadPlan(planId);
-            await sendEmail(kind, { plan, order, store: await loadStore(plan?.fields?.Stores?.[0]) });
+            const hosts = marks.store ? await loadHosts(plan).catch(error => {
+                console.error('[event-tickets] The hosts could not be looked up for an email.', { name: error?.name, status: error?.status });
+                return [];
+            }) : null;
+            await sendEmail(kind, { plan, order, hosts, store: await loadStore(plan?.fields?.Stores?.[0]) });
         } catch (error) {
             console.error('[event-tickets] An email could not be sent.', { kind, name: error?.name, code: error?.code });
-            await changeOrder(planId, order.id, latest => ({ ...latest, emails: { ...latest.emails, [kind]: null } }));
+            await changeOrder(planId, order.id, latest => ({ ...latest, emails: { ...latest.emails, ...Object.fromEntries(Object.keys(marks).map(key => [key, null])) } }));
         }
     }
 
@@ -123,7 +135,6 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
         }
         const kind = { paid: 'confirmed', processing: 'processing', pending: 'reserved', cancelled: order.wasPending && 'cancelled', failed: order.wasProcessing && 'failed' }[order.status];
         if (kind) await emailOnce(planId, order, kind);
-        if (['paid', 'processing', 'pending'].includes(order.status)) await emailOnce(planId, order, 'store');
     }
 
     /** Bring an order in line with its Stripe payment. */

@@ -5348,33 +5348,6 @@ body.plan-view-readonly #radial-menu-container {
 .plan-completion-summary[data-status="complete"] .plan-completion-status {
     color: #a8e8d3;
 }
-.plan-detail-tasks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-.plan-detail-tasks[hidden] { display: none; }
-.plan-detail-task {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-height: 36px;
-    padding: 0.3rem 0.7rem;
-    border: 1px solid rgba(222, 235, 241, 0.3);
-    border-radius: 8px;
-    background: transparent;
-    color: #f1f5f7;
-    font: inherit;
-    font-size: 0.82rem;
-    cursor: pointer;
-}
-.plan-detail-task:hover { background: rgba(222, 235, 241, 0.12); }
-.plan-detail-task:focus-visible { outline: 2px solid #94d4bf; outline-offset: 2px; }
-.plan-detail-task-status { color: #f3d08a; }
-.plan-detail-task.is-done .plan-detail-task-status { color: #a8e8d3; }
 .item-completion-badge {
     display: inline-block;
     align-self: start;
@@ -7112,7 +7085,6 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 <p class="plan-completion-detail">Loading chats and tasks…</p>
                             </div>
                             <progress aria-label="Plan completion" hidden></progress>
-                            <ul id="plan-detail-tasks" class="plan-detail-tasks" aria-label="Event details to settle" hidden></ul>
                         </div>
                     </div>
                     <div class="itinerary-accordion-content">

@@ -5,6 +5,7 @@
  */
 
 import { pricesHidden } from '../../utils/guestPage.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
 import { planCoverPosition } from '../../utils/itemPhotos.mjs';
 import { log } from '../../utils/debug.js';
 import { escapeHtml as escapeOptionText, renderRichText } from '../../utils.js';
@@ -983,7 +984,16 @@ export async function renderAllItems() {
     initCollabBoardToggle(() => renderAllItems());
     const collabToggle = document.getElementById('presentation-collab-board-toggle');
     if (collabToggle) collabToggle.style.display = combinedList.length === 0 ? 'none' : '';
-    if (combinedList.length === 0 || isCollabBoardToggled()) {
+    // Guests came for this event, not the store's ideas: they get no board (its button is hidden in plan-guests.css).
+    const guest = isPlanGuest();
+    if (guest && combinedList.length === 0) {
+        itineraryItemsListEl.removeAttribute('role');
+        itineraryItemsListEl.classList.remove('board-view');
+        itineraryItemsListEl.innerHTML = '<p class="guest-plan-empty">Nothing to show here yet. Check back soon.</p>';
+        updateCompletionStatus();
+        return;
+    }
+    if (!guest && (combinedList.length === 0 || isCollabBoardToggled())) {
         itineraryItemsListEl.removeAttribute('role');
         renderCollabBoard(itineraryItemsListEl, { planIsEmpty: combinedList.length === 0, onRerender: () => renderAllItems() });
         updateCompletionStatus();
@@ -991,7 +1001,7 @@ export async function renderAllItems() {
     }
 
 
-    const showSingleItemNudge = combinedList.length === 1;
+    const showSingleItemNudge = combinedList.length === 1 && !guest;
     itineraryItemsListEl.classList.add('board-view');
     itineraryItemsListEl.setAttribute('role', 'list');
     itineraryItemsListEl.setAttribute('aria-label', 'Plan board items');
