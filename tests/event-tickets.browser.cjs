@@ -6,9 +6,10 @@ const { open } = require('./helpers/event-page.cjs');
 
 const panel = page => page.locator('#presentation-guest-page');
 const guestPage = { join: 'ticket', showItemPrices: false, items: {}, tickets: { general: { price: 50, onSale: true } } };
-const SALE = { onSale: true, closed: false, left: 6, price: 50, card: { source: 'site', publishableKey: null, test: false }, terms: 'No refunds after June 1.\n\nBring a coat.',
+const SALE = { onSale: true, closed: false, left: 6, types: [{ id: 'general', name: '', note: '', price: 50, left: 6 }], price: 50, card: { source: 'site', publishableKey: null, test: false }, terms: 'No refunds after June 1.\n\nBring a coat.',
     direct: [{ key: 'venmo', name: 'Venmo', handle: '@shop' }, { key: 'check', name: 'Check', handle: 'Pay to Shop' }], storeId: 'recShop', mine: [] };
-const order = (body, extra) => ({ id: 'order-1', key: 'key-1', quantity: body.quantity, unitCents: 5000, feeCents: body.totalCents - 5000 * body.quantity, totalCents: body.totalCents, method: body.type || body.method, methodName: 'Card', test: false, ...extra });
+const count = body => Object.values(body.tickets || { general: body.quantity }).reduce((sum, each) => sum + each, 0);
+const order = (body, extra) => ({ id: 'order-1', key: 'key-1', quantity: count(body), unitCents: 5000, feeCents: 0, totalCents: body.totalCents, method: body.type || body.method, methodName: 'Card', test: false, ...extra });
 
 /** The server's side of a sale, for one buyer. */
 function sale(changes = {}) {
@@ -58,7 +59,7 @@ async function card(browser, options) {
     await checkout.getByRole('button', { name: 'Pay $103.20' }).click();
     await page.getByRole('heading', { name: 'You’re going!' }).waitFor();
     const starts = sent.filter(body => body.action === 'start');
-    assert.deepEqual([starts.length, starts[0].orderId, starts[1].orderId, starts[1].key, starts[1].totalCents, starts[1].quantity], [2, undefined, 'order-1', 'key-1', 10320, 2], 'trying again is the same order');
+    assert.deepEqual([starts.length, starts[0].orderId, starts[1].orderId, starts[1].key, starts[1].totalCents, starts[1].tickets.general], [2, undefined, 'order-1', 'key-1', 10320, 2], 'trying again is the same order');
     const confirmed = await page.evaluate(() => window.confirmed);
     assert.equal(confirmed.clientSecret, 'secret-1');
     assert.match(confirmed.return_url, /session=recPlanA&view=present&ticket_order=order-1$/);
@@ -81,12 +82,41 @@ async function direct(browser, options) {
     await shot('direct');
     await checkout.getByRole('button', { name: 'Reserve 1 ticket' }).click();
     await page.getByRole('heading', { name: 'Now pay $50.00' }).waitFor();
-    assert.match(await page.getByRole('link', { name: 'Open Venmo' }).getAttribute('href'), /^https:\/\/venmo\.com\/shop\?txn=pay&amount=50\.00&note=1%20ticket/);
+    assert.match(await page.getByRole('link', { name: 'Open Venmo' }).getAttribute('href'), /^https:\/\/venmo\.com\/shop\?txn=pay&amount=50\.00&note=ORDER-1%2C%201%20ticket/);
+    assert.match(await page.locator('.ticket-code').innerText(), /note[\s\S]*ORDER-1/);
     await shot('reserved');
     await page.keyboard.press('Escape');
     assert.deepEqual([sent[0].method, sent[0].totalCents, sent.length], ['venmo', 5000, 1]);
     await panel(page).getByRole('button', { name: 'How to pay' }).click();
     await page.getByRole('link', { name: 'Open Venmo' }).waitFor();
+    await done();
+}
+
+/** Several kinds: nothing is chosen for the guest, each has its own limit, and the whole order is one payment. */
+async function kinds(browser, options) {
+    const page_ = { ...guestPage, tickets: { general: { price: 50, onSale: true }, tvip: { name: 'VIP', note: 'Front row and a drink', price: 120 }, tkid: { name: 'Child', price: 20 } } };
+    const types = [{ id: 'general', name: 'General', note: '', price: 50, left: 6 }, { id: 'tvip', name: 'VIP', note: 'Front row and a drink', price: 120, left: 1 }, { id: 'tkid', name: 'Child', note: '', price: 20, left: 0 }];
+    const { page, sent, shot, done } = await open(browser, { who: 'visitor', options, guestPage: page_, tickets: sale({ types }) });
+    await panel(page).getByRole('button', { name: 'Get tickets' }).waitFor();
+    assert.match(await panel(page).innerText(), /General\s+\$50[\s\S]*VIP\s+\$120\s+Front row and a drink[\s\S]*Child\s+Sold out/);
+    assert.equal(await page.locator('#presentation-header-total').innerText(), 'From $20');
+    await shot('kinds-panel');
+    await panel(page).getByRole('button', { name: 'Get tickets' }).click();
+    const checkout = page.getByRole('dialog', { name: 'Get tickets' });
+    assert.ok(await checkout.getByRole('button', { name: 'Choose your tickets' }).isDisabled());
+    await checkout.getByRole('button', { name: 'One more VIP' }).click();
+    assert.ok(await checkout.getByRole('button', { name: 'One more VIP' }).isDisabled(), 'the last one');
+    assert.ok(await checkout.getByRole('button', { name: 'One more Child' }).isDisabled(), 'sold out');
+    await checkout.getByRole('button', { name: 'One more General' }).click();
+    await checkout.getByRole('button', { name: 'One more General' }).click();
+    assert.match(await checkout.locator('.ticket-sums').innerText(), /2 General tickets at \$50\.00\s+\$100\.00\s+1 VIP ticket at \$120\.00\s+\$120\.00\s+Card fee\s+\$6\.68\s+Total\s+\$226\.68/);
+    await fill(checkout);
+    await shot('kinds');
+    assert.ok(await checkout.evaluate(node => node.scrollWidth <= node.clientWidth), 'nothing runs off the side');
+    await checkout.getByRole('button', { name: 'Pay $226.68' }).click();
+    await page.getByRole('heading', { name: 'You’re going!' }).waitFor();
+    assert.deepEqual([sent[0].tickets, sent[0].totalCents], [{ general: 2, tvip: 1 }, 22668]);
+    await page.getByRole('button', { name: 'Done' }).click();
     await done();
 }
 
@@ -138,13 +168,14 @@ async function host(browser, options) {
     };
     const { page, sent, saves, shot, done } = await open(browser, { who: 'host', options, tickets, guestPage: { join: 'ticket', items: {}, tickets: { general: { price: 50 } } } });
     await panel(page).getByText('1 sold, 2 waiting for payment, 6 left. $50 collected.').waitFor();
-    await panel(page).getByRole('button', { name: 'Guests & budget' }).click();
+    await panel(page).getByRole('button', { name: 'Event & tickets' }).click();
     const dialog = page.locator('dialog.guest-dialog');
     await dialog.getByText('Guests can pay with card or bank, Venmo, and Check.').waitFor();
     await dialog.getByRole('switch', { name: 'Sell tickets' }).check();
-    await dialog.getByText('Terms for this ticket').click();
+    await dialog.getByText('Terms for these tickets').click();
     await dialog.getByLabel('Terms', { exact: true }).fill('Bring a coat.');
     await dialog.getByLabel('How to use these terms').selectOption('replace');
+    await dialog.getByRole('tab', { name: 'Orders (1 waiting)' }).click();
     const row = dialog.locator('.guest-orders li').filter({ hasText: 'Ann Lee' });
     await row.getByRole('button', { name: 'Mark as paid' }).click();
     assert.equal(sent.length, 0, 'asks first');
@@ -155,7 +186,7 @@ async function host(browser, options) {
     await paid.getByRole('button', { name: 'I refunded it in Stripe' }).click();
     await paid.getByRole('button', { name: 'Check with Stripe' }).click();
     await dialog.getByRole('alert').getByText('Stripe doesn’t show this refund yet.').waitFor();
-    await dialog.locator('[data-orders]').scrollIntoViewIfNeeded();
+    await dialog.locator('.guest-orders').scrollIntoViewIfNeeded();
     await shot('orders');
     assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), 'nothing runs off the side');
     await page.keyboard.press('Escape');
@@ -215,6 +246,8 @@ async function dashboard(browser) {
         await card(browser, computer);
         await card(browser, phone);
         await direct(browser, phone);
+        await kinds(browser, phone);
+        await kinds(browser, computer);
         await givesUp(browser, computer);
         await comesBack(browser, phone);
         await notBuyable(browser, phone);

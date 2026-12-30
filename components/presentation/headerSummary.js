@@ -8,7 +8,7 @@
  */
 
 import { getGuestPage, isTicketedPlan, isTotalHidden } from '../../utils/guestPage.js';
-import { generalTicket } from '../../utils/guestPageData.mjs';
+import { ticketPrice } from '../../utils/guestPageData.mjs';
 import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
@@ -146,12 +146,12 @@ export function updatePresentationHeaderTotal() {
 
     // Guests see what they pay, never the event's own total.
     const hidden = isTotalHidden();
-    const price = hidden && isTicketedPlan() ? generalTicket(getGuestPage()).price : null;
+    const price = hidden && isTicketedPlan() ? ticketPrice(getGuestPage()) : null;
     const label = hidden ? 'See the ticket' : 'View checkout for this plan';
     totalEl.title = label;
-    totalEl.setAttribute('aria-label', price ? `${formatMoney(price)} per person. ${label}` : label);
+    totalEl.setAttribute('aria-label', price ? `${price.from ? 'From ' : ''}${formatMoney(price.price)} per person. ${label}` : label);
     if (hidden) {
-        totalEl.textContent = price ? `${formatMoney(price).replace(/\.00$/, '')} per person` : '';
+        totalEl.textContent = price ? `${price.from ? 'From ' : ''}${formatMoney(price.price).replace(/\.00$/, '')}${price.from ? '' : ' per person'}` : '';
         return;
     }
 

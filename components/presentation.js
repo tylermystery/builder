@@ -37,7 +37,7 @@ import { openActionMenu, closeActionMenu, isActionMenuOpen, registerActionHandle
 // Phase 1 extracted modules
 import * as backgroundEngine from './presentation/backgroundEngine.js';
 import * as rsvpSection from './presentation/rsvpSection.js';
-import { initGuestPage, renderGuestPanel } from './presentation/guestPage.js';
+import { initGuestPage, renderGuestPanel, showEventLook } from './presentation/guestPage.js';
 import { isTotalHidden } from '../utils/guestPage.js';
 import { isPlanGuest } from '../utils/planAccess.js';
 import * as collaboratorsModule from './presentation/collaborators.js';
@@ -610,6 +610,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     document.body.classList.add('modal-open');
     document.body.classList.add('presentation-active');
     document.documentElement.classList.add('presentation-active');
+    showEventLook(true);
     initPlanPackages(itemRendering.scheduleRenderAllItems);
     showPlanPackages();
 

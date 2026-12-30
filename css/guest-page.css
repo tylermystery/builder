@@ -42,9 +42,9 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .guest-dialog-note, .guest-suggestion { margin: 0 0 8px; }
 .guest-dialog-notice { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--store-panel-2, #f3f3f7); font-size: 0.88rem; line-height: 1.45; }
 .guest-dialog-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin-bottom: 10px; }
-.guest-dialog-fields label { display: grid; gap: 4px; align-content: end; font-size: 0.85rem; font-weight: 600; }
+.guest-dialog-fields label { display: grid; min-width: 0; gap: 4px; align-content: end; font-size: 0.85rem; font-weight: 600; }
 .guest-dialog-fields input, .guest-items select {
-    width: 100%; min-height: 44px; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px;
+    width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px;
     background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 1rem; font-weight: 400;
 }
 .guest-suggestion { font-size: 0.9rem; }
@@ -98,7 +98,33 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .ticket-event { font-size: 1.05rem; font-weight: 700; }
 .ticket-window .guest-dialog-body { gap: 16px; }
 .ticket-window .guest-dialog-fields { grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); margin: 0; }
-.ticket-quantity { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+/* The window's parts, and the kinds of ticket. */
+.guest-dialog:has(.guest-tabs) { width: min(44rem, calc(100% - 1.5rem)); height: min(46rem, calc(100dvh - 2rem)); }
+.guest-tabs { position: sticky; top: 69px; z-index: 1; display: flex; gap: 4px; padding: 0 14px; overflow-x: auto; border-bottom: 1px solid var(--store-line, #e2e2e8); background: var(--store-panel, #fff); scrollbar-width: none; }
+.guest-tabs button { flex: none; min-height: 44px; padding: 8px 10px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--store-muted, #5c5c66); font: inherit; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+.guest-tabs [aria-selected="true"] { border-color: var(--store-primary, #6d4bd8); color: inherit; }
+.ticket-types { display: grid; gap: 12px; margin: 0 0 10px; padding: 0; list-style: none; }
+.ticket-types:not(.is-single) li { padding: 12px; border: 1px solid var(--store-line, #cfcfd8); border-radius: 12px; }
+.ticket-types .guest-dialog-fields { margin: 0; }
+.ticket-types label:has([data-type-field="note"]) { grid-column: 1 / -1; }
+.ticket-types.is-single .guest-dialog-fields { max-width: 14rem; }
+.ticket-type-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.guest-add, .ticket-type-foot button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 22px; background: none; color: inherit; font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+.ticket-type-foot button { padding: 8px 0; border: 0; text-decoration: underline; font-weight: 400; }
+.guest-dialog .settings-label { font-size: 0.9rem; font-weight: 700; color: inherit; }
+.guest-dialog .settings-help { margin: 0; font-size: 0.8rem; color: var(--store-muted, #5c5c66); }
+.guest-dialog :is(.style-preset, .style-palette) { background: var(--store-panel, #fff); border-color: var(--store-line, #d5d7e0); color: inherit; }
+.guest-dialog :is(.style-stage-label, .style-colour small) { color: var(--store-muted, #5c5c66); }
+.guest-dialog .style-part select { min-height: 44px; padding: 8px 10px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 10px; background: var(--store-panel, #fff); color: inherit; font: inherit; }
+.guest-dialog .style-sample { height: 200px; }
+.guest-page-kinds { display: grid; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none; }
+.guest-page-kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; font-size: 1.02em; font-weight: 700; }
+.guest-page-kinds small { grid-column: 1 / -1; font-size: 0.82em; font-weight: 400; }
+
+.ticket-kinds { display: grid; gap: 14px; }
+.ticket-quantity small { font-weight: 400; }
+.ticket-code strong { margin-top: 6px; font-size: 1.4rem; letter-spacing: 0.08em; user-select: all; }
+.ticket-quantity { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
 .ticket-quantity > div { display: flex; align-items: center; gap: 6px; }
 .ticket-quantity output { min-width: 2.5rem; font-size: 1.15rem; text-align: center; font-variant-numeric: tabular-nums; }
 .ticket-quantity button { width: 44px; height: 44px; border: 1px solid var(--store-line, #b9b9c4); border-radius: 50%; background: none; color: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; }
@@ -117,7 +143,7 @@ body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, 
 .ticket-sums td { text-align: right; }
 .ticket-sums tr:last-child :is(th, td) { border-top: 1px solid var(--store-line, #e6e6ec); font-size: 1.1rem; font-weight: 700; }
 .ticket-terms > div { max-height: 11rem; margin-bottom: 8px; padding: 10px 12px; overflow: auto; border-radius: 10px; background: var(--store-panel-2, #f3f3f7); font-size: 0.85rem; line-height: 1.5; }
-.ticket-submit, .ticket-done { display: grid; place-items: center; width: 100%; min-height: 48px; padding: 10px 18px; box-sizing: border-box; border: 0; border-radius: 24px; background: #5b3fa6; color: #fff; font: inherit; font-size: 1.05rem; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+.ticket-submit, .ticket-done { display: grid; place-items: center; width: 100%; min-height: 48px; padding: 10px 18px; box-sizing: border-box; border: 0; border-radius: 24px; background: var(--store-main, #5b3fa6); color: #fff; font: inherit; font-size: 1.05rem; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
 .ticket-submit:disabled { opacity: 0.55; cursor: default; }
 .ticket-done { border: 1px solid var(--store-line, #b9b9c4); background: none; color: inherit; }
 .ticket-pay-to { font-weight: 700; white-space: pre-line; }

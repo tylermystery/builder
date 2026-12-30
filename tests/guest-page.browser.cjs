@@ -1,5 +1,5 @@
 // Run against any static server on :8889. All reads and writes use fixture data.
-// Guests & budget: what a host sets up, what a guest then sees, and that neither guests nor
+// Event & tickets: what a host sets up, what a guest then sees, and that neither guests nor
 // a price that is hidden from them reach the event's own checkout.
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
@@ -13,11 +13,15 @@ async function host(browser, options) {
     const { page, saves, setting, shot, done } = await open(browser, { who: 'host', options });
     assert.match(await panel(page).innerText(), /Guests\s+RSVPs are off/);
     assert.equal(await total(page).innerText(), '$2000.00', 'the host still sees the whole total');
-    await panel(page).getByRole('button', { name: 'Guests & budget' }).click();
+    await panel(page).getByRole('button', { name: 'Event & tickets' }).click();
     const dialog = page.locator('dialog.guest-dialog');
     await dialog.waitFor();
     assert.equal(await dialog.getByLabel('Price per person ($)').isVisible(), false, 'no ticket fields for a free RSVP');
+    assert.equal(await dialog.getByRole('tab', { name: 'Tickets' }).count(), 0);
+    const part = name => dialog.getByRole('tab', { name, exact: true }).click();
+    await part('Budget');
     assert.match(await dialog.locator('.guest-budget').innerText(), /Total for 40 guests\s+\$2600\.00/);
+    await part('Guests');
     // RSVPs are turned on here, and nowhere else.
     assert.equal(await page.locator('#presentation-rsvp-section').isVisible(), false);
     await dialog.getByRole('switch', { name: 'Collect RSVPs' }).check();
@@ -26,22 +30,29 @@ async function host(browser, options) {
     assert.match(await panel(page).innerText(), /RSVPs are on/);
     assert.equal(await dialog.getByRole('switch', { name: 'Sell tickets' }).isVisible(), false);
     await dialog.getByText('Paid ticket').click();
+    await part('Tickets');
     assert.ok(await dialog.getByRole('switch', { name: 'Sell tickets' }).isDisabled(), 'not without a price');
     // 40 guests: $1,400 that stays the same and $30 each.
     await dialog.getByRole('button', { name: 'Use $65' }).click();
     assert.equal(await dialog.getByLabel('Price per person ($)').inputValue(), '65');
+    await part('Budget');
     assert.match(await dialog.locator('.guest-budget').innerText(), /Left over\s+\$0\.00[\s\S]*Tickets to break even\s+40/);
+    await part('Tickets');
     await dialog.getByLabel('Price per person ($)').fill('50');
     await dialog.getByLabel('Price per person ($)').press('Tab');
+    await part('Budget');
     assert.match(await dialog.locator('.guest-budget').innerText(), /Short by\s+\$600\.00[\s\S]*break even\s+70/);
+    await part('Tickets');
     await dialog.getByLabel('Most tickets to sell').fill('60');
     await dialog.getByLabel('Most tickets to sell').press('Tab');
+    await shot('dialog-tickets');
+    await part('Budget');
     assert.match(await dialog.locator('.guest-budget').innerText(), /You need 70 tickets to break even, but only 60 can be sold/);
+    await shot('dialog-budget');
+    await part('Guests');
     await dialog.getByLabel('Rose garden').selectOption('location');
     await dialog.getByLabel('Security team').selectOption('behind');
-    await shot('dialog-top');
-    await page.evaluate(() => { const d = document.querySelector('.guest-dialog'); d.scrollTop = d.scrollHeight; });
-    await shot('dialog-budget');
+    await shot('dialog-guests');
     assert.ok(await page.evaluate(() => { const d = document.querySelector('.guest-dialog'); return d.scrollWidth <= d.clientWidth; }), 'nothing runs off the side');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

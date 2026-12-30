@@ -29,7 +29,7 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&
 const heading = (title, line) => `<div class="presentation-rsvp-heading"><div class="presentation-rsvp-label"><strong>${title}</strong> <span>${line}</span></div></div>`;
 /** Whether guests are invited to answer: RSVPs are on, or the plan is a published event. */
 export const isOpenToGuests = () => !!linkedEventRecord || !!planRsvps?.open;
-/** For "Guests & budget", where RSVPs are turned on and off. `open` is null while it isn't known. */
+/** For "Event & tickets", where RSVPs are turned on and off. `open` is null while it isn't known. */
 export const rsvpSetting = () => ({ published: !!linkedEventRecord, open: linkedEventRecord ? true : planRsvps ? !!planRsvps.open : null, canManage: !!planRsvps?.canManage });
 const announce = () => window.dispatchEvent(new CustomEvent('rsvp-setting-shown'));
 const isShowing = () => !!document.getElementById('presentation-modal-overlay')?.classList.contains('active');
@@ -66,7 +66,7 @@ async function drawEventRsvps() {
     if (list) await renderRsvpList(list, linkedEventRecord);
 }
 
-/** Draw the plan's own RSVPs, once an owner has turned them on in "Guests & budget". */
+/** Draw the plan's own RSVPs, once an owner has turned them on in "Event & tickets". */
 function drawPlanRsvps() {
     const section = document.getElementById('presentation-rsvp-section');
     const buttons = document.getElementById('presentation-rsvp-buttons');

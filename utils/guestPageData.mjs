@@ -1,9 +1,12 @@
 // What guests see of a plan, as saved in its data under `guestPage`:
 //
 //   join            'rsvp' (free, the default) or 'ticket'
-//   tickets         { general: { price, expected, max, lastDay, onSale, terms, termsMode } }, keyed so more kinds
-//                   can be added. `onSale` starts selling; `terms` is added to the store's own, or replaces them
-//                   when termsMode is 'replace'
+//   tickets         { general: {…}, <id>: {…} }: the kinds of ticket, in the order guests see them. Each has
+//                   { name, note, price, limit, expect }: `limit` is how many of it can be sold, `expect` how many the host counts on.
+//                   `general` is the first kind and also holds what applies to all of them:
+//                   { expected, max, lastDay, onSale, terms, termsMode }, even once it was `removed`. `max` is for all kinds together. `onSale`
+//                   starts selling; `terms` is added to the store's own, or replaces them when termsMode is 'replace'
+//   style           a look for this event, as a code from storeStyle.mjs, in place of the store's
 //   items           { itemId: 'location' | 'behind' }; anything not listed is 'included'
 //   showItemPrices  whether guests of a ticketed event also see each item's price
 //
@@ -20,8 +23,27 @@ const isObject = value => !!value && typeof value === 'object' && !Array.isArray
 export const isTicketed = page => page?.join === 'ticket';
 export const guestRoleOf = (page, id) => (['location', 'behind'].includes(page?.items?.[id]) ? page.items[id] : 'included');
 export const generalTicket = page => (isObject(page?.tickets?.general) ? page.tickets.general : {});
+/** Every kind of ticket, for whoever sets them up: some may have no price yet. */
+export function ticketTypes(page) {
+    let kinds = Object.entries(isObject(page?.tickets) ? page.tickets : {}).filter(([, kind]) => isObject(kind));
+    if (kinds.some(([id]) => id !== 'general')) kinds = kinds.filter(([id, kind]) => id !== 'general' || !kind.removed);
+    else if (!kinds.length) kinds = [['general', {}]];
+    kinds.sort(([first], [second]) => (second === 'general') - (first === 'general'));
+    const several = kinds.length > 1;
+    return kinds.map(([id, { name, note, price, limit, expect }]) => ({
+        id, name: String(name || '').trim() || (several ? (id === 'general' ? 'General' : 'Ticket') : ''), note: String(note || '').trim(),
+        price: price > 0 ? price : null, limit: several && limit > 0 ? limit : null, expect: several && expect > 0 ? expect : null
+    }));
+}
+/** The kinds guests can choose from. */
+export const pricedTickets = page => ticketTypes(page).filter(type => type.price);
 /** Guests can buy: the host started selling and there is a price. */
-export const ticketsOnSale = page => isTicketed(page) && generalTicket(page).onSale === true && generalTicket(page).price > 0;
+export const ticketsOnSale = page => isTicketed(page) && generalTicket(page).onSale === true && pricedTickets(page).length > 0;
+/** What guests are told it costs: { price, from }, `from` when some kinds cost more. Null without a price. */
+export function ticketPrice(page) {
+    const prices = pricedTickets(page).map(type => type.price);
+    return prices.length ? { price: Math.min(...prices), from: new Set(prices).size > 1 } : null;
+}
 export const itemPricesHidden = page => isTicketed(page) && page.showItemPrices !== true;
 /** Guests have their own price, or can't see everything, so the plan's total isn't theirs to see. */
 export const totalHidden = page => isTicketed(page) || page?.hasHidden === true || Object.values(page?.items || {}).includes('behind');
@@ -57,14 +79,16 @@ export function planDataForGuest(data) {
     if (behind.size && Array.isArray(copy.relatedGroups)) {
         copy.relatedGroups = copy.relatedGroups.filter(group => (Array.isArray(group) ? group : group?.items || []).length > 1);
     }
-    const { price } = generalTicket(page);
-    const ticket = { ...(price != null && { price }), ...(ticketsOnSale(page) && { onSale: true }) };
+    const { price, name, note } = generalTicket(page);
+    const general = { ...(price != null && { price }), ...(name && { name }), ...(note && { note }), ...(ticketsOnSale(page) && { onSale: true }) };
+    const others = pricedTickets(page).filter(({ id }) => id !== 'general').map(type => [type.id, { price: type.price, name: type.name, ...(type.note && { note: type.note }) }]);
     copy.guestPage = {
         join: isTicketed(page) ? 'ticket' : 'rsvp',
         showItemPrices: page.showItemPrices === true,
         items: Object.fromEntries(Object.keys(page.items || {}).filter(id => guestRoleOf(page, id) === 'location').map(id => [id, 'location'])),
         ...(behind.size ? { hasHidden: true } : {}),
-        ...(isTicketed(page) && Object.keys(ticket).length ? { tickets: { general: ticket } } : {})
+        ...(typeof page.style === 'string' && page.style ? { style: page.style } : {}),
+        ...(isTicketed(page) && (Object.keys(general).length || others.length) ? { tickets: { general, ...Object.fromEntries(others) } } : {})
     };
     copy.guestCopy = true;
     return copy;

@@ -21,6 +21,7 @@ export function initializeWorkspace(actions) {
     const chat = byId('unified-chat-panel');
     const detail = byId('detail-modal-overlay');
     const leftToggle = byId('hamburger-menu-btn');
+    const title = byId('main-shop-title');
     const rightToggle = byId('chat-toggle-button');
     const isLeftOpen = () => left?.classList.contains('open');
     const isRightOpen = () => document.body.classList.contains('ucp-panel-open') || forum?.classList.contains('open');
@@ -50,7 +51,14 @@ export function initializeWorkspace(actions) {
             leftToggle.setAttribute('aria-expanded', String(leftOpen));
             rightToggle.setAttribute('aria-expanded', String(!!rightOpen));
             leftToggle.setAttribute('aria-controls', 'wtf-plans-panel');
-            leftToggle.setAttribute('aria-label', leftOpen ? 'Close plans menu' : 'Open plans menu');
+            // An event's guests get a short header: the store's name opens the plans list, in place of ☰ (css/workspace.css).
+            const eventGuest = presenting && document.body.classList.contains('plan-guest');
+            const storeName = title?.firstChild?.textContent.trim() || '';
+            const storeLabel = leftToggle.querySelector('.hamburger-store');
+            if (storeLabel && storeLabel.textContent !== (storeName || 'Plans')) storeLabel.textContent = storeName || 'Plans';
+            leftToggle.setAttribute('aria-label', `${eventGuest && storeName ? `${storeName}: ` : ''}${leftOpen ? 'Close plans menu' : 'Open plans menu'}`);
+            const browseText = left?.querySelector('.browse-catalog-text');
+            if (browseText) browseText.textContent = eventGuest && storeName ? `Browse ${storeName}` : 'Browse Catalog';
             rightToggle.setAttribute('aria-label', rightOpen ? 'Close conversations and tasks' : 'Open conversations and tasks');
             rightToggle.setAttribute('aria-controls', forum?.classList.contains('open') ? 'forum-panel' : 'unified-chat-panel');
             const browseBar = left?.querySelector('.wtf-plans-browse-catalog-bar');
@@ -184,7 +192,8 @@ export function initializeWorkspace(actions) {
         else if (active === 'left' && isLeftOpen()) close = actions.closeLeft;
         else if (active === 'right' && isRightOpen()) close = actions.closeRight;
         else if (detail.classList.contains('active')) close = actions.closeDetail;
-        else if (document.body.classList.contains('presentation-active')) close = () => showCenter(false);
+        // A guest came for the event, so Escape doesn't take them to the catalog.
+        else if (document.body.classList.contains('presentation-active')) close = document.body.classList.contains('plan-guest') ? null : () => showCenter(false);
         else if (isRightOpen()) close = actions.closeRight;
         else if (isLeftOpen()) close = actions.closeLeft;
         if (close) {
@@ -196,6 +205,7 @@ export function initializeWorkspace(actions) {
     }, true);
     const observer = new MutationObserver(update);
     observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    if (title) observer.observe(title, { childList: true });
     [left, forum, chat, detail, byId('presentation-modal-overlay')].forEach(node => {
         observer.observe(node, { attributes: true, attributeFilter: ['class', 'data-record-id'] });
     });

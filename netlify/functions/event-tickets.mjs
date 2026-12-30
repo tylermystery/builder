@@ -1,12 +1,12 @@
 // /api/event-tickets: buying tickets for an event, and what its hosts see of the orders. No account is
 // needed to buy. The rules are in utils/event-ticket-orders.mjs.
 //
-//   GET  ?planId                    price, how many are left, ways to pay, terms, and the visitor's own orders;
+//   GET  ?planId                    kinds and prices, how many are left, ways to pay, terms, and the visitor's own orders;
 //                                   for owners and editors, everyone's. A browser names the orders it made in
 //                                   the X-Ticket-Orders header, as "id:key,id:key".
 //   POST { planId, action, … }
-//        start    { type, quantity, name, email, totalCents, orderId?, key? }  hold spots, begin a card or bank payment
-//        direct   { method, quantity, name, email, totalCents, orderId, key }  hold spots, pay the store directly
+//        start    { type, tickets: { kind: how many }, name, email, totalCents, orderId?, key? }  hold spots, begin a card or bank payment
+//        direct   { method, tickets, name, email, totalCents, orderId, key }  hold spots, pay the store directly
 //        finish / release { orderId, key }                                     after paying, or without
 //        paid / cancelled / refunded { orderId }                               owners and editors, by hand
 import { createTicketOffice } from './utils/event-ticket-orders.mjs';

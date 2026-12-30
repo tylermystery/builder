@@ -29,17 +29,17 @@ function fakeStripe() {
     };
 }
 
-function event({ ticket = {}, join = 'ticket', account = {}, store = {} } = {}) {
+function event({ ticket = {}, others = {}, join = 'ticket', account = {}, store = {} } = {}) {
     const stripe = fakeStripe();
     const ledger = [];
     const emails = [];
-    const plan = { id: planId, fields: { Name: 'Garden party', Stores: [storeId], Date: '2099-06-05', 'Items with Variations': JSON.stringify({ guestPage: { join, items: {}, tickets: { general: { price: 50, max: 4, onSale: true, ...ticket } } } }) } };
+    const plan = { id: planId, fields: { Name: 'Garden party', Stores: [storeId], Date: '2099-06-05', 'Items with Variations': JSON.stringify({ guestPage: { join, items: {}, tickets: { general: { price: 50, max: 4, onSale: true, ...ticket }, ...others } } }) } };
     const stores = { id: storeId, fields: { Name: 'Shop', App_Pay_JSON: '{"venmo":"@shop","zelle":"","check":"Pay to Shop"}', TermsAndConditions: 'No refunds after June.', ContactEmail: 'shop@example.test', ...store } };
     const paid = account && { source: 'store', storeId, stripe, publishableKey: 'pk_live_1', test: false, ...account };
     const accounts = { forStore: async () => paid, forOrder: async () => paid };
     const blobs = memoryBlobs();
     const office = createTicketOffice({
-        records: sharedRecords('tickets', blobs), loadPlan: async id => (id === planId ? plan : null), loadStore: async () => stores, accounts,
+        waiting: sharedRecords('waiting', memoryBlobs()), records: sharedRecords('tickets', blobs), loadPlan: async id => (id === planId ? plan : null), loadStore: async () => stores, accounts,
         record: async (id, order) => { ledger.push([order.status, order.totalCents, order.refundedCents || 0]); }, sendEmail: async (kind, { order }) => { emails.push(`${kind}:${order.quantity}`); },
     });
     const orders = () => JSON.parse(blobs.entries.get(planId).text).orders;
@@ -267,7 +267,9 @@ test('emails: escaped, with what was paid and how to pay', () => {
     assert.match(reserved.text, /venmo\.com\/shop\?txn=pay&amount=100\.00/);
     const notice = buildTicketEmail('store', { plan, store: stores, baseUrl: 'https://example.test', order: { ...order, status: 'pending' } });
     assert.equal(notice.to, 'shop@example.test');
-    assert.match(notice.text, /Guests & budget/);
+    assert.match(notice.text, /Event & tickets[\s\S]*Order code: ABCDEF12/);
+    assert.match(reserved.text, /put your order code, ABCDEF12, in the note/);
+    assert.match(reserved.text, /note=ABCDEF12/);
 });
 
 test('the endpoint: buyers’ details are for hosts, and only hosts change orders', async () => {

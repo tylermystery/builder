@@ -1,8 +1,11 @@
 // Ticket orders for an event. One shared record per plan holds them all, so the ticket limit counts
 // every sale, whichever release of the site took it:
 //
-//   { orders: [{ id, key, name, email, userId, storeId, quantity, unitCents, feeCents, totalCents, method, methodName,
-//                status, heldUntil, account, paymentIntentId, test, refundedCents, createdAt, updatedAt, ledger, emails }] }
+//   { orders: [{ id, key, name, email, userId, storeId, quantity, lines, unitCents, feeCents, totalCents, method, methodName,
+//                status, heldUntil, account, paymentIntentId, emailPaymentId, test, refundedCents, createdAt, updatedAt, ledger, emails }] }
+//
+// `lines` says which kinds of ticket: [{ type, name, quantity, unitCents }]. `unitCents` on the order is what one
+// comes to on average, which is all that releases from before there were kinds know of it.
 //
 // status: held        spots kept for a few minutes while someone pays by card or bank
 //         processing  a bank payment is on its way
@@ -10,13 +13,13 @@
 //         paid / refunded / cancelled / failed / expired
 //
 // The first four, less refunds, take spots. The server sets the price and what is due. What was paid is only ever
-// taken from Stripe, or from a host for direct payments. A hold ends only after its payment was cancelled in Stripe,
+// taken from Stripe, or for direct payments from a host or the payment's own email (event-ticket-payments.mjs). A hold ends only after its payment was cancelled in Stripe,
 // so nobody can pay for a spot that was given away. The webhook, the buyer's page and any later look at the event
 // all settle an order the same way, so a missed webhook is caught up with.
 import { randomUUID } from 'node:crypto';
-import { generalTicket, ticketsOnSale } from '../../../utils/guestPageData.mjs';
+import { generalTicket, pricedTickets, ticketsOnSale } from '../../../utils/guestPageData.mjs';
 import { getPaymentAppConfig } from '../../../utils/paymentApps.mjs';
-import { MOST_TICKETS, ticketAmounts } from '../../../utils/ticketFees.mjs';
+import { MOST_TICKETS, orderAmounts, orderCode, ticketWords } from '../../../utils/ticketFees.mjs';
 import { planEventData } from './plan-event.mjs';
 import { sharedRecords } from './shared-record.mjs';
 import { createStoreStripe } from './store-stripe.mjs';
@@ -33,8 +36,14 @@ const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 const fail = (status, message, extra) => { throw Object.assign(new Error(message), { status, ...extra }); };
 const isPast = time => Date.parse(time) <= Date.now();
-const takenBy = (orders, exceptId) => orders.filter(order => order.id !== exceptId && TAKES_SPOTS.has(order.status)).reduce((sum, order) => sum + order.quantity, 0);
-const ticketCents = order => order.unitCents * order.quantity;
+const linesOf = order => order.lines || [{ type: 'general', name: null, quantity: order.quantity, unitCents: order.unitCents }];
+/** Spots taken, of one kind of ticket or altogether. */
+const takenBy = (orders, exceptId, type = null) => orders.filter(order => order.id !== exceptId && TAKES_SPOTS.has(order.status))
+    .flatMap(linesOf).filter(line => !type || line.type === type).reduce((sum, line) => sum + line.quantity, 0);
+const ticketCents = order => Math.round(order.unitCents * order.quantity);
+const least = (...numbers) => { const known = numbers.filter(number => number != null); return known.length ? Math.max(0, Math.min(...known)) : null; };
+/** Direct payments that were confirmed and then undone wait again, and come off the plan's payments. */
+const onLedger = order => ON_LEDGER.has(order.status) || (order.status === 'pending' && Boolean(order.ledger));
 
 export function planPage(plan) {
     try { return JSON.parse(plan.fields?.['Items with Variations'] || '{}')?.guestPage || null; } catch { return null; }
@@ -61,9 +70,10 @@ export function salesClosed(plan, ticket, now = new Date()) {
     return Boolean(last) && now.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }) > last;
 }
 
-const forBuyer = ({ id, key, quantity, status, unitCents, feeCents, totalCents, method, methodName, test, createdAt }) => ({ id, key, quantity, status, unitCents, feeCents, totalCents, method, methodName, test, createdAt });
+const forBuyer = ({ id, key, quantity, lines, status, unitCents, feeCents, totalCents, method, methodName, test, createdAt }) =>
+    ({ id, key, code: orderCode(id), quantity, lines, status, unitCents, feeCents, totalCents, method, methodName, test, createdAt });
 const forHost = order => ({
-    ...forBuyer(order), key: undefined, name: order.name, email: order.email, refundedCents: order.refundedCents || 0,
+    ...forBuyer(order), key: undefined, name: order.name, email: order.email, refundedCents: order.refundedCents || 0, fromEmail: Boolean(order.emailPaymentId),
     stripeUrl: order.paymentIntentId ? `https://dashboard.stripe.com/${order.test ? 'test/' : ''}payments/${order.paymentIntentId}` : null,
 });
 
@@ -72,7 +82,7 @@ async function emailThem(kind, details) {
     return sendTicketEmail(kind, details);
 }
 
-export function createTicketOffice({ records = sharedRecords('event-tickets'), loadPlan, loadStore, accounts = createStoreStripe(), record = recordTicketPayment, sendEmail = emailThem } = {}) {
+export function createTicketOffice({ records = sharedRecords('event-tickets'), loadPlan, loadStore, accounts = createStoreStripe(), record = recordTicketPayment, sendEmail = emailThem, waiting = sharedRecords('ticket-payments') } = {}) {
     const ordersOf = async planId => (await records.read(planId))?.orders || [];
     const find = (orders, id, key) => orders.find(order => order.id === id && (key === undefined || order.key === key));
 
@@ -107,7 +117,7 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
     /** Everything that follows from an order's status. Repeats nothing that was already done. */
     async function follow(planId, order) {
         const state = `${order.status}:${order.refundedCents || 0}`;
-        if (ON_LEDGER.has(order.status) && !order.test && order.ledger !== state) {
+        if (onLedger(order) && !order.test && order.ledger !== state) {
             await record(planId, order);
             await changeOrder(planId, order.id, latest => (latest.status === order.status ? { ...latest, ledger: state } : undefined));
         }
@@ -165,7 +175,7 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
         const orders = await ordersOf(planId);
         const behind = orders.filter(order => (order.status === 'held' && isPast(order.heldUntil))
             || (order.status === 'processing' && isPast(new Date(Date.parse(order.checkedAt || order.createdAt) + RECHECK)))
-            || (ON_LEDGER.has(order.status) && !order.test && order.ledger !== `${order.status}:${order.refundedCents || 0}` && isPast(new Date(Date.parse(order.updatedAt) + MINUTE)))).slice(0, 20);
+            || (onLedger(order) && !order.test && order.ledger !== `${order.status}:${order.refundedCents || 0}` && isPast(new Date(Date.parse(order.updatedAt) + MINUTE)))).slice(0, 20);
         if (!behind.length) return orders;
         await Promise.all(behind.map(order => (order.paymentIntentId || order.status === 'held' ? check(planId, order) : follow(planId, order))
             .catch(error => console.error('[event-tickets] An order could not be checked.', { name: error?.name, code: error?.code }))));
@@ -179,34 +189,48 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
         const ticket = generalTicket(page);
         const storeId = plan.fields?.Stores?.[0] || null;
         const [store, account] = storeId ? await Promise.all([loadStore(storeId), accounts.forStore(storeId)]) : [null, null];
-        return { plan, ticket, storeId, store, account, direct: directOptions(store), onSale: ticketsOnSale(page) && !plan.fields?.Archived, closed: salesClosed(plan, ticket) };
+        return { plan, ticket, types: pricedTickets(page), storeId, store, account, direct: directOptions(store), onSale: ticketsOnSale(page) && !plan.fields?.Archived, closed: salesClosed(plan, ticket) };
     }
 
     /** Check a purchase and work out what it comes to. */
-    function price({ onSale, closed, ticket }, input, type) {
+    function price({ onSale, closed, types }, input, type) {
         if (!onSale) fail(409, 'Tickets aren’t on sale right now.');
         if (closed) fail(409, 'Ticket sales have ended.');
-        const quantity = Number(input.quantity);
-        if (!Number.isInteger(quantity) || quantity < 1 || quantity > MOST_TICKETS) fail(400, `Choose from 1 to ${MOST_TICKETS} tickets.`);
+        // A page from before there were kinds of ticket only says how many.
+        const asked = Object.entries(input.tickets && typeof input.tickets === 'object' ? input.tickets : { general: input.quantity }).filter(([, count]) => count !== 0);
+        if (asked.some(([, count]) => !Number.isInteger(Number(count)) || Number(count) < 1)) fail(400, `Choose from 1 to ${MOST_TICKETS} tickets.`);
+        if (asked.some(([id]) => !types.some(kind => kind.id === id))) fail(409, 'The tickets just changed. Choose again.', { changed: true });
+        const lines = types.map(kind => ({ type: kind.id, name: kind.name || null, price: kind.price, quantity: Number(asked.find(([id]) => id === kind.id)?.[1] || 0) })).filter(line => line.quantity);
+        const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+        if (quantity < 1 || quantity > MOST_TICKETS) fail(400, `Choose from 1 to ${MOST_TICKETS} tickets.`);
         const name = String(input.name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
         const email = String(input.email || '').trim().toLowerCase().slice(0, 200);
         if (!name) fail(400, 'Enter your name.');
         if (!EMAIL.test(email)) fail(400, 'Enter a valid email address.');
-        const amounts = ticketAmounts(ticket.price, quantity, type);
+        const amounts = orderAmounts(lines, type);
         if (type && amounts.totalCents < 50) fail(409, 'This price is too low to pay online.');
         // The page shows a total before it asks; never charge a different one.
         if (input.totalCents !== amounts.totalCents) fail(409, 'The price just changed. Check the new total, then try again.', { changed: true });
-        return { quantity, name, email, unitCents: amounts.unitCents, feeCents: amounts.feeCents, totalCents: amounts.totalCents };
+        return {
+            quantity, name, email, lines: lines.map(line => ({ type: line.type, name: line.name, quantity: line.quantity, unitCents: Math.round(line.price * 100) })),
+            unitCents: amounts.ticketCents / quantity, feeCents: amounts.feeCents, totalCents: amounts.totalCents,
+        };
     }
 
     /** Take the spots for an order, new or being changed, or say how many are left. */
-    async function reserve(planId, order, max) {
+    async function reserve(planId, order, { ticket, types }) {
         const saved = await records.change(planId, current => {
             const orders = current?.orders || [];
             const before = find(orders, order.id);
             if (before && before.status !== 'held') fail(409, 'This order can’t be changed any more. Close this window and start again.');
-            const left = max ? max - takenBy(orders, order.id) : Infinity;
-            if (order.quantity > left) fail(409, left > 0 ? `Only ${left} ${left === 1 ? 'ticket is' : 'tickets are'} left.` : 'Sold out.', { changed: true });
+            const short = (left, name) => fail(409, left > 0 ? `Only ${left} ${name ? `${name} ` : ''}${left === 1 ? 'ticket is' : 'tickets are'} left.` : name ? `${name} is sold out.` : 'Sold out.', { changed: true });
+            const left = ticket.max ? ticket.max - takenBy(orders, order.id) : Infinity;
+            if (order.quantity > left) short(left);
+            for (const line of order.lines) {
+                const { limit } = types.find(({ id }) => id === line.type);
+                const ofKind = limit ? limit - takenBy(orders, order.id, line.type) : Infinity;
+                if (line.quantity > ofKind) short(ofKind, line.name);
+            }
             const open = orders.filter(item => item.id !== order.id && item.email === order.email && ['held', 'pending'].includes(item.status));
             if (open.length >= 3) fail(429, 'There are already unpaid orders for this email address. Pay for those first, or contact the host.');
             const next = { ...before, ...order, updatedAt: new Date().toISOString() };
@@ -220,17 +244,20 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
         async info(planId, { userId = null, keys = [], manages = false } = {}) {
             const [event, orders] = await Promise.all([offer(planId), upToDate(planId)]);
             const { ticket, account, direct, store, onSale, closed } = event;
-            const left = ticket.max ? Math.max(0, ticket.max - takenBy(orders)) : null;
+            const overall = ticket.max ? Math.max(0, ticket.max - takenBy(orders)) : null;
+            const types = event.types.map(({ id, name, note, price: each, limit }) => ({ id, name, note, price: each, left: least(overall, limit && limit - takenBy(orders, null, id)) }));
+            const left = types.length && types.every(type => type.left != null) ? least(overall, types.reduce((sum, type) => sum + type.left, 0)) : overall;
             const mine = orders.filter(order => (userId && order.userId === userId) || keys.some(({ id, key }) => order.id === id && order.key === key));
             const sold = orders.filter(order => ['paid', 'processing'].includes(order.status));
             return {
-                onSale, closed, left: onSale ? left : null, price: onSale ? ticket.price : null,
+                onSale, closed, left: onSale ? left : null, types: onSale ? types : [], price: onSale ? types[0].price : null, // `price`: for a page from before there were kinds
                 card: account && { source: account.source, publishableKey: account.publishableKey, test: account.test },
                 direct, terms: termsFor(ticket, store), storeId: event.storeId,
                 mine: mine.filter(order => ['paid', 'processing', 'pending', 'failed'].includes(order.status)).map(forBuyer),
                 ...(manages && { host: {
                     orders: orders.filter(order => !['held', 'expired'].includes(order.status)).map(forHost).reverse(),
                     sold: sold.reduce((sum, order) => sum + order.quantity, 0),
+                    byType: Object.fromEntries(event.types.map(({ id }) => [id, takenBy(sold, null, id)])),
                     waiting: orders.filter(order => ['pending', 'held'].includes(order.status)).reduce((sum, order) => sum + order.quantity, 0),
                     collectedCents: orders.filter(order => ['paid', 'processing'].includes(order.status) && !order.test)
                         .reduce((sum, order) => sum + Math.max(0, ticketCents(order) - (order.refundedCents || 0)), 0),
@@ -243,7 +270,7 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
             const type = /^[a-z_]{2,40}$/.test(input.type || '') ? input.type : 'card';
             const event = await offer(planId);
             const due = price(event, input, type);
-            const { account, storeId, plan, ticket } = event;
+            const { account, storeId, plan } = event;
             if (!account) fail(409, 'This store can’t take cards here. Choose another way to pay.');
             const existing = find(await upToDate(planId), input.orderId, String(input.key));
             const again = existing?.status === 'held' && existing.account.publishableKey === account.publishableKey ? existing : null;
@@ -252,10 +279,10 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
                 id: again?.id || randomUUID(), key: again?.key || randomUUID(), ...due, userId: actor?.id || null, storeId,
                 method: type, methodName: onlineName(type), status: 'held', test: account.test, account: { source: account.source, publishableKey: account.publishableKey },
                 createdAt: again?.createdAt || new Date().toISOString(), heldUntil: new Date(Date.now() + HOLD).toISOString(),
-            }, ticket.max);
+            }, event);
             const payment = {
                 amount: due.totalCents,
-                description: `${due.quantity} ${due.quantity === 1 ? 'ticket' : 'tickets'}: ${plan.fields?.Name || 'Event'}`.slice(0, 200),
+                description: `${ticketWords(due)}: ${plan.fields?.Name || 'Event'}`.slice(0, 200),
                 // Never `sessionId`: that would make this a payment on the plan's own checkout, with its receipt.
                 metadata: {
                     ticketPlanId: planId, ticketOrderId: order.id, ticketQuantity: String(due.quantity), planAmountInCents: String(ticketCents(due)),
@@ -290,7 +317,10 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
             const order = await reserve(planId, {
                 id, key: /^[0-9a-f-]{36}$/.test(input.key || '') ? input.key : randomUUID(), ...due, userId: actor?.id || null, storeId: event.storeId,
                 method: option.key, methodName: option.name, status: 'pending', wasPending: true, createdAt: new Date().toISOString(),
-            }, event.ticket.max);
+            }, event);
+            // Where to look when a payment email arrives. Without it a host can still confirm by hand.
+            await waiting.change(event.storeId, list => ({ ...list, [order.id]: { planId, at: order.createdAt } }))
+                .catch(error => console.error('[event-tickets] An order could not be listed for payment emails.', { name: error?.name }));
             await follow(planId, order);
             return { order: forBuyer(order) };
         },
@@ -323,6 +353,49 @@ export function createTicketOffice({ records = sharedRecords('event-tickets'), l
                 return { ...latest, status: next[1], confirmedBy: actor.id, ...(action === 'paid' && { paidAt: new Date().toISOString() }), ...(action === 'refunded' && { refundedCents: latest.totalCents }) };
             });
             await follow(planId, saved);
+        },
+
+        /** The store's direct orders of the last months, for matching them to payment emails: [{ planId, event, order }]. */
+        async directOrders(storeId) {
+            const list = await waiting.read(storeId) || {};
+            const old = Object.entries(list).filter(([, { at }]) => isPast(new Date(Date.parse(at) + 120 * 1440 * MINUTE))).map(([id]) => id);
+            if (old.length) await waiting.change(storeId, now => Object.fromEntries(Object.entries(now || {}).filter(([id]) => !old.includes(id))));
+            const plans = [...new Set(Object.entries(list).filter(([id]) => !old.includes(id)).map(([, { planId }]) => planId))];
+            const found = await Promise.all(plans.map(async planId => {
+                const orders = (await ordersOf(planId)).filter(order => list[order.id] && order.storeId === storeId && !order.paymentIntentId);
+                if (!orders.length) return [];
+                const plan = await loadPlan(planId);
+                return plan ? orders.map(order => ({ planId, event: plan.fields?.Name || 'Event', order })) : [];
+            }));
+            return found.flat();
+        },
+
+        /**
+         * A payment email settles a direct order. Resolves to 'paid', to 'already' when a host confirmed it by hand first,
+         * or to null when the order can't take it. Safe to repeat for the same payment.
+         */
+        async paidByEmail(planId, orderId, payment) {
+            let outcome = null;
+            const saved = await changeOrder(planId, orderId, latest => {
+                outcome = null;
+                if (latest.paymentIntentId || latest.totalCents !== payment.amount_cents) return undefined;
+                if (latest.emailPaymentId === payment.id && latest.status === 'paid') { outcome = latest.confirmedBy === 'email' ? 'paid' : 'already'; return undefined; }
+                if (latest.emailPaymentId || !['pending', 'paid'].includes(latest.status)) return undefined;
+                outcome = latest.status === 'paid' ? 'already' : 'paid';
+                return { ...latest, status: 'paid', emailPaymentId: payment.id, ...(outcome === 'paid' && { confirmedBy: 'email', paidAt: new Date(payment.received_at).toISOString() }) };
+            });
+            if (outcome) await follow(planId, saved);
+            return outcome;
+        },
+
+        /** Undo that: the order waits for its payment again, or keeps what a host confirmed by hand. */
+        async notPaidByEmail(planId, orderId, paymentId) {
+            const saved = await changeOrder(planId, orderId, latest => {
+                if (latest.emailPaymentId !== paymentId) return undefined;
+                const { emailPaymentId, ...rest } = latest;
+                return latest.status === 'paid' && latest.confirmedBy === 'email' ? { ...rest, status: 'pending', confirmedBy: null, paidAt: null } : rest;
+            });
+            if (saved) await follow(planId, saved);
         },
 
         /** A Stripe event about a ticket. `account` is the one it came from; an order paid elsewhere is left alone. */

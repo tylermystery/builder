@@ -2,6 +2,7 @@
 import ledgerLock from './lock-ledger.js';
 import { openPool } from './plan-guests.mjs';
 import { paymentTotal, readLedger } from '../../../utils/paymentHistory.mjs';
+import { ticketWords } from '../../../utils/ticketFees.mjs';
 
 const lock = async (planId, work) => ledgerLock.lockLedger(await openPool(), planId, work);
 
@@ -14,26 +15,26 @@ async function airtable(planId, options = {}) {
 }
 
 const MANUAL = { cash: 'direct-cash', check: 'direct-check', zelle: 'direct-zelle', cashapp: 'direct-cashapp', etransfer: 'direct-etransfer', ach: 'direct-ach' };
-const LEDGER_STATUS = { paid: 'succeeded', processing: 'processing', failed: 'failed', expired: 'failed', refunded: 'refunded' };
+const LEDGER_STATUS = { paid: 'succeeded', processing: 'processing', failed: 'failed', expired: 'failed', refunded: 'refunded', pending: 'voided' }; // pending: confirmed, then undone
 const day = value => new Date(value).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles' });
 
 /** An order as a payment entry. Card orders are recognized by their Stripe payment, direct ones as manual payments. */
 export function ticketEntry(order) {
-    const tickets = `${order.quantity} ${order.quantity === 1 ? 'ticket' : 'tickets'}`;
     const direct = !order.paymentIntentId;
     const when = order.paidAt || order.updatedAt || order.createdAt;
     const refunded = (order.refundedCents || 0) / 100;
     return {
         amount: order.totalCents / 100,
-        planAmount: order.unitCents * order.quantity / 100,
+        planAmount: Math.round(order.unitCents * order.quantity) / 100,
         ...(order.feeCents && { processingFee: order.feeCents / 100 }),
         date: when,
         method: order.methodName,
         status: direct && order.status === 'refunded' ? 'voided' : LEDGER_STATUS[order.status],
-        note: `${tickets} for ${order.name}, ${order.methodName} on ${day(when)}${order.status === 'processing' ? ' (processing)' : ''}${refunded ? ` | Refunded $${refunded.toFixed(2)}` : ''}`,
+        note: `${ticketWords(order)} for ${order.name}, ${order.methodName} on ${day(when)}${order.status === 'processing' ? ' (processing)' : ''}${refunded ? ` | Refunded $${refunded.toFixed(2)}` : ''}`,
         ticketOrder: { id: order.id, quantity: order.quantity },
+        emailPaymentId: order.emailPaymentId, // undefined when no email settled it
         ...(direct
-            ? { paymentIntentId: null, manualPaymentId: `ticket-${order.id}`, manualMethod: MANUAL[order.method] || 'direct-other', recordedBy: order.confirmedBy || null, recordedAt: when }
+            ? { paymentIntentId: null, manualPaymentId: `ticket-${order.id}`, manualMethod: MANUAL[order.method] || 'direct-other', recordedBy: order.confirmedBy === 'email' ? null : order.confirmedBy || null, recordedAt: when }
             : { paymentIntentId: order.paymentIntentId, ...(refunded && { refundedAmount: refunded }) }),
     };
 }

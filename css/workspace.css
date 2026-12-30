@@ -161,6 +161,19 @@ body.ucp-fullscreen-active #chat-widget-container { visibility: hidden; }
     body.workspace-ready #header-left { flex: 1; }
     #presentation-header.plan-context-bar #presentation-header-right { margin-left: 0; justify-content: flex-start; }
 }
+/* An event's guests: one short row. The store's name opens the plans list, where its catalog is too. The search,
+   the ☰, the way back to the catalog and a brand's website menu are for people planning something. */
+.hamburger-store { display: none; }
+body.plan-guest.presentation-active :is(#header-center, #main-shop-title, #hamburger-menu-btn .hamburger-icon, #presentation-close-btn, #brand-bar) { display: none !important; }
+body.plan-guest.presentation-active #main-header .header-content { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 14px; }
+body.plan-guest.presentation-active #header-left { display: flex; flex: 1 1 auto; justify-content: flex-start; min-width: 0; gap: 6px; padding: 0; }
+body.plan-guest.presentation-active #header-left #hamburger-menu-container { position: static; order: 1; min-width: 0; }
+body.plan-guest.presentation-active #header-left #shop-logo-container { height: 32px; pointer-events: none; }
+body.plan-guest.presentation-active #header-right { position: static; margin: 0; }
+body.plan-guest.presentation-active #hamburger-menu-btn { width: auto; max-width: 100%; height: 44px; padding: 0 8px; border: 0; background: none; color: var(--store-ink, #2c3e50); font: inherit; font-size: 1rem; font-weight: 600; transform: none; }
+body.plan-guest.presentation-active #hamburger-menu-btn:hover .hamburger-store { text-decoration: underline; }
+body.plan-guest.presentation-active #hamburger-menu-btn::after { content: ''; flex: none; width: 7px; height: 7px; margin: -4px 2px 0 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+body.plan-guest.presentation-active .hamburger-store { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Mobile filters: a drop-down sheet beneath the fixed header instead of a block
    that lands after the catalog. The panel is moved onto <body> in this mode. */
 #mobile-filter-backdrop,

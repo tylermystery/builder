@@ -1,4 +1,4 @@
-// The "Store style" picker on the store dashboard: presets, then each part on its own, with
+// The "Store style" picker on the store dashboard, and an event's own look in "Event & tickets": presets, then each part on its own, with
 // a live sample drawn by the same background renderer and colours the store uses.
 import {
     PRESETS, STYLE_PARTS, COLOR_ROLES, PALETTES, completeStyle, normalizeStyle, presetFor, resolvePalette,
@@ -16,12 +16,13 @@ const make = (tag, props = {}, ...children) => {
     return node;
 };
 
-export function buildStyleControl({ id, storeId }) {
+/** Without a store there is no link to try it there. */
+export function buildStyleControl({ id, storeId = null, label = 'Store style' }) {
     let style = completeStyle('');
     let customColours = null; // kept while other palettes are tried
     const control = make('div', { id, className: 'style-editor' });
     control.setAttribute('role', 'group');
-    control.setAttribute('aria-label', 'Store style');
+    control.setAttribute('aria-label', label);
 
     // ---- Sample ----
     const canvas = make('canvas', { width: 640, height: 300 });
@@ -31,8 +32,8 @@ export function buildStyleControl({ id, storeId }) {
         make('div', { className: 'style-sample-card' }, sampleName,
             make('p', { textContent: 'How headings, text and buttons look on a card.' }),
             make('div', { className: 'style-sample-row' },
-                make('span', { className: 'style-sample-button', textContent: 'Add to plan' }),
-                make('span', { className: 'style-sample-badge', textContent: '12 items' }))));
+                make('span', { className: 'style-sample-button', textContent: storeId ? 'Add to plan' : 'Get tickets' }),
+                make('span', { className: 'style-sample-badge', textContent: storeId ? '12 items' : 'You’re going' }))));
     const stage = make('input', { type: 'range', min: '0', max: '100', value: '25', className: 'style-stage' });
     const stageLabel = make('label', { className: 'style-stage-label' }, make('span', { textContent: 'Plan just started' }), stage, make('span', { textContent: 'Plan complete' }));
     stage.setAttribute('aria-label', 'Plan progress in the sample');
@@ -133,7 +134,7 @@ export function buildStyleControl({ id, storeId }) {
     control._setStyle = value => { style = completeStyle(value); customColours = style.colors || null; render(); };
 
     control.append(
-        make('div', { className: 'style-stagebox' }, sample, make('div', { className: 'style-sample-tools' }, stageLabel, openLink)),
+        make('div', { className: 'style-stagebox' }, sample, make('div', { className: 'style-sample-tools' }, stageLabel, storeId && openLink)),
         make('span', { className: 'settings-label', textContent: 'Presets' }),
         make('div', { className: 'style-presets' }, ...presetButtons.map(p => p.button)),
         make('span', { className: 'settings-label', textContent: 'Palette' }),

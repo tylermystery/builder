@@ -71,6 +71,33 @@ function readUsBank(text) {
     };
 }
 
+// An order code (utils/ticketFees.mjs), for when the note itself can't be made out.
+const codeIn = text => text.match(/\b(?=[0-9A-F]*\d)[0-9A-F]{8}\b/)?.[0] || null;
+
+// Venmo and PayPal: who and how much come from the subject or a fixed sentence, which a payer's note can't fake.
+function readVenmo(text, subject) {
+    const match = subject.match(new RegExp(`^(.{1,120}?) paid you ${money}$`, 'i')) || subject.match(new RegExp(`^(.{1,120}?) paid ${money} to your Venmo account\\b`, 'i'))
+        || subject.match(new RegExp(`^(.{1,120}?) paid your ${money} request$`, 'i'));
+    if (!match || /^you$/i.test(match[1])) return null;
+    const note = find(text, new RegExp(`paid (?:you|your .{0,20}?request)\\s+(?:${money.replace('(', '(?:')}\\s+)?(.{1,200}?)\\s+(?:See transaction|Transaction details|Money credited|Transfer Date)`, 'i'));
+    return {
+        method: 'direct-other', payer: tidy(match[1]), amountCents: cents(match[2]), memo: note || codeIn(text),
+        reference: find(text, /\b(?:Transaction|Payment) ID:?\s*#?(\d{12,24})\b/i),
+    };
+}
+
+function readPayPal(text, subject) {
+    if (!/^you[’']ve got money$/i.test(subject)) return null;
+    const match = text.match(new RegExp(`([^!.,$]{1,120}?) sent you ${money} USD`, 'i'));
+    if (!match) return null;
+    return {
+        method: 'direct-other', payer: find(text, /\bNote from (.{1,120}?):/i) || tidy(match[1]), amountCents: cents(match[2]),
+        feeCents: cents(find(text, new RegExp(`\\bFee\\s+-?${money}`, 'i'))),
+        memo: find(text, /\bNote from .{1,120}?:\s*(?:quote\s+)?(.{1,200}?)\s+(?:quote\s+)?Transaction Details/i)?.replace(/^["“]|["”]$/g, '') || codeIn(text),
+        reference: find(text, /\bTransaction ID:?\s*([A-Z0-9]{17})\b/),
+    };
+}
+
 function calendarDay(year, month, day) {
     const value = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const date = new Date(`${value}T00:00:00Z`);
@@ -81,6 +108,9 @@ export const sources = {
     cashapp: { label: 'Cash App', method: 'direct-cashapp', senders: ['cash@square.com', 'noreply@notifications.cash.app'], read: readCashApp },
     mercury: { label: 'Mercury', method: 'direct-ach', senders: ['hello@mercury.com'], read: readMercury },
     usbank: { label: 'U.S. Bank', method: 'direct-zelle', senders: ['usbank@notifications.usbank.com'], read: readUsBank },
+    // `exact`: their other emails are receipts, requests and offers, so only a payment that was read counts.
+    venmo: { label: 'Venmo', method: 'direct-other', senders: ['venmo@venmo.com'], read: readVenmo, exact: true },
+    paypal: { label: 'PayPal', method: 'direct-other', senders: ['service@paypal.com'], read: readPayPal, exact: true },
 };
 
 export const paymentSearch = `{${Object.values(sources).flatMap(source => source.senders).map(sender => `from:${sender}`).join(' ')}}`;
@@ -127,6 +157,7 @@ export function readPaymentEmail({ headers, texts, receivedAt, timeZone }) {
     const bodies = texts.map(tidy).filter(Boolean);
     const readings = bodies.map(body => source.read(body, subject)).filter(Boolean);
     let payment = readings.find(reading => reading.amountCents && reading.payer) || readings[0];
+    if (!payment && source.exact) return null;
     if (!payment) {
         const body = bodies.find(text => incoming.test(text)) || '';
         const summary = `${subject} ${body}`;

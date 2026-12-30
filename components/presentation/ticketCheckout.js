@@ -8,11 +8,10 @@ import { STRIPE_PUBLISHABLE_KEY } from '../../config.js';
 import { loadStripe, renderRichText } from '../../utils.js';
 import { getPaymentAppConfig } from '../../utils/paymentApps.mjs';
 import { buyTickets, loadTickets, rememberOrder, ticketInfo } from '../../utils/ticketSales.js';
-import { MOST_TICKETS, ticketAmounts } from '../../utils/ticketFees.mjs';
+import { MOST_TICKETS, orderAmounts, orderCode, ticketWords } from '../../utils/ticketFees.mjs';
 import { element } from '../packages/packageView.js';
 
 const money = cents => `$${(cents / 100).toFixed(2)}`;
-const plural = count => `${count} ${count === 1 ? 'ticket' : 'tickets'}`;
 const eventName = () => state.eventDetails.combined.get('eventName') || 'this event';
 
 const TEMPLATE = `
@@ -21,8 +20,7 @@ const TEMPLATE = `
 <form class="guest-dialog-body" novalidate>
     <p class="ticket-event"></p>
     <p class="guest-dialog-notice" data-test hidden>Test mode: no money is taken, and this order won’t count.</p>
-    <div class="ticket-quantity"><span id="ticket-quantity-label">How many?</span>
-        <div role="group" aria-labelledby="ticket-quantity-label"><button type="button" data-step="-1" aria-label="One fewer">−</button><output aria-live="polite">1</output><button type="button" data-step="1" aria-label="One more">+</button></div></div>
+    <div class="ticket-kinds"></div>
     <div class="guest-dialog-fields">
         <label>Name<input name="name" autocomplete="name" maxlength="100" required></label>
         <label>Email<input name="email" type="email" autocomplete="email" maxlength="200" required></label>
@@ -59,29 +57,55 @@ function directRow({ key, name, handle }, checked) {
     return row;
 }
 
+/** One kind of ticket: what it is, and how many. When there is only one, it needs no name. */
+function kindRow({ id, name, note, price, left }) {
+    const row = element('div', '', 'ticket-quantity');
+    row.dataset.kind = id;
+    const words = element('span', name || 'How many?');
+    words.id = `ticket-kind-${id}`;
+    if (name) words.append(element('small', [money(Math.round(price * 100)), note, left === 0 ? 'Sold out' : left != null && left <= 10 && `${left} left`].filter(Boolean).join(' · ')));
+    const group = element('div');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', words.id);
+    const step = (by, sign, label) => {
+        const button = element('button', sign);
+        button.type = 'button';
+        button.dataset.step = by;
+        button.setAttribute('aria-label', name ? `${label} ${name}` : label);
+        return button;
+    };
+    const count = element('output', '0');
+    count.setAttribute('aria-live', 'polite');
+    group.append(step(-1, '−', 'One fewer'), count, step(1, '+', 'One more'));
+    row.append(words, group);
+    return row;
+}
+
 /** How to pay a reserved order: a link that fills in the amount, or details to copy. */
 function payInstructions(order, option) {
     if (!option) return [];
     const app = getPaymentAppConfig(option.key);
-    const [dollars, about] = [order.totalCents / 100, `${plural(order.quantity)}, ${eventName()}`];
+    const [dollars, about] = [order.totalCents / 100, `${orderCode(order.id)}, ${ticketWords(order)}, ${eventName()}`];
     const url = app.getUrl(option.handle, dollars, about);
+    const code = element('p', 'Put this order code in the payment’s note, so the host can tell it’s from you:', 'ticket-code');
+    code.append(element('strong', orderCode(order.id)));
     const details = element('p', `${option.name}: ${app.getDisplayHandle(option.handle)}`, 'ticket-pay-to');
     if (/^https?:\/\//.test(url || '')) {
         const link = element('a', `Open ${option.name}`, 'ticket-submit');
         Object.assign(link, { href: url, target: '_blank', rel: 'noopener noreferrer' });
-        return [details, link];
+        return [code, details, link];
     }
     const copy = element('button', 'Copy payment details', 'ticket-submit');
     copy.type = 'button';
     copy.addEventListener('click', () => navigator.clipboard.writeText(app.getCopyText(option.handle, dollars, about))
         .then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Select the details above to copy them'; }));
-    return [details, copy];
+    return [code, details, copy];
 }
 
 const RESULTS = {
-    paid: order => ['You’re going!', `You have ${plural(order.quantity)} for ${eventName()}. A confirmation email is on its way.`],
-    processing: order => ['Bank payment on its way', `${plural(order.quantity)} for ${eventName()} ${order.quantity === 1 ? 'is' : 'are'} held for you. Bank payments usually take 2 to 4 business days, and you’ll get an email when it arrives.`],
-    pending: order => [`Now pay ${money(order.totalCents)}`, `${plural(order.quantity)} for ${eventName()} ${order.quantity === 1 ? 'is' : 'are'} held for you. The host confirms when your payment arrives, and you’ll get an email.`],
+    paid: order => ['You’re going!', `You have ${ticketWords(order)} for ${eventName()}. A confirmation email is on its way.`],
+    processing: order => ['Bank payment on its way', `${ticketWords(order)} for ${eventName()} ${order.quantity === 1 ? 'is' : 'are'} held for you. Bank payments usually take 2 to 4 business days, and you’ll get an email when it arrives.`],
+    pending: order => [`Now pay ${money(order.totalCents)}`, `${ticketWords(order)} for ${eventName()} ${order.quantity === 1 ? 'is' : 'are'} held for you. The host confirms when your payment arrives, and you’ll get an email.`],
     unknown: () => ['Checking your payment', 'Your payment was sent, but we couldn’t confirm it yet. You’ll get an email when it’s confirmed. Please don’t pay again before then.'],
     none: () => ['Payment not finished', 'You weren’t charged. You can try again.'],
 };
@@ -97,7 +121,7 @@ export async function openTicketCheckout({ result = null } = {}) {
     const $ = selector => overlay.querySelector(selector);
     const form = $('form');
     let info = ticketInfo();
-    let quantity = 1;
+    const chosen = {}; // how many of each kind
     let pay = null;
     let type = 'card';
     let busy = false;
@@ -144,17 +168,32 @@ export async function openTicketCheckout({ result = null } = {}) {
         finish.focus();
     }
 
-    const amounts = () => ticketAmounts(info.price, quantity, pay === 'card' ? type : null);
-    const most = () => Math.min(MOST_TICKETS, info.left ?? MOST_TICKETS);
+    const lines = () => info.types.filter(kind => chosen[kind.id]).map(kind => ({ ...kind, quantity: chosen[kind.id] }));
+    const quantity = () => lines().reduce((sum, line) => sum + line.quantity, 0);
+    const amounts = () => orderAmounts(lines(), pay === 'card' ? type : null);
+    /** How many more of a kind can be added. */
+    const room = kind => Math.min(Math.min(MOST_TICKETS, info.left ?? MOST_TICKETS) - quantity(), (kind.left ?? MOST_TICKETS) - (chosen[kind.id] || 0));
+
+    /** The kinds may have changed since: keep what can still be had. */
+    function drawKinds() {
+        const only = info.types.length === 1;
+        const wanted = { ...chosen };
+        Object.keys(chosen).forEach(id => { delete chosen[id]; });
+        for (const kind of info.types) chosen[kind.id] = Math.max(0, Math.min(wanted[kind.id] ?? (only ? 1 : 0), room(kind)));
+        $('.ticket-kinds').replaceChildren(...info.types.map(kind => kindRow(only ? { ...kind, name: '' } : kind)));
+    }
 
     function draw() {
-        quantity = Math.max(1, Math.min(quantity, most()));
         const due = amounts();
-        $('output').textContent = quantity;
-        $('[data-step="-1"]').disabled = busy || quantity <= 1;
-        $('[data-step="1"]').disabled = busy || quantity >= most();
-        const rows = [[`${plural(quantity)} at ${money(due.unitCents)}`, money(due.ticketCents)]];
-        if (pay === 'card') rows.push([type === 'us_bank_account' ? 'Bank fee' : 'Card fee', money(due.feeCents)]);
+        const count = quantity();
+        for (const kind of info.types) {
+            const row = $(`[data-kind="${CSS.escape(kind.id)}"]`);
+            row.querySelector('output').textContent = chosen[kind.id];
+            row.querySelector('[data-step="-1"]').disabled = busy || chosen[kind.id] <= (info.types.length === 1 ? 1 : 0);
+            row.querySelector('[data-step="1"]').disabled = busy || room(kind) <= 0;
+        }
+        const rows = lines().map(line => [`${ticketWords({ quantity: line.quantity, lines: [line] })} at ${money(Math.round(line.price * 100))}`, money(Math.round(line.price * 100) * line.quantity)]);
+        if (pay === 'card' && count) rows.push([type === 'us_bank_account' ? 'Bank fee' : 'Card fee', money(due.feeCents)]);
         rows.push(['Total', money(due.totalCents)]);
         $('.ticket-sums tbody').replaceChildren(...rows.map(([label, value]) => {
             const row = element('tr');
@@ -167,9 +206,9 @@ export async function openTicketCheckout({ result = null } = {}) {
         overlay.querySelectorAll('[data-panel]').forEach(panel => { panel.hidden = panel.dataset.panel !== pay; });
         $('[data-test]').hidden = !(pay === 'card' && info.card?.test);
         const submit = $('.ticket-submit');
-        submit.disabled = busy || !info.onSale || info.left === 0 || (pay === 'card' && !elements);
-        submit.textContent = busy ? 'One moment…' : pay === 'direct' ? `Reserve ${plural(quantity)}` : `Pay ${money(due.totalCents)}`;
-        elements?.update({ amount: due.totalCents });
+        submit.disabled = busy || !info.onSale || !count || (pay === 'card' && !elements);
+        submit.textContent = busy ? 'One moment…' : !count ? 'Choose your tickets' : pay === 'direct' ? `Reserve ${ticketWords({ quantity: count })}` : `Pay ${money(due.totalCents)}`;
+        elements?.update({ amount: Math.max(50, due.totalCents) }); // Stripe’s form takes no less, even before anything is chosen
     }
 
     async function prepareCard() {
@@ -177,7 +216,7 @@ export async function openTicketCheckout({ result = null } = {}) {
             await loadStripe();
             if (!isOpen()) return;
             stripe = window.Stripe(info.card.publishableKey || STRIPE_PUBLISHABLE_KEY);
-            const next = stripe.elements({ mode: 'payment', currency: 'usd', amount: amounts().totalCents, ...(document.documentElement.dataset.theme === 'dark' && { appearance: { theme: 'night' } }) });
+            const next = stripe.elements({ mode: 'payment', currency: 'usd', amount: Math.max(50, amounts().totalCents), ...(document.documentElement.dataset.theme === 'dark' && { appearance: { theme: 'night' } }) });
             const payment = next.create('payment', { fields: { billingDetails: { name: 'never', email: 'never' } } });
             payment.on('change', event => { if (event.value?.type && event.value.type !== type) { type = event.value.type; draw(); } });
             payment.on('ready', () => { $('[data-loading]')?.remove(); });
@@ -210,8 +249,9 @@ export async function openTicketCheckout({ result = null } = {}) {
 
     async function submit(event) {
         event.preventDefault();
-        if (busy || !form.reportValidity()) return;
-        const buyer = { quantity, name: form.elements.name.value.trim(), email: form.elements.email.value.trim(), totalCents: amounts().totalCents };
+        if (busy || !quantity() || !form.reportValidity()) return;
+        const tickets = Object.fromEntries(lines().map(line => [line.id, line.quantity]));
+        const buyer = { tickets, name: form.elements.name.value.trim(), email: form.elements.email.value.trim(), totalCents: amounts().totalCents };
         $('.ticket-error').textContent = '';
         busy = true;
         draw();
@@ -229,6 +269,7 @@ export async function openTicketCheckout({ result = null } = {}) {
             busy = false;
             if (error.changed) info = await loadTickets() || info;
             if (!isOpen()) return;
+            if (error.changed) drawKinds();
             draw();
             $('.ticket-error').textContent = error.message;
         }
@@ -257,11 +298,12 @@ export async function openTicketCheckout({ result = null } = {}) {
         $('.ticket-terms div').innerHTML = renderRichText(info.terms);
         $('.ticket-terms').append(element('p', 'By ordering, you agree to these terms.', 'guest-dialog-note'));
     }
+    drawKinds();
     form.addEventListener('submit', submit);
     form.addEventListener('click', event => {
         const step = event.target.closest('[data-step]');
         const tab = event.target.closest('[data-pay]');
-        if (step) quantity += Number(step.dataset.step);
+        if (step) chosen[step.closest('[data-kind]').dataset.kind] += Number(step.dataset.step);
         if (tab) { pay = tab.dataset.pay; $('.ticket-error').textContent = ''; }
         if (step || tab) draw();
     });

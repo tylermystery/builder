@@ -1,5 +1,5 @@
 // The guest side of an event in its header: the ticket and what it includes for guests, and
-// for collaborators one line on what guests pay, which opens "Guests & budget"
+// for collaborators one line on what guests pay, which opens "Event & tickets"
 // (guestPageDialog.js). The rules are in utils/guestPageData.mjs, the sums in utils/guestBudget.mjs.
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
@@ -7,12 +7,14 @@ import { triggerSave } from '../../events.js';
 import { getEffectiveMinQuantity } from '../../utils.js';
 import { blockIfCannotEditPlan, cannotEditPlan } from '../../utils/planAccess.js';
 import { getPlanLineTotal } from '../../utils/planPackageTotals.mjs';
-import { generalTicket, isTicketed, ticketsOnSale } from '../../utils/guestPageData.mjs';
+import { generalTicket, isTicketed, pricedTickets, ticketPrice, ticketsOnSale } from '../../utils/guestPageData.mjs';
 import { getGuestPage, guestRole, showGuestPriceRules } from '../../utils/guestPage.js';
 import { guestBudget, isPerGuest } from '../../utils/guestBudget.mjs';
 import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { syncPlanStateImmediate } from '../../utils/planStateSync.js';
 import { myOrders, buyTickets, ticketInfo, ticketsMayHaveChanged, wantTickets } from '../../utils/ticketSales.js';
+import { ticketWords } from '../../utils/ticketFees.mjs';
+import { showEventStyle } from '../storeStyle.js';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 import { element } from '../packages/packageView.js';
 import { getPlanPackages, isPaidHere } from './planPackages.js';
@@ -40,9 +42,25 @@ export function budgetLines() {
     return [...items, ...linked];
 }
 
-/** How many guests the budget is for: what was typed, the plan's guest count, or the largest per-guest quantity. */
+/** "$50 per person", or "From $20" when some kinds of ticket cost more. */
+export function priceWords(page = getGuestPage()) {
+    const cost = ticketPrice(page);
+    return !cost ? '' : cost.from ? `From ${shortMoney(cost.price)}` : `${shortMoney(cost.price)} per person`;
+}
+
+/** What one ticket brings in on average, from how many of each kind the host expects; without that, the lowest price. */
+function ticketMix() {
+    const types = pricedTickets(getGuestPage());
+    if (types.length < 2) return { price: types[0]?.price ?? null, types: [] };
+    const expected = types.filter(type => type.expect);
+    const guests = expected.reduce((sum, type) => sum + type.expect, 0);
+    if (!guests) return { price: Math.min(...types.map(type => type.price)), types: [], lowest: true };
+    return { price: expected.reduce((sum, type) => sum + type.price * type.expect, 0) / guests, types: expected, guests };
+}
+
+/** How many guests the budget is for: the tickets expected of each kind, what was typed, the plan's guest count, or the largest per-guest quantity. */
 export function expectedGuests(lines = budgetLines()) {
-    return generalTicket(getGuestPage()).expected
+    return ticketMix().guests || generalTicket(getGuestPage()).expected
         || parseInt(state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GUEST_COUNT), 10)
         || Math.max(0, ...lines.filter(line => line.perGuest).map(line => line.quantity)) || null;
 }
@@ -50,8 +68,9 @@ export function expectedGuests(lines = budgetLines()) {
 export function currentBudget() {
     const lines = budgetLines();
     const guests = expectedGuests(lines) || 0;
-    const { price = null, max = null } = generalTicket(getGuestPage());
-    return { lines, guests, ...guestBudget(lines, { guests, price, max }) };
+    const { max = null } = generalTicket(getGuestPage());
+    const { price, types: mix, lowest = false } = ticketMix();
+    return { lines, guests, price, mix, lowest, ...guestBudget(lines, { guests, price, max }) };
 }
 
 /** Change the guest settings and save the plan. `change` gets a copy to edit. */
@@ -82,20 +101,20 @@ function hostLine() {
         const { open } = rsvpSetting();
         return [open === null ? 'What they pay and see' : open ? 'RSVPs are on' : 'RSVPs are off', ''];
     }
-    const { price } = generalTicket(page);
+    const price = priceWords(page);
     const sales = ticketInfo()?.host;
     if (price && (ticketsOnSale(page) || sales?.sold || sales?.waiting)) {
         const { left } = ticketInfo() || {};
         const counts = sales ? [`${sales.sold} sold`, sales.waiting && `${sales.waiting} waiting for payment`, left != null && `${left} left`].filter(Boolean).join(', ') : '';
-        return [`${shortMoney(price)} per person, ${ticketsOnSale(page) ? 'on sale' : 'not on sale'}`, counts && `${counts}.${sales.collectedCents ? ` ${shortMoney(sales.collectedCents / 100)} collected.` : ''}`];
+        return [`${price}, ${ticketsOnSale(page) ? 'on sale' : 'not on sale'}`, counts && `${counts}.${sales.collectedCents ? ` ${shortMoney(sales.collectedCents / 100)} collected.` : ''}`];
     }
     if (!price) return ['Paid ticket', 'Set a ticket price.'];
     const budget = currentBudget();
-    if (!budget.guests || !budget.complete) return [`${shortMoney(price)} per person`, budget.complete ? 'Add how many guests you expect to see if it covers the event.' : 'Some items have no price yet, so the budget is incomplete.'];
+    if (!budget.guests || !budget.complete) return [price, budget.complete ? 'Add how many guests you expect to see if it covers the event.' : 'Some items have no price yet, so the budget is incomplete.'];
     const at = `At ${budget.guests} ${budget.guests === 1 ? 'guest' : 'guests'}`;
-    return [`${shortMoney(price)} per person`, budget.leftOver >= 0
+    return [price, budget.leftOver >= 0
         ? `${at}: ${shortMoney(budget.leftOver)} left over.`
-        : `${at} you now need ${shortMoney(budget.suggestedPrice)} a ticket to break even.`, budget.leftOver < 0];
+        : `${at} you now need ${shortMoney(budget.suggestedPrice)} a ticket${pricedTickets(page).length > 1 ? ' on average' : ''} to break even.`, budget.leftOver < 0];
 }
 
 function drawHost(panel) {
@@ -103,7 +122,7 @@ function drawHost(panel) {
     const row = element('div', '', 'guest-page-row');
     const label = element('div', '', 'presentation-rsvp-label');
     label.append(element('strong', 'Guests'), ' ', element('span', title));
-    const button = element('button', 'Guests & budget', 'plan-rsvp-toggle');
+    const button = element('button', 'Event & tickets', 'plan-rsvp-toggle');
     button.type = 'button';
     button.dataset.guestPageOpen = '';
     button.setAttribute('aria-haspopup', 'dialog');
@@ -112,11 +131,10 @@ function drawHost(panel) {
     if (note) panel.append(element('p', note, `guest-page-note${short ? ' is-short' : ''}`));
 }
 
-const plural = count => `${count} ${count === 1 ? 'ticket' : 'tickets'}`;
 const OWN = {
-    paid: order => `You have ${plural(order.quantity)}.`,
-    processing: order => `${plural(order.quantity)} held for you. Your bank payment is on its way.`,
-    pending: order => `${plural(order.quantity)} held for you until the host has your payment.`,
+    paid: order => `You have ${ticketWords(order)}.`,
+    processing: order => `${ticketWords(order)} held for you. Your bank payment is on its way.`,
+    pending: order => `${ticketWords(order)} held for you until the host has your payment.`,
     failed: () => 'Your bank payment didn’t go through, so those tickets were released.'
 };
 
@@ -145,6 +163,19 @@ function drawTickets(panel, page) {
     if (facts.length) panel.append(element('p', facts.join(' '), 'guest-page-note'));
 }
 
+/** The kinds of ticket, with what each costs and is. */
+function kindsList(types) {
+    const list = element('ul', '', 'guest-page-kinds');
+    list.append(...types.map(({ id, name, note, price }) => {
+        const row = element('li');
+        const gone = ticketInfo()?.types?.find(type => type.id === id)?.left === 0;
+        row.append(element('strong', name), element('span', gone ? 'Sold out' : shortMoney(price)));
+        if (note) row.append(element('small', note));
+        return row;
+    }));
+    return list;
+}
+
 function drawGuest(panel) {
     const page = getGuestPage();
     const items = confirmedItems();
@@ -157,8 +188,9 @@ function drawGuest(panel) {
         panel.append(row);
     };
     if (ticketed) {
-        const { price } = generalTicket(page);
-        panel.append(element('p', price ? `${shortMoney(price)} per person` : 'Ticketed event', 'guest-page-price'));
+        const types = pricedTickets(page);
+        if (types.length > 1) panel.append(kindsList(types));
+        else panel.append(element('p', priceWords(page) || 'Ticketed event', 'guest-page-price'));
         const included = items.filter(item => item.role === 'included').map(item => item.name);
         if (included.length) line('Your ticket includes:', joined(included));
     }
@@ -166,9 +198,13 @@ function drawGuest(panel) {
     if (ticketed) drawTickets(panel, page);
 }
 
+/** The event's own look, only while its page is open. */
+export const showEventLook = (open = document.body.classList.contains('presentation-active')) => showEventStyle(open ? getGuestPage()?.style : null);
+
 /** Draw the panel for whoever is looking. Nothing shows on a plan without guest settings to a guest. */
 export function renderGuestPanel() {
     showGuestPriceRules();
+    showEventLook();
     const panel = document.getElementById('presentation-guest-page');
     if (!panel) return;
     const focused = panel.contains(document.activeElement);
@@ -214,6 +250,7 @@ export function initGuestPage() {
         } else if ('getTickets' in button.dataset) (await import('./ticketCheckout.js')).openTicketCheckout();
     });
     window.addEventListener('plan-saved', ticketsMayHaveChanged);
+    document.addEventListener('presentationViewHidden', () => showEventLook(false));
     for (const event of ['planStateChanged', 'sessionReady', 'userLoggedIn', 'userLoggedOut']) document.addEventListener(event, renderGuestPanel);
     for (const event of ['plan-access-changed', 'plan-remote-applied', 'linked-plans-balance', 'event-tickets-changed', 'rsvp-setting-shown']) window.addEventListener(event, renderGuestPanel);
 }
