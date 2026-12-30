@@ -1,5 +1,5 @@
 // Run against Netlify dev (or any static server) on :8889. All reads and writes use fixture data.
-// Panel views, showing or hiding what is done, links to a view, task priority, creating a task somewhere else, and moving chats.
+// Panel views, showing or hiding what is done, links to a view, adding tasks, celebrations, task priority, creating a task somewhere else, and moving chats.
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -29,7 +29,7 @@ async function run(browser, { name, options }) {
         { id: 'recPlanOpened', name: 'Opened here' }
     ];
     const calls = [];
-    let made = 0, failMove = true;
+    let made = 0, failMove = true, failTask = false;
     await page.route('**/*', async route => {
         const request = route.request();
         const url = new URL(request.url());
@@ -45,6 +45,7 @@ async function run(browser, { name, options }) {
             const { table, record, data } = request.postDataJSON();
             const list = /task/i.test(table) ? tasks : /message/i.test(table) ? messages : null;
             if (!list) return route.fulfill({ json: {} });
+            if (failTask) return route.fulfill({ status: 500, json: { error: 'no' } });
             calls.push({ table, record, fields: data.fields || data.records?.[0].fields });
             if (record) { const found = list.find(r => r.id === record); Object.assign(found.fields, data.fields); return route.fulfill({ json: found }); }
             const created = { id: `recMade${++made}`, createdTime: at(20), fields: { ...(data.fields || data.records[0].fields) } };
@@ -120,6 +121,95 @@ async function run(browser, { name, options }) {
     await page.waitForFunction(() => /Medium/.test(document.querySelector('[data-task-priority-id="recTaskPlain"]')?.textContent));
     assert.deepEqual(calls.at(-1).fields, { Priority: 'medium' });
     assert.deepEqual(await names.allTextContents(), ['Book the captain', 'Buy sunscreen', 'Pack snacks']);
+
+    // ----- The box at the bottom adds tasks here, and keeps a half-written message for the chat views.
+    const box = page.locator('#ucp-message-input');
+    await view.selectOption('all');
+    await box.fill('Half a message');
+    await view.selectOption('tasks');
+    assert.equal(await box.inputValue(), '');
+    assert.equal(await box.getAttribute('placeholder'), 'Add a task...');
+    await box.fill('Bring towels');
+    await box.press('Shift+Enter');
+    await box.pressSequentially('One each');
+    await box.press('Enter');
+    await names.filter({ hasText: 'Bring towels' }).waitFor();
+    const typed = calls.at(-1).fields;
+    assert.deepEqual([typed.Name, typed.Description, typed.Order, typed.Status], ['Bring towels', 'One each', 4, 'pending']);
+    assert.equal(await box.evaluate(e => e === document.activeElement && !e.value), true, 'ready for the next one');
+    await shot('add-task');
+    failTask = true;
+    await box.fill('Will not save');
+    await box.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#ucp-message-input').value === 'Will not save');
+    failTask = false;
+    await page.locator('#ucp-task-details-btn').click();
+    assert.equal(await page.locator('#task-name').inputValue(), 'Will not save');
+    await page.locator('#task-modal-close').click();
+    await page.locator('#task-modal-overlay').waitFor({ state: 'detached' });
+    assert.equal(await box.inputValue(), 'Will not save', 'closing the window keeps it');
+    await box.fill('');
+    await page.selectOption('#ucp-attach-select', 'recItemA');
+    await box.fill('Check the paddles');
+    await box.press('Enter');
+    await names.filter({ hasText: 'Check the paddles' }).waitFor();
+    assert.deepEqual(calls.at(-1).fields.LinkedItem, ['recItemA']);
+    await page.selectOption('#ucp-attach-select', '');
+    await view.selectOption('all');
+    assert.equal(await box.inputValue(), 'Half a message');
+    await box.fill('');
+    await view.selectOption('tasks');
+
+    // ----- Finishing something is celebrated, with how much of the plan is done.
+    const party = page.locator('.plan-celebration');
+    const setStatus = async (name, label) => {
+        await page.locator('.ucp-task-card', { hasText: name }).locator('.task-status').click();
+        await page.locator('.plan-status-menu .plan-status-option', { hasText: label }).click();
+    };
+    await setStatus('Bring towels', 'Completed');
+    await party.waitFor();
+    await page.waitForTimeout(1100);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/organize-${name}-party.png` });
+    const stats = await party.innerText();
+    assert.match(stats, /Task complete![\s\S]*Bring towels/);
+    const [, finished, open] = stats.match(/(\d+) completed · (\d+) open/).map(Number);
+    assert.equal(finished, 1);
+    assert.match(stats, new RegExp(`${Math.floor(finished / (finished + open) * 100)}%`));
+    assert.equal(await party.evaluate(e => { const c = e.querySelector('.plan-celebration-card').getBoundingClientRect(); return e.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)); }), false, 'it takes no clicks');
+    await setStatus('Check the paddles', 'Archive');
+    await party.getByText('Task archived!').waitFor();
+    assert.match(await party.innerText(), /2 in a row/);
+    await party.waitFor({ state: 'detached' });
+    await page.locator('details.ucp-tasks-group summary').click();
+    await setStatus('Check the paddles', 'Pending');
+    await page.waitForTimeout(500);
+    assert.equal(await party.count(), 0, 'reopening is not celebrated');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        const { setThreadResolved } = await import('/utils/openConversations.js');
+        window.kept = { tasks: state.tasks.byProject.get('recPlanA'), details: state.eventDetails.combined.get('_taskStatuses') };
+        state.tasks.byProject.set('recPlanA', []);
+        state.eventDetails.combined.set('_taskStatuses', { 'detail:date': 'gtg', 'detail:goals': 'gtg' });
+        state.session.completedItems = new Set(['recItemA', 'manual-1']);
+        setThreadResolved('recChatMenu', true);
+        setThreadResolved('recChatBoat', true);
+    });
+    await party.getByText('Everything is done!').waitFor();
+    assert.match(await party.innerText(), /100%[\s\S]*0 open/);
+    assert.equal(await party.locator('canvas').evaluate(c => c.width), 300, 'no confetti with reduced motion');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/organize-${name}-finale-still.png` });
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        const { setThreadResolved } = await import('/utils/openConversations.js');
+        state.tasks.byProject.set('recPlanA', window.kept.tasks);
+        state.eventDetails.combined.set('_taskStatuses', window.kept.details);
+        state.session.completedItems = new Set();
+        setThreadResolved('recChatMenu', false);
+        setThreadResolved('recChatBoat', false);
+    });
+    await party.waitFor({ state: 'detached' });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // ----- Creating a task has Priority and Organize, and can put it in another plan.
     const win = page.locator('#task-modal-overlay');
@@ -319,5 +409,5 @@ async function run(browser, { name, options }) {
     await browser.close();
     const failed = results.map((r, i) => r.status === 'rejected' ? `${['desktop', 'mobile'][i]}: ${r.reason.stack}` : null).filter(Boolean);
     if (failed.length) { console.error(failed.join('\n\n')); process.exit(1); }
-    console.log('Passed panel views, done and link, task priority, create-and-organize, and chat move checks (desktop and mobile).');
+    console.log('Passed panel views, done and link, quick add, celebration, task priority, create-and-organize, and chat move checks (desktop and mobile).');
 })();

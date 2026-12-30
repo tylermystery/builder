@@ -8,6 +8,7 @@ import { log } from '../utils/debug.js';
 import * as api from '../api.js';
 import { showToast } from '../ui.js';
 import { showTaskModal } from './taskManager.js';
+import { broadcastTaskCreated } from '../utils/realtimeUpdates.js';
 import { priorityRank } from '../utils/taskPriority.js';
 import { loadTaskCollaborators } from '../utils/taskCollaborators.js';
 import { loadProjectTasks, getProjectTaskLoadState, getTaskInProject } from '../utils/projectTasks.js';
@@ -533,6 +534,8 @@ function setupMessageForm() {
             form?.requestSubmit ? form.requestSubmit() : form?.dispatchEvent(new Event('submit', { cancelable: true }));
         });
     }
+
+    document.getElementById('ucp-task-details-btn')?.addEventListener('click', openTypedTask);
 
     const cancelReplyBtn = document.querySelector('.ucp-reply-cancel');
     if (cancelReplyBtn) {
@@ -1125,9 +1128,34 @@ function getDateLabel(timestamp) {
     return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+// In the Tasks view the box at the bottom adds tasks; everywhere else it sends messages.
+// What is half-written in one is kept for when the person comes back to it.
+let composerMode = 'message';
+const composerDrafts = { message: '', task: '' };
+
+function updateComposerMode(input) {
+    const mode = currentFilter === 'tasks' ? 'task' : 'message';
+    if (mode === 'task') document.getElementById('ucp-input-area').style.display = cannotEditPlan() ? 'none' : '';
+    if (mode === composerMode) return;
+    composerDrafts[composerMode] = input.value;
+    composerMode = mode;
+    input.value = composerDrafts[mode];
+    const adding = mode === 'task';
+    document.getElementById('ucp-input-area').classList.toggle('is-adding-task', adding);
+    input.setAttribute('aria-label', adding ? 'New task' : 'Message');
+    const send = document.querySelector('#ucp-message-form .ucp-send-btn');
+    if (send) { send.title = adding ? 'Add task' : 'Send'; send.setAttribute('aria-label', send.title); }
+    autoSizeComposer(input);
+}
+
 function updateInputPlaceholder() {
     const input = document.getElementById('ucp-message-input');
     if (!input) return;
+    updateComposerMode(input);
+    if (composerMode === 'task') {
+        input.placeholder = selectedItemId ? `Add a task for ${getRecordById(selectedItemId)?.fields?.Name || 'this item'}...` : 'Add a task...';
+        return;
+    }
 
     if (selectedItemId && currentFilter === 'all') {
         const name = getRecordById(selectedItemId)?.fields?.Name || 'this item';
@@ -1142,15 +1170,11 @@ function updateInputPlaceholder() {
         return;
     }
 
-    switch (currentFilter) {
-        case 'tasks': input.placeholder = 'Message the team...'; break;
-        default: input.placeholder = 'Message the team...'; break;
-    }
+    input.placeholder = 'Message the team...';
 }
 
 function getEmptyMessage() {
     switch (currentFilter) {
-        case 'tasks': return 'No tasks yet. Create one from any message or the Tasks panel.';
         default: return 'No conversations yet. Say hello!';
     }
 }
@@ -1957,19 +1981,12 @@ function renderTasksTab(container) {
             container.innerHTML = `
                 <div class="ucp-empty">
                     <span class="ucp-empty-icon">☑</span>
-                    <div>${selectedItemId ? 'No tasks for this item yet.' : 'No tasks yet. Create one from any message or the Tasks panel.'}</div>
+                    <div>${selectedItemId ? 'No tasks for this item yet.' : 'No tasks yet.'}${cannotEditPlan() ? '' : ' Add one below.'}</div>
                 </div>
             `;
         }
-        // Hide the input area when in tasks tab
-        const inputArea = document.getElementById('ucp-input-area');
-        if (inputArea) inputArea.style.display = 'none';
         return;
     }
-
-    // Hide message input when viewing tasks (tasks are managed via the modal)
-    const inputArea = document.getElementById('ucp-input-area');
-    if (inputArea) inputArea.style.display = 'none';
 
     // Group tasks by status
     const STATUS_ORDER = [
@@ -2545,8 +2562,62 @@ function startEditMessage(message) {
 
 // ===== MESSAGE SUBMISSION =====
 
+/** What is in the box as a task: its first line is the name, any others the description. */
+function typedTask(input) {
+    const [name, ...rest] = input.value.trim().split('\n');
+    return { Name: name.trim(), Description: rest.join('\n').trim(), LinkedItem: selectedItemId };
+}
+
+async function addTypedTask() {
+    const input = document.getElementById('ucp-message-input');
+    const typed = input.value;
+    const task = typedTask(input);
+    if (!task.Name) return;
+    input.value = ''; // straight away, so several can be added in a row
+    autoSizeComposer(input);
+    let saved = null;
+    try {
+        if (!state.session?.id) await api.saveSessionToAirtable();
+        await ensureGuestNameConfirmed({ action: 'add tasks' });
+        const planId = state.session?.id;
+        const orders = (state.tasks.byProject.get(planId) || []).map(other => other.fields?.Order ?? 0);
+        saved = await api.createTask(planId, { ...task, Order: Math.max(0, ...orders) + 1 });
+    } catch (error) {
+        console.error('[UCP] Could not add the task:', error);
+    }
+    if (!saved) {
+        if (composerMode !== 'task') composerDrafts.task ||= typed;
+        else if (!input.value) { input.value = typed; autoSizeComposer(input); }
+        showToast('The task couldn’t be added. Please try again.', 4000, 'error');
+        return;
+    }
+    broadcastTaskCreated(saved);
+    if (!panelOpen || currentFilter !== 'tasks') return;
+    const card = document.querySelector(`#ucp-content .ucp-task-card[data-task-id="${CSS.escape(saved.id)}"]`);
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.classList.add('is-revealed');
+    setTimeout(() => card?.classList.remove('is-revealed'), 1600);
+}
+
+/** The full task window, starting from what has been typed. That stays in the box until the task is created. */
+function openTypedTask() {
+    const input = document.getElementById('ucp-message-input');
+    const typed = input.value;
+    const { Name, Description, LinkedItem } = typedTask(input);
+    const planId = state.session?.id;
+    const known = new Set((state.tasks.byProject.get(planId) || []).map(task => task.id));
+    const clearWhenCreated = () => {
+        if (!(state.tasks.byProject.get(planId) || []).some(task => !known.has(task.id) && task.fields?.Name === Name)) return;
+        window.removeEventListener('tasks-state-updated', clearWhenCreated);
+        if (composerMode === 'task' && input.value === typed) { input.value = ''; autoSizeComposer(input); }
+    };
+    if (Name) window.addEventListener('tasks-state-updated', clearWhenCreated);
+    showTaskModal({ fields: { Name, Description, ...(LinkedItem && { LinkedItem: [LinkedItem] }) } }, state.session?.id);
+}
+
 async function handleMessageSubmit(e) {
     e.preventDefault();
+    if (composerMode === 'task') return addTypedTask();
 
     const input = document.getElementById('ucp-message-input');
     const message = input?.value?.trim();

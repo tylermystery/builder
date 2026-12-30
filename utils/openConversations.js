@@ -12,6 +12,7 @@ import { state } from '../state.js';
 import { getTaskDiscussion, taskMessageId } from './taskDiscussion.js';
 import { getProjectTaskLoadState } from './projectTasks.js';
 import { cannotEditPlan, isPlanGuest } from './planAccess.js';
+import { workDone } from './workDone.js';
 
 export const RESOLVED_THREADS_KEY = '_resolvedChatThreads';
 const PLAN_COMMENT_PREFIX = /^\[PLAN_COMMENT:item:([^\]]+)\]/;
@@ -104,6 +105,12 @@ export function setThreadResolved(messageId, resolved, user = null) {
     state.eventDetails.combined.set(RESOLVED_THREADS_KEY, next);
     deps.triggerSave?.();
     notify();
+    if (resolved) workDone({ kind: 'chat', how: 'resolved', name: excerptOf(messageId) });
+}
+
+function excerptOf(messageId) {
+    const text = String(getPlanMessage(messageId)?.fields?.Content || '').replace(LEADING_TAGS, '').replace(/\s+/g, ' ').trim();
+    return text.length > 60 ? `${text.slice(0, 60).trim()}…` : text;
 }
 
 function itemIdForFields(fields) {

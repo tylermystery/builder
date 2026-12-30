@@ -5,6 +5,7 @@ import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { creditedAmount, paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
 import { isLocalManualItem } from './utils/storeTaxonomy.mjs';
 import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils/projectTasks.js';
+import { workDone } from './utils/workDone.js';
 import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { getOpenConversationSnapshotForSave, updatePlanMessage } from './utils/openConversations.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
@@ -5455,6 +5456,9 @@ export async function updateTask(taskId, taskData) {
                 : `Updated the task “${taskHistoryName(data)}”`,
             data
         );
+        if (nextStatus !== previousStatus && ['completed', 'archived'].includes(nextStatus) && data.fields?.ProjectId?.includes(state.session?.id)) {
+            workDone({ kind: 'task', how: nextStatus, name: taskHistoryName(data) });
+        }
         return data;
     } catch (error) {
         console.error("Error updating task:", error);
