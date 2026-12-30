@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hasGuestSettings, planDataForGuest, planRecordForGuest, totalHidden } from '../utils/guestPageData.mjs';
+import { SWAY_SECONDS, decodeSway, encodeSway, swayAt } from '../utils/backgroundSway.mjs';
 import { guestBudget, isPerGuest } from '../utils/guestBudget.mjs';
 import { describePlanChanges, mergeSessionData } from '../utils/planMerge.js';
 import { duplicatePlanData } from '../netlify/functions/utils/plan-duplicate-data.mjs';
@@ -119,4 +120,29 @@ test('missing prices and guest counts are said, not guessed', () => {
 
 test('only prices per person count as per guest', () => {
     assert.deepEqual(['Per Guest', 'per person', 'Per Hour', 'Flat', undefined].map(isPerGuest), [true, true, false, false, false]);
+});
+
+test('guests get how the background swings, only with a look of the event’s own', () => {
+    const sent = page => planDataForGuest(plan({ join: 'rsvp', items: {}, ...page })).guestPage.sway;
+    assert.equal(sent({ style: '1.classic', sway: '20-80' }), '20-80');
+    for (const page of [{ sway: '20-80' }, { style: '1.classic', sway: '80-20' }, { style: '1.classic', sway: '20-180' }, { style: '1.classic', sway: { min: 1 } }, { style: '1.classic' }]) assert.equal(sent(page), undefined);
+});
+
+test('the background swings as a pendulum does', () => {
+    const range = decodeSway('20-80');
+    assert.deepEqual(range, { min: 20, max: 80 });
+    assert.equal(encodeSway(range), '20-80');
+    assert.equal(decodeSway('50-55'), null, 'too close together to see');
+    const at = part => Math.round(swayAt(range, SWAY_SECONDS * part) * 1000) / 1000;
+    assert.deepEqual([0, 0.25, 0.5, 0.75, 1].map(at), [0.2, 0.5, 0.8, 0.5, 0.2]);
+    assert.ok(at(0.05) - at(0) < (at(0.275) - at(0.225)) / 4, 'slow at the ends, fast in the middle');
+});
+
+test('two people moving the ends at once keep one person’s pair', () => {
+    const base = plan({ join: 'rsvp', items: {}, style: '1.classic', sway: '20-40' });
+    const mine = structuredClone(base), theirs = structuredClone(base);
+    mine.guestPage.sway = '50-70';
+    theirs.guestPage.sway = '0-30';
+    assert.ok(['50-70', '0-30'].includes(mergeSessionData(base, mine, theirs).merged.guestPage.sway));
+    assert.deepEqual(describePlanChanges(base, mine).map(change => change.text), ['Changed how the event looks']);
 });

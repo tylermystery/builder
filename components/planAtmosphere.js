@@ -15,11 +15,13 @@
 //
 // Both renderers (the catalog's components/backgroundEngine.js and the presentation view's
 // components/presentation/backgroundEngine.js) read their frame from this module, so a plan
-// looks identical wherever it is viewed.
+// looks identical wherever it is viewed. The one exception is an event whose host lets the
+// background sway for guests: theirs swings between two set points instead (setSway).
 
 import { state } from '../state.js';
 import { getPlanSummary } from '../utils/planStateSync.js';
 import { log } from '../utils/debug.js';
+import { TURN, crystalAt, encodeSway, swayAt, swayMiddle } from '../utils/backgroundSway.mjs';
 
 // --- Derivation -------------------------------------------------------------------------
 
@@ -420,6 +422,19 @@ let spin = 0;
 let spinDirection = 1;
 let manualProgress = null;          // debug-panel override; suspends derivation while set
 let manualCrystal = null;           // style-preview override, likewise
+let sway = null;                    // { min, max } while a guest looks at an event that sways
+let swaySeconds = 0;                // how long it has been swaying, counting only drawn time
+
+const swayPoint = () => (prefersReducedMotion ? swayMiddle(sway) : swayAt(sway, swaySeconds));
+
+/** Where the background is heading. */
+function goals() {
+    const at = sway && swayPoint();
+    return {
+        progress: manualProgress ?? (sway ? at : targetProgress ?? displayedProgress),
+        crystal: manualCrystal ?? (sway ? crystalAt(at) : targetCrystal),
+    };
+}
 
 let lastTickTimestamp = -1;
 
@@ -484,8 +499,8 @@ export function refreshFromPlan(reason = 'plan-change', directionHint = 0) {
 
     if (firstRun || booting) {
         // Opening an existing plan should show its background, not animate a catch-up sweep.
-        displayedProgress = targetProgress;
-        displayedCrystal = targetCrystal;
+        displayedProgress = sway ? swayPoint() : targetProgress;
+        displayedCrystal = sway ? crystalAt(displayedProgress) : targetCrystal;
         if (state.ui) state.ui.currentProgress = displayedProgress;
         notify();
         return next;
@@ -605,8 +620,9 @@ export function tickAtmosphere(timestamp) {
         spin += spinDirection * energy * SPIN_RATE * dt;
     }
 
-    const goalProgress = manualProgress !== null ? manualProgress : targetProgress;
-    const goalCrystal = manualCrystal !== null ? manualCrystal : targetCrystal;
+    if (isSwaying()) swaySeconds += dt;
+    const { progress: goalProgress, crystal: goalCrystal } = goals();
+    const before = displayedProgress;
     const k = 1 - Math.exp(-dt / EASE_TAU);
 
     displayedProgress += (goalProgress - displayedProgress) * k;
@@ -614,6 +630,9 @@ export function tickAtmosphere(timestamp) {
 
     if (Math.abs(goalProgress - displayedProgress) < SETTLE_EPS) displayedProgress = goalProgress;
     if (Math.abs(goalCrystal - displayedCrystal) < SETTLE_EPS) displayedCrystal = goalCrystal;
+
+    // A swaying background turns with its swing, and back again.
+    if (isSwaying()) spin += (displayedProgress - before) * TURN;
 
     // Advance the shimmer sweep. It eases in with intensity so crystallization arrives as a
     // gathering glint rather than a highlight that switches on.
@@ -628,15 +647,33 @@ export function tickAtmosphere(timestamp) {
     return getAtmosphereFrame();
 }
 
-/** True when nothing is in flight, so a renderer can park its animation loop. */
+/**
+ * True when nothing is in flight, so a renderer can park its animation loop. A sway never
+ * ends, so it doesn't count: the event page asks isSwaying() and keeps drawing, slower.
+ */
 export function isAtmosphereSettled() {
-    const goalProgress = manualProgress !== null
-        ? manualProgress
-        : (targetProgress === null ? displayedProgress : targetProgress);
+    if (energy !== 0) return false;
+    if (isSwaying()) return true;
+    const { progress, crystal } = goals();
+    return Math.abs(progress - displayedProgress) < SETTLE_EPS
+        && Math.abs(crystal - displayedCrystal) < SETTLE_EPS;
+}
 
-    return energy === 0
-        && Math.abs(goalProgress - displayedProgress) < SETTLE_EPS
-        && Math.abs((manualCrystal !== null ? manualCrystal : targetCrystal) - displayedCrystal) < SETTLE_EPS;
+// --- Sway: an event's background for its guests --------------------------------------------
+
+export const SWAY_FRAME_MS = 25; // ~30fps with the wait for the next frame; plenty for a slow swing
+
+/** Swing between two points ({ min, max }, see utils/backgroundSway.mjs), or null to follow the plan. */
+export function setSway(range) {
+    if (encodeSway(range) === encodeSway(sway)) return;
+    if (!sway) swaySeconds = 0;
+    sway = range;
+    notify();
+}
+
+/** The background is swinging, and not held still by a preview or by a wish for less motion. */
+export function isSwaying() {
+    return sway !== null && manualProgress === null && !prefersReducedMotion;
 }
 
 // --- Debug-panel hooks --------------------------------------------------------------------

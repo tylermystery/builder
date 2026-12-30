@@ -4,6 +4,7 @@ import {
     PRESETS, STYLE_PARTS, COLOR_ROLES, PALETTES, completeStyle, normalizeStyle, presetFor, resolvePalette,
     styleVariables, fontStylesheet, atmosphereLook, encodeStyle, isClassicStyle,
 } from '../utils/storeStyle.mjs';
+import { SWAY_GAP, SWAY_START, TURN, crystalAt, encodeSway, swayAt, swayMiddle } from '../utils/backgroundSway.mjs';
 import { createAtmosphereRenderer } from './effects/storeEffects.js';
 import { fluidShaderSource } from './effects/fluid.js';
 
@@ -16,8 +17,97 @@ const make = (tag, props = {}, ...children) => {
     return node;
 };
 
-/** Without a store there is no link to try it there. */
-export function buildStyleControl({ id, storeId = null, label = 'Store style' }) {
+/** The switch that lets an event's background swing for guests, and the two ends that then take the slider's place. */
+function buildSway({ id, stageLabel, onMove, onChange }) {
+    let sway = null;
+    let held = null; // the end being moved: the sample stays there until it is let go
+    let since = 0;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const end = (key, label) => {
+        const input = make('input', { type: 'range', min: '0', max: '100', id: `${id}-sway-${key}` });
+        input.setAttribute('aria-label', label);
+        return input;
+    };
+    const ends = { min: end('min', 'Background swings from'), max: end('max', 'Background swings to') };
+    const dot = make('span', { className: 'style-sway-dot' });
+    const track = make('div', { className: 'style-sway' }, dot, ends.min, ends.max);
+    // A label can name only one control, so the two ends get a plain row.
+    const row = make('div', { className: 'style-stage-label style-sway-row' }, make('span', { textContent: 'Plan just started' }), track, make('span', { textContent: 'Plan complete' }));
+    const box = make('input', { type: 'checkbox', id: `${id}-sway` });
+    box.setAttribute('role', 'switch');
+    const help = make('small');
+    const choice = make('label', { className: 'guest-switch style-sway-switch' }, box, make('span', {}, make('strong', { textContent: 'Let the background swing for guests' }), help));
+
+    function show() {
+        stageLabel.hidden = Boolean(sway);
+        row.hidden = !sway;
+        box.checked = Boolean(sway);
+        help.textContent = sway
+            ? 'It moves slowly back and forth between the two points above. Collaborators still see how far along the plan is, and guests who ask their device for less motion see it still, halfway between.'
+            : 'For now it shows guests how far along the plan is. Turn this on to choose two points it moves between, like a pendulum.';
+        if (sway) for (const key of ['min', 'max']) {
+            ends[key].value = sway[key];
+            track.style.setProperty(`--${key}`, sway[key] / 100);
+        }
+        // Pushed up against the right side, only the lower end can still move, so it goes on top.
+        ends.min.style.zIndex = sway?.min > 50 ? 2 : 1;
+        onMove();
+    }
+    const restart = () => { since = performance.now(); };
+    let before = '';
+    const letGo = () => {
+        if (!held) return;
+        held = null;
+        restart();
+        show();
+        if (encodeSway(sway) !== before) onChange();
+    };
+    for (const [key, input] of Object.entries(ends)) {
+        input.addEventListener('input', event => {
+            event.stopPropagation();
+            if (!held) before = encodeSway(sway);
+            held = key;
+            const value = Number(input.value);
+            sway = { ...sway, [key]: key === 'min' ? Math.min(value, sway.max - SWAY_GAP) : Math.max(value, sway.min + SWAY_GAP) };
+            show();
+        });
+        input.addEventListener('change', event => { event.stopPropagation(); letGo(); });
+        // Moved and put back where it was, there is no change event.
+        for (const type of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(type, () => setTimeout(letGo, 0));
+    }
+    box.addEventListener('change', event => {
+        event.stopPropagation();
+        sway = box.checked ? { ...SWAY_START } : null;
+        restart();
+        show();
+        onChange();
+    });
+    show();
+    return {
+        row, choice,
+        get: () => sway,
+        set(next) {
+            if (held || encodeSway(next) === encodeSway(sway)) return;
+            sway = next;
+            restart();
+            show();
+        },
+        moving: () => Boolean(sway) && !held && !still,
+        /** Where the sample's background is, or null to leave it to the slider. */
+        at() {
+            if (!sway) return null;
+            const at = held ? sway[held] / 100 : still ? swayMiddle(sway) : swayAt(sway, (performance.now() - since) / 1000);
+            track.style.setProperty('--at', at);
+            return at;
+        },
+    };
+}
+
+/**
+ * Without a store there is no link to try it there. `sways` offers two ends for the background to swing
+ * between; `seed` is the plan's own, so the sample's background is the one its page has.
+ */
+export function buildStyleControl({ id, storeId = null, label = 'Store style', sways = false, seed = 0.37 }) {
     let style = completeStyle('');
     let customColours = null; // kept while other palettes are tried
     const control = make('div', { id, className: 'style-editor' });
@@ -47,11 +137,12 @@ export function buildStyleControl({ id, storeId = null, label = 'Store style' })
             const gl = canvas.getContext('webgl');
             renderer = gl ? createAtmosphereRenderer(gl, fluidShaderSource) : null;
         }
-        const at = Number(stage.value) / 100;
-        const crystal = Math.max(0, (at - 0.45) / 0.55);
+        const at = swayControl?.at() ?? Number(stage.value) / 100;
+        const crystal = crystalAt(at);
         renderer?.draw(canvas.width, canvas.height, 0,
-            { progress: at, crystal, energy: 0, spin: at * 6, seed: 0.37, shimmer: crystal, shimmerPhase: 0.3 }, atmosphereLook(style));
+            { progress: at, crystal, energy: 0, spin: at * TURN, seed, shimmer: crystal, shimmerPhase: 0.3 }, atmosphereLook(style));
         if (!renderer) sample.style.background = stripes(swatchColours(style));
+        if (swayControl?.moving()) queueDraw();
     };
     // The section starts closed; drawing waits until it is on screen.
     let visible = false;
@@ -59,6 +150,8 @@ export function buildStyleControl({ id, storeId = null, label = 'Store style' })
     new IntersectionObserver(entries => { visible = entries.some(e => e.isIntersecting); queueDraw(); }).observe(sample);
     stage.addEventListener('input', event => { event.stopPropagation(); queueDraw(); });
     stage.addEventListener('change', event => event.stopPropagation());
+
+    const swayControl = sways ? buildSway({ id, stageLabel, onMove: () => queueDraw(), onChange: () => control.dispatchEvent(new Event('change')) }) : null;
 
     // ---- Presets ----
     const presetButtons = PRESETS.map(p => {
@@ -131,10 +224,11 @@ export function buildStyleControl({ id, storeId = null, label = 'Store style' })
     }
 
     control._getStyle = () => normalizeStyle(style) || '';
+    if (swayControl) Object.assign(control, { _getSway: swayControl.get, _setSway: swayControl.set });
     control._setStyle = value => { style = completeStyle(value); customColours = style.colors || null; render(); };
 
     control.append(
-        make('div', { className: 'style-stagebox' }, sample, make('div', { className: 'style-sample-tools' }, stageLabel, storeId && openLink)),
+        make('div', { className: 'style-stagebox' }, sample, make('div', { className: 'style-sample-tools' }, stageLabel, swayControl?.row, storeId && openLink), swayControl?.choice),
         make('span', { className: 'settings-label', textContent: 'Presets' }),
         make('div', { className: 'style-presets' }, ...presetButtons.map(p => p.button)),
         make('span', { className: 'settings-label', textContent: 'Palette' }),

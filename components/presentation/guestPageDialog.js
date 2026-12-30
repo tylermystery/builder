@@ -9,6 +9,8 @@ import { GUEST_ROLES, generalTicket, isTicketed, pricedTickets, ticketsOnSale, t
 import { getGuestPage } from '../../utils/guestPage.js';
 import { orderCode, ticketWords } from '../../utils/ticketFees.mjs';
 import { decodeStyle, encodeStyle } from '../../utils/storeStyle.mjs';
+import { decodeSway, encodeSway } from '../../utils/backgroundSway.mjs';
+import { getSeed } from '../planAtmosphere.js';
 import { storeStyleCode } from '../storeStyle.js';
 import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { element } from '../packages/packageView.js';
@@ -202,13 +204,18 @@ async function drawLook() {
         }
         const { buildStyleControl } = await import('../storeStyleEditor.js');
         if (dialog !== opened || look) return;
-        look = buildStyleControl({ id: 'event-look', label: 'This event’s look' });
+        look = buildStyleControl({ id: 'event-look', label: 'This event’s look', sways: true, seed: getSeed() });
         look.addEventListener('change', event => {
             if (event.target !== look) return;
-            updateGuestPage(page => { page.style = encodeStyle(look._getStyle()); });
+            updateGuestPage(page => {
+                page.style = encodeStyle(look._getStyle());
+                const sway = encodeSway(look._getSway());
+                if (sway) page.sway = sway; else delete page.sway;
+            });
         });
         place.append(look);
     }
+    look._setSway(decodeSway(getGuestPage()?.sway));
     const latest = getGuestPage()?.style;
     if (latest && encodeStyle(look._getStyle()) !== latest) look._setStyle(decodeStyle(latest));
 }
@@ -467,7 +474,7 @@ function draw() {
 function handleChange({ target }) {
     if (target.matches('[data-rsvps]')) { void changeRsvps(target); return; }
     if (target.closest('#event-look')) return; // its own handler
-    if (target.matches('[data-own-look]')) updateGuestPage(page => { if (target.checked) page.style = storeStyleCode(); else delete page.style; });
+    if (target.matches('[data-own-look]')) updateGuestPage(page => { if (target.checked) page.style = storeStyleCode(); else { delete page.style; delete page.sway; } });
     else if (target.dataset.typeField) {
         const key = target.dataset.typeField;
         const value = target.type === 'number' ? fieldValue(target) : target.value.trim() || undefined;

@@ -14,7 +14,9 @@ import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { syncPlanStateImmediate } from '../../utils/planStateSync.js';
 import { myOrders, buyTickets, ticketInfo, ticketsMayHaveChanged, wantTickets } from '../../utils/ticketSales.js';
 import { ticketWords } from '../../utils/ticketFees.mjs';
-import { showEventStyle } from '../storeStyle.js';
+import { isStylePreview, showEventStyle } from '../storeStyle.js';
+import { setSway } from '../planAtmosphere.js';
+import { decodeSway } from '../../utils/backgroundSway.mjs';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 import { element } from '../packages/packageView.js';
 import { getPlanPackages, isPaidHere } from './planPackages.js';
@@ -184,8 +186,14 @@ function drawGuest(panel) {
     drawTickets(panel, page, row);
 }
 
-/** The event's own look, only while its page is open. */
-export const showEventLook = (open = document.body.classList.contains('presentation-active')) => showEventStyle(open ? getGuestPage()?.style : null);
+const collaborates = () => state.session.user?.isAuthenticated && !cannotEditPlan();
+
+/** The event's own look, only while its page is open. For guests its background can sway; collaborators see how far along the plan is. */
+export function showEventLook(open = document.body.classList.contains('presentation-active')) {
+    const page = open ? getGuestPage() : null;
+    showEventStyle(page?.style);
+    setSway(page?.style && !collaborates() && !isStylePreview() ? decodeSway(page.sway) : null);
+}
 
 let watching = null;
 
@@ -211,9 +219,8 @@ export function renderGuestPanel() {
     if (!panel) return;
     const focused = panel.contains(document.activeElement);
     panel.replaceChildren();
-    const collaborates = state.session.user?.isAuthenticated && !cannotEditPlan();
     if (state.session.id) {
-        if (collaborates) drawHost(panel);
+        if (collaborates()) drawHost(panel);
         else if (getGuestPage()) drawGuest(panel);
     }
     panel.hidden = !panel.children.length;
