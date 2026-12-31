@@ -163,10 +163,11 @@ async function buys(browser, who, options, rsvps = true) {
 async function host(browser, options) {
     const answers = [{ userId: 'ticket-1', name: 'Di Lee', email: 'DI@example.com', response: 'yes', partySize: 2, ticket: true }, { userId: 'ticket-2', name: 'Someone', email: 'else@example.com', response: 'yes', partySize: 1, ticket: true }];
     const { page, done } = await open(browser, { who: 'host', options, rsvps: true, answers, invitees: [{ id: 7, email: 'di@example.com', status: 'pending', role: 'viewer' }, { id: 8, email: 'eve@example.com', status: 'pending', role: 'viewer' }] });
-    await page.locator('.rsvp-person', { hasText: 'eve@example.com' }).waitFor();
-    const text = (await page.locator('#presentation-rsvp-list').innerText()).replace(/\s+/g, ' ');
-    assert.match(text, /Going \(3\).*Waiting for/);
-    assert.match(text.split('Waiting for')[0], /di@example\.com \(\+1\)/, 'the ticket is matched to the invitation');
+    if (options.isMobile) await page.locator('#people-fold').click();
+    await page.locator('.person-row', { hasText: 'eve@example.com' }).getByText('No answer yet').waitFor();
+    const text = (await page.locator('#people-list').innerText()).replace(/\s+/g, ' ');
+    assert.match(await page.locator('#people-fold').textContent(), /^3 going · \d waiting$/);
+    assert.match(text, /di@example\.com Invited ✓ Going \+1/, 'the ticket is matched to the invitation');
     assert.doesNotMatch(text, /Di Lee/);
     assert.equal(await card(page).count(), 0, 'for guests');
     await done();

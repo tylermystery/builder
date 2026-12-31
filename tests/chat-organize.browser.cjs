@@ -166,7 +166,7 @@ async function run(browser, { name, options }) {
         await page.locator('.ucp-task-card', { hasText: name }).locator('.task-status').click();
         await page.locator('.plan-status-menu .plan-status-option', { hasText: label }).click();
     };
-    await setStatus('Bring towels', 'Completed');
+    await setStatus('Bring towels', 'Done');
     await party.waitFor();
     await page.waitForTimeout(1100);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/organize-${name}-party.png` });
@@ -187,7 +187,7 @@ async function run(browser, { name, options }) {
     assert.equal(await play.isVisible(), false, 'archiving doesn’t');
     await party.waitFor({ state: 'detached' });
     await page.locator('details.ucp-tasks-group summary').click();
-    await setStatus('Check the paddles', 'Pending');
+    await setStatus('Check the paddles', 'To do');
     await page.waitForTimeout(500);
     assert.equal(await party.count(), 0, 'reopening is not celebrated');
     await page.emulateMedia({ reducedMotion: 'reduce' });

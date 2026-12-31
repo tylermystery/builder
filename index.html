@@ -2713,26 +2713,17 @@ body:not(.presentation-active) .forum-panel-trigger-btn {
     gap: 12px;
 }
 
-.invite-form input[type="email"] {
-    padding: 10px 14px;
-    border: 1px solid var(--store-line, #dee2e6);
-    border-radius: 8px;
-    font-size: 0.9em;
-    outline: none;
-    transition: border-color 0.2s;
-}
-
-.invite-form input[type="email"]:focus {
-    border-color: var(--store-primary, #667eea);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
-}
-
-.invite-role-select {
-    padding: 8px 12px;
-    border: 1px solid var(--store-line, #dee2e6);
-    border-radius: 8px;
-    font-size: 0.9em;
-}
+.invite-field-label, .invite-roles legend { padding: 0; font-size: 0.9em; font-weight: 600; color: var(--store-ink, #333); }
+.invite-field-label small { display: block; font-weight: 400; color: var(--store-muted, #5f6770); }
+.invite-form textarea { box-sizing: border-box; width: 100%; min-height: 64px; max-height: 200px; padding: 10px 14px; border: 1px solid var(--store-line, #8a929a); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; font-size: 16px; resize: vertical; }
+.invite-form textarea:focus-visible, .invite-roles label:has(:focus-visible) { outline: 2px solid var(--store-primary, #667eea); outline-offset: 1px; }
+.invite-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.invite-roles legend { margin-bottom: 6px; }
+.invite-roles label { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding: 10px; border: 1px solid var(--store-line, #8a929a); border-radius: 10px; color: var(--store-ink, #333); cursor: pointer; }
+.invite-roles label:has(:checked) { border-color: var(--store-primary, #667eea); box-shadow: 0 0 0 1px var(--store-primary, #667eea); }
+.invite-roles input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--store-primary, #667eea); }
+.invite-roles strong, .invite-roles small { display: block; }
+.invite-roles small { margin-top: 2px; font-size: 0.8em; line-height: 1.35; color: var(--store-muted, #5f6770); }
 
 .invite-actions {
     display: flex;
@@ -5864,11 +5855,12 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <div class="invite-modal">
             <h3>Invite people</h3>
             <form id="invite-form" class="invite-form">
-                <input type="email" id="invite-email-input" placeholder="Enter email address" required autocomplete="email">
-                <select id="invite-role-select" class="invite-role-select">
-                    <option value="Viewer" selected>Guest: can view, comment, react and RSVP</option>
-                    <option value="Editor">Editor: can also change items, details and tasks</option>
-                </select>
+                <label for="invite-email-input" class="invite-field-label">Email addresses <small>Add several with commas, or paste a list</small></label>
+                <textarea id="invite-email-input" rows="2" placeholder="ana@example.com, bo@example.com" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+                <fieldset class="invite-roles"><legend>Invite as</legend>
+                    <label><input type="radio" name="invite-role" value="Viewer" checked> <span><strong>Guest</strong><small>Can view, comment, react and RSVP</small></span></label>
+                    <label><input type="radio" name="invite-role" value="Editor"> <span><strong>Editor</strong><small>Can also change items, details and tasks</small></span></label>
+                </fieldset>
                 <div class="invite-actions">
                     <button type="submit" id="invite-send-btn" class="invite-send-btn">Send Invite</button>
                     <button type="button" id="invite-copy-link-btn" class="invite-copy-link-btn">Copy Link</button>
@@ -5994,21 +5986,6 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <span class="hamburger-icon">&#9776;</span>
                         </button>
                         <div id="share-menu-dropdown" class="hamburger-dropdown plan-menu-dropdown" style="display: none;">
-                            <button type="button" id="plan-account-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon" aria-hidden="true">&#128100;</span> <span class="plan-menu-label">Sign in</span>
-                            </button>
-                            <hr class="hamburger-dropdown-divider">
-                            <!-- Plans Section -->
-                            <div class="plan-menu-section-label" data-plan-text="{Plans}">Plans</div>
-                            <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
-                                <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
-                            </button>
-                            <button id="plan-see-sessions-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon">&#128203;</span> <span data-plan-text="My {Plans}">My Plans</span>
-                            </button>
-                            <hr class="hamburger-dropdown-divider">
-                            <!-- Filled in by utils/celebrationSettings.js; hosts only -->
-                            <div data-celebration-settings="menu" role="group" aria-label="Games and animations" hidden></div>
                             <!-- Share & Collaborate Section -->
                             <div class="plan-menu-section-label">Share</div>
                             <button id="share-copy-link-btn" class="hamburger-dropdown-item">
@@ -6055,6 +6032,21 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             </button>
                             <button id="plan-delete-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
                                 <span class="menu-item-icon">&#128465;</span> <span data-plan-text="Delete {Plan}">Delete Plan</span>
+                            </button>
+                            <hr class="hamburger-dropdown-divider">
+                            <!-- Filled in by utils/celebrationSettings.js; hosts only -->
+                            <div data-celebration-settings="menu" role="group" aria-label="Games and animations" hidden></div>
+                            <!-- Plans Section -->
+                            <div class="plan-menu-section-label" data-plan-text="{Plans}">Plans</div>
+                            <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
+                                <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
+                            </button>
+                            <button id="plan-see-sessions-btn" class="hamburger-dropdown-item">
+                                <span class="menu-item-icon">&#128203;</span> <span data-plan-text="My {Plans}">My Plans</span>
+                            </button>
+                            <hr class="hamburger-dropdown-divider">
+                            <button type="button" id="plan-account-btn" class="hamburger-dropdown-item">
+                                <span class="menu-item-icon" aria-hidden="true">&#128100;</span> <span class="plan-menu-label">Sign in</span>
                             </button>
                         </div>
                         <div id="invite-popup" class="invite-popup" style="display: none;">
@@ -7037,10 +7029,23 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                 <p class="plan-completion-detail">Loading chats and tasks…</p>
                             </div>
                             <progress aria-label="Plan completion" hidden></progress>
+                            <button type="button" id="whats-next-btn" class="whats-next-btn" aria-expanded="false" aria-controls="whats-next-list" hidden>What’s next</button>
+                            <ul id="whats-next-list" class="whats-next-list" aria-label="What’s next" hidden></ul>
                         </div>
                         </div>
                         <section class="event-people" aria-labelledby="event-people-title">
-                            <h2 id="event-people-title" class="event-part-title">People</h2>
+                            <div class="event-people-head">
+                                <h2 id="event-people-title" class="event-part-title">People</h2>
+                                <!-- For hosts: the line that unfolds the list on phones (components/presentation/peopleList.js) -->
+                                <span class="people-summary"></span>
+                                <button type="button" id="people-fold" class="people-fold" aria-expanded="false" aria-controls="people-body" hidden><span class="people-summary"></span></button>
+                                <button id="collaborators-add-share-btn" class="collaborator-btn add-share-btn" title="Add people or share this plan">
+                                    <span class="add-share-icon">+</span>
+                                    <span class="add-share-text">Share</span>
+                                </button>
+                            </div>
+                            <div id="people-body" class="people-body">
+                            <div id="people-list" class="people-list" hidden></div>
                             <div id="itinerary-collaborators" class="itinerary-collaborators">
                                 <div class="collaborators-inline-list">
                                     <div class="people-group" role="group" aria-label="Hosts">
@@ -7052,15 +7057,12 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                                         <span class="people-group-label">Guests <span class="people-group-count"></span></span>
                                         <div id="itinerary-guests-list" class="collaborators-list collaborators-inline"></div>
                                     </div>
-                                    <button id="collaborators-add-share-btn" class="collaborator-btn add-share-btn" title="Add people or share this plan">
-                                        <span class="add-share-icon">+</span>
-                                        <span class="add-share-text">Share</span>
-                                    </button>
                                 </div>
                             </div>
                             <div id="presentation-rsvp-section" class="presentation-rsvp-section" style="display: none;">
                                 <div id="presentation-rsvp-buttons" class="presentation-rsvp-buttons"></div>
                                 <div id="presentation-rsvp-list" class="presentation-rsvp-list"></div>
+                            </div>
                             </div>
                         </section>
                         <!-- The ticket for guests; for collaborators, what guests pay and see -->
@@ -7107,9 +7109,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <span class="toggle-label">Archived</span>
                         <span class="toggle-count">0</span>
                     </button>
-                    <button id="presentation-toggle-completed" class="presentation-status-toggle" title="Show/Hide completed items" aria-label="Toggle completed items" style="display: none;">
+                    <button id="presentation-toggle-completed" class="presentation-status-toggle" title="Show/Hide items that are done" aria-label="Toggle items that are done" style="display: none;">
                         <span class="toggle-icon">✓</span>
-                        <span class="toggle-label">Completed</span>
+                        <span class="toggle-label">Done</span>
                         <span class="toggle-count">0</span>
                     </button>
                 </section>
@@ -7860,6 +7862,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/collab/itemCollabSection.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/toolCreditCalculator.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/completionStatus.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/whatsNext.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/peopleList.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/statusWords.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/manualPayments.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/packages/publishPackageDialog.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/taskDiscussion.js" fetchpriority="low">

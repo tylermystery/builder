@@ -1,4 +1,4 @@
-// The task part of a chat's card: "☑ Book the boats · Pending ▾ · High ▾ · Due Jan 8 · Alex".
+// The task part of a chat's card: "☑ Book the boats · To do ▾ · High ▾ · Due Jan 8 · Alex".
 // It is the same wherever a task shows up: under the chat (or reply) it was made from,
 // and in the Tasks view. The status and priority are also the controls that change them.
 import { state } from '../../state.js';
@@ -10,15 +10,16 @@ import { getTaskInProject } from '../../utils/projectTasks.js';
 import { getTaskCollaboratorLabels } from '../../utils/taskCollaborators.js';
 import { TASK_PRIORITIES, taskPriority } from '../../utils/taskPriority.js';
 import { broadcastTaskUpdated } from '../../utils/realtimeUpdates.js';
+import { TASK_WORDS } from '../../utils/statusWords.js';
 import { openStatusMenu, returnStatusFocus, wireStatusControl } from './statusMenu.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export const TASK_STATUSES = [
-    { id: 'pending', label: 'Pending', icon: '⏳' },
-    { id: 'in_progress', label: 'In Progress', icon: '▶' },
-    { id: 'blocked', label: 'Blocked', icon: '⛔' },
-    { id: 'completed', label: 'Completed', icon: '✅' },
+    { id: 'pending', label: TASK_WORDS.pending, icon: '⏳' },
+    { id: 'in_progress', label: TASK_WORDS.in_progress, icon: '▶' },
+    { id: 'blocked', label: TASK_WORDS.blocked, icon: '❗' },
+    { id: 'completed', label: TASK_WORDS.completed, icon: '✅' },
     { id: 'archived', label: 'Archive', icon: '📦' }
 ];
 const statusOf = (task) => TASK_STATUSES.find(s => s.id === task?.fields?.Status) || TASK_STATUSES[0];

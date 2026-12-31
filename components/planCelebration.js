@@ -10,8 +10,8 @@ import { goingCount, rsvpsKnown } from '../utils/planRsvps.js';
 import { GAME_NAMES, gameGlyph } from './gameGlyphs.js';
 
 const TITLES = {
-    'rsvp removed': 'RSVP removed', 'rsvp ticket': 'You’re going!', 'task moved': 'Task moved!', 'rsvp completed': 'RSVP recorded!', 'rsvp settled': 'RSVP is good to go!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
-    'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail settled!'
+    'rsvp removed': 'RSVP removed', 'rsvp ticket': 'You’re going!', 'task moved': 'Task moved!', 'rsvp completed': 'RSVP recorded!', 'rsvp settled': 'RSVP is done!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
+    'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail done!'
 };
 // A guest is told about the event and themselves, not how far along the plan is.
 const GUEST_TITLES = { yes: 'You’re in!', maybe: 'Hope you can make it!', no: 'Thanks for letting them know' };

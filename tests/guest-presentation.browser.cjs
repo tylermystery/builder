@@ -60,8 +60,8 @@ async function run(browser, { who, options }) {
 
     // The status line: what's left, and how much is settled. It is for the hosts.
     assert.equal(await page.locator('.plan-completion-status').isVisible(), !guest);
-    await page.waitForFunction(() => /settled/.test(document.querySelector('.plan-completion-status').textContent));
-    assert.match(await page.locator('.plan-completion-status').textContent(), /^\d+ TBD · \d+% settled$/);
+    await page.waitForFunction(() => /% done/.test(document.querySelector('.plan-completion-status').textContent));
+    assert.match(await page.locator('.plan-completion-status').textContent(), /^\d+ to do · \d+% done$/);
     assert.equal(await page.locator('.plan-completion-detail').isVisible(), false);
 
     // The date and description.
@@ -76,7 +76,7 @@ async function run(browser, { who, options }) {
         await page.locator('#summary-event-date .detail-content').click();
         assert.equal(await note.count(), 1, 'a second click hides it');
         assert.equal(await popup.count(), 0);
-        assert.doesNotMatch(await page.locator('.itinerary-event-meta').innerHTML(), /Needs Attention|Good to Go/);
+        assert.doesNotMatch(await page.locator('.itinerary-event-meta').innerHTML(), /Needs attention|To do|Done/);
     } else {
         await page.locator('#summary-event-date .task-status-btn').click();
         await popup.getByText('Task Details').waitFor();

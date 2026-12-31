@@ -19,45 +19,69 @@ async function host(browser, options) {
         window.dispatchEvent(new CustomEvent('plan-messages-loaded', { detail: { sessionId: 'recPlanA', records: [] } }));
         (await import('/components/presentation/completionStatus.js')).updateCompletionStatus();
     });
-    const person = name => page.locator('.rsvp-person', { hasText: name });
-    await person('di@example.com').waitFor();
-    const groups = (await page.locator('#presentation-rsvp-list').innerText()).replace(/\s+/g, ' ');
-    assert.match(groups, /Going \(3\).*Ana <b> \(\+2\).*Can't Go \(1\).*Bo.*Waiting for \(3\)/);
+    const row = name => page.locator('.person-row', { hasText: name });
+    const person = name => row(name).locator('.rsvp-person');
+    // Everyone once, folded into one line on phones.
+    const fold = page.locator('#people-fold');
+    const line = page.locator('.event-people-head .people-summary:visible');
+    await page.waitForFunction(() => document.querySelector('.people-summary').textContent === '3 going · 1 can’t go · 3 waiting');
+    assert.equal(await line.innerText(), '3 going · 1 can’t go · 3 waiting');
+    assert.equal(await fold.isVisible(), !!options.isMobile);
+    assert.equal(await page.locator('#people-list').isVisible(), !options.isMobile);
+    if (options.isMobile) {
+        const top = await page.locator('.itinerary-header').evaluate(node => node.getBoundingClientRect().height);
+        assert.ok(top < 720, `the header fits a phone's screen: ${top}px`);
+        await fold.click();
+        assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    }
+    const said = async name => (await row(name).innerText()).replace(/\s+/g, ' ');
+    assert.match(await said('Ana'), /Ana ✓ Going \+2$/);
+    assert.match(await said('Bo'), /Bo ✕ Can’t go$/);
+    assert.match(await said('di@example.com'), /di@example.com Invited ○ No answer yet Resend$/);
+    assert.equal(await page.locator('.person-row').count(), 6, 'each person once');
+    assert.equal(await page.locator('#presentation-rsvp-list').innerText(), '');
+    assert.equal(await page.locator('.people-group:visible').count(), 0);
     assert.equal(await page.locator('.rsvp-person').count(), 5, 'Ana, Bo, Cy, me and the invited one; not whoever made the plan');
     // Three items, the date and the description are open; two of five RSVPs are good to go.
     await isSettled(page, 2, 10);
-    assert.match(await status(page), /8 TBD · 20% settled/);
-    await page.locator('#presentation-rsvp-list').scrollIntoViewIfNeeded();
+    assert.match(await status(page), /8 to do · 20% done/);
+    await page.locator('#people-list').scrollIntoViewIfNeeded();
     await shot('rsvps');
 
     // Marked like a task: open again, then good to go, which is celebrated with games.
     const choose = async (name, label) => { await person(name).click(); await page.locator('.task-status-picker').getByRole('button', { name: label }).click(); };
     await person('Bo').click();
-    assert.deepEqual(await page.locator('.task-status-picker .option-label').allInnerTexts(), ['Good to Go', 'No Action', 'Check', 'Needs Attention']);
+    assert.deepEqual(await page.locator('.task-status-picker .option-label').allInnerTexts(), ['In progress', 'Done', 'Needs attention']);
     assert.ok(await page.locator('.task-status-picker').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
     await shot('picker');
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.elementId), 'recBo');
-    await choose('Bo', 'Needs Attention');
+    await choose('Bo', 'Needs attention');
     await isSettled(page, 1, 10);
-    assert.match(await person('Bo').getAttribute('aria-label'), /Needs Attention/);
-    await choose('Bo', 'Good to Go');
+    assert.match(await person('Bo').getAttribute('aria-label'), /Needs attention/);
+    await choose('Bo', 'Done');
     await isSettled(page, 2, 10);
     const party = page.locator('.plan-celebration');
-    await party.getByText('RSVP is good to go!').waitFor();
+    await party.getByText('RSVP is done!').waitFor();
     await party.locator('.plan-celebration-catch button').nth(3).waitFor();
     assert.match(await party.locator('.plan-celebration-counts').innerText(), /2 completed · 8 open/);
     await page.locator('.plan-celebration-stop').click();
-    await choose('di@example.com', 'No Action');
+    await choose('di@example.com', 'Done');
     await isSettled(page, 3, 10);
     await page.locator('.plan-celebration-stop').click();
-    assert.deepEqual(await page.evaluate(() => window.appState.eventDetails.combined.get('_taskStatuses')), { 'rsvp:invite-7': 'no-action' }, 'an answer that is good to go needs no note');
+    assert.deepEqual(await page.evaluate(() => window.appState.eventDetails.combined.get('_taskStatuses')), { 'rsvp:invite-7': 'gtg' }, 'an answer that is good to go needs no note');
 
     // Answering counts at once, and taking it back opens it again.
     await page.locator('[data-plan-rsvp="maybe"]').click();
     await isSettled(page, 4, 10);
     await party.getByText('4 completed · 6 open').waitFor();
     await page.locator('.plan-celebration-stop').click();
+    // Their own answer is one line now, with the buttons behind "Change".
+    assert.equal(await page.locator('.own-answer span').innerText(), 'You said maybe');
+    assert.equal(await page.locator('[data-plan-rsvp="maybe"]').isVisible(), false);
+    assert.equal(await person('You').locator('.rsvp-person-icon').innerText(), '?', 'a maybe has its own mark');
+    await page.getByRole('button', { name: 'Change your answer' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.planRsvp), 'maybe');
     await page.locator('[data-plan-rsvp="maybe"]').click();
     await isSettled(page, 3, 10);
     await page.locator('.plan-celebration-stop').click();
@@ -65,7 +89,7 @@ async function host(browser, options) {
     // A game finished on the plan is one more thing done, out of one more.
     await page.evaluate(async () => (await import('/utils/planGames.js')).countGame('recPlanA'));
     await isSettled(page, 4, 11);
-    assert.match(await status(page), /7 TBD · 36% settled/);
+    assert.match(await status(page), /7 to do · 36% done/);
     await page.getByText('Includes 1 from games and challenges').waitFor();
     await page.locator('#plan-completion-summary').scrollIntoViewIfNeeded();
     await shot('with-games');
@@ -76,12 +100,14 @@ async function host(browser, options) {
     await page.waitForTimeout(400);
     await page.locator('#presentation-plan-menu-btn').click();
     const menu = page.locator('#presentation-plan-menu');
-    await menu.getByText('Games & animations').waitFor();
+    assert.match((await menu.innerText()).trim(), /^share/i, 'sharing comes first');
+    assert.equal(await menu.locator('[data-celebration-key="seconds"]').isVisible(), false);
+    await menu.getByText('Games & animations').click();
     await menu.locator('[data-celebration-key="seconds"]').selectOption('180');
     await menu.getByText('Count each person’s RSVP').click();
     await isSettled(page, 1, 6);
-    assert.equal(await page.locator('.rsvp-person').count(), 0, 'the plain list of answers');
-    assert.match((await page.locator('#presentation-rsvp-list').innerText()).replace(/\s+/g, ' '), /Going.*Ana <b>.*Can't Go.*Bo/);
+    assert.equal(await page.locator('button.rsvp-person').count(), 0, 'answers, with no status to change');
+    assert.match(await said('Ana'), /Going \+2/);
     await menu.getByText('Count each person’s RSVP').click();
     await isSettled(page, 4, 11);
     assert.equal(await page.locator('.rsvp-person').count(), 5);
@@ -97,7 +123,7 @@ async function host(browser, options) {
     const saved = () => saves.map(save => JSON.parse(save.data?.fields?.['Items with Variations'] || '{}').eventDetails).find(details => details?._celebration?.seconds === 180);
     for (let i = 0; i < 40 && !saved(); i++) await page.waitForTimeout(200);
     assert.deepEqual(saved()._celebration, { seconds: 180, animations: false });
-    assert.deepEqual(saved()._taskStatuses, { 'rsvp:invite-7': 'no-action' });
+    assert.deepEqual(saved()._taskStatuses, { 'rsvp:invite-7': 'gtg' });
     await page.locator('#presentation-plan-menu-btn').click();
 
     // The same controls under the plans list, which the main ☰ opens.

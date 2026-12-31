@@ -118,8 +118,10 @@ async function header(browser, who, options) {
     }
     // What it is, then who's coming, then tickets: under one another, or with tickets at the side.
     const order = await page.evaluate(() => ['.event-about', '.event-people', '.event-tickets'].map(part => { const { top, left, height } = document.querySelector(part).getBoundingClientRect(); return { top, left, height }; }));
-    assert.ok(order[0].top < order[1].top);
-    if (!guest) assert.ok(options.isMobile ? order[2].top > order[1].top : order[2].left > order[1].left && Math.abs(order[2].top - order[0].top) < 2);
+    // Hosts with room for it have the people and tickets at the side.
+    if (guest || options.isMobile) assert.ok(order[0].top < order[1].top);
+    else assert.ok(order[1].left > order[0].left && Math.abs(order[1].top - order[0].top) < 2 && Math.abs(order[2].left - order[1].left) < 2);
+    if (!guest) assert.ok(order[2].top > order[1].top);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
     await page.locator('#presentation-modal-overlay').click({ position: { x: 5, y: 200 } });
     await page.keyboard.press('Escape');

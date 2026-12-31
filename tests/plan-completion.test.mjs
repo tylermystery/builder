@@ -60,9 +60,9 @@ test('empty and archive-only plans are not complete, but standalone chats can co
 });
 
 test('the status line says what is left and how much is settled', () => {
-    assert.equal(planStatusText({ done: 5, total: 12, percent: 41 }), '7 TBD · 41% settled');
-    assert.equal(planStatusText({ done: 0, total: 1, percent: 0 }), '1 TBD · 0% settled');
-    assert.equal(planStatusText({ done: 3, total: 3, percent: 100 }), 'All settled');
+    assert.equal(planStatusText({ done: 5, total: 12, percent: 41 }), '7 to do · 41% done');
+    assert.equal(planStatusText({ done: 0, total: 1, percent: 0 }), '1 to do · 0% done');
+    assert.equal(planStatusText({ done: 3, total: 3, percent: 100 }), 'All done');
     assert.equal(planStatusText({ done: 0, total: 0, percent: 0 }), 'Nothing here yet');
 });
 

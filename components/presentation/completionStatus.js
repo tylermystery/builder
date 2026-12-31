@@ -3,9 +3,11 @@ import { getPlanConversationStatuses } from '../../utils/openConversations.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
 import { loadPlanGames, planGameCount } from '../../utils/planGames.js';
 import { getPlanRsvpTasks } from '../../utils/planRsvps.js';
+import { DONE, IN_PROGRESS, TO_DO } from '../../utils/statusWords.js';
+import { updateWhatsNext } from './whatsNext.js';
 import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../utils/planCompletion.js';
 
-const labels = { open: 'Open', 'in-progress': 'In progress', complete: 'Complete' };
+const labels = { open: TO_DO, 'in-progress': IN_PROGRESS, complete: DONE };
 
 /** How much of the open plan is done. `completion` is null until its chats and tasks are here;
     RSVPs join in once they are read (rsvpsKnown in utils/planRsvps.js). */
@@ -14,8 +16,9 @@ export function getPlanCompletion() {
     const { completedItems, archivedItems } = state.session;
     const itemIds = [...state.cart.items.keys(), ...state.cart.lockedItems.keys()];
     const details = isPlanGuest() ? [] : planDetailTasks(state.eventDetails.combined, itemIds.length > 0 || entries.length > 0);
-    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details, ...getPlanRsvpTasks()], planGameCount());
-    return { completion, ready, error };
+    const work = [...entries, ...details, ...getPlanRsvpTasks()];
+    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, work, planGameCount());
+    return { completion, ready, error, itemIds, work };
 }
 
 export function updateCompletionStatus() {
@@ -23,7 +26,7 @@ export function updateCompletionStatus() {
     if (!summaryEl) return;
     void loadPlanGames(); // the first time for this plan; it comes back here
 
-    const { completion, ready, error } = getPlanCompletion();
+    const { completion, ready, error, itemIds, work: entries } = getPlanCompletion();
     const { archivedItems } = state.session;
     const pendingLabel = error ? 'Status unavailable' : 'Checking status…';
 
@@ -45,6 +48,8 @@ export function updateCompletionStatus() {
         progressEl.max = completion.total;
         progressEl.value = completion.done;
     }
+
+    updateWhatsNext(completion && !guest ? { itemIds, entries } : null);
 
     document.querySelectorAll('[data-completion-item-id]').forEach(badge => {
         const itemId = badge.dataset.completionItemId;

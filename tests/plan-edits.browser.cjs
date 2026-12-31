@@ -121,17 +121,17 @@ async function run(browser, { who, options, server = 'ok' }) {
         // The date and description count in the plan status, and each has its button in the details.
         await page.evaluate(() => window.dispatchEvent(new CustomEvent('plan-messages-loaded', { detail: { sessionId: 'recPlanA', records: [] } })));
         const line = page.locator('.plan-completion-status');
-        await page.waitForFunction(() => /settled/.test(document.querySelector('.plan-completion-status').textContent));
-        assert.equal(await line.innerText(), '5 TBD · 0% settled', 'three items, the date and the description');
+        await page.waitForFunction(() => /% done/.test(document.querySelector('.plan-completion-status').textContent));
+        assert.equal(await line.innerText(), '5 to do · 0% done', 'three items, the date and the description');
         assert.doesNotMatch(await page.locator('#plan-completion-summary').innerText(), /Event date|Description/);
         assert.match(await page.locator('#summary-event-notes').innerText(), /No description yet/);
         await shot('status');
         await page.locator('#summary-event-date .task-status-btn').click();
         const popup = page.locator('#task-detail-modal-overlay');
-        await popup.getByRole('button', { name: /Good to Go/ }).click();
+        await popup.getByRole('button', { name: /Done/ }).click();
         await page.locator('#task-detail-done-btn').click();
         await popup.waitFor({ state: 'detached' });
-        assert.equal(await line.innerText(), '4 TBD · 20% settled');
+        assert.equal(await line.innerText(), '4 to do · 20% done');
         await shot('settled');
     } else {
         assert.doesNotMatch(await page.locator('.itinerary-header').innerText(), /No (?:date|description) yet/);

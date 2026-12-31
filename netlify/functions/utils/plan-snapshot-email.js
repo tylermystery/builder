@@ -142,11 +142,11 @@ async function loadPlanSnapshot(sessionOrId, options = {}) {
     subtotal: items.filter(item => item.status === 'Included').reduce((sum, item) => sum + item.unitPrice * item.quantity, 0) };
 }
 
-const STATUS = { pending: 'Pending', in_progress: 'In progress', blocked: 'Blocked', completed: 'Completed' };
+const STATUS = { pending: 'To do', in_progress: 'In progress', blocked: 'Needs attention', completed: 'Done' };
 const money = value => `$${Number(value || 0).toFixed(2)}`;
 function taskLines(task) {
   const f = task.fields || {};
-  return [f.Name || 'Untitled task', `Status: ${STATUS[f.Status] || f.Status || 'Pending'}`,
+  return [f.Name || 'Untitled task', `Status: ${STATUS[f.Status] || f.Status || 'To do'}`,
     f.Assignee ? `Assignee: ${Array.isArray(f.Assignee) ? f.Assignee.join(', ') : f.Assignee}` : '',
     f.DueDate ? `Due: ${f.DueDate}` : '', f.Priority ? `Priority: ${f.Priority}` : '', f.Description || ''].filter(Boolean);
 }

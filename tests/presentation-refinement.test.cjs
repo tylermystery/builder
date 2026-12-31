@@ -178,7 +178,7 @@ function chatHarness() {
     };
     const run = loadModule('components/unifiedChatPanel.js', {
         getProjectTaskLoadState: () => ({ loading: false }),
-        state, getRecordById: id => ({ fields: { Name: id } }),
+        state, getRecordById: id => ({ fields: { Name: id } }), TASK_WORDS: { pending: 'To do', in_progress: 'In progress', blocked: 'Needs attention', completed: 'Done' },
         document: {
             getElementById: id => id === 'ucp-attach-select' ? select : null,
             createElement: element, body: { classList: { contains: () => true } }

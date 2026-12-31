@@ -157,7 +157,7 @@ export function getPlanConversationStatuses() {
     // A chat that became a task is still a chat to a guest, and done when its task is.
     const finished = guest ? getTaskThreadRoots(tasks.filter(task => ['completed', 'archived'].includes(task.fields?.Status))).roots : null;
     const entries = guest ? [] : tasks.filter(task => task.fields?.Status !== 'archived').map(task => ({
-        type: 'tasks',
+        type: 'tasks', id: task.id, name: task.fields?.Name || 'Unnamed task', status: task.fields?.Status,
         done: task.fields?.Status === 'completed',
         itemIds: task.fields?.LinkedItem?.length ? task.fields.LinkedItem : itemIdsByTask.get(task.id) || []
     }));
@@ -166,7 +166,7 @@ export function getPlanConversationStatuses() {
         const fields = record?.fields;
         if (!fields || fields.SenderID === 'system' || fields.IsDeleted || fields.ParentMessageID || (!guest && roots.has(record.id))) continue;
         const itemId = itemIdForFields(fields);
-        entries.push({ type: 'chats', done: !!resolved[record.id] || !!finished?.has(record.id), itemIds: itemId ? [itemId] : [] });
+        entries.push({ type: 'chats', id: record.id, name: excerptOf(record.id), done: !!resolved[record.id] || !!finished?.has(record.id), itemIds: itemId ? [itemId] : [] });
     }
     return { entries, ready, error };
 }

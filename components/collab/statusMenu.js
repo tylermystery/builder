@@ -1,4 +1,4 @@
-// The menu behind a status control: plan items ("🔒 Confirmed ▾") and tasks ("Pending ▾").
+// The menu behind a status control: plan items ("🔒 Confirmed ▾") and tasks ("To do ▾").
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 let openMenu = null;

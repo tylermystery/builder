@@ -83,7 +83,7 @@ test('snapshot loads persisted tasks across pages and nests every status, plan-w
   assert.deepEqual(snapshot.items[0].optionLines, ['Package: Premium', 'Meal: Vegetarian']);
   assert.equal(snapshot.subtotal, 30);
   const parts = buildSnapshotEmailParts(snapshot);
-  for (const value of ['Premium', 'Vegetarian', 'Bring banners', 'Book equipment', 'Arrange chairs', 'Alex', '2026-11-01', 'Completed', 'Confirm budget', 'Follow up on removed item', '👍 2', 'A day together', '123 Main Street']) {
+  for (const value of ['Premium', 'Vegetarian', 'Bring banners', 'Book equipment', 'Arrange chairs', 'Alex', '2026-11-01', 'Status: Done', 'Confirm budget', 'Follow up on removed item', '👍 2', 'A day together', '123 Main Street']) {
     assert.ok(parts.html.includes(value), `HTML includes ${value}`);
     assert.ok(parts.text.includes(value), `Plain text includes ${value}`);
   }

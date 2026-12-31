@@ -3,6 +3,7 @@
 // Single main thread timeline with nested item comments and sub-threads on replies
 // Features: chronological timeline, inline reactions, task modal, message editing
 
+import { TASK_WORDS } from '../utils/statusWords.js';
 import { state, setState, getRecordById } from '../state.js';
 import { log } from '../utils/debug.js';
 import * as api from '../api.js';
@@ -1991,10 +1992,10 @@ function renderTasksTab(container) {
 
     // Group tasks by status
     const STATUS_ORDER = [
-        { key: 'in_progress', label: 'In Progress', color: '#007bff' },
-        { key: 'pending', label: 'Pending', color: '#ffc107' },
-        { key: 'blocked', label: 'Blocked', color: '#dc3545' },
-        { key: 'completed', label: 'Completed', color: '#28a745' },
+        { key: 'in_progress', label: TASK_WORDS.in_progress, color: '#007bff' },
+        { key: 'pending', label: TASK_WORDS.pending, color: '#ffc107' },
+        { key: 'blocked', label: TASK_WORDS.blocked, color: '#dc3545' },
+        { key: 'completed', label: TASK_WORDS.completed, color: '#28a745' },
         { key: 'archived', label: 'Archive', color: '#64748b' }
     ];
 

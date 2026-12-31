@@ -259,7 +259,7 @@ export async function renderItineraryItem(item, index) {
     let typeLabel = type === 'favorites' ? 'Idea' : 'Confirmed';
     let typeClass = type === 'favorites' ? 'item-type-idea' : 'item-type-confirmed';
     if (itemStatus === 'archived') { typeLabel = 'Archived'; typeClass = 'item-type-archived'; }
-    else if (itemStatus === 'completed') { typeLabel = 'Completed'; typeClass = 'item-type-completed'; }
+    else if (itemStatus === 'completed') { typeLabel = 'Done'; typeClass = 'item-type-completed'; }
 
     const statusClass = itemStatus !== 'active' ? `item-status-${itemStatus}` : '';
     const isGoal = state.session.goalItems?.has(recordId);
@@ -561,7 +561,7 @@ export async function renderCompactCard(item) {
     // Type label
     let typeLabel = type === 'favorites' ? 'Idea' : 'Confirmed';
     if (itemStatus === 'archived') typeLabel = 'Archived';
-    else if (itemStatus === 'completed') typeLabel = 'Completed';
+    else if (itemStatus === 'completed') typeLabel = 'Done';
 
     // Variation / option pills
     const itemGroup = _deps.getItemGroup(recordId);
@@ -1040,7 +1040,7 @@ export async function renderAllItems() {
                     confirmed: { label: 'Confirmed', count: activeLockedItems.length },
                     ideas: { label: 'Ideas', count: activeIdeaItems.length },
                     archived: { label: 'Archived', count: archivedVisibleItems.length },
-                    completed: { label: 'Completed', count: completedVisibleItems.length }
+                    completed: { label: 'Done', count: completedVisibleItems.length }
                 };
                 const sec = sectionLabels[currentSection];
                 if (sec && sec.count > 0) {

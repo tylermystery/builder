@@ -93,6 +93,20 @@ export function sendPlanInvite(details) {
     });
 }
 
+const EMAIL = /[^\s@<>,;:"'()]+@[^\s@<>,;:"'()]+\.[^\s@<>,;:"'()]+/g;
+/**
+ * Read the addresses someone typed or pasted: "ana@x.com, Bo <bo@x.com>" or one on each line.
+ * `wrong` has what looks like an address but isn't one.
+ */
+export function readAddresses(text) {
+    const emails = [...new Map((String(text).match(EMAIL) || []).map(email => email.replace(/\.+$/, '')).map(email => [email.toLowerCase(), email])).values()];
+    const rest = String(text).replace(EMAIL, ' ');
+    const lines = rest.split(/[\n,;]+/).map(part => part.replace(/[<>"']/g, ' ').trim());
+    // Beside an address, other words are a name. Without any address, they are a mistake.
+    const wrong = lines.flatMap(part => part.split(/\s+/)).filter(word => word.includes('@') || (!emails.length && word));
+    return { emails, wrong };
+}
+
 export function createPendingInviteChip(invitee) {
     const chip = document.createElement('span');
     chip.className = 'plan-invite-chip';

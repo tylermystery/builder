@@ -26,9 +26,9 @@ export const rsvpsKnown = () => !peopleCounted() || !state.session?.id || known?
  * Everyone whose RSVP counts. Whoever made the plan did the inviting, so theirs counts only once
  * they answer. A guest's plan status has only their own. Nobody's does when the host turned that off.
  */
-function people() {
+function people({ counted = true } = {}) {
     const session = state.session;
-    if (!peopleCounted() || !known?.open || known.planId !== session.id) return [];
+    if ((counted && !peopleCounted()) || !known?.open || known.planId !== session.id) return [];
     if (isPlanGuest()) {
         if (!session.user?.isAuthenticated) return [];
         const mine = known.answers.find(answer => answer.userId === session.user.id);
@@ -59,4 +59,6 @@ function people() {
     return [...everyone.values()];
 }
 
+/** Everyone and what they said, also when RSVPs aren't counted in the plan's status. */
+export const getPlanAnswers = () => people({ counted: false });
 export const getPlanRsvpTasks = () => planRsvpTasks(people(), isPlanGuest() ? {} : state.eventDetails.combined.get('_taskStatuses') || {});

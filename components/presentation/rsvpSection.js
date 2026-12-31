@@ -14,10 +14,11 @@ import { rsvpLinkFor, takeTapped } from '../../utils/rsvpLink.js';
 import { ticketsInHand } from '../../utils/ticketSales.js';
 import { workDone } from '../../utils/workDone.js';
 import { needsTicket } from '../../utils/guestPage.js';
-import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
-import { forgetRsvps, getPlanRsvpTasks, noteRsvps } from '../../utils/planRsvps.js';
+import { isPlanGuest } from '../../utils/planAccess.js';
+import { forgetRsvps, noteRsvps } from '../../utils/planRsvps.js';
 import { allSetCard } from './guestMenu.js';
-import { TASK_STATUS_CONFIG } from './taskStatusManagement.js';
+import { drawPeopleList, foldPeople } from './peopleList.js';
+import { closeWhatsNext } from './whatsNext.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../../utils/calendarExport.js';
@@ -32,6 +33,7 @@ let planEmails = {}; // hosts: the address each account was invited at
 let linkAnswer = null; // on a published event: what someone who isn't signed in said from their invitation
 let partySize = 1;
 let renderId = 0;
+let changing = false; // a host is changing their own answer
 
 /** They can answer: signed in, or here from their invitation. */
 const canSend = () => state.session.user.isAuthenticated || !!rsvpLinkFor(state.session.id);
@@ -145,27 +147,29 @@ function note(open, answers, going) {
     updateCompletionStatus();
 }
 
-const GROUPS = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"], [null, 'Waiting for']];
-/** For hosts: everyone invited, each a button for the status of their RSVP. Returns false when that isn't theirs to see. */
+/** For hosts, everyone and what they said is in the one list of people (peopleList.js). Returns false for guests. */
 function drawPeople() {
-    const list = document.getElementById('presentation-rsvp-list');
-    if (!list || cannotEditPlan()) return false;
-    const people = getPlanRsvpTasks();
-    if (!people.length) return false;
-    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.elementId : null;
-    list.innerHTML = GROUPS.map(([response, label]) => {
-        const group = people.filter(person => person.response === response);
-        if (!group.length) return '';
-        const count = linkedEventRecord ? group.length : group.reduce((sum, person) => sum + (person.partySize || 1), 0);
-        return `<div class="rsvp-list-group"><div class="rsvp-list-label">${label} (${count})</div><div class="rsvp-list-items rsvp-people">${group.map(person => {
-            const { icon, label: status, className } = TASK_STATUS_CONFIG[person.status] || TASK_STATUS_CONFIG.none;
-            const name = escapeHtml(person.name) + (person.partySize > 1 ? ` (+${person.partySize - 1})` : '');
-            const said = person.status === 'none' ? 'Waiting' : status;
-            return `<button type="button" class="rsvp-person ${className}" data-element-type="rsvp" data-element-id="${escapeHtml(person.id)}" aria-haspopup="true" aria-label="${name}: ${said}. Change status" title="${said}"><span class="rsvp-person-icon" aria-hidden="true">${icon}</span>${name}</button>`;
-        }).join('')}</div></div>`;
-    }).join('');
-    if (focused) list.querySelector(`[data-element-id="${CSS.escape(focused)}"]`)?.focus();
+    drawPeopleList();
+    if (isPlanGuest()) return false;
+    document.getElementById('presentation-rsvp-list')?.replaceChildren();
     return true;
+}
+
+const SAID = { yes: 'You’re going', maybe: 'You said maybe', no: 'You can’t go' };
+/** A host's own answer is one line once it is given, with the buttons behind "Change". */
+function foldOwnAnswer(buttons, answer, party = 1) {
+    const fold = !isPlanGuest() && !!answer && !changing;
+    buttons.classList.toggle('is-answered', fold);
+    if (!fold) return;
+    const others = answer === 'yes' && party > 1 ? ` with ${party - 1} other${party === 2 ? '' : 's'}` : '';
+    buttons.insertAdjacentHTML('afterbegin', `<div class="own-answer"><span>${SAID[answer]}${others}</span> <button type="button" class="plan-rsvp-toggle" data-change-rsvp aria-label="Change your answer">Change</button></div>`);
+}
+function changeOwnAnswer() {
+    changing = true;
+    const buttons = document.getElementById('presentation-rsvp-buttons');
+    buttons.classList.remove('is-answered');
+    buttons.querySelector('.own-answer')?.remove();
+    (buttons.querySelector('.rsvp-btn.active') || buttons.querySelector('.rsvp-btn'))?.focus();
 }
 
 async function drawEventRsvps() {
@@ -188,6 +192,7 @@ function drawPlanRsvps() {
     const pending = getTempRsvps()[planKey()] || null; // not sent yet
     const allSet = drawAllSet(pending ? null : planRsvps?.mine?.response || null);
     section.style.display = open || allSet ? 'block' : 'none'; // a ticket is theirs even while RSVPs are off
+    buttons.classList.remove('is-answered');
     if (!open) { buttons.replaceChildren(); list.replaceChildren(); return; }
 
     const ticket = needsTicket(); // going means having one
@@ -204,6 +209,7 @@ function drawPlanRsvps() {
         <label class="plan-rsvp-party"${ticket && !['yes', 'maybe'].includes(mine) ? ' hidden' : ''}>How many people, including you?
             <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
         ${pending ? notSent() : ''}`;
+    if (!held) foldOwnAnswer(buttons, pending ? null : mine, partySize);
 
     if (drawPeople()) return;
     const groups = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"]].filter(([type]) => counts?.[type]);
@@ -418,6 +424,7 @@ function renderRsvpButtons(container, eventRecord) {
     const held = ticketLine();
     if (held && !pending) {
         const known = canSend();
+        container.classList.remove('is-answered');
         container.innerHTML = `${heading('RSVP', hasRsvpdNo ? 'You have a ticket, but can’t go.' : held)}${known ? `<div class="rsvp-button-group"><button class="rsvp-btn rsvp-no ${hasRsvpdNo ? 'active' : ''}" data-record-id="${eventRecord.id}" data-rsvp-type="no">${hasRsvpdNo ? "Can't Go \u274c" : 'Can’t make it?'}</button></div>` : ''}`;
         return;
     }
@@ -443,6 +450,7 @@ function renderRsvpButtons(container, eventRecord) {
         </div>
         ${pending ? notSent() : ''}
     `;
+    foldOwnAnswer(container, pending ? null : hasRsvpdMaybe ? 'maybe' : answer);
 }
 
 /**
@@ -545,14 +553,21 @@ export function handleRsvpClick(e, modal) {
         void finishRsvp();
         return;
     }
+    if (e.target.closest('[data-change-rsvp]')) {
+        e.rsvpHandled = true;
+        changeOwnAnswer();
+        return;
+    }
     if (e.target.closest('[data-plan-rsvp]')) {
         e.rsvpHandled = true;
+        changing = false;
         void handlePlanRsvpClick(e.target);
         return;
     }
     const rsvpBtn = e.target.closest('.rsvp-btn');
     if (!rsvpBtn) return;
     e.rsvpHandled = true;
+    changing = false;
 
     if (!modal || !modal.classList.contains('active')) return;
 
@@ -644,6 +659,9 @@ export function cleanup() {
     planAnswers = [];
     planEmails = {};
     linkAnswer = null;
+    changing = false;
+    foldPeople();
+    closeWhatsNext();
     forgetRsvps(); // answers given elsewhere aren't followed from here on
     closeRsvpSignupPopup();
 }

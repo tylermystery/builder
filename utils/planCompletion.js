@@ -67,8 +67,8 @@ export function planRsvpTasks(people, statuses = {}) {
     });
 }
 
-/** What's left to decide and how much is settled: "7 TBD · 41% settled". */
+/** What's left and how much is done: "7 to do · 41% done". */
 export function planStatusText({ done, total, percent }) {
     if (!total) return 'Nothing here yet';
-    return done === total ? 'All settled' : `${total - done} TBD · ${percent}% settled`;
+    return done === total ? 'All done' : `${total - done} to do · ${percent}% done`;
 }

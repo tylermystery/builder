@@ -1102,6 +1102,12 @@ html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu
 .celebration-setting input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: #5835a3; cursor: pointer; }
 .celebration-setting select { min-height: 36px; max-width: 60%; padding: 0 6px; border: 1px solid var(--store-line, #8f86a5); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; }
 .celebration-setting select:disabled { opacity: 0.5; }
+.plan-menu-games summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 18px; color: var(--store-ink, #333); font-size: 0.95em; cursor: pointer; }
+.plan-menu-games summary::after { content: '▾'; }
+.plan-menu-games[open] summary::after { content: '▴'; }
+.plan-menu-games summary::-webkit-details-marker { display: none; }
+.plan-menu-games summary:hover { background: var(--store-panel-2, #f3f0fa); }
+.plan-menu-games summary:focus-visible { outline: 2px solid var(--store-primary, #7c3aed); outline-offset: -2px; }
 .wtf-plans-celebration { flex: none; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); font-size: 14px; }
 .wtf-plans-celebration summary { display: flex; align-items: center; min-height: 44px; padding: 0 16px; cursor: pointer; }
 .wtf-plans-celebration summary::after { content: '▾'; margin-left: 8px; }

@@ -45,6 +45,7 @@ function renderMenu() {
     if (!menuEl || !source) return;
     syncControls();
     if (isPlanGuest()) { fillGuestMenu(menuEl, source); return; }
+    const gamesOpen = !!menuEl.querySelector('.plan-menu-games')?.open;
     menuEl.replaceChildren();
     for (const child of source.children) {
         if (isHidden(child)) continue;
@@ -57,6 +58,8 @@ function renderMenu() {
         if (copy.matches('button')) copy.setAttribute('role', 'menuitem');
         menuEl.appendChild(copy);
     }
+    const games = menuEl.querySelector('.plan-menu-games');
+    if (games) games.open = gamesOpen && !menuEl.hidden; // drawn again while in use
     syncControls(); // a copied list doesn't keep what was chosen in it
     // Drop dividers left with nothing after them (or stacked together).
     const kids = Array.from(menuEl.children);

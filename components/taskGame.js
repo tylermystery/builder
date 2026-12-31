@@ -149,7 +149,7 @@ export function openTaskGame(which = null) {
         say(text);
         if (counted) {
             const completion = isPlanGuest() ? null : getPlanCompletion().completion; // how far along it is, is the hosts' business
-            how.textContent = `✅ ${counted} done here for the plan${completion?.total ? ` · ${completion.percent}% settled` : ''}`;
+            how.textContent = `✅ ${counted} done here for the plan${completion?.total ? ` · ${completion.percent}% done` : ''}`;
         }
         const done = button('Done', { class: 'is-main', 'aria-describedby': counted ? 'task-game-how' : false }, () => dialog.close());
         actions.replaceChildren(...(over ? [] : [button(again, {}, () => play())]), done);

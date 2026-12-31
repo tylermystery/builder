@@ -47,7 +47,7 @@ function build(place) {
     const note = '<p class="celebration-setting-note">For everyone on <span data-celebration-plan></span></p>';
     place.innerHTML = inPanel
         ? `<details><summary>Games &amp; animations</summary>${note}${rows.join('')}</details>`
-        : `<div class="plan-menu-section-label">Games &amp; animations</div>${rows.join('')}<hr class="hamburger-dropdown-divider">`;
+        : `<details class="plan-menu-games"><summary>Games &amp; animations</summary>${rows.join('')}</details><hr class="hamburger-dropdown-divider">`;
 }
 
 /** Show the open plan's settings in every place that has the controls. */
