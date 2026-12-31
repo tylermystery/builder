@@ -176,8 +176,11 @@ async function run(browser, { name, options }) {
     assert.equal(finished, 1);
     assert.match(stats, new RegExp(`${Math.floor(finished / (finished + open) * 100)}%`));
     assert.equal(await party.evaluate(e => { const c = e.querySelector('.plan-celebration-card').getBoundingClientRect(); return e.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)); }), false, 'it takes no clicks');
+    const play = party.getByRole('button', { name: /Play a 1-minute game/ });
+    assert.equal(await play.isVisible(), true, 'a completed task offers a game');
     await setStatus('Check the paddles', 'Archive');
     await party.getByText('Task archived!').waitFor();
+    assert.equal(await play.isVisible(), false, 'only a completed task does');
     assert.match(await party.innerText(), /2 in a row/);
     await party.waitFor({ state: 'detached' });
     await page.locator('details.ucp-tasks-group summary').click();

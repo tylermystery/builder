@@ -1,6 +1,8 @@
 // The celebration when a chat, task or item is finished: confetti across the screen, and how
-// far along the plan is. It never takes clicks or focus, so work carries on underneath.
+// far along the plan is. It never takes clicks or focus, so work carries on underneath. After a
+// completed task it also offers a quick game: that button is the one part that can be pressed.
 import { getPlanCompletion } from './presentation/completionStatus.js';
+import { gamesOffered } from '../utils/taskGameChoice.js';
 
 const TITLES = {
     'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
@@ -14,10 +16,12 @@ const FINALE = ['🏆', '🎆', '🥳', '🎉', '⭐'];
 const COLORS = ['#ff5d8f', '#ffb703', '#22c55e', '#38bdf8', '#8b5cf6', '#f97316'];
 const SHOWN_MS = 3000;
 const FINALE_MS = 5500;
+const GAME_MS = 6000; // time to notice the game and decide
 const RING = 2 * Math.PI * 52;
 
 let layer = null;
 let timers = [];
+let leaving = []; // the timers that take it away again
 let particles = [];
 let frame = 0;
 let streak = 0;
@@ -44,19 +48,56 @@ function build() {
                 <span class="plan-celebration-counts"></span>
                 <span class="plan-celebration-streak"></span>
             </div>
+            <button type="button" class="plan-celebration-play" hidden>🎲 Play a 1-minute game</button>
         </div>`;
-    document.body.appendChild(layer);
+    const play = layer.querySelector('.plan-celebration-play');
+    // Work underneath keeps the keyboard, and does not take this for a click outside it.
+    for (const type of ['pointerdown', 'mousedown', 'click']) play.addEventListener(type, event => event.stopPropagation());
+    play.addEventListener('mousedown', event => event.preventDefault());
+    play.addEventListener('click', () => {
+        finish();
+        import('./taskGame.js').then(({ openTaskGame }) => openTaskGame())
+            .catch(error => console.warn('[Task game] Not opened:', error?.message));
+    });
+    for (const type of ['pointerenter', 'focus']) play.addEventListener(type, () => leaving.forEach(clearTimeout));
+    for (const type of ['pointerleave', 'blur']) play.addEventListener(type, () => { if (layer) leaveIn(2000); });
+}
+
+/** Put it above everything open. An open modal window makes the rest of the page unclickable, so
+    while the game is offered it sits inside that window, and moves out if the window closes. */
+function raise(clickable) {
+    const modal = clickable ? [...document.querySelectorAll('dialog:modal')].pop() : null;
+    const home = modal || document.body;
+    if (layer.showPopover && layer.matches(':popover-open')) layer.hidePopover(); // shown again: above a window opened since
+    if (layer.parentNode !== home) home.appendChild(layer);
+    layer.showPopover?.();
+    const shown = layer;
+    modal?.addEventListener('close', () => {
+        if (layer !== shown || shown.parentNode !== modal) return;
+        shown.querySelector('.plan-celebration-card').classList.remove('is-in'); // it has made its entrance
+        raise(clickable);
+    }, { once: true });
+}
+
+function leaveIn(ms) {
+    leaving.forEach(clearTimeout);
+    leaving = [
+        setTimeout(() => { layer?.classList.add('is-out'); layer?.querySelector('.plan-celebration-card').classList.add('is-out'); }, ms),
+        setTimeout(finish, ms + 400)
+    ];
 }
 
 function finish() {
     cancelAnimationFrame(frame);
-    timers.forEach(clearTimeout);
+    [...timers, ...leaving].forEach(clearTimeout);
     timers = [];
+    leaving = [];
     frame = 0;
     particles = [];
     streak = 0;
-    layer?.remove();
+    const gone = layer;
     layer = null;
+    gone?.remove();
 }
 
 /** Throw confetti from a point; angle in degrees, 90 is straight up. */
@@ -167,10 +208,9 @@ export function celebrate({ kind, how, name = '' }) {
     timers = [];
     streak++;
 
-    if (layer.showPopover) {
-        if (layer.matches(':popover-open')) layer.hidePopover(); // shown again: above a window opened since
-        layer.showPopover();
-    }
+    const game = kind === 'task' && how === 'completed' && gamesOffered();
+    layer.querySelector('.plan-celebration-play').hidden = !game;
+    raise(game);
     const card = layer.querySelector('.plan-celebration-card');
     card.classList.toggle('is-finale', allDone);
     card.classList.remove('is-in', 'is-out');
@@ -200,7 +240,5 @@ export function celebrate({ kind, how, name = '' }) {
         animate();
     }
     layer.classList.remove('is-out');
-    const shownFor = allDone ? FINALE_MS : SHOWN_MS;
-    later(() => { card.classList.add('is-out'); layer?.classList.add('is-out'); }, shownFor);
-    later(finish, shownFor + 400);
+    leaveIn(game ? GAME_MS : allDone ? FINALE_MS : SHOWN_MS);
 }

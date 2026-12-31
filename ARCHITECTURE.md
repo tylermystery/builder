@@ -143,6 +143,12 @@ Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` co
 - **Arriving from outside:** `utils/arrival.mjs` adds `full=1` before the first render when someone opens an activity from another site, a message or a brand's website pages, so they see the full-screen view. Cards in the shop, reloads, the Back button and links that carry a plan, invitation, checkout or payment open as before.
 - **Retired brand pages:** Murder Mystery and Fort Battles redirect to their activities. Their text is kept, unpublished, in `tools/brand-sites/archive/`.
 
+## Quick Games After Tasks
+
+- **What it is:** the celebration for a completed task (`components/planCelebration.js`) has a "Play a 1-minute game" button. It opens `components/taskGame.js`, downloaded only then: a 4 by 4 Sudoku, three trivia questions or three scrambled words, never the same game twice in a row. Chats, items and archived tasks are celebrated without it.
+- **Only for fun:** results are not saved or sent. The one thing kept is whether games are offered (`taskGames` in localStorage, `utils/taskGameChoice.js`). Any `<input type="checkbox" data-task-games>` controls it.
+- **Adding questions or words:** edit `TRIVIA` and `WORDS` in `utils/taskGames.mjs`. Use facts that will not change, and words of 6 to 8 letters whose letters spell nothing else.
+
 ## Weekly Post Maker
 
 - **What it is:** a store dashboard section (`components/marketingPosts.js`, `/api/marketing-posts`) that drafts a LinkedIn, Instagram and Facebook post from one activity. A publisher edits and approves, then posts it through the store's linked accounts or copies it and posts by hand.
