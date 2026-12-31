@@ -2867,13 +2867,11 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                         if (record) await autoAddEventToPlan(record, partyQty, rsvpType);
                     }
 
-                    const labels = { yes: "You're going!", maybe: "Marked as maybe.", no: "Marked as can't go." };
-                    const confirmMsg = labels[rsvpType] || 'RSVP updated!';
-                    ui.showToast(confirmMsg);
-                    workDone({ kind: 'rsvp', how: 'completed', pending: true, name: record?.fields?.Name });
+                    // It is celebrated once it is sent, which takes signing in.
                     if (rsvpType === 'yes' || rsvpType === 'maybe') {
                         showRsvpSignupPopup({ eventId: recordId, rsvpType, eventRecord: record });
                     } else {
+                        ui.showToast("Marked as can't go. Sign in to let the host know.");
                         closeRsvpSignupPopup();
                     }
                 }

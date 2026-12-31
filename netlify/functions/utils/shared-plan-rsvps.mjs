@@ -67,6 +67,30 @@ export function planRsvps({ records = sharedRecords('plan-rsvps'), getPool = nul
     };
 }
 
+/**
+ * The answers, with everyone who has a paid ticket as going. Nobody has to answer after paying, and a
+ * ticket that is refunded stops counting by itself. Whoever said afterwards that they can't go isn't.
+ * People who bought without an account are `ticket-<order id>`, with their email for the hosts.
+ */
+export function withTicketHolders(answers, orders = []) {
+    const holders = new Map();
+    for (const order of orders) {
+        if (!['paid', 'processing'].includes(order.status) || order.test) continue;
+        const key = order.userId || order.email;
+        const held = holders.get(key) || { userId: order.userId || `ticket-${order.id}`, name: order.name, partySize: 0, createdAt: order.createdAt, ...(!order.userId && { email: order.email }) };
+        held.partySize += order.quantity;
+        held.updatedAt = order.paidAt || order.createdAt;
+        holders.set(key, held);
+    }
+    const known = new Map(answers.map(answer => [answer.userId, answer]));
+    for (const held of holders.values()) {
+        const answer = known.get(held.userId);
+        if (answer?.response === 'no' && at(answer.updatedAt) > at(held.updatedAt)) { known.set(held.userId, { ...answer, ticket: true }); continue; }
+        known.set(held.userId, { ...held, ...answer, response: 'yes', ticket: true, partySize: Math.max(held.partySize, answer?.response === 'yes' ? answer.partySize : 0) });
+    }
+    return [...known.values()];
+}
+
 /** Everyone who has an answer, first come first. */
 export const listAnswers = record => Object.entries(record?.answers || {})
     .filter(([, answer]) => answer.response)

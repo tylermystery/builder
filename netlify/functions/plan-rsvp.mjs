@@ -4,12 +4,15 @@
 //   POST { sessionId, response, partySize} your answer: 'yes', 'maybe', 'no', or null to take it back
 //   PUT  { sessionId, open }               open or close RSVPs (plan owners)
 //
+// Whoever has a paid ticket is going without answering (withTicketHolders).
 // Kept in one record that every release shares (utils/shared-plan-rsvps.mjs).
 // Published events keep their answers on the event itself (see event-rsvp.ts).
 import roster from './utils/plan-email-invites.mjs';
 import { openPool, readPlan, readPlanRole } from './utils/plan-guests.mjs';
 import { planEventData } from './utils/plan-event.mjs';
-import { listAnswers, planRsvps } from './utils/shared-plan-rsvps.mjs';
+import { planPage } from './utils/event-ticket-orders.mjs';
+import { sharedRecords } from './utils/shared-record.mjs';
+import { listAnswers, planRsvps, withTicketHolders } from './utils/shared-plan-rsvps.mjs';
 import { ticketsOnSale } from '../../utils/guestPageData.mjs';
 
 const { getActor, getPlanTeam, isRecordId } = roster;
@@ -33,7 +36,18 @@ async function emailConfirmation(plan, actor, response) {
     return true;
 }
 
-export function createPlanRsvpHandler({ getPool = openPool, load = readPlan, readRole = readPlanRole, sendEmail = emailConfirmation, rsvps = planRsvps({ getPool }) } = {}) {
+export function createPlanRsvpHandler({ getPool = openPool, load = readPlan, readRole = readPlanRole, sendEmail = emailConfirmation, rsvps = planRsvps({ getPool }), ticketOrders = sharedRecords('event-tickets') } = {}) {
+    /** Without the orders, the answers people gave themselves still count. */
+    async function ordersOf(plan) {
+        if (!planPage(plan)?.tickets) return [];
+        try {
+            return (await ticketOrders.read(plan.id))?.orders || [];
+        } catch (error) {
+            console.error('[plan-rsvp] Ticket orders could not be read.', { name: error?.name });
+            return [];
+        }
+    }
+
     return async request => {
         const { method } = request;
         if (!['GET', 'POST', 'PUT'].includes(method)) return json(405, { error: 'Method not allowed.' });
@@ -76,15 +90,16 @@ export function createPlanRsvpHandler({ getPool = openPool, load = readPlan, rea
                 }
             }
 
-            const answers = listAnswers(record);
+            const answers = withTicketHolders(listAnswers(record), await ordersOf(plan));
+            const manages = ['owner', 'editor'].includes(role);
             const counts = { yes: 0, maybe: 0, no: 0 };
             for (const answer of answers) counts[answer.response] += answer.partySize;
             const mine = actor && answers.find(answer => answer.userId === actor.id);
             return json(200, {
                 open: Boolean(record.open), canManage, counts, ...(emailed === undefined ? {} : { emailed }),
-                mine: mine ? { response: mine.response, partySize: mine.partySize } : null,
+                mine: mine ? { response: mine.response, partySize: mine.partySize, ...(mine.ticket && { ticket: true }) } : null,
                 // Names are for people who are signed in, not for everyone the link reaches.
-                responses: actor ? answers.map(({ userId, name, response, partySize }) => ({ userId, name: name || 'Guest', response, partySize })) : []
+                responses: actor ? answers.map(({ userId, name, response, partySize, ticket, email }) => ({ userId, name: name || 'Guest', response, partySize, ...(ticket && { ticket }), ...(manages && email && { email }) })) : []
             });
         } catch (error) {
             console.error('plan-rsvp failed:', error?.message || error);

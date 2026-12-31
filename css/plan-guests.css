@@ -60,6 +60,8 @@ body.plan-guest #event-apply-to-items-btn {
 .rsvp-person.task-status-attention .rsvp-person-icon { background: #f87171; color: #3b0606; }
 
 .plan-rsvp-note { margin: 0 0 10px; font-size: 0.88em; color: rgba(255, 255, 255, 0.92); }
+.plan-rsvp-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 600; }
+.plan-rsvp-waiting .plan-rsvp-toggle { min-height: 40px; }
 .plan-rsvp-party { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: #ffffff; }
 .plan-rsvp-party[hidden] { display: none; }
 .plan-rsvp-party input { width: 64px; min-height: 36px; padding: 4px 10px; border: 1px solid rgba(0, 0, 0, 0.1); border-radius: 18px; box-sizing: border-box; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; }
@@ -171,22 +173,16 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
     outline: 2px solid rgba(0, 123, 255, 0.18);
     border-color: #007bff;
 }
-.rsvp-signup-check {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: #343a40;
-    font-size: 0.94rem;
-    line-height: 1.35;
+.rsvp-signup-form[hidden] {
+    display: none;
 }
-.rsvp-signup-check input {
-    width: 18px;
-    height: 18px;
-    margin-top: 1px;
-    flex: 0 0 auto;
-    accent-color: #28a745;
+.rsvp-signup-field input[name="code"] {
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 0.3em;
 }
 .rsvp-signup-message {
+    margin-top: 10px;
     min-height: 20px;
     color: #5f6b76;
     font-size: 0.88rem;

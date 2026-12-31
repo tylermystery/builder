@@ -9,7 +9,7 @@ import { rsvpsKnown } from '../utils/planRsvps.js';
 import { GAME_NAMES, gameGlyph } from './gameGlyphs.js';
 
 const TITLES = {
-    'rsvp removed': 'RSVP removed', 'task moved': 'Task moved!', 'rsvp completed': 'RSVP recorded!', 'rsvp settled': 'RSVP is good to go!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
+    'rsvp removed': 'RSVP removed', 'rsvp ticket': 'You’re going!', 'task moved': 'Task moved!', 'rsvp completed': 'RSVP recorded!', 'rsvp settled': 'RSVP is good to go!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
     'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail settled!'
 };
 const CHEERS = {
@@ -23,7 +23,7 @@ const FINALE_MS = 5500;
 // The games to catch, and the side each is thrown from (0 left, 1 right).
 const CATCHES = [{ kind: 'word', from: 0 }, { kind: 'number', from: 1 }, { kind: 'person', from: 0 }, { kind: 'brain', from: 1 }];
 /** Anything that counts in the plan's status offers a game when it is finished. */
-const GAME_AFTER = { task: ['completed', 'moved'], rsvp: ['completed', 'removed', 'settled'], chat: ['resolved'], item: ['done'], detail: ['settled'] };
+const GAME_AFTER = { task: ['completed', 'moved'], rsvp: ['completed', 'removed', 'settled', 'ticket'], chat: ['resolved'], item: ['done'], detail: ['settled'] };
 const UNDO_MS = 8000;
 const REGULAR = { delay: 500, gap: 250, flight: 700, shown: 4500, stillShown: 8000 };
 const QUICK = { delay: 100, gap: 80, flight: 280, shown: 3200, stillShown: 5500 };
@@ -304,7 +304,7 @@ function readRest(show) {
 const lengthText = seconds => (!seconds ? 'quick' : seconds < 60 ? `${seconds}-second` : `${seconds / 60}-minute`);
 
 export function celebrate(what, { resumed = false } = {}) {
-    const { kind, how, name = '', pending = false } = what;
+    const { kind, how, name = '' } = what;
     const quick = how === 'moved' || how === 'removed';
     const timing = quick ? QUICK : REGULAR;
     const motion = animationsEnabled();
@@ -338,7 +338,7 @@ export function celebrate(what, { resumed = false } = {}) {
     card.classList.remove('is-in', 'is-out');
     void card.offsetWidth; // start its entrance again
     if (motion) card.classList.add('is-in');
-    const title = pending ? 'RSVP saved on this device' : TITLES[`${kind} ${how}`];
+    const title = TITLES[`${kind} ${how}`];
     layer.querySelector('.plan-celebration-title').textContent = allDone ? '🏆 Everything is done!' : title || 'Done!';
     layer.querySelector('.plan-celebration-name').textContent = name;
     layer.querySelector('.plan-celebration-streak').textContent = streak > 1 ? `🔥 ${streak} in a row` : '';

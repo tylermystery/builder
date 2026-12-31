@@ -7,9 +7,10 @@ import { state } from '../../state.js';
 import { STRIPE_PUBLISHABLE_KEY } from '../../config.js';
 import { loadStripe, renderRichText } from '../../utils.js';
 import { getPaymentAppConfig } from '../../utils/paymentApps.mjs';
-import { buyTickets, loadTickets, rememberOrder, ticketInfo } from '../../utils/ticketSales.js';
+import { announceHolders, buyTickets, loadTickets, rememberOrder, ticketInfo } from '../../utils/ticketSales.js';
 import { MOST_TICKETS, orderAmounts, orderCode, ticketWords } from '../../utils/ticketFees.mjs';
 import { element } from '../packages/packageView.js';
+import { workDone } from '../../utils/workDone.js';
 import { eventWhen } from './headerSummary.js';
 
 const money = cents => `$${(cents / 100).toFixed(2)}`;
@@ -132,6 +133,7 @@ export async function openTicketCheckout({ result = null } = {}) {
     let stripe = null;
     let elements = null;
     let done = false;
+    let going = false; // paid: celebrated once they have read this window
     const directIds = { orderId: crypto.randomUUID(), key: crypto.randomUUID() };
 
     document.body.append(overlay);
@@ -147,6 +149,7 @@ export async function openTicketCheckout({ result = null } = {}) {
         if (order && !done) buyTickets(planId, { action: 'release', orderId: order.id, key: order.key }).catch(() => {}).then(() => loadTickets());
         else if (done) void loadTickets();
         (before?.isConnected ? before : document.querySelector('[data-get-tickets]'))?.focus({ preventScroll: true });
+        if (going) workDone({ kind: 'rsvp', how: 'ticket', name: eventName() });
     }
     function onKey(event) { if (event.key === 'Escape') { event.stopPropagation(); close(); } }
     document.addEventListener('keydown', onKey, true);
@@ -155,6 +158,8 @@ export async function openTicketCheckout({ result = null } = {}) {
     function showResult(finished) {
         done = true;
         const known = RESULTS[finished.status] ? finished.status : finished.status === 'unknown' ? 'unknown' : 'none';
+        going = known === 'paid';
+        if (['paid', 'processing'].includes(known)) announceHolders();
         const [title, text] = RESULTS[known](finished);
         $('#ticket-title').textContent = title;
         const body = element('div', '', 'guest-dialog-body');

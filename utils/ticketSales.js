@@ -42,6 +42,10 @@ async function request(payload = null, planId = state.session.id) {
 
 const isHost = () => state.session.user?.isAuthenticated && !cannotEditPlan();
 const announce = () => window.dispatchEvent(new CustomEvent('event-tickets-changed'));
+/** Who has a ticket changed on this device, and with it who is going (rsvpSection.js). */
+export const announceHolders = () => window.dispatchEvent(new CustomEvent('ticket-holders-changed'));
+/** This visitor's tickets, paid for or held for them. */
+export const ticketsInHand = () => (ticketInfo()?.mine || []).filter(order => !order.test && ['paid', 'processing', 'pending'].includes(order.status));
 
 /** Read the sales again. Resolves to them, or null when they couldn't be read. */
 export async function loadTickets() {
@@ -68,5 +72,5 @@ export const buyTickets = (planId, payload) => request(payload, planId);
 export async function changeTicketOrder(orderId, action) {
     const person = who();
     const latest = await request({ action, orderId });
-    if (person === who()) { turn += 1; [info, infoFor] = [latest, person]; announce(); }
+    if (person === who()) { turn += 1; [info, infoFor] = [latest, person]; announce(); announceHolders(); }
 }

@@ -187,6 +187,28 @@ test('plan RSVPs: owners open them, guests answer, and the reply says whether th
     assert.equal((await call('POST', { response: 'yes' }, owner))[0], 200);
 });
 
+test('a paid ticket is an RSVP, until it is refunded or they say they can’t go', async context => {
+    const { pool, plan } = world(context);
+    plan.fields['Items with Variations'] = JSON.stringify({ planActivity: { createdBy: owner }, guestPage: { join: 'ticket', tickets: { general: { price: 20, onSale: true } } } });
+    const order = (id, changes) => ({ id, name: id, email: `${id}@example.test`, quantity: 2, status: 'paid', createdAt: '2026-01-01T00:00:00.000Z', ...changes });
+    const orders = [order('a', { userId: guest }), order('b', {}), order('c', { status: 'pending' }), order('d', { status: 'refunded' }), order('e', { test: true }), order('f', { email: 'b@example.test', quantity: 1 })];
+    const ticketOrders = sharedRecords('tickets', memoryBlobs());
+    await ticketOrders.change(planId, () => ({ orders }));
+    const handler = createPlanRsvpHandler({ getPool: async () => pool, load: async () => plan, rsvps: planRsvps({ records: sharedRecords('rsvps', memoryBlobs()), getPool: async () => pool }), sendEmail: async () => true, ticketOrders });
+    const call = async (method, body, user) => { const response = await handler(request(`plan-rsvp${method === 'GET' ? `?sessionId=${planId}` : ''}`, method, { sessionId: planId, ...body }, user)); return response.json(); };
+    await call('PUT', { open: true }, owner);
+    const seen = await call('GET', {}, owner);
+    assert.deepEqual(seen.counts, { yes: 5, maybe: 0, no: 0 });
+    assert.deepEqual(seen.responses.map(({ userId, partySize, email }) => [userId, partySize, email]), [[guest, 2, undefined], ['ticket-b', 3, 'b@example.test']]);
+    const theirs = await call('GET', {}, guest);
+    assert.deepEqual(theirs.mine, { response: 'yes', partySize: 2, ticket: true });
+    assert.ok(theirs.responses.every(({ email }) => !email), 'addresses are for the hosts');
+    assert.deepEqual((await call('POST', { response: 'no' }, guest)).mine, { response: 'no', partySize: 1, ticket: true });
+    assert.deepEqual((await call('POST', { response: null }, guest)).mine, { response: 'yes', partySize: 2, ticket: true });
+    await ticketOrders.change(planId, record => ({ orders: record.orders.map(each => ({ ...each, status: 'refunded' })) }));
+    assert.deepEqual((await call('GET', {}, guest)).counts, { yes: 0, maybe: 0, no: 0 });
+});
+
 test('the confirmation email links to the plan', () => {
     const data = planEventData({ id: planId, fields: { Name: 'Picnic', Date: '2026-12-30T00:00:00.000Z', 'Items with Variations': '{"eventDetails":{"startTime":"5:00 PM","duration":"3"}}' } }, 'https://example.test');
     assert.deepEqual([data.date, data.time, data.duration, data.wtfLink], ['2026-12-30', '5:00 PM', 3, `https://example.test/?session=${planId}&view=present`]);

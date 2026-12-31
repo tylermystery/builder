@@ -8,7 +8,8 @@ const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./plan-snapshot-e
 const { escapeHtml } = require('./checkout-emails');
 const { createInviteToken } = require('./invite-tokens');
 
-async function sendInvite(store, rawBody, recordSentInvite) {
+/** @param buildGuestEmail guest-invite-email.mjs; guests get their own email, without the plan's snapshot */
+async function sendInvite(store, rawBody, recordSentInvite, buildGuestEmail) {
     const { SENDGRID_API_KEY, SITE_URL, URL: NETLIFY_URL } = process.env;
     sgMail.setApiKey(SENDGRID_API_KEY);
 
@@ -31,7 +32,7 @@ async function sendInvite(store, rawBody, recordSentInvite) {
 
         // Load the saved plan before creating or sending the invitation.
         const snapshotData = await loadPlanSnapshot(sessionId);
-        const snapshot = buildSnapshotEmailParts(snapshotData, { guest });
+        const snapshot = guest ? null : buildSnapshotEmailParts(snapshotData);
 
         const { token, expiresAt } = await createInviteToken(store, {
             sessionId, email, role: assignedRole.toLowerCase(), invitedBy, inviterName, sessionName
@@ -43,7 +44,7 @@ async function sendInvite(store, rawBody, recordSentInvite) {
         const inviteUrl = new URL('/', baseUrl);
         inviteUrl.searchParams.set('session', sessionId);
         inviteUrl.searchParams.set('invite_token', token);
-        inviteUrl.searchParams.set('view', view === 'present' ? 'present' : 'plan');
+        inviteUrl.searchParams.set('view', guest || view === 'present' ? 'present' : 'plan');
         const inviteLink = inviteUrl.href;
         const planName = snapshotData.plan.name || sessionName || 'an event plan';
         const senderName = inviterName || 'Someone';
@@ -52,17 +53,18 @@ async function sendInvite(store, rawBody, recordSentInvite) {
         const storeName = await fetchStoreName(snapshotData.storeId || storeId);
         const emailFrom = buildFrom(storeName);
 
-        const access = guest
-            ? 'You can see the plan, react, comment and RSVP when RSVPs are open.'
-            : 'You\'ll be able to add ideas, comment, react, and help shape the plan.';
-        const button = guest ? 'View your invitation' : 'View & join the plan';
+        const access = 'You\'ll be able to add ideas, comment, react, and help shape the plan.';
+        const button = 'View & join the plan';
 
         // Send the invitation email
-        const msg = {
+        const msg = guest ? {
+            to: email, from: emailFrom,
+            ...await buildGuestEmail({ plan: snapshotData.session, items: snapshotData.items, senderName, link: inviteLink })
+        } : {
             to: email,
             from: emailFrom,
-            subject: guest ? `${senderName} invited you to "${planName}"` : `${senderName} invited you to collaborate on "${planName}"`,
-            text: `${guest ? `${senderName} invited you to "${planName}" as a guest.` : `${senderName} invited you to collaborate on "${planName}" as an editor.`} ${access}\n\n${snapshot.text}\n\n${button}: ${inviteLink}`,
+            subject: `${senderName} invited you to collaborate on "${planName}"`,
+            text: `${senderName} invited you to collaborate on "${planName}" as an editor. ${access}\n\n${snapshot.text}\n\n${button}: ${inviteLink}`,
             ...(snapshot.attachments ? { attachments: snapshot.attachments } : {}),
             html: `
                 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
@@ -70,7 +72,7 @@ async function sendInvite(store, rawBody, recordSentInvite) {
                         <h2 style="color: #333; margin: 0;">You're Invited!</h2>
                     </div>
                     <p style="color: #555; font-size: 16px; line-height: 1.5;">
-                        <strong>${escapeHtml(senderName)}</strong> has invited you to ${guest ? '' : 'collaborate on '}<strong>"${escapeHtml(planName)}"</strong> as ${guest ? 'a <strong>guest</strong>' : 'an <strong>editor</strong>'}.
+                        <strong>${escapeHtml(senderName)}</strong> has invited you to collaborate on <strong>"${escapeHtml(planName)}"</strong> as an <strong>editor</strong>.
                     </p>
                     <p style="color: #555; font-size: 15px; line-height: 1.5;">
                         ${access}
@@ -81,7 +83,7 @@ async function sendInvite(store, rawBody, recordSentInvite) {
                         </a>
                     </div>
                     <p style="color: #999; font-size: 13px; text-align: center;">
-                        ${guest ? 'Open the plan and sign in with this email address to join as a guest.' : 'Click the button above to view the plan and sign in to collaborate in real time.'}
+                        Click the button above to view the plan and sign in to collaborate in real time.
                     </p>
                 </div>
                 ${snapshot.html}

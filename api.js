@@ -16,7 +16,7 @@ import { isPlanItemInstanceId, refreshPlanItemInstanceOptions, setCatalogOptions
 import { isSavedPlanBlank } from './utils/planBlank.js';
 import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.js';
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
-import { parseOptions, getShopUrlParam } from './utils.js';
+import { parseOptions, getShopUrlParam, getTempRsvps, setTempRsvps } from './utils.js';
 import { log } from './utils/debug.js';
 import { arrangePhotos, loadPhotoChoices, photoChoice, setPhotoChoice, uniquePhotos } from './utils/itemPhotos.mjs';
 import { isVideoFile } from './utils/imageOptimizer.js';
@@ -4210,6 +4210,14 @@ export function reportRsvpEmail(sent) {
     window.showToast?.(sent ? 'RSVP saved. We sent you a confirmation email.' : 'Your RSVP is saved, but the confirmation email could not be sent.', 4500, sent ? 'success' : 'info');
 }
 
+/** An answer that reached the server replaces one still waiting on this device (utils/pendingRsvps.js). */
+function settleWaitingRsvp(key) {
+    const waiting = getTempRsvps();
+    if (!waiting[key]) return;
+    delete waiting[key];
+    setTempRsvps(waiting);
+}
+
 // --- RSVPs for a plan that isn't published as an event (netlify/functions/plan-rsvp.mjs) ---
 
 async function planRsvpRequest(method, body, sessionId = state.session.id) {
@@ -4220,7 +4228,7 @@ async function planRsvpRequest(method, body, sessionId = state.session.id) {
         ...(body ? { body: JSON.stringify({ sessionId, ...body }) } : {})
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'RSVPs are temporarily unavailable.');
+    if (!response.ok) throw Object.assign(new Error(data.error || 'RSVPs are temporarily unavailable.'), { status: response.status });
     if (method !== 'GET') announcePlanEvent('plan-rsvp-changed', { sessionId, data });
     if ('emailed' in data) reportRsvpEmail(data.emailed);
     return data;
@@ -4228,7 +4236,11 @@ async function planRsvpRequest(method, body, sessionId = state.session.id) {
 
 export const fetchPlanRsvps = () => planRsvpRequest('GET');
 /** @param {'yes'|'maybe'|'no'|null} response null takes the answer back */
-export const answerPlanRsvp = (response, partySize = 1, sessionId) => planRsvpRequest('POST', { response, partySize }, sessionId);
+export const answerPlanRsvp = async (response, partySize = 1, sessionId = state.session.id) => {
+    const data = await planRsvpRequest('POST', { response, partySize }, sessionId);
+    settleWaitingRsvp(`plan:${sessionId}`);
+    return data;
+};
 export const setPlanRsvpsOpen = open => planRsvpRequest('PUT', { open });
 
 /** @param {string|null} planId the plan whose presentation view it was answered in; the email leads back there */
@@ -4283,6 +4295,7 @@ export async function updateRsvpForEvent(eventId, userId, rsvpType, planId = nul
             throw new Error(`Airtable API Error updating RSVPs: ${errorData?.error?.message || patchResponse.statusText}`);
         }
 
+        settleWaitingRsvp(eventId);
         log('API', `Successfully updated RSVP for user ${userId} to event ${eventId}`);
         const updatedRecord = await patchResponse.json();
 

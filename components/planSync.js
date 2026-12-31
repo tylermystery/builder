@@ -125,6 +125,7 @@ export function initializePlanSync() {
     // Someone's role or RSVP changed on this device: everyone else with the plan open reads it again.
     window.addEventListener('plan-roles-changed', () => broadcast('client-plan-roles', { sessionId: state.session.id }));
     window.addEventListener('plan-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
+    window.addEventListener('ticket-holders-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
     window.addEventListener('event-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
     window.addEventListener('plan-games-saved', ({ detail }) => { if (detail.planId === state.session.id) broadcast('client-plan-games', { sessionId: state.session.id }); });
     window.addEventListener('plan-access-changed', updateReadOnlyUI);

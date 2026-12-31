@@ -23,13 +23,13 @@ const KINDS = {
 };
 
 /** The event's own main colour, when it has a look of its own. Always dark enough for white text. */
-function colourOf(plan) {
+export function colourOf(plan) {
     let style = null;
     try { style = decodeStyle(JSON.parse(plan.fields['Items with Variations']).guestPage?.style); } catch { /* the usual colour */ }
     return resolvePalette(style)?.main || '#5b3fa6';
 }
 
-function shell({ title, lead, rows, extra = '', button, link, colour }) {
+export function shell({ title, lead, rows, extra = '', button, link, colour }) {
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
 <body style="margin:0;padding:32px 16px;background:#f4f4f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#333;">
 <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;">

@@ -2711,7 +2711,6 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .rsvp-signup-field span{color:#c8cfd7}
 [data-theme="dark"] .rsvp-signup-field input{border:1px solid #4b4e53;color:#d6d9df}
 [data-theme="dark"] .rsvp-signup-field input:focus{outline:2px solid rgba(0, 123, 255, 0.18);border-color:#007bff}
-[data-theme="dark"] .rsvp-signup-check{color:#c8cfd7}
 [data-theme="dark"] .rsvp-signup-message{color:#acbac6}
 [data-theme="dark"] .rsvp-signup-message.success{color:#79ca82}
 [data-theme="dark"] .rsvp-signup-message.error{color:#f68c8b}

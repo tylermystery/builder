@@ -6,7 +6,7 @@ import { isPlanGuest } from './planAccess.js';
 import { getPlanInviteRoster } from './planInviteRoster.js';
 import { planRsvpTasks } from './planCompletion.js';
 
-let known = null; // { planId, open, answers: [{ userId, name, response, partySize }] }
+let known = null; // { planId, open, answers: [{ userId, name, response, partySize, email? }] }; `email` for a ticket bought without an account
 
 export function noteRsvps(planId, open, answers = []) {
     known = { planId, open, answers };
@@ -33,11 +33,22 @@ function people() {
     const creator = session.planActivity?.createdBy || session.loadedCollaborators?.[0] || null;
     const add = (id, name) => { if (!everyone.has(id) && id !== creator) everyone.set(id, { id, name: name || 'Guest', response: null }); };
     for (const [id, name] of session.userProfiles || []) if (String(id).startsWith('rec')) add(id, name);
+    // A ticket bought with the address someone was invited at is theirs.
+    const buyers = new Map(known.answers.filter(({ email }) => email).map(answer => [answer.email.toLowerCase(), answer]));
+    const claim = (invitee, id) => {
+        const bought = buyers.get(String(invitee.email || '').toLowerCase());
+        if (!bought || !everyone.has(bought.userId)) return;
+        everyone.delete(bought.userId);
+        const person = everyone.get(id);
+        if (person.response !== 'no') Object.assign(person, { response: 'yes', partySize: Math.max(bought.partySize || 1, person.response === 'yes' ? person.partySize || 1 : 1) });
+    };
     for (const invitee of getPlanInviteRoster()) {
-        if (invitee.status !== 'joined' || !invitee.userId) { add(`invite-${invitee.id}`, invitee.email); continue; }
+        if (invitee.status !== 'joined' || !invitee.userId) { add(`invite-${invitee.id}`, invitee.email); claim(invitee, `invite-${invitee.id}`); continue; }
         add(invitee.userId, invitee.name);
         const person = everyone.get(invitee.userId);
-        if (person) person.inviteId = `invite-${invitee.id}`; // what was chosen before they joined still holds
+        if (!person) continue;
+        person.inviteId = `invite-${invitee.id}`; // what was chosen before they joined still holds
+        claim(invitee, invitee.userId);
     }
     return [...everyone.values()];
 }
