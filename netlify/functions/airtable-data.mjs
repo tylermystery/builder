@@ -20,7 +20,7 @@ const refuse = (status, error) => Object.assign(new Error(error), { status, expo
 const ids = value => (Array.isArray(value) ? value.filter(isRecordId) : []);
 
 const RSVP_FIELDS = ['RSVPs', 'RSVPMaybe', 'RSVPNo'];
-const EVENT_FIELDS = ['Name', 'Description', 'Item Type', 'Status', 'LinkedSession', 'Date', 'Start_time', 'End_time', 'Duration', 'Time', 'Location Details'];
+const EVENT_FIELDS = ['Name', 'Description', 'Item Type', 'Status', 'LinkedSession', 'Date', 'Start_time', 'End_time', 'Duration', 'Time', 'Location Details', 'Stores', 'Categories'];
 const MAX_BODY = 200_000;
 const MAX_PAGES = 60;
 
@@ -128,16 +128,30 @@ const readSession = async id => {
     catch (error) { if (error.status === 404) return null; throw error; }
 };
 
-// Publishers of the item's store may edit it. Published events carry no store of
-// their own, so those follow the plan they came from.
+const publisherStores = async () => (await upstream(`Stores?${new URLSearchParams([['fields[]', 'PublishPermission']])}`)).records;
+const publishes = (store, userId) => ids(store?.fields?.PublishPermission).includes(userId);
+
+// Publishers of the item's store may edit it. An event also follows the plan it came
+// from (`planIds`): it may be listed in other stores, or in none.
 async function canPublish(userId, item, planIds = []) {
     let storeIds = ids(item?.fields?.Stores);
-    if (!storeIds.length) {
+    if (!storeIds.length || planIds.length) {
         const plans = await Promise.all([...new Set([...ids(item?.fields?.LinkedSession), ...planIds])].map(readSession));
-        storeIds = plans.flatMap(plan => ids(plan?.fields?.Stores));
+        storeIds = [...storeIds, ...plans.flatMap(plan => ids(plan?.fields?.Stores))];
     }
-    const { records } = await upstream(`Stores?${new URLSearchParams([['fields[]', 'PublishPermission']])}`);
-    return records.some(store => (!storeIds.length || storeIds.includes(store.id)) && ids(store.fields?.PublishPermission).includes(userId));
+    return (await publisherStores()).some(store => (!storeIds.length || storeIds.includes(store.id)) && publishes(store, userId));
+}
+
+/** An event is added to, or taken out of, only the stores this person publishes for. */
+async function checkListing(userId, fields, current = []) {
+    if (Object.hasOwn(fields, 'Categories') && (typeof fields.Categories !== 'string' || fields.Categories.length > 500)) throw refuse(400, 'Unsupported category');
+    if (!Object.hasOwn(fields, 'Stores')) return;
+    const wanted = ids(fields.Stores);
+    if (!Array.isArray(fields.Stores) || wanted.length !== fields.Stores.length || new Set(wanted).size !== wanted.length) throw refuse(400, 'Unsupported stores');
+    const changed = [...wanted.filter(id => !current.includes(id)), ...current.filter(id => !wanted.includes(id))];
+    if (!changed.length) return;
+    const stores = new Map((await publisherStores()).map(store => [store.id, store]));
+    if (!changed.every(id => publishes(stores.get(id), userId))) throw refuse(403, 'You can only add or remove an event in stores you publish for');
 }
 
 async function requireEditor(actor, planId, readAccess) {
@@ -158,9 +172,16 @@ async function writeItem(itemId, fields, actor, readAccess) {
     if (!itemId) {
         if (!isEvent) throw refuse(400, 'Unsupported change');
         const [planId] = fields.LinkedSession;
-        await requireEditor(actor, planId, readAccess);
+        const plan = await requireEditor(actor, planId, readAccess);
         if (!await canPublish(actor.id, null, [planId])) throw refuse(403, 'Only this store’s publishers can publish events');
-        return itemWrite(null, fields);
+        // Without a store an event is in no catalog or search, so it starts in its plan's own.
+        const listed = { Categories: 'Events', ...fields };
+        if (!Object.hasOwn(fields, 'Stores')) {
+            const own = ids(plan?.fields?.Stores);
+            listed.Stores = (await publisherStores()).filter(store => own.includes(store.id) && publishes(store, actor.id)).map(store => store.id);
+        }
+        await checkListing(actor.id, listed);
+        return itemWrite(null, listed);
     }
 
     const item = await upstream(`${ITEMS_TABLE}/${itemId}`);
@@ -184,6 +205,7 @@ async function writeItem(itemId, fields, actor, readAccess) {
         const linked = ids(plan.fields?.LinkedItem).includes(itemId) || ids(item.fields?.LinkedSession).includes(planId);
         if (!linked) throw refuse(403, 'This event belongs to another plan');
         if (!await canPublish(actor.id, item, [planId])) throw refuse(403, 'Only this store’s publishers can update events');
+        await checkListing(actor.id, fields, ids(item.fields?.Stores));
         return itemWrite(itemId, fields);
     }
     throw refuse(400, 'Unsupported change');

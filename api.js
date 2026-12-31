@@ -4638,9 +4638,11 @@ export async function fetchGhostItems(recordIds) {
  * @param {Object} eventData - Event data (Name, Date, Goals, etc.)
  * @param {{ listingId?: string, clearRemoved?: boolean }} [options] - The event to update, when it is known, and
  *   whether to also empty what the plan no longer has (description, date, times)
+ * @param {string[]} [options.stores] - The stores to list it in. Left out, they stay as they are.
+ * @param {string} [options.categories] - The categories it shows under. Left out, they stay as they are.
  * @returns {Promise<Object>} The created or updated item record
  */
-export async function publishSessionAsEvent(sessionId, eventData, { listingId = null, clearRemoved = false } = {}) {
+export async function publishSessionAsEvent(sessionId, eventData, { listingId = null, clearRemoved = false, stores, categories } = {}) {
     if (!sessionId) {
         throw new Error('Session ID is required to publish as event');
     }
@@ -4694,6 +4696,9 @@ export async function publishSessionAsEvent(sessionId, eventData, { listingId = 
         // Note: Goals and Guest Count exist in Sessions table, not Items table
         // They are stored in the linked Session record
     };
+
+    if (stores) itemFields['Stores'] = stores;
+    if (categories != null) itemFields['Categories'] = categories;
 
     // Airtable Date fields (not DateTime fields) require YYYY-MM-DD format only
     if (formattedDateOnly) {
@@ -4811,6 +4816,7 @@ export async function publishSessionAsEvent(sessionId, eventData, { listingId = 
             },
             body: JSON.stringify({ fields: { 'LinkedItem': [itemRecord.id] } })
         });
+        sessionCache.delete(`id:${sessionId}`); // the plan menu asks for it next
     }
 
     return itemRecord;

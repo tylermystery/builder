@@ -189,8 +189,10 @@ export function init() {
         if (isOpen() && !menuEl.contains(e.target) && !anchor.contains(e.target)) closeMenu();
     });
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && isOpen()) closeMenu({ focusButton: true });
-    });
+        if (e.key !== 'Escape' || !isOpen()) return;
+        e.stopPropagation(); // closes the menu, not the event behind it
+        closeMenu({ focusButton: true });
+    }, true);
     window.addEventListener('resize', () => { if (isOpen()) positionMenu(); });
     window.addEventListener('scroll', e => { if (isOpen() && !menuEl.contains(e.target)) closeMenu(); }, true);
     window.addEventListener('plan-archived-changed', () => { if (isOpen()) renderMenu(); });

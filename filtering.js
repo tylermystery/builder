@@ -228,7 +228,9 @@ function filterBySearchTerm(records, searchTerm) {
     if (!searchTerm) {
         return records;
     }
-    const lowerSearchTerm = String(searchTerm).toLowerCase();
+    // Phones type curly apostrophes and quotes, which rarely match the ones in an item's name.
+    const plainQuotes = text => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+    const lowerSearchTerm = plainQuotes(String(searchTerm).toLowerCase());
 
     const scoredRecords = [];
     records.forEach(record => {
@@ -240,18 +242,18 @@ function filterBySearchTerm(records, searchTerm) {
         const fields = record.fields;
 
         const optionNames = parseOptions(fields[CONSTANTS.FIELD_NAMES.OPTIONS]).map(opt => opt.name).join(' ').toLowerCase();
-        const allOtherText = [
+        const allOtherText = plainQuotes([
             fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '',
             fields[CONSTANTS.FIELD_NAMES.SUBCATEGORIES] || '',
             fields[CONSTANTS.FIELD_NAMES.MEDIA_TAGS] || '',
             fields[CONSTANTS.FIELD_NAMES.PARENT_ITEM] || '',
             fields['Location'] || '',
             optionNames
-        ].join(' ').toLowerCase();
+        ].join(' ').toLowerCase());
 
-        if (meta.nameLower.includes(lowerSearchTerm)) {
+        if (plainQuotes(meta.nameLower).includes(lowerSearchTerm)) {
             score = 3;
-        } else if (meta.descriptionLower.includes(lowerSearchTerm)) {
+        } else if (plainQuotes(meta.descriptionLower).includes(lowerSearchTerm)) {
             score = 2;
         } else if (allOtherText.includes(lowerSearchTerm)) {
             score = 1;

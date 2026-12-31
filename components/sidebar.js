@@ -20,7 +20,6 @@ import { showDuplicatePlanDialog } from './duplicatePlanDialog.js';
 import { updatePresentationHeaderTotal } from './presentation/headerSummary.js';
 import { syncPlanState, registerSyncCallback, updateMobileSummaryBar } from '../utils/planStateSync.js';
 import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils/imageOptimizer.js';
-import { publishedEventData } from '../utils/publishedEvent.js';
 import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
@@ -1119,6 +1118,7 @@ async function updateShareMenuState() {
                 // Update RSVP stats in dropdown if event is published
                 const linkedItem = getRecordById(linkedItemId);
                 if (linkedItem) {
+                    showListingStores(shareUpdatePublishedBtn, linkedItem);
                     updateShareMenuRsvpStats(linkedItem);
                 }
             }
@@ -1150,6 +1150,13 @@ async function updateShareMenuState() {
     } catch (error) {
         console.error('Error updating share menu state:', error);
     }
+}
+
+/** Says under the menu option which stores list the event, or that none do. */
+function showListingStores(button, listing) {
+    const note = button.querySelector('.menu-item-note');
+    const names = (listing.fields.Stores || []).map(id => state.stores.all.find(store => store.id === id)?.fields.Name).filter(Boolean);
+    if (note) note.textContent = !names.length ? 'Not in any store yet' : names.length > 2 ? `In ${names.length} stores` : `In ${names.join(' and ')}`;
 }
 
 /**
@@ -1207,55 +1214,21 @@ async function updateSessionPublishingControls() {
     await updateShareMenuState();
 }
 
-/**
- * Handles publishing or updating a session as a public event
- */
+/** Opens the dialog that publishes the plan as an event and chooses the stores that list it. */
 async function handlePublishEvent() {
     if (!state.session.id) {
-        alert('No active session to publish');
+        ui.showToast(planText('Save the {plan} before publishing it.'), 3500, 'error');
         return;
     }
-
     try {
-        const eventData = publishedEventData();
-        log('Sidebar', `Publishing session ${state.session.id} as event with data:`, eventData);
-
-        // Disable the button to prevent double-clicks
-        const publishBtn = document.getElementById('publish-event-btn');
-        const updateBtn = document.getElementById('update-published-event-btn');
-        if (publishBtn) {
-            publishBtn.disabled = true;
-            publishBtn.textContent = 'Publishing...';
-        }
-        if (updateBtn) {
-            updateBtn.disabled = true;
-            updateBtn.textContent = 'Updating...';
-        }
-
-        // Call the API to publish/update
-        const result = await api.publishSessionAsEvent(state.session.id, eventData);
-
-        log('Sidebar', 'Event published/updated successfully:', result);
-        alert('Published successfully! It will now appear in the catalog.');
-
-        // Reload to show updated RSVP stats
+        const { showPublishEventDialog } = await import('./publishEventDialog.js');
+        if (!await showPublishEventDialog()) return;
+        // The presentation view draws the catalog again when it closes.
+        if (!document.body.classList.contains('presentation-active')) await window.applyFiltersAndSort?.(window.imageCache);
         await updateSessionPublishingControls();
-
     } catch (error) {
         console.error('Error publishing event:', error);
-        alert(`Failed to publish: ${error.message}`);
-
-        // Re-enable the button
-        const publishBtn = document.getElementById('publish-event-btn');
-        const updateBtn = document.getElementById('update-published-event-btn');
-        if (publishBtn) {
-            publishBtn.disabled = false;
-            publishBtn.textContent = '🌐 Publish Publicly';
-        }
-        if (updateBtn) {
-            updateBtn.disabled = false;
-            updateBtn.textContent = planText('🔄 Update Published {Plan}');
-        }
+        ui.showToast('The publish window could not be opened. Please try again.', 5000, 'error');
     }
 }
 

@@ -254,7 +254,9 @@ function getChildItemsForGrouping(groupingRecord, allRecords) {
         if (itemType !== 'Bookable Item' && itemType !== 'Event' && itemType !== 'Package') return false;
         if (!childItemMatchesStatusFilter(r, statusFilter)) return false;
         if (isLocalManualItem(r) && (r.planSourceId || !r.fields.Stores?.includes(state.ui.activeShopId))) return false;
-        return getBrowsingCategories(r).some(category => branch.has(taxonomyKey(category)));
+        // Every store has its own "Events" row, so another store's events stay out of it.
+        const elsewhere = itemType === 'Event' && !r.fields.Stores?.includes(state.ui.activeShopId);
+        return getBrowsingCategories(r).map(taxonomyKey).some(key => branch.has(key) && !(elsewhere && key === 'events'));
     });
 
     return results;

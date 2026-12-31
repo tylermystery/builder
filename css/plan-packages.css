@@ -252,3 +252,14 @@ button.linked-plan-status.is-tile::after { content: ''; position: absolute; inse
 .checkout-linked-plan :is(button) { display: block; align-self: flex-start; width: fit-content; margin: .25rem 0 0; text-align: left; padding: .2rem 0; border: 0; background: none; color: var(--store-primary-strong-ink, #5835a3); font: inherit; font-size: .8rem; font-weight: 650; text-decoration: underline; cursor: pointer; }
 .checkout-linked-notice { margin: .75rem 0; padding: .7rem .85rem; border: 1px solid #d9a441; border-radius: .5rem; background: var(--store-panel-2, #fff8e8); color: var(--store-ink, #4a3512); font-size: .9rem; }
 .checkout-linked-notice:empty { display: none; }
+
+/* Publishing an event to stores */
+.menu-item-label { display: inline-grid; vertical-align: middle; text-align: start; }
+.menu-item-note { color: var(--store-muted, #6c757d); font-size: .75rem; font-weight: 400; overflow-wrap: anywhere; }
+.menu-item-note:empty { display: none; }
+.publish-event-dialog [data-stores] { max-height: 14rem; overflow-y: auto; }
+.publish-event-dialog .publish-choice { align-items: center; min-height: 2.2rem; }
+.publish-event-dialog .publish-choice input { width: 1.1rem; height: 1.1rem; margin: 0; }
+.publish-event-done { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.publish-event-done a { color: #5835a3; font-weight: 650; overflow-wrap: anywhere; }
+.publish-event-done a:focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
