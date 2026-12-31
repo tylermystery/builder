@@ -134,9 +134,21 @@ async function kinds(browser, options) {
     assert.equal(await page.locator('#presentation-header-total').isVisible(), false);
     assert.equal(await page.locator('#event-ticket-bar span').textContent(), 'From $20');
     await shot('kinds-panel');
+    // Pressing a kind starts an order with one of it. Sold out isn't pressable.
+    assert.equal(await panel(page).getByRole('button', { name: /Child/ }).count(), 0);
+    await panel(page).getByRole('button', { name: /VIP/ }).click();
+    const started = page.getByRole('dialog', { name: 'Get tickets' });
+    await started.locator('.ticket-sums').getByText('1 VIP ticket at $120.00').waitFor();
+    assert.equal(await started.locator('[data-kind="general"] output').textContent(), '0');
+    assert.ok(await started.locator('[data-kind="general"] [data-step="1"]').evaluate(node => node === document.activeElement), 'VIP has no more, so the next one is ready');
+    await shot('kinds-chosen');
+    await page.keyboard.press('Escape');
+    await started.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.chooseTicket), 'tvip', 'back where they were');
     await panel(page).getByRole('button', { name: 'Get tickets' }).click();
     const checkout = page.getByRole('dialog', { name: 'Get tickets' });
     assert.ok(await checkout.getByRole('button', { name: 'Choose your tickets' }).isDisabled());
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.step), '1', 'no keyboard over the choices');
     await checkout.getByRole('button', { name: 'One more VIP' }).click();
     assert.ok(await checkout.getByRole('button', { name: 'One more VIP' }).isDisabled(), 'the last one');
     assert.ok(await checkout.getByRole('button', { name: 'One more Child' }).isDisabled(), 'sold out');

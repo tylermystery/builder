@@ -11,13 +11,12 @@
 // Guests have a shorter menu of their own (guestMenu.js), opened from ⋯ in the page's header.
 
 import { state } from '../../state.js';
-import { showToast } from '../../ui.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 import { preparePlanOptionsMenu } from '../sidebar.js';
 import { planText } from '../../utils/planWording.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
 import { syncControls } from '../../utils/celebrationSettings.js';
-import { fillGuestMenu, runGuestOption } from './guestMenu.js';
+import { copyPlanLink, fillGuestMenu, runGuestOption } from './guestMenu.js';
 
 const BTN_ID = 'presentation-plan-menu-btn';
 const MENU_ID = 'presentation-plan-menu';
@@ -114,13 +113,6 @@ function openMenu(button) {
     });
 }
 
-function copyPlanLink() {
-    const url = buildPlanShareUrl(window.location.origin, state.session.id, 'present');
-    navigator.clipboard.writeText(url)
-        .then(() => showToast('Link copied to clipboard.', 2500, 'success'))
-        .catch(() => showToast('Could not copy the link. Please try again.', 3000, 'error'));
-}
-
 function runOption(sourceId) {
     closeMenu({ focusButton: ['plan-link-package-btn', 'plan-duplicate-btn'].includes(sourceId) });
     if (sourceId === 'share-copy-link-btn') {
@@ -186,7 +178,7 @@ export function init() {
     menuEl.addEventListener('click', e => {
         e.stopPropagation();
         const own = e.target.closest('[data-guest-option]');
-        if (own) { closeMenu({ focusButton: true }); runGuestOption(own.dataset.guestOption, copyPlanLink); return; }
+        if (own) { closeMenu({ focusButton: true }); runGuestOption(own.dataset.guestOption); return; }
         const item = e.target.closest('[data-source-id]');
         if (item && !item.disabled) runOption(item.dataset.sourceId);
     });

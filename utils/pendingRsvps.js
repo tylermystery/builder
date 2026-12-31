@@ -29,7 +29,7 @@ async function sendAll() {
         let keep = null;
         try {
             await sendOne(key, answer, user.id);
-            result.sent.push(answer);
+            result.sent.push({ ...answer, here: key === `plan:${state.session.id}` || (!!answer.planId && answer.planId === state.session.id) });
         } catch (error) {
             console.warn('[RSVP] Not sent yet:', error?.message);
             const refused = error?.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
@@ -53,7 +53,7 @@ export const sendPendingRsvps = () => (running ||= sendAll().finally(() => { run
 /** The moment it really counts: celebrate it, if they answered on this device rather than at a checkout. */
 export function celebrateSent({ sent }) {
     const answer = sent.find(({ celebrate }) => celebrate);
-    if (answer) workDone({ kind: 'rsvp', how: 'completed', name: answer.name || '' });
+    if (answer) workDone({ kind: 'rsvp', how: 'completed', name: answer.name || '', answer: answer.rsvpType, here: answer.here });
 }
 
 /** Try again, now that something changed. */

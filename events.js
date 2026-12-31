@@ -2922,7 +2922,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                         const labels = { yes: "You're going!", maybe: "Marked as maybe.", no: "Marked as can't go." };
                         const confirmMsg = labels[rsvpType] || 'RSVP updated!';
                         ui.showToast(confirmMsg); // api.js reports on the email once it is sent
-                        workDone({ kind: 'rsvp', how: 'completed', name: updatedRecord.fields?.Name });
+                        workDone({ kind: 'rsvp', how: 'completed', name: updatedRecord.fields?.Name, answer: rsvpType });
                     }
                 } else {
                     throw new Error('RSVP update failed.');

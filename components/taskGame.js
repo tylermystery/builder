@@ -14,6 +14,7 @@ import {
 } from '../utils/taskGames.mjs';
 import { countGame, sendGames } from '../utils/planGames.js';
 import { getPlanCompletion } from './presentation/completionStatus.js';
+import { isPlanGuest } from '../utils/planAccess.js';
 import { canChangeCelebration, gameSeconds, gamesOffered, setCelebration } from '../utils/celebrationSettings.js';
 
 const TITLES = {
@@ -147,7 +148,7 @@ export function openTaskGame(which = null) {
         swap.hidden = true;
         say(text);
         if (counted) {
-            const { completion } = getPlanCompletion();
+            const completion = isPlanGuest() ? null : getPlanCompletion().completion; // how far along it is, is the hosts' business
             how.textContent = `✅ ${counted} done here for the plan${completion?.total ? ` · ${completion.percent}% settled` : ''}`;
         }
         const done = button('Done', { class: 'is-main', 'aria-describedby': counted ? 'task-game-how' : false }, () => dialog.close());

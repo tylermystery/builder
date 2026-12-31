@@ -18,3 +18,6 @@ html[data-theme="dark"]:not(.store-styled) :is(.grouping-carousel-section,.itine
 [data-theme="dark"] .plan-celebration-undo button{background:#ffd23f;color:#241942}
 [data-theme="dark"] .presentation-rsvp-section .rsvp-person:not(.task-status-attention){border-color:rgba(255,255,255,.4)}
 [data-theme="dark"] .presentation-rsvp-section .rsvp-person:focus-visible{outline-color:#fff}
+[data-theme="dark"] .guest-page-kind{border-color:rgba(255,255,255,.45)}
+[data-theme="dark"] button.guest-page-kind:is(:hover,:focus-visible){border-color:#fff;outline-color:#fff}
+[data-theme="dark"] .guest-page-kind.is-gone{border-color:rgba(255,255,255,.3)}

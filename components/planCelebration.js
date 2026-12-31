@@ -5,14 +5,18 @@ import { getPlanCompletion } from './presentation/completionStatus.js';
 import { celebrationEffect } from './celebrationEffects.js';
 import { animationsEnabled, gamesOffered, gameSeconds, peopleCounted, progressEnabled } from '../utils/celebrationSettings.js';
 import { loadPlanGames } from '../utils/planGames.js';
-import { rsvpsKnown } from '../utils/planRsvps.js';
+import { isPlanGuest } from '../utils/planAccess.js';
+import { goingCount, rsvpsKnown } from '../utils/planRsvps.js';
 import { GAME_NAMES, gameGlyph } from './gameGlyphs.js';
 
 const TITLES = {
     'rsvp removed': 'RSVP removed', 'rsvp ticket': 'You’re going!', 'task moved': 'Task moved!', 'rsvp completed': 'RSVP recorded!', 'rsvp settled': 'RSVP is good to go!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
     'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail settled!'
 };
+// A guest is told about the event and themselves, not how far along the plan is.
+const GUEST_TITLES = { yes: 'You’re in!', maybe: 'Hope you can make it!', no: 'Thanks for letting them know' };
 const CHEERS = {
+    guest: ['🎉', '🥳', '🎈', '✨'],
     task: ['✅', '⭐', '💪', '🎉'], chat: ['💬', '✨', '🙌', '🎉'],
     item: ['🎟️', '🌟', '🎈', '🎉'], detail: ['📅', '✨', '🎯', '🎉'], archived: ['📦', '🗂️', '✨', '👋']
 };
@@ -261,6 +265,15 @@ function animate(still = false, effect = null) {
     frame = requestAnimationFrame(draw);
 }
 
+/** "12 going", for a guest who answered the open plan. */
+function showGoing({ kind, answer, here }) {
+    const going = kind === 'rsvp' && here ? goingCount() : null;
+    layer.querySelector('.plan-celebration-ring').hidden = true;
+    layer.querySelector('.plan-celebration-counts').textContent = !going ? '' : answer === 'yes' && going === 1 ? 'You’re the first one going!' : `${going} going`;
+}
+// The answer just given, or a ticket just bought, is counted a moment later.
+if (typeof window !== 'undefined') window.addEventListener('plan-rsvps-known', () => { if (layer && latest && isPlanGuest()) showGoing(latest); });
+
 function showProgress(completion, still) {
     const ring = layer.querySelector('.plan-celebration-ring');
     ring.hidden = !completion?.total;
@@ -304,7 +317,8 @@ function readRest(show) {
 const lengthText = seconds => (!seconds ? 'quick' : seconds < 60 ? `${seconds}-second` : `${seconds / 60}-minute`);
 
 export function celebrate(what, { resumed = false } = {}) {
-    const { kind, how, name = '' } = what;
+    const { kind, how, name = '', answer } = what;
+    const guest = isPlanGuest();
     const quick = how === 'moved' || how === 'removed';
     const timing = quick ? QUICK : REGULAR;
     const motion = animationsEnabled();
@@ -314,7 +328,7 @@ export function celebrate(what, { resumed = false } = {}) {
     latest = what;
     if (!motion && !progress && !game) { finish(); return; }
 
-    const completion = quick ? null : getPlanCompletion().completion;
+    const completion = quick || guest ? null : getPlanCompletion().completion;
     const still = !motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
     const allDone = completion?.status === 'complete' && rsvpsKnown();
     if (!layer) { build(); lastPercent = 0; }
@@ -338,14 +352,15 @@ export function celebrate(what, { resumed = false } = {}) {
     card.classList.remove('is-in', 'is-out');
     void card.offsetWidth; // start its entrance again
     if (motion) card.classList.add('is-in');
-    const title = TITLES[`${kind} ${how}`];
+    const title = (guest && kind === 'rsvp' && GUEST_TITLES[answer]) || TITLES[`${kind} ${how}`];
     layer.querySelector('.plan-celebration-title').textContent = allDone ? '🏆 Everything is done!' : title || 'Done!';
     layer.querySelector('.plan-celebration-name').textContent = name;
     layer.querySelector('.plan-celebration-streak').textContent = streak > 1 ? `🔥 ${streak} in a row` : '';
-    showProgress(completion, still);
-    if (!quick && progress) readRest(() => showProgress(getPlanCompletion().completion, still));
+    if (guest) showGoing(what);
+    else showProgress(completion, still);
+    if (!quick && progress && !guest) readRest(() => showProgress(getPlanCompletion().completion, still));
 
-    const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : kind] || CHEERS.task;
+    const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : guest && answer && answer !== 'no' ? 'guest' : kind] || CHEERS.task;
     const count = quick ? 25 : innerWidth < 700 ? 45 : 85;
     const offered = still ? timing.stillShown : timing.delay + timing.gap * (CATCHES.length - 1) + timing.flight + timing.shown + 500;
     const lasts = Math.max(game ? offered : 0, allDone ? FINALE_MS : quick ? 1800 : SHOWN_MS);

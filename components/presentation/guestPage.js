@@ -138,6 +138,11 @@ const OWN = {
     failed: () => 'Your bank payment didn’t go through, so those tickets were released.'
 };
 
+/** Why no ticket can be bought, or ''. */
+function whyNoTickets(page, info = ticketInfo()) {
+    return !ticketsOnSale(page) || info?.onSale === false ? 'Tickets aren’t on sale right now.' : info?.closed ? 'Ticket sales have ended.' : info?.left === 0 ? 'Sold out.' : '';
+}
+
 /** Guests: the tickets they have, and buying more. */
 function drawTickets(panel, page, row) {
     const info = ticketInfo();
@@ -151,7 +156,7 @@ function drawTickets(panel, page, row) {
         }
         panel.append(line);
     }
-    const note = !ticketsOnSale(page) || info?.onSale === false ? 'Tickets aren’t on sale right now.' : info?.closed ? 'Ticket sales have ended.' : info?.left === 0 ? 'Sold out.' : '';
+    const note = whyNoTickets(page);
     if (note) { panel.append(element('p', note, 'guest-page-note')); return; }
     const buy = element('button', info?.mine.some(order => order.status !== 'failed') ? 'Get more tickets' : 'Get tickets', 'plan-rsvp-toggle is-primary');
     buy.type = 'button';
@@ -161,14 +166,23 @@ function drawTickets(panel, page, row) {
     if (info?.left != null && info.left <= 10) panel.append(element('p', `Only ${info.left} left.`, 'guest-page-note'));
 }
 
-/** The kinds of ticket, with what each costs and is. */
-function kindsList(types) {
+/** The kinds of ticket side by side, with what each costs and is. Pressing one starts an order with it. */
+function kindsList(types, page) {
+    const closed = whyNoTickets(page);
     const list = element('ul', '', 'guest-page-kinds');
     list.append(...types.map(({ id, name, note, price }) => {
         const row = element('li');
         const gone = ticketInfo()?.types?.find(type => type.id === id)?.left === 0;
-        row.append(element('strong', name), element('span', gone ? 'Sold out' : shortMoney(price)));
-        if (note) row.append(element('small', note));
+        const card = element(gone || closed ? 'div' : 'button', '', 'guest-page-kind');
+        if (gone) card.classList.add('is-gone');
+        card.append(element('strong', name), element('span', gone ? 'Sold out' : shortMoney(price)));
+        if (note) card.append(element('small', note));
+        if (!gone && !closed) {
+            card.type = 'button';
+            card.dataset.chooseTicket = id;
+            card.setAttribute('aria-haspopup', 'dialog');
+        }
+        row.append(card);
         return row;
     }));
     return list;
@@ -181,7 +195,7 @@ function drawGuest(panel) {
     panel.append(element('h2', 'Tickets', 'event-part-title'));
     const types = pricedTickets(page);
     const row = element('div', '', 'guest-page-row');
-    row.append(types.length > 1 ? kindsList(types) : element('p', priceWords(page) || 'Ticketed event', 'guest-page-price'));
+    row.append(types.length > 1 ? kindsList(types, page) : element('p', priceWords(page) || 'Ticketed event', 'guest-page-price'));
     panel.append(row);
     drawTickets(panel, page, row);
 }
@@ -217,7 +231,7 @@ export function renderGuestPanel() {
     showEventLook();
     const panel = document.getElementById('presentation-guest-page');
     if (!panel) return;
-    const focused = panel.contains(document.activeElement);
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     panel.replaceChildren();
     if (state.session.id) {
         if (collaborates()) drawHost(panel);
@@ -227,7 +241,10 @@ export function renderGuestPanel() {
     showTicketBar(panel);
     wantTickets();
     void showReturnedOrder();
-    if (focused) panel.querySelector('button')?.focus({ preventScroll: true });
+    if (focused) {
+        const kind = focused.dataset.chooseTicket;
+        ((kind && panel.querySelector(`[data-choose-ticket="${CSS.escape(kind)}"]`)) || panel.querySelector('[data-get-tickets]') || panel.querySelector('button'))?.focus({ preventScroll: true });
+    }
 }
 
 // A bank or payment app can send the buyer away and back again with their order in the address.
@@ -257,7 +274,8 @@ export function initGuestPage() {
         else if (button.dataset.ticketOrder) {
             const order = ticketInfo()?.mine.find(({ id }) => id === button.dataset.ticketOrder);
             if (order) (await import('./ticketCheckout.js')).openTicketCheckout({ result: order });
-        } else if ('getTickets' in button.dataset) (await import('./ticketCheckout.js')).openTicketCheckout();
+        } else if (button.dataset.chooseTicket) (await import('./ticketCheckout.js')).openTicketCheckout({ choose: button.dataset.chooseTicket });
+        else if ('getTickets' in button.dataset) (await import('./ticketCheckout.js')).openTicketCheckout();
     });
     document.querySelector('#event-ticket-bar button')?.addEventListener('click', async () => (await import('./ticketCheckout.js')).openTicketCheckout());
     window.addEventListener('plan-saved', ticketsMayHaveChanged);

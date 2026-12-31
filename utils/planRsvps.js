@@ -6,14 +6,17 @@ import { isPlanGuest } from './planAccess.js';
 import { getPlanInviteRoster } from './planInviteRoster.js';
 import { planRsvpTasks } from './planCompletion.js';
 
-let known = null; // { planId, open, answers: [{ userId, name, response, partySize, email? }] }; `email` for a ticket bought without an account
+let known = null; // { planId, open, going, answers: [{ userId, name, response, partySize, email? }] }; `email` for a ticket bought without an account
 
-export function noteRsvps(planId, open, answers = []) {
-    known = { planId, open, answers };
+/** `going` is how many people are, also for someone who isn't told who. */
+export function noteRsvps(planId, open, answers = [], going = 0) {
+    known = { planId, open, answers, going };
     window.dispatchEvent(new CustomEvent('plan-rsvps-known'));
 }
 /** Read them again the next time they are needed. */
 export const forgetRsvps = () => { known = null; };
+/** How many people are going to the open plan, or null while that isn't known. */
+export const goingCount = () => (known?.open && known.planId === state.session?.id ? known.going : null);
 /** Whether the plan's status can be complete: it has its RSVPs, or they don't count. */
 export const rsvpsKnown = () => !peopleCounted() || !state.session?.id || known?.planId === state.session.id;
 

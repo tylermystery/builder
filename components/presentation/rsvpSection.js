@@ -15,6 +15,7 @@ import { workDone } from '../../utils/workDone.js';
 import { isTicketedPlan, needsTicket } from '../../utils/guestPage.js';
 import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
 import { forgetRsvps, getPlanRsvpTasks, noteRsvps } from '../../utils/planRsvps.js';
+import { allSetCard } from './guestMenu.js';
 import { TASK_STATUS_CONFIG } from './taskStatusManagement.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
@@ -40,6 +41,25 @@ const notSent = () => `<div class="plan-rsvp-note plan-rsvp-waiting"><span>Not s
 function ticketLine() {
     const orders = isPlanGuest() ? ticketsInHand() : [];
     return !orders.length ? null : orders.some(({ status }) => status !== 'pending') ? 'You’re going ✅' : 'Your spot is held until you’ve paid.';
+}
+/**
+ * A guest who is going gets what they need next: their ticket, calendar, directions and sharing.
+ * `answer` is what they said and was sent. With a ticket that is paid for, or on its way, they needn't say it.
+ * Returns whether it shows.
+ */
+function drawAllSet(answer) {
+    const buttons = document.getElementById('presentation-rsvp-buttons');
+    if (!buttons) return false;
+    const orders = isPlanGuest() && answer !== 'no' ? ticketsInHand().filter(({ status }) => status !== 'pending') : [];
+    const shown = isPlanGuest() && (answer === 'yes' || orders.length > 0);
+    const old = buttons.parentElement.querySelector('.all-set');
+    if (!shown) { old?.remove(); return false; }
+    // Drawn again while someone is using it: they keep their place.
+    const focused = old?.contains(document.activeElement) ? [...old.querySelectorAll('.going-action')].indexOf(document.activeElement) : -1;
+    const card = allSetCard(orders);
+    if (old) old.replaceWith(card); else buttons.after(card);
+    if (focused >= 0) card.querySelectorAll('.going-action')[focused]?.focus({ preventScroll: true });
+    return true;
 }
 /** Whether guests are invited to answer: RSVPs are on, or the plan is a published event. */
 export const isOpenToGuests = () => !!linkedEventRecord || !!planRsvps?.open;
@@ -96,6 +116,7 @@ const redrawAnswer = () => {
     const buttons = document.getElementById('presentation-rsvp-buttons');
     if (linkedEventRecord && buttons) renderRsvpButtons(buttons, linkedEventRecord);
     else if (planRsvps) drawPlanRsvps();
+    else if (drawAllSet(null)) document.getElementById('presentation-rsvp-section').style.display = 'block'; // their ticket is known before the answers are
 };
 for (const name of ['event-tickets-changed', 'pending-rsvps-changed']) window.addEventListener(name, redrawAnswer);
 
@@ -104,8 +125,8 @@ const redrawPeople = () => { if (isShowing()) { drawPeople(); updateCompletionSt
 for (const name of ['plan-people-changed', 'rsvp-status-changed']) window.addEventListener(name, redrawPeople);
 for (const name of ['planInviteRosterChanged', 'planStateChanged']) document.addEventListener(name, redrawPeople);
 
-function note(open, answers) {
-    noteRsvps(state.session.id, open, answers);
+function note(open, answers, going) {
+    noteRsvps(state.session.id, open, answers, going);
     updateCompletionStatus();
 }
 
@@ -146,13 +167,14 @@ function drawPlanRsvps() {
     const list = document.getElementById('presentation-rsvp-list');
     if (!section || !buttons || !list) return;
     const { open, counts, responses } = planRsvps || {};
-    note(!!open, responses);
+    note(!!open, responses, counts?.yes);
     announce();
-    section.style.display = open ? 'block' : 'none';
     document.getElementById('presentation-calendar-export')?.replaceChildren();
-    if (!open) return;
-
     const pending = getTempRsvps()[planKey()] || null; // not sent yet
+    const allSet = drawAllSet(pending ? null : planRsvps?.mine?.response || null);
+    section.style.display = open || allSet ? 'block' : 'none'; // a ticket is theirs even while RSVPs are off
+    if (!open) { buttons.replaceChildren(); list.replaceChildren(); return; }
+
     const ticket = needsTicket(); // going means having one
     const held = ticketLine();
     const mine = pending?.rsvpType || planRsvps.mine?.response || null;
@@ -192,7 +214,7 @@ async function handlePlanRsvpClick(target) {
     const type = answer.dataset.planRsvp;
     const remove = answer.classList.contains('active');
 
-    const celebrateAnswer = () => workDone({ kind: 'rsvp', how: 'completed', name: state.eventDetails.combined.get('eventName') || '' });
+    const celebrateAnswer = () => workDone({ kind: 'rsvp', how: 'completed', name: state.eventDetails.combined.get('eventName') || '', answer: type, here: true });
 
     const celebrateRemoval = () => {
         if (type === 'yes' || type === 'maybe') workDone({ kind: 'rsvp', how: 'removed' });
@@ -359,6 +381,8 @@ function renderRsvpButtons(container, eventRecord) {
         hasRsvpdNo = pending.rsvpType === 'no';
     }
 
+    const answer = pending ? null : hasRsvpdYes ? 'yes' : hasRsvpdNo ? 'no' : null;
+    drawAllSet(answer);
     const held = ticketLine();
     if (held && !pending) {
         const known = state.session.user.isAuthenticated;
@@ -405,7 +429,7 @@ async function renderRsvpList(container, eventRecord) {
     const emails = new Map(planAnswers.map(r => [r.userId, r.email]));
     for (const { userId, response } of earlier) lists[response]?.push(userId);
     const answers = names => Object.entries(lists).flatMap(([response, ids]) => ids.map(userId => ({ userId, response, email: emails.get(userId), name: names?.get(userId) || state.session.userProfiles?.get(userId) })));
-    note(true, answers());
+    note(true, answers(), lists.yes.length);
     const listed = drawPeople();
     const run = container._run = (container._run || 0) + 1;
 
@@ -451,7 +475,7 @@ async function renderRsvpList(container, eventRecord) {
         const userNameMap = new Map(allUserIds.length ? await api.fetchUserNamesByIds(allUserIds) : []);
         if (run !== container._run) return; // drawn again since
         for (const { userId, name } of earlier) userNameMap.set(userId, name);
-        note(true, answers(userNameMap));
+        note(true, answers(userNameMap), lists.yes.length);
         if (listed) { drawPeople(); return; }
 
         const formatNames = (userIds) => {
@@ -509,7 +533,7 @@ export function handleRsvpClick(e, modal) {
         return;
     }
 
-    const celebrateAnswer = () => workDone({ kind: 'rsvp', how: 'completed', name: linkedEventRecord?.fields?.Name });
+    const celebrateAnswer = () => workDone({ kind: 'rsvp', how: 'completed', name: linkedEventRecord?.fields?.Name, answer: rsvpType, here: true });
     const celebrateRemoval = () => {
         if (rsvpType === 'yes' || rsvpType === 'maybe') workDone({ kind: 'rsvp', how: 'removed' });
     };
