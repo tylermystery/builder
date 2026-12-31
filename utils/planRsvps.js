@@ -1,6 +1,7 @@
 // The open plan's RSVPs as pieces of the plan, one for each person: whoever answered, and everyone
 // invited who hasn't yet. components/presentation/rsvpSection.js reads the answers and notes them here.
 import { state } from '../state.js';
+import { peopleCounted } from './celebrationSettings.js';
 import { isPlanGuest } from './planAccess.js';
 import { getPlanInviteRoster } from './planInviteRoster.js';
 import { planRsvpTasks } from './planCompletion.js';
@@ -13,15 +14,16 @@ export function noteRsvps(planId, open, answers = []) {
 }
 /** Read them again the next time they are needed. */
 export const forgetRsvps = () => { known = null; };
-export const rsvpsKnown = () => !state.session?.id || known?.planId === state.session.id;
+/** Whether the plan's status can be complete: it has its RSVPs, or they don't count. */
+export const rsvpsKnown = () => !peopleCounted() || !state.session?.id || known?.planId === state.session.id;
 
 /**
  * Everyone whose RSVP counts. Whoever made the plan did the inviting, so theirs counts only once
- * they answer. A guest's plan status has only their own.
+ * they answer. A guest's plan status has only their own. Nobody's does when the host turned that off.
  */
 function people() {
     const session = state.session;
-    if (!known?.open || known.planId !== session.id) return [];
+    if (!peopleCounted() || !known?.open || known.planId !== session.id) return [];
     if (isPlanGuest()) {
         if (!session.user?.isAuthenticated) return [];
         const mine = known.answers.find(answer => answer.userId === session.user.id);

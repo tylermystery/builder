@@ -3,7 +3,8 @@
 // after that it can be brought back. What a plan shows is up to its host (utils/celebrationSettings.js).
 import { getPlanCompletion } from './presentation/completionStatus.js';
 import { celebrationEffect } from './celebrationEffects.js';
-import { animationsEnabled, gamesOffered, gameSeconds, progressEnabled } from '../utils/celebrationSettings.js';
+import { animationsEnabled, gamesOffered, gameSeconds, peopleCounted, progressEnabled } from '../utils/celebrationSettings.js';
+import { loadPlanGames } from '../utils/planGames.js';
 import { rsvpsKnown } from '../utils/planRsvps.js';
 import { GAME_NAMES, gameGlyph } from './gameGlyphs.js';
 
@@ -288,11 +289,14 @@ function showProgress(completion, still) {
     climb(began);
 }
 
-/** RSVPs are read with the plan's own page. Anywhere else, read them now and correct the count when they are here. */
-function readRsvps(show) {
-    if (rsvpsKnown()) return;
+/** RSVPs and games are read with the plan's own page. Anywhere else, read them now and correct the count when they are here. */
+function readRest(show) {
     const card = layer;
-    window.addEventListener('plan-rsvps-known', () => { if (card && layer === card) show(); }, { once: true });
+    const correct = () => { if (card && layer === card) show(); };
+    window.addEventListener('plan-games-changed', correct, { once: true });
+    void loadPlanGames();
+    if (rsvpsKnown()) return;
+    window.addEventListener('plan-rsvps-known', correct, { once: true });
     import('./presentation/rsvpSection.js').then(({ renderRsvpSection }) => renderRsvpSection())
         .catch(error => console.warn('[Celebration] RSVPs not read:', error?.message));
 }
@@ -305,7 +309,7 @@ export function celebrate(what, { resumed = false } = {}) {
     const timing = quick ? QUICK : REGULAR;
     const motion = animationsEnabled();
     const progress = progressEnabled();
-    const game = gamesOffered() && !!GAME_AFTER[kind]?.includes(how);
+    const game = gamesOffered() && !!GAME_AFTER[kind]?.includes(how) && (kind !== 'rsvp' || peopleCounted());
     dropUndo();
     latest = what;
     if (!motion && !progress && !game) { finish(); return; }
@@ -339,7 +343,7 @@ export function celebrate(what, { resumed = false } = {}) {
     layer.querySelector('.plan-celebration-name').textContent = name;
     layer.querySelector('.plan-celebration-streak').textContent = streak > 1 ? `🔥 ${streak} in a row` : '';
     showProgress(completion, still);
-    if (!quick && progress) readRsvps(() => showProgress(getPlanCompletion().completion, still));
+    if (!quick && progress) readRest(() => showProgress(getPlanCompletion().completion, still));
 
     const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : kind] || CHEERS.task;
     const count = quick ? 25 : innerWidth < 700 ? 45 : 85;

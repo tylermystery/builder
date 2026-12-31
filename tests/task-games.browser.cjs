@@ -16,12 +16,22 @@ async function run(browser, { name, options }) {
     const sent = [];
     const ideas = [{ id: 'one', text: 'Walk backwards to the door <b>and back</b>' }];
     let refuse = null;
+    const played = { done: 4, posts: [], fail: 0 };
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.hostname !== 'localhost') return route.abort();
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
         if (/^\/(api|\.netlify)\//.test(url.pathname)) { sent.push(`${route.request().method()} ${url.pathname}`);
+            if (url.pathname === '/api/plan-games') {
+                if (route.request().method() === 'POST') {
+                    const body = route.request().postDataJSON();
+                    if (played.fail-- > 0) return route.fulfill({ status: 503, json: { error: 'no' } });
+                    if (!played.posts.some(({ id }) => id === body.id)) played.done += body.count;
+                    played.posts.push(body);
+                }
+                return route.fulfill({ json: { done: played.done } });
+            }
             if (url.pathname === '/api/challenge-ideas') {
                 if (route.request().method() === 'GET') return route.fulfill({ json: { ideas } });
                 if (refuse) return route.fulfill({ status: 409, json: { error: refuse } });
@@ -171,11 +181,31 @@ async function run(browser, { name, options }) {
     assert.deepEqual(await read(), answer);
     await fits();
 
-    assert.equal(await game.locator('.task-game-timer').isVisible(), false, 'the clock stops when it is solved');
+    const clock = game.locator('.task-game-timer');
+    const swap = game.getByRole('button', { name: 'Try a different one' });
+    const stopped = await clock.innerText();
+    await page.waitForTimeout(1300);
+    assert.equal(await clock.innerText(), stopped, 'the clock pauses when it is solved');
+    assert.equal(await swap.isVisible(), false, 'Play another is there instead');
 
     // ----- Another is a different one. Trivia: one wrong, two right.
     await press('Play another');
     assert.notEqual(await game.locator('h2').innerText(), 'Mini Sudoku');
+    // Swapped as often as they like, always for a different one, on the same clock.
+    await later(20000);
+    for (let i = 0; i < 6; i++) {
+        const before = await game.locator('h2').innerText();
+        await swap.click();
+        assert.notEqual(await game.locator('h2').innerText(), before);
+        await fits();
+    }
+    await shot('swap');
+    const remaining = await clock.innerText();
+    assert.match(remaining, /^0:([0-3]\d|40)$/, `it goes on with what was left: ${stopped}, then ${remaining}`);
+    await later(41000);
+    await page.locator('.task-game-status', { hasText: 'Time’s up' }).waitFor();
+    assert.equal(await swap.isVisible(), false, 'no more once the time is up');
+    assert.deepEqual(await game.locator('.task-game-actions button').allTextContents(), ['Finish anyway', 'Done']);
     await press('Close game');
     await game.waitFor({ state: 'detached' });
     await open('trivia');
@@ -360,7 +390,13 @@ async function run(browser, { name, options }) {
     await game.getByText('Did you do it?').waitFor();
     await shot('did-you');
     await press('Not this time');
-    await press('Another challenge');
+    assert.equal(await game.getByRole('button', { name: 'Another challenge' }).count(), 0, 'the time is up');
+    await press('Done');
+    await open('challenge');
+    await game.locator('.task-game-challenge').first().click();
+    await later(20000);
+    await swap.click();
+    await game.getByText(/You have 0:(3\d|40) left/).waitFor();
     await game.locator('.task-game-challenge').first().click();
     await press('Did it!');
     await game.getByText('You did it!').waitFor();
@@ -418,6 +454,44 @@ async function run(browser, { name, options }) {
         window.appState.planAccess = { planId: 'recPlanA', userId: 'recMe', role: 'owner', guests: [], members: [], shared: new Set() };
         window.dispatchEvent(new CustomEvent('plan-access-changed', { detail: {} }));
     });
+    // ----- What is finished in time counts on the plan: each question, puzzle and challenge.
+    const count = () => page.evaluate(async () => (await import('/utils/planGames.js')).planGameCount());
+    const reaches = async total => { for (let i = 0; i < 40 && played.done !== total; i++) await page.waitForTimeout(100); assert.equal(played.done, total); };
+    await page.evaluate(async () => (await import('/utils/planGames.js')).loadPlanGames());
+    assert.equal(await count(), 4);
+    await open('trivia');
+    await game.locator('.task-game-choice').first().click();
+    assert.equal(await count(), 5, 'at once, right or wrong');
+    await press('Next question');
+    await game.locator('.task-game-choice').first().click();
+    await swap.click(); // what was answered still counts
+    await press('Close game');
+    await reaches(6);
+    assert.equal(played.posts.length, 1, 'sent together');
+    assert.deepEqual(Object.keys(played.posts[0]).sort(), ['count', 'id', 'sessionId'], 'only how many');
+    await open('challenge');
+    await game.locator('.task-game-challenge').first().click();
+    await later(61000);
+    played.fail = 1;
+    await press('Yes, did it!');
+    await game.getByText('1 done here for the plan').waitFor();
+    await shot('counted');
+    await fits();
+    await press('Done');
+    assert.equal(await count(), 7, 'kept while it could not be sent');
+    await reaches(7);
+    assert.equal(await count(), 7);
+    await open('trivia');
+    await later(61000);
+    await press('Finish anyway');
+    await game.locator('.task-game-choice').first().click();
+    assert.equal(await count(), 7, 'not after the time is up');
+    await press('Close game');
+    played.done = 12; // someone else played
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('remote-plan-games')));
+    for (let i = 0; i < 40 && await count() !== 12; i++) await page.waitForTimeout(50);
+    assert.equal(await count(), 12);
+
     const kept = () => page.evaluate(() => window.appState.eventDetails.combined.get('_celebration'));
     const settings = () => page.evaluate(() => [...document.querySelectorAll('[data-celebration-settings]:not([hidden]) [data-celebration-key="games"]')].map(i => i.checked));
     await open('trivia');
@@ -431,6 +505,16 @@ async function run(browser, { name, options }) {
     assert.equal(await hint.isVisible(), false, 'turned off: celebrated without them');
     await page.evaluate(() => document.querySelector('[data-celebration-key="games"]').click());
     assert.deepEqual(await settings(), [true, true]);
+    // Without each person as a piece of the plan, an RSVP is celebrated without games.
+    await page.evaluate(() => document.querySelector('[data-celebration-key="people"]').click());
+    assert.deepEqual(await kept(), { people: false });
+    await done({ kind: 'rsvp', how: 'completed' });
+    await party.getByText('RSVP recorded!').waitFor();
+    assert.equal(await hint.isVisible(), false);
+    await done();
+    await hint.waitFor();
+    await page.evaluate(() => document.querySelector('[data-celebration-key="people"]').click());
+    assert.deepEqual(await kept(), {});
     await page.evaluate(() => { const list = document.querySelector('[data-celebration-key="seconds"]'); list.value = '120'; list.dispatchEvent(new Event('change', { bubbles: true })); });
     assert.deepEqual(await kept(), { seconds: 120 });
     await done();

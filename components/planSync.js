@@ -126,6 +126,7 @@ export function initializePlanSync() {
     window.addEventListener('plan-roles-changed', () => broadcast('client-plan-roles', { sessionId: state.session.id }));
     window.addEventListener('plan-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
     window.addEventListener('event-rsvp-changed', () => broadcast('client-plan-rsvp', { sessionId: state.session.id }));
+    window.addEventListener('plan-games-saved', ({ detail }) => { if (detail.planId === state.session.id) broadcast('client-plan-games', { sessionId: state.session.id }); });
     window.addEventListener('plan-access-changed', updateReadOnlyUI);
     // What a guest is given leaves things out: get the whole plan once they turn out to work on it.
     window.addEventListener('plan-access-changed', () => { if (state.session.guestCopy && !isPlanGuest()) check('role'); });

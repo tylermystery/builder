@@ -505,7 +505,11 @@ body.workspace-ready .presentation-search-content {
 .task-game button { min-height: 44px; border: 1px solid var(--store-line, #cfc6e0); border-radius: 0.7rem; background: var(--store-panel-2, #f7f5fc); color: var(--store-ink, #241942); font: inherit; font-weight: 650; cursor: pointer; touch-action: manipulation; }
 .task-game button:disabled { cursor: default; }
 .task-game button:focus-visible { outline: 3px solid #8b5cf6; outline-offset: 2px; }
-.task-game .task-game-close { width: 44px; margin-right: -0.5rem; border-color: transparent; background: none; font-size: 1.5rem; font-weight: 400; line-height: 1; }
+.task-game :is(.task-game-close, .task-game-swap) { flex: none; width: 44px; padding: 0; border-color: transparent; background: none; font-size: 1.5rem; font-weight: 400; line-height: 1; }
+.task-game .task-game-close { margin-right: -0.5rem; }
+.task-game .task-game-swap { margin-right: -0.4rem; border-color: var(--store-line, #cfc6e0); border-radius: 50%; }
+.task-game .task-game-swap[hidden] { display: none; }
+.task-game .task-game-timer[hidden] + .task-game-swap { margin-left: auto; }
 .task-game .task-game-how { color: var(--store-muted, #5f5f6b); font-size: 0.9rem; line-height: 1.4; }
 .task-game-board { display: grid; gap: 0.6rem; margin-top: 0.9rem; }
 .task-game .task-game-status { min-height: 1.5em; margin-top: 0.75rem; font-weight: 650; line-height: 1.5; text-align: center; }
@@ -1152,7 +1156,14 @@ html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu
 .task-game .task-game-square.is-right { background: #d9f2df; color: #14532d; }
 .is-crossword .task-game-letters { gap: 5px; }
 .task-game .is-crossword .task-game-letter { width: calc((100% - 30px) / 7); max-width: 44px; min-height: 44px; }
-@media (max-width: 400px) { .task-game h2 { font-size: 1.12rem; } }
+@media (max-width: 400px) {
+    .task-game { padding-inline: 1rem; }
+    .task-game h2 { font-size: 1.05rem; line-height: 1.15; }
+    .task-game-head { gap: 0.35rem; }
+    .task-game-timer { padding-inline: 0.5rem; }
+    .task-game .task-game-swap { margin-right: -0.25rem; }
+}
+@media (max-width: 340px) { .task-game h2 { font-size: 0.95rem; } }
 .task-game-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(100%, 15rem); margin: 0 auto; padding: 6px; border-radius: 0.8rem; background: #4b3b7a; touch-action: none; user-select: none; cursor: grab; }
 .task-game-tile { display: grid; place-items: center; aspect-ratio: 1; border-radius: 0.5rem; background: #6a5a9b; color: #241942; font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .task-game-tile[data-value="2"] { background: #f3edff; }

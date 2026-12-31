@@ -62,6 +62,14 @@ async function host(browser, options) {
     await isSettled(page, 3, 10);
     await page.locator('.plan-celebration-stop').click();
 
+    // A game finished on the plan is one more thing done, out of one more.
+    await page.evaluate(async () => (await import('/utils/planGames.js')).countGame('recPlanA'));
+    await isSettled(page, 4, 11);
+    assert.match(await status(page), /7 TBD · 36% settled/);
+    await page.getByText('Includes 1 from games and challenges').waitFor();
+    await page.locator('#plan-completion-summary').scrollIntoViewIfNeeded();
+    await shot('with-games');
+
     // Settings in the plan's own menu.
     // (Scrolling closes that menu, so get to its button first.)
     await page.locator('#presentation-plan-menu-btn').scrollIntoViewIfNeeded();
@@ -70,6 +78,13 @@ async function host(browser, options) {
     const menu = page.locator('#presentation-plan-menu');
     await menu.getByText('Games & animations').waitFor();
     await menu.locator('[data-celebration-key="seconds"]').selectOption('180');
+    await menu.getByText('Count each person’s RSVP').click();
+    await isSettled(page, 1, 6);
+    assert.equal(await page.locator('.rsvp-person').count(), 0, 'the plain list of answers');
+    assert.match((await page.locator('#presentation-rsvp-list').innerText()).replace(/\s+/g, ' '), /Going.*Ana <b>.*Can't Go.*Bo/);
+    await menu.getByText('Count each person’s RSVP').click();
+    await isSettled(page, 4, 11);
+    assert.equal(await page.locator('.rsvp-person').count(), 5);
     await menu.getByText('Celebration animations').click();
     assert.ok(await menu.isVisible(), 'it stays open');
     await shot('menu');

@@ -88,3 +88,11 @@ test('every invited person’s RSVP counts: an answer is good to go, unless a ho
     assert.equal(read({ 'rsvp:recD': 'no-action' }).status, 'complete', 'a host can settle it for them');
     assert.equal(read({ 'rsvp:invite-9': 'gtg' }).status, 'complete', 'also from before they joined');
 });
+
+test('games add to what is done and to the total, but only once something is on the plan', () => {
+    const read = (items, done, games) => calculatePlanCompletion(items, new Set(done), null, [], games);
+    assert.deepEqual([read(['a', 'b'], ['a'], 2)].map(({ done, total, percent, counts }) => [done, total, percent, counts.games]), [[3, 4, 75, { done: 2, total: 2 }]]);
+    assert.equal(read(['a'], [], 50).status, 'in-progress', 'playing never settles the rest');
+    assert.equal(read(['a'], ['a'], 5).status, 'complete');
+    assert.equal(read([], [], 5).status, 'empty');
+});

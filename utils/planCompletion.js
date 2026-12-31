@@ -12,12 +12,13 @@ function summarize(done, total) {
     return { done, total, status, percent: total ? Math.floor(done / total * 100) : 0 };
 }
 
-export function calculatePlanCompletion(itemIds, completedItems, archivedItems, conversations) {
+/** @param {number} games - games and questions finished on the plan. Each is one more thing done, once there is something to do. */
+export function calculatePlanCompletion(itemIds, completedItems, archivedItems, conversations, games = 0) {
     const byItem = new Map();
     for (const itemId of itemIds) {
         if (!archivedItems?.has(itemId)) byItem.set(itemId, { done: Number(!!completedItems?.has(itemId)), total: 1 });
     }
-    const counts = { items: tally(), tasks: tally(), chats: tally(), rsvps: tally() };
+    const counts = { items: tally(), tasks: tally(), chats: tally(), rsvps: tally(), games: tally() };
     let done = 0;
     for (const item of byItem.values()) done += item.done;
 
@@ -34,7 +35,10 @@ export function calculatePlanCompletion(itemIds, completedItems, archivedItems, 
         byItem.set(itemId, summary);
         count(counts.items, summary.status === 'complete');
     }
-    return { ...summarize(done, byItem.size + conversations.length), byItem, counts };
+    const work = byItem.size + conversations.length;
+    const played = work ? games : 0; // playing alone doesn't settle an empty plan
+    counts.games = { done: played, total: played };
+    return { ...summarize(done + played, work + played), byItem, counts };
 }
 
 /**

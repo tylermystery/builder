@@ -1,6 +1,7 @@
 import { state } from '../../state.js';
 import { getPlanConversationStatuses } from '../../utils/openConversations.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
+import { loadPlanGames, planGameCount } from '../../utils/planGames.js';
 import { getPlanRsvpTasks } from '../../utils/planRsvps.js';
 import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../utils/planCompletion.js';
 
@@ -13,13 +14,14 @@ export function getPlanCompletion() {
     const { completedItems, archivedItems } = state.session;
     const itemIds = [...state.cart.items.keys(), ...state.cart.lockedItems.keys()];
     const details = isPlanGuest() ? [] : planDetailTasks(state.eventDetails.combined, itemIds.length > 0 || entries.length > 0);
-    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details, ...getPlanRsvpTasks()]);
+    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details, ...getPlanRsvpTasks()], planGameCount());
     return { completion, ready, error };
 }
 
 export function updateCompletionStatus() {
     const summaryEl = document.getElementById('plan-completion-summary');
     if (!summaryEl) return;
+    void loadPlanGames(); // the first time for this plan; it comes back here
 
     const { completion, ready, error } = getPlanCompletion();
     const { archivedItems } = state.session;
@@ -32,8 +34,8 @@ export function updateCompletionStatus() {
     const guest = isPlanGuest();
     const work = guest ? 'chats' : 'chats and tasks';
     let detail = error ? `Could not load all ${work}.` : `Loading ${work}…`;
-    // The line above says it all once something is on the plan.
-    if (completion) detail = completion.total || guest ? '' : 'Add an item, task, or chat to track progress.';
+    // The line above says it all once something is on the plan, except where the extra ones done came from.
+    if (completion) detail = completion.counts.games.done ? `Includes ${completion.counts.games.done} from games and challenges` : completion.total || guest ? '' : 'Add an item, task, or chat to track progress.';
     summaryEl.dataset.status = completion ? completion.status : 'pending';
     if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
     if (detailEl.textContent !== detail) detailEl.textContent = detail;
@@ -57,3 +59,5 @@ export function updateCompletionStatus() {
         badge.hidden = status !== 'archived' && ((ready && !item) || guest);
     });
 }
+
+if (typeof window !== 'undefined') window.addEventListener?.('plan-games-changed', updateCompletionStatus);

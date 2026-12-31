@@ -1,7 +1,10 @@
 // A quick game after a task, RSVP or anything else on a plan: words, numbers, something for the brain
-// or an in-person challenge, against the clock. The plan's host chooses how long (celebrationSettings.js). Only for fun: no result is saved or sent, but
-// people can suggest a challenge for everyone at the store. It is downloaded when someone catches one
-// of the buttons in the celebration (planCelebration.js). The puzzles are in utils/taskGames.mjs.
+// or an in-person challenge, against the clock. The plan's host chooses how long (celebrationSettings.js);
+// that is for everything played until the window is closed, and a game can be swapped for another as
+// often as people like. Each game, challenge or question finished in that time counts as something
+// done on the plan (utils/planGames.js); how it went is not saved or sent. People can suggest a
+// challenge for everyone at the store. It is downloaded when someone catches one of the buttons in
+// the celebration (planCelebration.js). The puzzles are in utils/taskGames.mjs.
 import { state } from '../state.js';
 import { challengeRequest } from '../utils/challengeApi.js';
 import { CHALLENGES, CHALLENGES_SHOWN, IDEA_MAX, checkIdea } from '../utils/challenges.mjs';
@@ -9,6 +12,8 @@ import {
     KINDS, nextGame, pickFresh, shuffle, makeSudoku, sudokuClashes, scramble, WORDS, TRIVIA, WORD_COUNT, TRIVIA_COUNT, makeCrossword, REBUS,
     MERGE_GOAL, mergeStart, addTile, slideTiles, canSlide, OPERATIONS, step24, make24, FIBS, FIB_COUNT, PAIR_COUNT, makePairs
 } from '../utils/taskGames.mjs';
+import { countGame, sendGames } from '../utils/planGames.js';
+import { getPlanCompletion } from './presentation/completionStatus.js';
 import { canChangeCelebration, gameSeconds, gamesOffered, setCelebration } from '../utils/celebrationSettings.js';
 
 const TITLES = {
@@ -54,17 +59,23 @@ export function openTaskGame(which = null) {
     const dialog = make('dialog', { id: 'task-game', class: 'task-game', 'aria-labelledby': 'task-game-title' });
     const title = make('h2', { id: 'task-game-title', tabindex: '-1' });
     const timer = make('span', { class: 'task-game-timer', role: 'timer', 'aria-label': 'Time left', hidden: true });
-    const how = make('p', { class: 'task-game-how' });
+    const swap = button('↻', { class: 'task-game-swap', title: 'Try a different one', 'aria-label': 'Try a different one', hidden: true }, () => play());
+    const how = make('p', { class: 'task-game-how', id: 'task-game-how' });
     const board = make('div', { class: 'task-game-board' });
     const status = make('p', { class: 'task-game-status', role: 'status' });
     const actions = make('div', { class: 'task-game-actions' });
     const offer = make('p', { class: 'task-game-offer' });
     dialog.append(
-        make('div', { class: 'task-game-head' }, title, timer, button('×', { class: 'task-game-close', 'aria-label': 'Close game' }, () => dialog.close())),
+        make('div', { class: 'task-game-head' }, title, timer, swap, button('×', { class: 'task-game-close', 'aria-label': 'Close game' }, () => dialog.close())),
         how, board, status, actions, offer);
 
     const games = KINDS[which] || Object.values(KINDS).find(kind => kind.includes(which)); // another one stays with the kind
-    const seconds = gameSeconds();
+    const planId = state.session?.id;
+    const limit = gameSeconds() * 1000; // 0: no time limit
+    let left = limit; // of everything played here
+    let ends = 0;
+    let over = false;
+    let counted = 0;
     let onKey = null;
     let ticking = 0;
     const say = text => { status.textContent = text; };
@@ -77,27 +88,38 @@ export function openTaskGame(which = null) {
             button(on ? 'Turn games off for this plan' : 'Turn back on', {}, () => { setCelebration('games', !on); showOffer(); offer.querySelector('button').focus(); }));
     }
 
+    const clockText = () => { const all = Math.ceil(left / 1000); return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, '0')}`; };
+
+    /** Pauses it: what is left is for the next game. */
     function stopClock() {
+        if (ticking) left = Math.max(0, ends - Date.now());
         clearInterval(ticking);
-        timer.hidden = true;
+        ticking = 0;
     }
 
-    /** Counted by the clock, so a phone that was put down for a challenge keeps time. */
+    /** Goes on with what is left. Counted by the clock, so a phone that was put down for a challenge keeps time. */
     function startClock(onEnd = timeUp) {
         stopClock();
-        if (!seconds) return; // no time limit
-        const ends = Date.now() + seconds * 1000;
+        if (!limit || over) return;
+        ends = Date.now() + left;
         const show = () => {
-            const left = Math.max(0, Math.ceil((ends - Date.now()) / 1000));
-            timer.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-            timer.classList.toggle('is-low', left <= LOW_SECONDS);
+            left = Math.max(0, ends - Date.now());
+            timer.textContent = clockText();
+            timer.classList.toggle('is-low', left <= LOW_SECONDS * 1000);
             if (left) return;
             stopClock();
+            over = true;
+            timer.hidden = swap.hidden = true;
             onEnd();
         };
         timer.hidden = false;
         ticking = setInterval(show, 250);
         show();
+    }
+
+    /** One more thing done on the plan, unless the time ran out before it was. */
+    function count(inTime = !over) {
+        if (inTime && countGame(planId)) counted++;
     }
 
     /** Everything stops where it is, until they choose to finish without the clock or to leave it. */
@@ -111,19 +133,25 @@ export function openTaskGame(which = null) {
             onKey = held.key;
             actions.replaceChildren(...held.actions);
             say(held.said);
-            const back = dialog.contains(held.focus) && !held.focus.disabled ? held.focus : title;
+            const back = dialog.contains(held.focus) && !held.focus.disabled && !held.focus.hidden ? held.focus : title;
             back.focus();
         });
         actions.replaceChildren(more, button('Done', { class: 'is-main' }, () => dialog.close()));
         more.focus();
     }
 
+    /** `again` starts another with the time that is left. */
     function finished(text, again = 'Play another') {
         stopClock();
         onKey = null;
+        swap.hidden = true;
         say(text);
-        const done = button('Done', { class: 'is-main' }, () => dialog.close());
-        actions.replaceChildren(button(again, {}, () => play()), done);
+        if (counted) {
+            const { completion } = getPlanCompletion();
+            how.textContent = `✅ ${counted} done here for the plan${completion?.total ? ` · ${completion.percent}% settled` : ''}`;
+        }
+        const done = button('Done', { class: 'is-main', 'aria-describedby': counted ? 'task-game-how' : false }, () => dialog.close());
+        actions.replaceChildren(...(over ? [] : [button(again, {}, () => play())]), done);
         done.focus();
     }
 
@@ -132,6 +160,7 @@ export function openTaskGame(which = null) {
         onKey = null;
         stopClock();
         board.inert = false;
+        swap.hidden = game === 'challenge'; // choosing one has its own button for others
         title.textContent = TITLES[game];
         say('');
         board.replaceChildren();
@@ -181,6 +210,7 @@ export function openTaskGame(which = null) {
             // One answer only, so a full grid without repeats is the answer.
             if (!clashes.length && !grid.includes(0)) {
                 cells.concat([...numbers.children]).forEach(element => { element.disabled = true; });
+                count();
                 finished('🎉 Solved! Nicely done.');
             }
         }
@@ -220,6 +250,7 @@ export function openTaskGame(which = null) {
             const choices = (fib ? ['Fact', 'Fib'] : shuffle([answer, ...others])).map(text => button(text, { class: 'task-game-choice' }, event => {
                 const correct = text === answer;
                 if (correct) right++;
+                count(); // answered, right or wrong
                 choices.forEach(choice => {
                     choice.disabled = true;
                     if (choice.textContent === answer) choice.classList.add('is-right');
@@ -277,6 +308,7 @@ export function openTaskGame(which = null) {
                 draw();
                 if (solved) {
                     onKey = null;
+                    count();
                     if (number === words.length - 1) { finished('🎉 All three! Nicely done.'); return; }
                     say(`✓ ${word[0].toUpperCase()}${word.slice(1)}!`);
                     const next = button('Next word', { class: 'is-main' }, () => ask(number + 1));
@@ -355,6 +387,7 @@ export function openTaskGame(which = null) {
             draw();
             if (solved) {
                 for (const element of [...keys.children, ...squares.filter(square => square.tagName === 'BUTTON')]) element.disabled = true;
+                count();
                 finished('🎉 Solved! Nicely done.');
             }
         }
@@ -396,7 +429,7 @@ export function openTaskGame(which = null) {
             cells.forEach((cell, i) => { cell.textContent = tiles[i] || ''; cell.dataset.value = tiles[i]; });
             grid.setAttribute('aria-label', [0, 4, 8, 12].map((row, i) => `Row ${i + 1}: ${tiles.slice(row, row + 4).map(value => value || 'empty').join(', ')}`).join('. '));
         };
-        const end = text => { [...pad.children].forEach(element => { element.disabled = true; }); finished(text); };
+        const end = text => { [...pad.children].forEach(element => { element.disabled = true; }); count(); finished(text); };
         function slide(way) {
             if (!onKey) return; // over, or out of time
             const next = slideTiles(tiles, way);
@@ -479,6 +512,7 @@ export function openTaskGame(which = null) {
             if (left.length > 1) return;
             if (Math.abs(value - 24) > 1e-6) { say(`That makes ${show(value)}. Undo and try another way.`); return; }
             [...numbers.children, ...signs].forEach(element => { element.disabled = true; });
+            count();
             finished('🎉 24! Nicely done.');
         }
         board.append(numbers, signRow);
@@ -510,7 +544,7 @@ export function openTaskGame(which = null) {
                 say(match ? `✓ ${found.size / 2} of ${PAIR_COUNT} pairs` : 'Not a pair. Keep them in mind.');
             }
             draw();
-            if (found.size === pictures.length) { cards.forEach(card => { card.disabled = true; }); finished('🎉 All six pairs! Nicely done.'); }
+            if (found.size === pictures.length) { cards.forEach(card => { card.disabled = true; }); count(); finished('🎉 All six pairs! Nicely done.'); }
         }
         board.append(make('div', { class: 'task-game-cards', role: 'group', 'aria-label': 'Cards' }, ...cards));
         draw();
@@ -525,7 +559,9 @@ export function openTaskGame(which = null) {
         const suggested = await loadIdeas(storeId);
         if (!dialog.isConnected) return;
         const pick = () => {
-            how.textContent = seconds ? 'Pick one. Your time starts when you do.' : 'Pick one and take your time.';
+            stopClock();
+            swap.hidden = true;
+            how.textContent = !limit ? 'Pick one and take your time.' : left === limit ? 'Pick one. Your time starts when you do.' : `Pick one. You have ${clockText()} left.`;
             say('');
             const some = suggested.length ? pickFresh(suggested, 1, seen.ideas) : [];
             const offered = [...pickFresh(CHALLENGES, CHALLENGES_SHOWN - some.length, seen.challenges), ...some.map(({ text }) => [text, ''])];
@@ -539,7 +575,8 @@ export function openTaskGame(which = null) {
             say('');
             const heading = make('h3', { tabindex: '-1' }, name);
             board.replaceChildren(heading, ...(what ? [make('p', {}, what)] : []));
-            const did = () => finished('🎉 You did it! Nicely done.', 'Another challenge');
+            const did = () => { count(true); finished('🎉 You did it! Nicely done.', 'Another challenge'); }; // also said once the time is up
+            swap.hidden = false;
             actions.replaceChildren(button('Did it!', { class: 'is-main' }, did));
             heading.focus();
             startClock(() => {
@@ -551,7 +588,7 @@ export function openTaskGame(which = null) {
         }
         function suggest() {
             say('');
-            const back = button('Back', {}, () => { stopClock(); pick(); board.firstChild.focus(); });
+            const back = button('Back', {}, () => { pick(); board.firstChild.focus(); });
             if (!storeId || !signedIn()) {
                 how.textContent = storeId ? 'Sign in to suggest a challenge for everyone here.' : 'Open a store first, then suggest a challenge for it.';
                 board.replaceChildren();
@@ -569,7 +606,6 @@ export function openTaskGame(which = null) {
             const send = button('Share it', { class: 'is-main' }, async () => {
                 const checked = checkIdea(text.value);
                 if (checked.error) { say(checked.error); text.focus(); return; }
-                stopClock(); // no time's up while it is on its way
                 send.disabled = back.disabled = text.readOnly = true;
                 say('Sharing…');
                 try {
@@ -588,7 +624,6 @@ export function openTaskGame(which = null) {
                 make('small', { id: 'task-game-idea-note' }, 'Everyone at this store sees it right away. Only its publishers see your name.'));
             actions.replaceChildren(back, send);
             text.focus();
-            startClock();
         }
         pick();
         board.firstChild.focus();
@@ -600,7 +635,7 @@ export function openTaskGame(which = null) {
         if (!event.ctrlKey && !event.metaKey && !event.altKey) onKey?.(event);
     });
     dialog.addEventListener('click', event => event.stopPropagation());
-    dialog.addEventListener('close', () => { stopClock(); dialog.remove(); }, { once: true });
+    dialog.addEventListener('close', () => { stopClock(); sendGames(); dialog.remove(); }, { once: true });
     document.body.append(dialog);
     showOffer();
     dialog.showModal();

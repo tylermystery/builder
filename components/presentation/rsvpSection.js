@@ -61,8 +61,8 @@ window.addEventListener('remote-plan-rsvp', async () => {
         void drawEventRsvps();
     } else void renderRsvpSection();
 });
-// Selling tickets changes which answers a guest is offered.
-window.addEventListener('plan-remote-applied', () => { if (isShowing()) { if (linkedEventRecord) void drawEventRsvps(); else if (planRsvps) drawPlanRsvps(); } });
+// Selling tickets changes which answers a guest is offered, and the host decides whether each person counts.
+for (const name of ['plan-remote-applied', 'celebration-settings-changed']) window.addEventListener(name, () => { if (isShowing()) { if (linkedEventRecord) void drawEventRsvps(); else if (planRsvps) drawPlanRsvps(); } });
 window.addEventListener('plan-access-changed', () => { if (isShowing()) void renderRsvpSection(); });
 document.addEventListener('userLoggedIn', () => { if (isShowing()) void renderRsvpSection(); });
 
