@@ -3036,6 +3036,10 @@ html[data-theme="dark"].store-styled[data-store-frames="floating"] :is(#filter-c
 [data-theme="dark"] #detail-modal-overlay.full-view .modal-sidebar-column:focus{outline:none}
 [data-theme="dark"] #detail-modal-overlay.full-view[data-look="tmt"] .modal-footer:not(:has(#modal-in-plan-summary)) #modal-add-to-plan-btn{background:var(--fv-accent);color:var(--fv-on-accent-t)}
 [data-theme="dark"] #detail-modal-overlay.full-view[data-look="tmt"] #modal-options-container .option-btn.selected{border-color:var(--fv-deep-l);background:transparent;box-shadow:inset 0 0 0 1px var(--fv-deep-s)}
+[data-theme="dark"] .fv-date{background:var(--fv-accent);color:var(--fv-on-accent-t)}
+[data-theme="dark"] #detail-modal-overlay .fv-when p{color:inherit}
+[data-theme="dark"] .fv-planned img{background:var(--fv-line)}
+[data-theme="dark"] .fv-planned li.is-plain{border-top:3px solid var(--fv-accent-l)}
 [data-theme="dark"] .fv-closing{background:var(--fv-deep);color:var(--fv-on-deep-t)}
 [data-theme="dark"] #detail-modal-overlay .fv-closing-line{color:inherit}
 @container detail-space (max-width: 980px){

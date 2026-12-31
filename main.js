@@ -1377,6 +1377,9 @@ async function initialize() {
             } else if (homeStoreId()) {
                 log('Main', 'Brand website — the plan is created on first use, so looking around leaves no blank plans.');
                 startPlanOnFirstUse();
+            } else if (new URLSearchParams(window.location.search).has('openItem')) {
+                log('Main', 'Item link — the plan is created on first use, because saving one now would replace the address before the item opens.');
+                startPlanOnFirstUse();
             } else if (isStylePreview()) {
                 log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
             } else if (api.isAirtableOnline()) {

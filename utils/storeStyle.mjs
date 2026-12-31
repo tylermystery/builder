@@ -311,6 +311,15 @@ export function resolveDarkPalette(style) {
     };
 }
 
+/** The opening and buttons of a full-screen page in a style's colours, all readable. Null for the original colours. */
+export function pageColours(style) {
+    const p = resolvePalette(style);
+    if (!p) return null;
+    const deep = darkenUntil(p.main, '#ffffff', 7);
+    const accent = lightenUntil(p.accent, deep, 4.6);
+    return { deep, 'on-deep': '#ffffff', accent, 'on-accent': darkenUntil(p.ink, accent, 4.6) };
+}
+
 /** How far to dim the background where white text sits straight on it (the plan view). */
 export function dimForWhiteText(colours) {
     const lightest = colours.reduce((a, b) => (luminance(a) > luminance(b) ? a : b));

@@ -1,6 +1,6 @@
 // Publish the open plan as an event, choose which stores list it, or change that later.
 import { state } from '../state.js';
-import { escapeHtml, getShopUrlParam } from '../utils.js';
+import { escapeHtml, generateSlug, getShopUrlParam } from '../utils.js';
 import { isListed, publishEvent, readEventListing } from '../utils/publishedEvent.js';
 import { getStoreTaxonomy } from '../utils/storeTaxonomy.mjs';
 import { planHtml } from '../utils/planWording.js';
@@ -110,7 +110,7 @@ export async function showPublishEventDialog() {
         note.setAttribute('role', 'status');
         done.append(note, ...stores.map(id => {
             const link = element('a', `View in ${storeName(id)}`);
-            link.href = `/?${getShopUrlParam(id, state.stores.all)}&openItem=${encodeURIComponent(result.id)}`;
+            link.href = `/item/${generateSlug(result.fields.Name, result.id)}?${getShopUrlParam(id, state.stores.all)}&full=1`;
             link.target = '_blank';
             link.rel = 'noopener';
             return link;

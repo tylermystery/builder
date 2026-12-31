@@ -76,7 +76,7 @@ async function publishNew(browser, options) {
     await publish.click();
     await dialog.getByText('People can now find it in Aardvark and Beach Shop.').waitFor();
     await shot('published');
-    assert.equal(await dialog.getByRole('link', { name: 'View in Beach Shop' }).getAttribute('href'), `/?shop=beach-shop&openItem=${LISTING}`);
+    assert.equal(await dialog.getByRole('link', { name: 'View in Beach Shop' }).getAttribute('href'), `/item/tyler-s-party-${LISTING}?shop=beach-shop&full=1`);
     assert.equal(writes.length, 1);
     assert.deepEqual([writes[0].fields.Stores, writes[0].fields.Categories], [['recA1', 'recB'], 'Events']);
     await dialog.getByRole('button', { name: 'Done' }).click();

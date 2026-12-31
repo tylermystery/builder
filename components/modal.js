@@ -1577,10 +1577,12 @@ async function uploadItemPhoto(imageData, itemId) {
 /* ---------- Full-screen view (components/fullView.js) ---------- */
 const wantsFullView = () => new URLSearchParams(window.location.search).get('full') === '1';
 let fullViewRecord = null;
+let fullViewPlan = null; // a published event's plan
 
 /** Show the open item as a full page when the address asks for it. Pass null for what can't be one. */
-function syncFullView(record) {
+function syncFullView(record, plan = null) {
     fullViewRecord = record;
+    fullViewPlan = plan;
     const on = Boolean(record) && wantsFullView();
     modalOverlay.classList.toggle('full-view', on);
     document.body.classList.toggle('item-full-view', on);
@@ -1588,7 +1590,7 @@ function syncFullView(record) {
     return import('./fullView.js').then(({ openFullView, closeFullView }) => {
         if (!modalOverlay.classList.contains('full-view') || !fullViewRecord) return closeFullView();
         const shown = fullViewRecord;
-        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox });
+        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox, plan: fullViewPlan });
     }).catch(error => {
         console.warn('[Modal] The full-screen view could not be loaded:', error);
         modalOverlay.classList.remove('full-view');
@@ -1602,7 +1604,7 @@ function setFullView(on) {
     if (on) url.searchParams.set('full', '1');
     else url.searchParams.delete('full');
     history.replaceState(history.state, '', url);
-    void syncFullView(fullViewRecord).then(() => {
+    void syncFullView(fullViewRecord, fullViewPlan).then(() => {
         if (!wantsFullView()) fitDescription(); // it couldn't be measured while hidden
     });
     scrollDetailToTop();
@@ -6928,7 +6930,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const itemType = record.fields['Item Type'];
     const usesMinimum = !['Grouping', 'Package', 'Event', 'Donation'].includes(itemType);
     renderKeyFacts(record.fields, usesMinimum ? getEffectiveMinQuantity(record) : 1);
-    syncFullView(!draft && usesMinimum ? record : null);
+    syncFullView(!draft && (usesMinimum || itemType === 'Event') ? record : null, linkedSession);
     if (itemType !== 'Grouping' && itemType !== 'Package') {
         document.getElementById('modal-actions-container').style.display = '';
         showItemFooter(true);

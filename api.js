@@ -1651,7 +1651,9 @@ async function savePlanNow() {
 
             state.session.id = newSessionId;
             state.session.isOwned = true;
-            window.history.replaceState({}, document.title, `?session=${newSessionId}${state.ui.activeShopId ? `&${getShopUrlParam(state.ui.activeShopId, state.stores.all)}` : ''}`);
+            // An item opened as a full page (fullView.js) stays one.
+            const fullPage = window.location.pathname.startsWith('/item/') && new URLSearchParams(window.location.search).get('full') === '1' ? '&full=1' : '';
+            window.history.replaceState({}, document.title, `?session=${newSessionId}${fullPage}${state.ui.activeShopId ? `&${getShopUrlParam(state.ui.activeShopId, state.stores.all)}` : ''}`);
             log('API', `New session created with ID: ${newSessionId}`);
             console.log(`[SESSION-SAVE] New session created: ${newSessionId}. User authenticated: ${state.session.user.isAuthenticated}, userId: ${state.session.user.id}`);
             if(state.session.user.isAuthenticated && state.session.user.id) {

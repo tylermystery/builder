@@ -125,6 +125,26 @@ a.fv-brand:hover { text-decoration: underline; text-underline-offset: 5px; }
 #detail-modal-overlay.full-view[data-look="tmt"] .modal-footer:not(:has(#modal-in-plan-summary)) #modal-add-to-plan-btn { background: var(--fv-accent); color: var(--fv-on-accent); }
 #detail-modal-overlay.full-view[data-look="tmt"] #modal-options-container .option-btn.selected { border-color: var(--fv-deep); background: transparent; box-shadow: inset 0 0 0 1px var(--fv-deep); }
 
+/* ---------- Published events (components/eventPage.js) ---------- */
+#detail-modal-overlay[data-event] { --fv-head: var(--store-font-heading, var(--fv-face)); }
+#detail-modal-overlay[data-event] :is(.fv-title, .fv-closing-line, .fv-section h3) { font-family: var(--fv-head); }
+.fv-when { display: flex; align-items: center; gap: 18px; margin-top: 26px; }
+.fv-date { flex: none; display: grid; justify-items: center; min-width: 78px; padding: 9px 10px 11px; border-radius: 8px; background: var(--fv-accent); color: var(--fv-on-accent); font-weight: 700; line-height: 1; }
+.fv-date b { margin-top: 4px; font-size: 2.5rem; line-height: 0.95; letter-spacing: -0.03em; }
+#detail-modal-overlay .fv-when p { display: grid; gap: 3px; margin: 0; color: inherit; font-size: clamp(1.1rem, 1.6cqi, 1.35rem); line-height: 1.3; overflow-wrap: anywhere; }
+.fv-lineup:empty { display: none; }
+.fv-planned > p { max-width: 60ch; margin: -8px 0 22px; }
+.fv-planned ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 24px 16px; margin: 0; padding: 0; list-style: none; }
+.fv-planned li { display: grid; align-content: start; gap: 10px; font-size: 1.15rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.fv-planned li span::first-letter { text-transform: uppercase; }
+.fv-planned img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--fv-line); }
+.fv-planned li.is-plain { align-content: center; padding: 16px 0; border-top: 3px solid var(--fv-accent); }
+.fv-planned .fv-all-photos { margin-top: 26px; }
+.fv-tickets { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 20px; font-size: 1.4rem; }
+/* The page says these itself. */
+#detail-modal-overlay.full-view[data-event] :is(.event-info-section, .session-components-section) { display: none !important; }
+#detail-modal-overlay.full-view[data-event="ticket"] :is(.modal-footer, #modal-item-price), #detail-modal-overlay.full-view[data-event="ended"] :is(.modal-rsvp-primary, .modal-calendar-export) { display: none !important; }
+
 /* ---------- Closing band ---------- */
 .fv-closing { grid-column: 1 / -1; grid-row: 3; padding: clamp(52px, 7cqi, 96px) var(--fv-side); background: var(--fv-deep); color: var(--fv-on-deep); font-family: var(--fv-face); }
 #detail-modal-overlay .fv-closing-line { max-width: 16ch; margin: 0; color: inherit; font-size: clamp(2.3rem, 5cqi, 4.2rem); font-weight: 800; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; }

@@ -65,6 +65,10 @@ let previewing = false;
 /** The store's own look, as a code. */
 export const storeStyleCode = () => encodeStyle(storeStyle);
 
+/** The event look that is on, as a code ('' without one), and the style everything is drawn in now. */
+export const eventStyleCode = () => (eventStyle ? encodeStyle(eventStyle) : '');
+export const shownStyle = () => shown;
+
 /** Show an event's own look (a code from storeStyle.mjs) in place of the store's, or the store's again without one. */
 export function showEventStyle(code) {
     const next = decodeStyle(code);
