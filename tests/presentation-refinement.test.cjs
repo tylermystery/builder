@@ -54,7 +54,7 @@ test('plan panel and presentation header price fractional quantities without rou
         state, applyDiscount, openPlanDiscounts: () => packageDiscounts(state.cart.lockedItems),
         getRecordById: () => ({ fields: { Price: 80 } }),
         getRecordPrice: () => 80,
-        isTotalHidden: () => false,
+        isCostHidden: () => false,
         isTicketedPlan: () => false,
         getPlanLineTotal,
         remainingCents,

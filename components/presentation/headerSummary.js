@@ -7,7 +7,7 @@
  * Extracted from presentation.js — Phase 6 modularization.
  */
 
-import { isTotalHidden } from '../../utils/guestPage.js';
+import { isCostHidden } from '../../utils/guestPage.js';
 import { state, getRecordById } from '../../state.js';
 import { CONSTANTS } from '../../config.js';
 import { formatEventTimeRange } from '../../utils.js';
@@ -16,7 +16,8 @@ import { log } from '../../utils/debug.js';
 import { profileIconHTML } from '../../utils/profilePhotos.js';
 import { triggerSave } from '../../events.js';
 import { updateCompletionStatus } from './completionStatus.js';
-import { cannotEditPlan } from '../../utils/planAccess.js';
+import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
+import { rsvpsOpen } from '../../utils/planRsvps.js';
 import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { getLinkedPlanBalance } from '../../utils/linkedPlanBalance.js';
@@ -125,8 +126,9 @@ export function updatePresentationHeaderTotal() {
     const totalEl = document.getElementById('presentation-header-total');
     if (!totalEl) return;
 
-    // Guests of a ticketed event see what a ticket costs in its own section, never the event's total.
-    if (isTotalHidden()) { totalEl.textContent = ''; return; }
+    // Guests see what a ticket costs in its own section. The event's total is the hosts'.
+    // Until it is known whether guests can answer, it isn't known whether this visitor sees it.
+    if (isCostHidden() || (isPlanGuest() && rsvpsOpen() === null)) { totalEl.textContent = ''; return; }
 
     let subtotal = 0;
     let complete = true;
@@ -298,4 +300,4 @@ export function generateItemsSummary() {
 }
 
 window.addEventListener('linked-plans-balance', () => updatePresentationHeaderTotal());
-window.addEventListener('plan-access-changed', () => updatePresentationHeaderTotal());
+for (const event of ['plan-access-changed', 'plan-rsvps-known', 'plan-remote-applied']) window.addEventListener(event, () => updatePresentationHeaderTotal());

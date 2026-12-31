@@ -29,7 +29,10 @@ export function colourOf(plan) {
     return resolvePalette(style)?.main || '#5b3fa6';
 }
 
-export function shell({ title, lead, rows, extra = '', button, link, colour }) {
+/** Yes, Maybe and No side by side, each a link that answers. */
+export const answerButtons = (answers, colour) => `<p style="margin:0;">${answers.map(([label, url]) => `<a href="${esc(url)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 24px;border:2px solid ${colour};border-radius:8px;color:${colour};background:#fff;text-decoration:none;font-weight:600;">${esc(label)}</a>`).join('')}</p>`;
+
+export function shell({ title, lead, rows, extra = '', button, link, colour, foot = '' }) {
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
 <body style="margin:0;padding:32px 16px;background:#f4f4f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#333;">
 <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;">
@@ -37,7 +40,7 @@ export function shell({ title, lead, rows, extra = '', button, link, colour }) {
 <div style="padding:24px 32px;font-size:16px;line-height:1.6;">${lead}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0;border-top:1px solid #eee;">${rows.filter(([, value]) => value)
         .map(([label, value]) => `<tr><td style="padding:10px 12px 10px 0;border-bottom:1px solid #eee;color:#666;font-size:14px;vertical-align:top;white-space:nowrap;">${esc(label)}</td><td style="padding:10px 0;border-bottom:1px solid #eee;font-size:15px;">${esc(value)}</td></tr>`).join('')}</table>
-${extra}<p style="margin:24px 0 0;"><a href="${esc(link)}" style="display:inline-block;padding:13px 28px;background:${colour};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">${esc(button)}</a></p></div></div></body></html>`;
+${extra}<p style="margin:24px 0 0;"><a href="${esc(link)}" style="display:inline-block;padding:13px 28px;background:${colour};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">${esc(button)}</a></p>${foot && `<p style="margin:24px 0 0;color:#666;font-size:13px;">${foot}</p>`}</div></div></body></html>`;
 }
 
 /**

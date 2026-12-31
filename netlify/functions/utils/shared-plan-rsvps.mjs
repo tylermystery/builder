@@ -1,7 +1,10 @@
 // A plan's RSVPs: whether they are on, and everyone's answer. One shared record per plan, so they stay
 // the same in every release:
 //
-//   { open, openAt, openBy, answers: { userId: { name, response, partySize, createdAt, updatedAt } } }
+//   { open, openAt, openBy, answers: { userId: { name, response, partySize, createdAt, updatedAt } }, emails: { userId: email } }
+//
+// Someone who answered from their invitation without having an account is `email-<…>` (rsvp-links.mjs).
+// `emails` has the address an answer was invited at, for the hosts and for matching it to the invitation.
 //
 // An answer that was taken back keeps `response: null`, so an older copy can't bring it back.
 //
@@ -60,10 +63,23 @@ export function planRsvps({ records = sharedRecords('plan-rsvps'), getPool = nul
                 ? merged : records.change(planId, latest => { const next = mergeRsvps(latest, earlier); return next === latest ? undefined : next; });
         },
         setOpen: (planId, open, userId) => change(planId, record => ({ ...record, open, openAt: now(), openBy: userId })),
-        answer: (planId, userId, { name, response, partySize = 1 }) => change(planId, record => ({
-            ...record,
+        answer: (planId, userId, { name, response, partySize = 1, email = null }) => change(planId, record => ({
+            ...record, ...(email && { emails: { ...record.emails, [userId]: email } }),
             answers: { ...record.answers, [userId]: { name: name || null, response, partySize, createdAt: record.answers[userId]?.createdAt || now(), updatedAt: now() } },
         })),
+        /** What someone answered before they had an account becomes their account's, unless they answered since. */
+        adopt: (planId, from, user, { keep = true } = {}) => change(planId, record => {
+            const waiting = record.answers[from];
+            if (!waiting?.response) return record;
+            const own = record.answers[user.id];
+            const later = keep && !(own && at(own.updatedAt) >= at(waiting.updatedAt));
+            return {
+                ...record, emails: { ...record.emails, [user.id]: record.emails?.[from] || user.email },
+                answers: { ...record.answers, [from]: { ...waiting, response: null, updatedAt: now() }, ...(later && { [user.id]: { ...waiting, name: user.name || waiting.name } }) }
+            };
+        }),
+        /** Who an account was invited as, when its answer is kept on the published event. */
+        noteEmail: (planId, userId, email) => change(planId, record => (record.emails?.[userId] === email ? record : { ...record, emails: { ...record.emails, [userId]: email } })),
     };
 }
 
@@ -84,7 +100,8 @@ export function withTicketHolders(answers, orders = []) {
     }
     const known = new Map(answers.map(answer => [answer.userId, answer]));
     for (const held of holders.values()) {
-        const answer = known.get(held.userId);
+        const answer = known.get(held.userId) || (held.email && answers.find(({ email }) => email && email.toLowerCase() === held.email.toLowerCase())) || undefined;
+        if (answer) held.userId = answer.userId;
         if (answer?.response === 'no' && at(answer.updatedAt) > at(held.updatedAt)) { known.set(held.userId, { ...answer, ticket: true }); continue; }
         known.set(held.userId, { ...held, ...answer, response: 'yes', ticket: true, partySize: Math.max(held.partySize, answer?.response === 'yes' ? answer.partySize : 0) });
     }
@@ -94,5 +111,5 @@ export function withTicketHolders(answers, orders = []) {
 /** Everyone who has an answer, first come first. */
 export const listAnswers = record => Object.entries(record?.answers || {})
     .filter(([, answer]) => answer.response)
-    .map(([userId, answer]) => ({ userId, ...answer }))
+    .map(([userId, answer]) => ({ userId, ...answer, ...(record.emails?.[userId] && { email: record.emails[userId] }) }))
     .sort((a, b) => at(a.createdAt) - at(b.createdAt));

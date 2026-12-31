@@ -109,12 +109,18 @@ async function ticketGuest(browser, who, options) {
 async function freeGuest(browser, who, options, { rsvps, opens }) {
     const { page, done } = await open(browser, { who, options, rsvps });
     assert.equal(await panel(page).isVisible(), false, 'nothing new on a plan without guest settings');
-    assert.equal(await total(page).innerText(), '$2000.00');
+    await page.waitForFunction(() => import('/utils/planRsvps.js').then(({ rsvpsOpen }) => rsvpsOpen() !== null));
+    assert.equal(await total(page).innerText(), opens ? '$2000.00' : '', 'only someone who may be paying for it sees the total');
     assert.ok(await page.locator('.compact-card-price:visible').count() > 0);
     assert.match(await page.locator('.plan-status[data-place="tile"]').first().innerText(), /Confirmed/i);
-    await total(page).click();
-    if (opens) await page.locator('#checkout-modal-overlay.active').waitFor();
-    else {
+    if (opens) {
+        await total(page).click();
+        await page.locator('#checkout-modal-overlay.active').waitFor();
+    } else {
+        // A host can show it. It still isn't theirs to pay.
+        await page.evaluate(() => { window.appState.session.guestPage = { join: 'rsvp', items: {}, showTotal: true }; window.dispatchEvent(new CustomEvent('plan-remote-applied', { detail: {} })); });
+        await page.waitForFunction(() => document.getElementById('presentation-header-total').textContent === '$2000.00');
+        await total(page).click();
         await page.getByText('The host takes care of this balance.').waitFor();
         assert.equal(await checkoutOpen(page), 0);
     }

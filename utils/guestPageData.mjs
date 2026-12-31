@@ -9,6 +9,8 @@
 //   style           a look for this event, as a code from storeStyle.mjs, in place of the store's
 //   sway            how the background of that look swings for guests, as a code from backgroundSway.mjs; without one it follows the plan
 //   items           { itemId: 'location' | 'behind' }; anything not listed is 'included'
+//   showTotal       whether guests of a free event see what the whole event costs
+//   reminders       false when guests don't get reminders by email (netlify/functions/utils/event-reminders.mjs)
 //   showItemPrices  whether guests of a ticketed event also see each item's price
 //
 // Used by the page and the server. The server gives guests a trimmed copy, marked
@@ -88,6 +90,7 @@ export function planDataForGuest(data) {
     copy.guestPage = {
         join: isTicketed(page) ? 'ticket' : 'rsvp',
         showItemPrices: page.showItemPrices === true,
+        ...(page.showTotal === true && { showTotal: true }),
         items: Object.fromEntries(Object.keys(page.items || {}).filter(id => guestRoleOf(page, id) === 'location').map(id => [id, 'location'])),
         ...(behind.size ? { hasHidden: true } : {}),
         ...(typeof page.style === 'string' && page.style ? { style: page.style, ...(decodeSway(page.sway) && { sway: page.sway }) } : {}),

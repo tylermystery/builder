@@ -16,7 +16,7 @@ const STRIPE = `window.stripeCalls = []; window.Stripe = key => ({
     async confirmPayment(options) { window.confirmed = { clientSecret: options.clientSecret, ...options.confirmParams }; return window.declined ? { error: { message: window.declined } } : {}; }
 });`;
 
-async function open(browser, { who, options, guestPage = null, rsvps = false, tickets = null, address = '', stored = {}, answers = null, invitees = [], people = [] }) {
+async function open(browser, { who, options, guestPage = null, rsvps = false, tickets = null, address = '', stored = {}, answers = null, invitees = [], people = [], before = null }) {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
@@ -62,6 +62,7 @@ async function open(browser, { who, options, guestPage = null, rsvps = false, ti
         if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
         return route.continue();
     });
+    await before?.(page);
     await page.addInitScript(values => Object.entries(values).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value))), stored);
     await page.goto(`http://localhost:8889/${address}`);
     await page.evaluate(async ({ role, guestPage, people }) => {

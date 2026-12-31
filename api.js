@@ -1,5 +1,6 @@
 // FILE: api.js (REPLACE ENTIRE FILE)
 
+import { rsvpLinkFor } from './utils/rsvpLink.js';
 import { normalizeCalendarUrl } from './utils/itemCalendar.js';
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { creditedAmount, paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
@@ -4222,14 +4223,16 @@ function settleWaitingRsvp(key) {
 
 async function planRsvpRequest(method, body, sessionId = state.session.id) {
     const token = localStorage.getItem('jwt');
+    const link = state.session.user?.isAuthenticated ? null : rsvpLinkFor(sessionId); // who they are, without signing in
     const response = await fetch(`/api/plan-rsvp${method === 'GET' ? `?sessionId=${encodeURIComponent(sessionId)}` : ''}`, {
         method,
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-        ...(body ? { body: JSON.stringify({ sessionId, ...body }) } : {})
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(link && method === 'GET' ? { 'X-Rsvp-Link': link } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify({ sessionId, ...(link && { link }), ...body }) } : {})
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Object.assign(new Error(data.error || 'RSVPs are temporarily unavailable.'), { status: response.status });
-    if (method !== 'GET') announcePlanEvent('plan-rsvp-changed', { sessionId, data });
+    if (data.event) announcePlanEvent('event-rsvp-changed', { eventId: data.event.eventId, record: { id: data.event.eventId, fields: data.event.fields } });
+    if (method !== 'GET' && 'open' in data) announcePlanEvent('plan-rsvp-changed', { sessionId, data });
     if ('emailed' in data) reportRsvpEmail(data.emailed);
     return data;
 }
@@ -4241,6 +4244,13 @@ export const answerPlanRsvp = async (response, partySize = 1, sessionId = state.
     settleWaitingRsvp(`plan:${sessionId}`);
     return data;
 };
+/** What was pressed in an email: the answer, or no more reminders. `link` also says whose invitation it was to someone signed in. */
+export const answerFromEmail = async ({ planId, link, answer }) => {
+    const data = await planRsvpRequest('POST', { response: answer, link }, planId);
+    settleWaitingRsvp(`plan:${planId}`);
+    return data;
+};
+export const stopEventReminders = ({ planId, link }) => planRsvpRequest('POST', { link, reminders: false }, planId);
 export const setPlanRsvpsOpen = open => planRsvpRequest('PUT', { open });
 
 /** @param {string|null} planId the plan whose presentation view it was answered in; the email leads back there */

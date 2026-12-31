@@ -434,4 +434,13 @@ test('a guest invitation says when, where and what it costs, and asks for one th
   assert.ok(ticket.html.includes('Garden &lt;party&gt;'));
   assert.match(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, rsvpsOpen: true }).text, /RSVP: https/);
   assert.match(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link }).text, /See your invitation: https/);
+  // Answering takes one press, except yes on a ticketed event.
+  const answers = { yes: 'https://example.test/?rsvp=yes', maybe: 'https://example.test/?rsvp=maybe', no: 'https://example.test/?rsvp=no' };
+  const free = buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, rsvpsOpen: true, answers });
+  assert.match(free.text, /Are you going\?\nYes: \S+rsvp=yes\nMaybe: \S+\nNo: \S+\n\nSee your invitation: https/);
+  assert.ok(free.html.includes('rsvp=maybe'));
+  const paid = buildGuestInviteEmail({ plan: plan({ guestPage: page }), items, senderName: 'Ana', link, rsvpsOpen: true, answers }).text;
+  assert.match(paid, /Get tickets: https/);
+  assert.doesNotMatch(paid, /rsvp=yes/);
+  assert.doesNotMatch(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, answers }).text, /rsvp=/);
 });

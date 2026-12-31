@@ -59,7 +59,7 @@ async function sendInvite(store, rawBody, recordSentInvite, buildGuestEmail) {
         // Send the invitation email
         const msg = guest ? {
             to: email, from: emailFrom,
-            ...await buildGuestEmail({ plan: snapshotData.session, items: snapshotData.items, senderName, link: inviteLink })
+            ...await buildGuestEmail({ plan: snapshotData.session, items: snapshotData.items, senderName, link: inviteLink, email })
         } : {
             to: email,
             from: emailFrom,

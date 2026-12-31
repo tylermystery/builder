@@ -5,7 +5,7 @@ import { state } from '../../state.js';
 import { setPlanRsvpsOpen } from '../../api.js';
 import { cannotEditPlan } from '../../utils/planAccess.js';
 import { changeTicketOrder, loadTickets, ticketInfo } from '../../utils/ticketSales.js';
-import { GUEST_ROLES, generalTicket, isTicketed, pricedTickets, ticketsOnSale, ticketTypes } from '../../utils/guestPageData.mjs';
+import { GUEST_ROLES, generalTicket, isTicketed, pricedTickets, ticketsOnSale, ticketTypes, totalHidden } from '../../utils/guestPageData.mjs';
 import { getGuestPage } from '../../utils/guestPage.js';
 import { orderCode, ticketWords } from '../../utils/ticketFees.mjs';
 import { decodeStyle, encodeStyle } from '../../utils/storeStyle.mjs';
@@ -31,11 +31,13 @@ const TEMPLATE = `
         <label><input type="radio" name="guest-join" value="rsvp"> <span><strong>Free RSVP</strong><small>Guests answer yes, maybe or no.</small></span></label>
         <label><input type="radio" name="guest-join" value="ticket"> <span><strong>Paid ticket</strong><small>Guests see what a ticket costs, never the event’s own total.</small></span></label>
         <label class="guest-switch"><input type="checkbox" role="switch" data-rsvps> <span><strong>Collect RSVPs</strong><small></small></span></label>
+        <label class="guest-switch"><input type="checkbox" role="switch" data-reminders> <span><strong>Email reminders</strong><small>A week before to invited guests who haven’t answered, 3 days before to a maybe, and the day before to everyone going.</small></span></label>
     </fieldset>
     <section aria-labelledby="guest-items-heading"><h3 id="guest-items-heading">What guests see</h3>
         <ul class="guest-items"></ul>
         <p class="guest-dialog-note" data-no-items>Confirm an item to choose how guests see it.</p>
         <label class="guest-switch" data-ticket-only><input type="checkbox" data-show-prices> <span>Show item prices to guests</span></label>
+        <label class="guest-switch" data-free-only><input type="checkbox" data-show-total> <span>Show the event’s total cost to guests</span></label>
     </section>
 </div>
 <div class="guest-dialog-body" role="tabpanel" id="guest-panel-tickets" aria-labelledby="guest-tab-tickets">
@@ -454,6 +456,9 @@ function draw() {
     const ticket = generalTicket(page);
     dialog.querySelector(`[name="guest-join"][value="${ticketed ? 'ticket' : 'rsvp'}"]`).checked = true;
     dialog.querySelectorAll('[data-ticket-only]').forEach(part => { part.hidden = !ticketed; });
+    dialog.querySelector('[data-free-only]').hidden = totalHidden(page); // never shown with tickets, or with items kept from guests
+    dialog.querySelector('[data-show-total]').checked = page?.showTotal === true;
+    dialog.querySelector('[data-reminders]').checked = page?.reminders !== false;
     dialog.querySelectorAll('[data-field]').forEach(input => {
         if (input === document.activeElement) return; // never rewrite what someone is typing
         input.value = (input.dataset.field === 'expected' ? expectedGuests() : ticket[input.dataset.field]) ?? '';
@@ -486,6 +491,8 @@ function handleChange({ target }) {
     else if (target.name === 'guest-join') updateGuestPage(page => { page.join = target.value; });
     else if (target.dataset.itemId) setGuestRole(target.dataset.itemId, target.value);
     else if (target.matches('[data-show-prices]')) updateGuestPage(page => { page.showItemPrices = target.checked; });
+    else if (target.matches('[data-show-total]')) updateGuestPage(page => { if (target.checked) page.showTotal = true; else delete page.showTotal; });
+    else if (target.matches('[data-reminders]')) updateGuestPage(page => { if (target.checked) delete page.reminders; else page.reminders = false; });
     else if (target.dataset.field) {
         const value = fieldValue(target);
         target.value = value ?? '';

@@ -6,7 +6,7 @@ import { isPlanGuest } from './planAccess.js';
 import { getPlanInviteRoster } from './planInviteRoster.js';
 import { planRsvpTasks } from './planCompletion.js';
 
-let known = null; // { planId, open, going, answers: [{ userId, name, response, partySize, email? }] }; `email` for a ticket bought without an account
+let known = null; // { planId, open, going, answers: [{ userId, name, response, partySize, email? }] }; `email` for a ticket bought or an answer given without an account
 
 /** `going` is how many people are, also for someone who isn't told who. */
 export function noteRsvps(planId, open, answers = [], going = 0) {
@@ -17,6 +17,8 @@ export function noteRsvps(planId, open, answers = [], going = 0) {
 export const forgetRsvps = () => { known = null; };
 /** How many people are going to the open plan, or null while that isn't known. */
 export const goingCount = () => (known?.open && known.planId === state.session?.id ? known.going : null);
+/** Whether guests can answer the open plan, or null while that isn't known. */
+export const rsvpsOpen = () => (known && known.planId === state.session?.id ? !!known.open : null);
 /** Whether the plan's status can be complete: it has its RSVPs, or they don't count. */
 export const rsvpsKnown = () => !peopleCounted() || !state.session?.id || known?.planId === state.session.id;
 
@@ -36,14 +38,15 @@ function people() {
     const creator = session.planActivity?.createdBy || session.loadedCollaborators?.[0] || null;
     const add = (id, name) => { if (!everyone.has(id) && id !== creator) everyone.set(id, { id, name: name || 'Guest', response: null }); };
     for (const [id, name] of session.userProfiles || []) if (String(id).startsWith('rec')) add(id, name);
-    // A ticket bought with the address someone was invited at is theirs.
+    // A ticket bought with the address someone was invited at is theirs, and so is an answer from that email.
     const buyers = new Map(known.answers.filter(({ email }) => email).map(answer => [answer.email.toLowerCase(), answer]));
     const claim = (invitee, id) => {
         const bought = buyers.get(String(invitee.email || '').toLowerCase());
-        if (!bought || !everyone.has(bought.userId)) return;
+        if (!bought || bought.userId === id || !everyone.has(bought.userId)) return;
         everyone.delete(bought.userId);
         const person = everyone.get(id);
-        if (person.response !== 'no') Object.assign(person, { response: 'yes', partySize: Math.max(bought.partySize || 1, person.response === 'yes' ? person.partySize || 1 : 1) });
+        if (bought.response !== 'yes') { person.response ||= bought.response; person.partySize ||= bought.partySize; }
+        else if (person.response !== 'no') Object.assign(person, { response: 'yes', partySize: Math.max(bought.partySize || 1, person.response === 'yes' ? person.partySize || 1 : 1) });
     };
     for (const invitee of getPlanInviteRoster()) {
         if (invitee.status !== 'joined' || !invitee.userId) { add(`invite-${invitee.id}`, invitee.email); claim(invitee, `invite-${invitee.id}`); continue; }

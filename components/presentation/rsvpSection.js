@@ -10,9 +10,10 @@ import { log } from '../../utils/debug.js';
 import { showToast } from '../../ui.js';
 import { getTempRsvps, setTempRsvps } from '../../utils.js';
 import { retryPendingRsvps } from '../../utils/pendingRsvps.js';
+import { rsvpLinkFor, takeTapped } from '../../utils/rsvpLink.js';
 import { ticketsInHand } from '../../utils/ticketSales.js';
 import { workDone } from '../../utils/workDone.js';
-import { isTicketedPlan, needsTicket } from '../../utils/guestPage.js';
+import { needsTicket } from '../../utils/guestPage.js';
 import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
 import { forgetRsvps, getPlanRsvpTasks, noteRsvps } from '../../utils/planRsvps.js';
 import { allSetCard } from './guestMenu.js';
@@ -27,9 +28,13 @@ let linkedEventRecord = null;
 // is, or while they are unknown). Answers given before publishing stay listed afterwards.
 let planRsvps = null;
 let planAnswers = [];
+let planEmails = {}; // hosts: the address each account was invited at
+let linkAnswer = null; // on a published event: what someone who isn't signed in said from their invitation
 let partySize = 1;
 let renderId = 0;
 
+/** They can answer: signed in, or here from their invitation. */
+const canSend = () => state.session.user.isAuthenticated || !!rsvpLinkFor(state.session.id);
 const planKey = () => `plan:${state.session.id}`;
 const LABELS = { no: "Marked as can't go." };
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -77,6 +82,7 @@ window.addEventListener('event-rsvp-changed', ({ detail }) => {
     void drawEventRsvps();
 });
 window.addEventListener('plan-rsvp-changed', ({ detail }) => {
+    if (detail.sessionId === state.session.id && linkedEventRecord) { noteEventAnswers(detail.data); void drawEventRsvps(); return; }
     if (detail.sessionId !== state.session.id || linkedEventRecord || !planRsvps) return;
     planRsvps = detail.data;
     drawPlanRsvps();
@@ -84,7 +90,7 @@ window.addEventListener('plan-rsvp-changed', ({ detail }) => {
 window.addEventListener('remote-plan-rsvp', async () => {
     if (!isShowing()) return;
     if (linkedEventRecord) {
-        if (isTicketedPlan()) planAnswers = (await api.fetchPlanRsvps().catch(() => null))?.responses || planAnswers;
+        await api.fetchPlanRsvps().then(noteEventAnswers, () => {});
         const [fresh] = await api.fetchGhostItems([linkedEventRecord.id]).catch(() => []) || [];
         if (fresh?.id !== linkedEventRecord?.id) return;
         for (const key of ['RSVPs', 'RSVPMaybe', 'RSVPNo']) linkedEventRecord.fields[key] = fresh.fields?.[key] || [];
@@ -124,6 +130,15 @@ for (const name of ['event-tickets-changed', 'pending-rsvps-changed']) window.ad
 const redrawPeople = () => { if (isShowing()) { drawPeople(); updateCompletionStatus(); } };
 for (const name of ['plan-people-changed', 'rsvp-status-changed']) window.addEventListener(name, redrawPeople);
 for (const name of ['planInviteRosterChanged', 'planStateChanged']) document.addEventListener(name, redrawPeople);
+
+/** What the plan knows of a published event's answers: from before it was published, and from invitations. */
+function noteEventAnswers(data) {
+    planAnswers = data?.responses || [];
+    planEmails = data?.emails || {};
+    linkAnswer = state.session.user.isAuthenticated ? null : data?.mine?.response || null;
+    // Who else answered isn't told without signing in, but they see that they are counted.
+    if (linkAnswer && !data.counted) planAnswers = [...planAnswers, { userId: 'you', name: 'You', response: linkAnswer }];
+}
 
 function note(open, answers, going) {
     noteRsvps(state.session.id, open, answers, going);
@@ -199,6 +214,19 @@ function drawPlanRsvps() {
     }).join('') : nobodyYet();
 }
 
+/** Someone pressed an answer in their email. It is sent now that the page is here, and they can change it below. */
+async function answerTapped() {
+    const tapped = takeTapped(state.session.id);
+    if (!tapped) return;
+    try {
+        if (tapped.stop) { await api.stopEventReminders(tapped); showToast('You won’t get more reminders for this event.', 6000, 'success'); return; }
+        await api.answerFromEmail(tapped);
+        workDone({ kind: 'rsvp', how: 'completed', name: state.eventDetails.combined.get('eventName') || '', answer: tapped.answer, here: true });
+    } catch (error) {
+        showToast(tapped.stop ? error.message : `Your answer wasn’t saved. ${error.message}`, 7000, 'error');
+    }
+}
+
 /** Send the answer that is waiting: by signing in, or again when it didn't get through. */
 async function finishRsvp() {
     if (state.session.user.isAuthenticated) { await retryPendingRsvps(); return; }
@@ -221,7 +249,7 @@ async function handlePlanRsvpClick(target) {
     };
 
     // Signed out: held here, and sent when they sign in (see auth.js).
-    if (!state.session.user.isAuthenticated) {
+    if (!canSend()) {
         const temp = getTempRsvps();
         if (remove) delete temp[planKey()];
         else temp[planKey()] = { rsvpType: type, quantity: partySize };
@@ -254,7 +282,7 @@ function handlePartyChange(event) {
     partySize = Math.min(Math.max(parseInt(event.target.value, 10) || 1, 1), 99);
     event.target.value = partySize;
     if (!active) return;
-    if (!state.session.user.isAuthenticated) setTempRsvps({ ...getTempRsvps(), [planKey()]: { ...getTempRsvps()[planKey()], rsvpType: active, quantity: partySize } });
+    if (!canSend()) setTempRsvps({ ...getTempRsvps(), [planKey()]: { ...getTempRsvps()[planKey()], rsvpType: active, quantity: partySize } });
     else api.answerPlanRsvp(active, partySize).then(() => showToast('RSVP updated.')).catch(error => showToast(error.message, 4000, 'error'));
 }
 
@@ -324,6 +352,7 @@ export async function renderRsvpSection() {
         linkedEventRecord = null;
         planRsvps = answers;
         drawPlanRsvps();
+        void answerTapped();
         return;
     }
     const answers = await planRequest;
@@ -331,12 +360,13 @@ export async function renderRsvpSection() {
 
     linkedEventRecord = eventRecord;
     planRsvps = null;
-    planAnswers = answers?.responses || [];
+    noteEventAnswers(answers);
     rsvpSection.style.display = 'block';
     announce();
 
     renderRsvpButtons(rsvpButtonsContainer, eventRecord);
     await renderRsvpList(rsvpListContainer, eventRecord);
+    void answerTapped();
 
     // Render calendar export buttons
     const calendarExportContainer = document.getElementById('presentation-calendar-export');
@@ -373,6 +403,8 @@ function renderRsvpButtons(container, eventRecord) {
     let hasRsvpdMaybe = rsvpMaybe.includes(userId);
     let hasRsvpdNo = rsvpNo.includes(userId);
 
+    if (linkAnswer) [hasRsvpdYes, hasRsvpdMaybe, hasRsvpdNo] = ['yes', 'maybe', 'no'].map(type => type === linkAnswer);
+
     // An answer that wasn't sent yet is on this device only.
     const pending = getTempRsvps()[eventRecord.id];
     if (pending) {
@@ -385,7 +417,7 @@ function renderRsvpButtons(container, eventRecord) {
     drawAllSet(answer);
     const held = ticketLine();
     if (held && !pending) {
-        const known = state.session.user.isAuthenticated;
+        const known = canSend();
         container.innerHTML = `${heading('RSVP', hasRsvpdNo ? 'You have a ticket, but can’t go.' : held)}${known ? `<div class="rsvp-button-group"><button class="rsvp-btn rsvp-no ${hasRsvpdNo ? 'active' : ''}" data-record-id="${eventRecord.id}" data-rsvp-type="no">${hasRsvpdNo ? "Can't Go \u274c" : 'Can’t make it?'}</button></div>` : ''}`;
         return;
     }
@@ -426,7 +458,7 @@ async function renderRsvpList(container, eventRecord) {
     const lists = { yes: [...rsvpYes], maybe: rsvpMaybe.filter(id => !holders.has(id)), no: [...rsvpNo] };
     const answered = new Set(Object.values(lists).flat());
     const earlier = planAnswers.filter(r => !answered.has(r.userId));
-    const emails = new Map(planAnswers.map(r => [r.userId, r.email]));
+    const emails = new Map([...planAnswers.map(r => [r.userId, r.email]), ...Object.entries(planEmails)]);
     for (const { userId, response } of earlier) lists[response]?.push(userId);
     const answers = names => Object.entries(lists).flatMap(([response, ids]) => ids.map(userId => ({ userId, response, email: emails.get(userId), name: names?.get(userId) || state.session.userProfiles?.get(userId) })));
     note(true, answers(), lists.yes.length);
@@ -539,6 +571,17 @@ export function handleRsvpClick(e, modal) {
     };
     const currentlyActive = rsvpBtn.classList.contains('active');
 
+    // From their invitation: the server knows who they are.
+    if (!state.session.user.isAuthenticated && canSend()) {
+        rsvpBtn.disabled = true;
+        api.answerPlanRsvp(currentlyActive ? null : rsvpType).then(() => {
+            if (currentlyActive) { showToast('RSVP removed.'); celebrateRemoval(); return; }
+            if (rsvpType === 'no') showToast(LABELS.no);
+            celebrateAnswer();
+        }).catch(error => { showToast(error.message, 4000, 'error'); rsvpBtn.disabled = false; });
+        return;
+    }
+
     // Guest path: no sign-in wall. Hold the RSVP locally (committed to Airtable
     // when they sign in at checkout) and re-render the buttons to reflect it.
     if (!state.session.user.isAuthenticated) {
@@ -599,6 +642,8 @@ export function cleanup() {
     linkedEventRecord = null;
     planRsvps = null;
     planAnswers = [];
+    planEmails = {};
+    linkAnswer = null;
     forgetRsvps(); // answers given elsewhere aren't followed from here on
     closeRsvpSignupPopup();
 }

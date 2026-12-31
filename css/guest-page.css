@@ -15,6 +15,7 @@
 /* Prices guests of a ticketed event aren't shown. The server leaves private ones out as well. */
 body.guest-prices-hidden :is(.compact-card-price, .vv-price, .presentation-bundle-meta strong, .plan-package-group-price, .package-detail-price, .locked-item-pricing),
 body.guest-prices-hidden #detail-modal-overlay.is-plan-item :is(#modal-item-price, #modal-footer-price, #modal-price-breakdown, #modal-price-actions, .price-mod),
+body.guest-cost-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, #total-breakdown),
 body.guest-total-hidden :is(#presentation-bundle-total, #mobile-bar-total-cost, #total-breakdown, #checkout-btn) { display: none !important; }
 
 .guest-dialog {
