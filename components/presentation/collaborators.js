@@ -14,7 +14,7 @@ import {
     leaveSession
 } from '../../api.js';
 import { countPlanPeople, isGuestMember, lookUpNewPeople, setPlanGuest } from '../../utils/planRole.js';
-import { blockIfCannotEditPlan, isPlanGuest, knownPlanAccess } from '../../utils/planAccess.js';
+import { blockIfCannotEditPlan, cannotEditPlan, isPlanGuest, knownPlanAccess } from '../../utils/planAccess.js';
 import { showToast } from '../../ui.js';
 import { getCurrentUser } from '../../chat.js';
 import { triggerSave } from '../../events.js';
@@ -22,9 +22,11 @@ import { log } from '../../utils/debug.js';
 import { applyOnlineDots } from '../../utils/onlinePresence.js';
 import { showProfileIcon } from '../../utils/profilePhotos.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
+import { drawPeopleList, getDisplayRoster, initPeopleList, isGuestInvite } from './peopleList.js';
 import {
     createPendingInviteChip,
     getPlanInviteRoster,
+    readAddresses,
     refreshPlanInviteRoster,
     sendPlanInvite,
     deletePlanInvite
@@ -95,6 +97,8 @@ export function init({ updateAccountButton, elements }) {
         });
     }
 
+    initPeopleList({ openPeople: showCollaboratorsModal, resend: resendInvite });
+
     if (!rosterListenerBound) {
         rosterListenerBound = true;
         const redraw = () => {
@@ -106,23 +110,6 @@ export function init({ updateAccountButton, elements }) {
         window.addEventListener('plan-people-changed', redraw);
     }
 }
-
-function getDisplayRoster() {
-    const profiles = new Map(state.session.userProfiles);
-    const inviteIds = new Map();
-    const pending = [];
-    for (const invitee of getPlanInviteRoster()) {
-        if (invitee.status === 'joined') {
-            inviteIds.set(invitee.userId, invitee.id);
-            if (!profiles.has(invitee.userId)) profiles.set(invitee.userId, invitee.name || 'Collaborator');
-        } else {
-            pending.push(invitee);
-        }
-    }
-    return { profiles, inviteIds, pending };
-}
-
-const isGuestInvite = invitee => /^viewer$/i.test(invitee.role || '');
 
 // Hosts first, then guests, each under its own label. A plan without guests has no labels.
 function showPeopleGroups(hosts, guests, openList) {
@@ -165,6 +152,7 @@ export function renderCollaborators() {
     // Update the account button with current user info
     if (_updateAccountButton) _updateAccountButton();
     if (!collaboratorsListEl) return;
+    drawPeopleList(); // for hosts, instead of what is below
 
     const { profiles, inviteIds, pending } = getDisplayRoster();
     lookUpNewPeople([...profiles.keys()]);
@@ -277,68 +265,100 @@ export function hideInviteModal() {
     if (overlay) overlay.classList.remove('active');
 }
 
+const MOST_INVITES = 30;
+
+/** Email one invitation. Sending it again to the same address renews it. Throws when it wasn't sent. */
+async function inviteOne(email, role) {
+    const currentUser = getCurrentUser();
+    const response = await sendPlanInvite({
+        email,
+        sessionId: state.session.id,
+        invitedBy: currentUser?.id,
+        inviterName: currentUser?.name || 'Someone',
+        role,
+        sessionName: state.eventDetails?.combined?.get?.('Event Name') || 'Event Plan',
+        view: 'present',
+        storeId: state.session.storeId || ''
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Failed to send invitation');
+    log('Presentation', `Invite sent as ${role}`);
+    return data;
+}
+
+async function saveBeforeInviting() {
+    if (!await saveSessionToAirtable()) throw new Error('Please save the plan before sharing it.');
+}
+
+/** Send someone's invitation again, for as long as a new one lasts. */
+async function resendInvite(inviteId, button) {
+    const invitee = getPlanInviteRoster().find(each => String(each.id) === String(inviteId));
+    if (!invitee || button.disabled || blockIfCannotEditPlan('invite people')) return;
+    button.disabled = true;
+    button.textContent = 'Sending…';
+    try {
+        await saveBeforeInviting();
+        await inviteOne(invitee.email, isGuestInvite(invitee) ? 'Viewer' : 'Editor');
+        button.textContent = 'Sent';
+        showToast(`Invitation sent again to ${invitee.email}.`, 3000, 'success');
+        void refreshPlanInviteRoster();
+    } catch (error) {
+        button.disabled = false;
+        button.textContent = 'Resend';
+        showToast(error.message, 4000, 'error');
+    }
+}
+
 /**
- * Handle sending an invite email.
+ * Send the invitations: one, or to every address in the box. Those that didn't go out stay in it.
  */
 async function handleSendInvite() {
     const emailInput = document.getElementById('invite-email-input');
-    const roleSelect = document.getElementById('invite-role-select');
     const statusEl = document.getElementById('invite-status');
     const sendBtn = document.getElementById('invite-send-btn');
+    const role = document.querySelector('#invite-form [name="invite-role"]:checked')?.value || 'Viewer';
+    const say = (text, kind = '') => {
+        if (!statusEl) return;
+        statusEl.style.display = 'block';
+        statusEl.textContent = text;
+        statusEl.className = `invite-status ${kind}`;
+    };
+    if (sendBtn?.disabled) return;
 
-    const email = emailInput?.value?.trim();
-    const role = roleSelect?.value || 'Viewer';
-
-    if (!email) return;
+    const { emails, wrong } = readAddresses(emailInput?.value || '');
+    if (wrong.length) { say(`Please check: ${wrong.slice(0, 3).join(', ')}`, 'error'); emailInput.focus(); return; }
+    if (!emails.length) { say('Enter at least one email address.', 'error'); emailInput?.focus(); return; }
+    if (emails.length > MOST_INVITES) { say(`That is ${emails.length} addresses. Send up to ${MOST_INVITES} at a time.`, 'error'); return; }
 
     if (sendBtn) sendBtn.disabled = true;
-    if (statusEl) {
-        statusEl.style.display = 'block';
-        statusEl.textContent = 'Sending invitation...';
-        statusEl.className = 'invite-status';
-    }
-
+    if (emailInput) emailInput.readOnly = true;
+    const failed = [];
+    let reason = '';
+    let unlisted = false;
     try {
-        if (!await saveSessionToAirtable()) throw new Error('Please save the plan before sharing it.');
-        const currentUser = getCurrentUser();
-        const eventName = state.eventDetails?.combined?.get?.('Event Name') || 'Event Plan';
-
-        const response = await sendPlanInvite({
-            email,
-            sessionId: state.session.id,
-            invitedBy: currentUser?.id,
-            inviterName: currentUser?.name || 'Someone',
-            role,
-            sessionName: eventName,
-            view: 'present',
-            storeId: state.session.storeId || ''
-        });
-
-        const data = await response.json().catch(() => ({}));
-
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to send invitation');
+        say(emails.length > 1 ? 'Sending invitations...' : 'Sending invitation...');
+        await saveBeforeInviting();
+        for (const [index, email] of emails.entries()) {
+            if (emails.length > 1) say(`Sending ${index + 1} of ${emails.length}...`);
+            try {
+                if ((await inviteOne(email, role)).rosterUpdated === false) unlisted = true;
+            } catch (error) {
+                failed.push(email);
+                reason = error.message;
+            }
         }
-        void refreshPlanInviteRoster();
-
-        if (statusEl) {
-            statusEl.textContent = data.rosterUpdated === false
-                ? 'Invitation sent, but the list of people could not be updated.'
-                : `Invitation sent to ${email}`;
-            statusEl.className = 'invite-status success';
-        }
-        if (emailInput) emailInput.value = '';
-        if (sendBtn) sendBtn.disabled = false;
-
-        log('Presentation', `Invite sent to ${email} as ${role}`);
-
+        const sent = emails.length - failed.length;
+        if (sent) void refreshPlanInviteRoster();
+        if (emailInput) emailInput.value = failed.join('\n');
+        if (failed.length) say(emails.length === 1 ? reason : `${sent} sent, ${failed.length} not sent: ${reason}`, 'error');
+        else if (unlisted) say(`${sent > 1 ? 'Invitations' : 'Invitation'} sent, but the list of people could not be updated.`, 'success');
+        else say(sent > 1 ? `${sent} invitations sent` : `Invitation sent to ${emails[0]}`, 'success');
     } catch (error) {
-        if (statusEl) {
-            statusEl.textContent = error.message;
-            statusEl.className = 'invite-status error';
-        }
-        if (sendBtn) sendBtn.disabled = false;
+        say(error.message, 'error');
         log('Presentation', `Invite error: ${error.message}`);
+    } finally {
+        if (sendBtn) sendBtn.disabled = false;
+        if (emailInput) emailInput.readOnly = false;
     }
 }
 
@@ -576,11 +596,19 @@ export function showCollaboratorsModal() {
         info.append(nameRow);
         inviteItem.append(avatar, info);
 
+        const actions = document.createElement('div');
+        actions.className = 'collaborator-actions';
+        if (!cannotEditPlan()) {
+            const resendBtn = document.createElement('button');
+            resendBtn.type = 'button';
+            resendBtn.className = 'collaborator-owner-toggle-btn';
+            resendBtn.textContent = 'Resend';
+            resendBtn.setAttribute('aria-label', `Resend the invitation to ${invitee.email}`);
+            resendBtn.addEventListener('click', event => { event.stopPropagation(); void resendInvite(invitee.id, resendBtn); });
+            actions.append(resendBtn);
+        }
         // Plan owner (or the inviter) can revoke/cancel the invitation
         if (currentUserIsOwner || invitee.inviterId === currentUserId) {
-            const actions = document.createElement('div');
-            actions.className = 'collaborator-actions';
-
             const cancelBtn = document.createElement('button');
             cancelBtn.type = 'button';
             cancelBtn.className = 'collaborator-remove-btn invite-remove-btn';
@@ -595,8 +623,8 @@ export function showCollaboratorsModal() {
                 }
             });
             actions.append(cancelBtn);
-            inviteItem.append(actions);
         }
+        if (actions.hasChildNodes()) inviteItem.append(actions);
 
         fragment.append(inviteItem);
     }

@@ -121,7 +121,7 @@ async function loadPlanSnapshot(sessionOrId, options = {}) {
     }
     const resolved = getCheckoutItems({ lockedInItems: { [item.id]: info } }, [record])[0];
     const reactions = reactionCounts(data, item.id);
-    return { ...resolved, additionalDetails: [record.fields.Location && `Location: ${record.fields.Location}`, record.fields.Address && `Address: ${record.fields.Address}`, record.fields.GoodToKnow && `Good to know: ${record.fields.GoodToKnow}`].filter(Boolean), description: record.fields.Description || '',
+    return { ...resolved, place: String(record.fields['Location Details'] || record.fields.Location || record.fields.Address || '').split('\n\n')[0].trim(), additionalDetails: [record.fields.Location && `Location: ${record.fields.Location}`, record.fields.Address && `Address: ${record.fields.Address}`, record.fields.GoodToKnow && `Good to know: ${record.fields.GoodToKnow}`].filter(Boolean), description: record.fields.Description || '',
       availabilityNote: original?.snapshotUnavailable ? 'Catalog details are unavailable; saved selections are shown where possible.' :
         (info.variationId && !version ? 'Selected version details are unavailable.' : ''),
       status: Object.hasOwn(data.lockedInItems || {}, item.id) ? 'Included' : 'Idea',
@@ -142,11 +142,11 @@ async function loadPlanSnapshot(sessionOrId, options = {}) {
     subtotal: items.filter(item => item.status === 'Included').reduce((sum, item) => sum + item.unitPrice * item.quantity, 0) };
 }
 
-const STATUS = { pending: 'Pending', in_progress: 'In progress', blocked: 'Blocked', completed: 'Completed' };
+const STATUS = { pending: 'To do', in_progress: 'In progress', blocked: 'Needs attention', completed: 'Done' };
 const money = value => `$${Number(value || 0).toFixed(2)}`;
 function taskLines(task) {
   const f = task.fields || {};
-  return [f.Name || 'Untitled task', `Status: ${STATUS[f.Status] || f.Status || 'Pending'}`,
+  return [f.Name || 'Untitled task', `Status: ${STATUS[f.Status] || f.Status || 'To do'}`,
     f.Assignee ? `Assignee: ${Array.isArray(f.Assignee) ? f.Assignee.join(', ') : f.Assignee}` : '',
     f.DueDate ? `Due: ${f.DueDate}` : '', f.Priority ? `Priority: ${f.Priority}` : '', f.Description || ''].filter(Boolean);
 }
@@ -155,27 +155,36 @@ function taskHtml(tasks) {
   return `<ul style="padding-left:20px">${tasks.map(task => `<li style="margin:10px 0;white-space:pre-wrap">${taskLines(task).map(escapeHtml).join('<br>')}</li>`).join('')}</ul>`;
 }
 
-// Guests are not sent the plan's tasks: those are private until shared.
+/** Guests get only what the event is and when: items, prices, notes, ideas and tasks are the hosts' own. */
+function guestParts({ plan }) {
+  const about = [plan.schedule && `When: ${plan.schedule}`, plan.goals].filter(Boolean);
+  return {
+    html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:20px;background:#fff;color:#333;line-height:1.5;overflow-wrap:anywhere"><h2>${escapeHtml(plan.name || 'The event')}</h2>${about.map(line => `<p style="white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}</div>`,
+    text: [plan.name || 'The event', ...about].join('\n\n')
+  };
+}
+
 function buildSnapshotEmailParts(snapshot, { guest = false } = {}) {
+  if (guest) return guestParts(snapshot);
   const completed = snapshot.tasks.filter(task => task.fields?.Status === 'completed').length;
-  const counts = `${snapshot.items.filter(item => item.status === 'Included').length} included items · ${snapshot.items.filter(item => item.status === 'Idea').length} ideas · ${guest ? '' : `${snapshot.tasks.length} tasks (${completed} completed, ${snapshot.tasks.length - completed} open) · `}${snapshot.items.reduce((sum, item) => sum + item.reactionCount, 0)} reactions`;
+  const counts = `${snapshot.items.filter(item => item.status === 'Included').length} included items · ${snapshot.items.filter(item => item.status === 'Idea').length} ideas · ${snapshot.tasks.length} tasks (${completed} completed, ${snapshot.tasks.length - completed} open) · ${snapshot.items.reduce((sum, item) => sum + item.reactionCount, 0)} reactions`;
   const context = [snapshot.plan.goals && `Goals: ${snapshot.plan.goals}`, snapshot.plan.schedule && `Schedule: ${snapshot.plan.schedule}`].filter(Boolean);
   const itemSections = snapshot.items.map(item => {
     const details = [...item.optionLines, ...item.additionalDetails, item.schedule && `Schedule: ${item.schedule}`, item.rsvpType && `RSVP: ${item.rsvpType}`, item.note && `Notes: ${item.note}`, item.availabilityNote].filter(Boolean);
-    return `<section style="padding:16px 0;border-top:1px solid #ddd"><h3 style="margin:0 0 8px">${escapeHtml(item.name)}</h3><p>${escapeHtml(item.status)} · Quantity: ${item.quantity} · ${money(item.unitPrice * item.quantity)}</p>${item.description ? `<p style="white-space:pre-wrap">${escapeHtml(item.description)}</p>` : ''}${details.length ? `<p style="white-space:pre-wrap">${details.map(escapeHtml).join('<br>')}</p>` : ''}<p>Reactions: ${escapeHtml(item.reactions || 'No reactions yet')}</p>${guest ? '' : `<h4 style="margin-bottom:4px">Tasks</h4>${taskHtml(item.tasks)}`}</section>`;
+    return `<section style="padding:16px 0;border-top:1px solid #ddd"><h3 style="margin:0 0 8px">${escapeHtml(item.name)}</h3><p>${escapeHtml(item.status)} · Quantity: ${item.quantity} · ${money(item.unitPrice * item.quantity)}</p>${item.description ? `<p style="white-space:pre-wrap">${escapeHtml(item.description)}</p>` : ''}${details.length ? `<p style="white-space:pre-wrap">${details.map(escapeHtml).join('<br>')}</p>` : ''}<p>Reactions: ${escapeHtml(item.reactions || 'No reactions yet')}</p><h4 style="margin-bottom:4px">Tasks</h4>${taskHtml(item.tasks)}</section>`;
   }).join('');
-  const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:20px;background:#fff;color:#333;line-height:1.5;overflow-wrap:anywhere"><h2>Plan snapshot: ${escapeHtml(snapshot.plan.name || 'Your plan')}</h2><p style="font-size:12px;color:#666">Snapshot as of ${escapeHtml(snapshot.createdAt)}</p><p>${escapeHtml(counts)}</p>${context.map(line => `<p style="white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}${snapshot.summary ? `<p style="white-space:pre-wrap"><strong>Summary:</strong> ${escapeHtml(snapshot.summary)}</p>` : ''}${itemSections || '<p>No items yet.</p>'}${guest ? '' : `<h3>Plan-wide tasks</h3>${snapshot.planTasks.length ? taskHtml(snapshot.planTasks) : '<p>No plan-wide tasks.</p>'}${snapshot.otherTasks.length ? `<h3>Tasks for items no longer in this plan</h3>${taskHtml(snapshot.otherTasks)}` : ''}`}<p><strong>Included items subtotal: ${money(snapshot.subtotal)}</strong></p><p style="font-size:12px;color:#666">This is the saved plan at the time of this email. Open the plan for its latest state.${guest ? '' : ' Task totals count each task once, including tasks linked to multiple items.'}</p></div>`;
+  const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:24px auto;padding:20px;background:#fff;color:#333;line-height:1.5;overflow-wrap:anywhere"><h2>Plan snapshot: ${escapeHtml(snapshot.plan.name || 'Your plan')}</h2><p style="font-size:12px;color:#666">Snapshot as of ${escapeHtml(snapshot.createdAt)}</p><p>${escapeHtml(counts)}</p>${context.map(line => `<p style="white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}${snapshot.summary ? `<p style="white-space:pre-wrap"><strong>Summary:</strong> ${escapeHtml(snapshot.summary)}</p>` : ''}${itemSections || '<p>No items yet.</p>'}<h3>Plan-wide tasks</h3>${snapshot.planTasks.length ? taskHtml(snapshot.planTasks) : '<p>No plan-wide tasks.</p>'}${snapshot.otherTasks.length ? `<h3>Tasks for items no longer in this plan</h3>${taskHtml(snapshot.otherTasks)}` : ''}<p><strong>Included items subtotal: ${money(snapshot.subtotal)}</strong></p><p style="font-size:12px;color:#666">This is the saved plan at the time of this email. Open the plan for its latest state. Task totals count each task once, including tasks linked to multiple items.</p></div>`;
   const text = [
     `Plan snapshot: ${snapshot.plan.name || 'Your plan'}`, `Snapshot as of ${snapshot.createdAt}`, counts, ...context,
     snapshot.summary && `Summary: ${snapshot.summary}`,
     ...snapshot.items.map(item => [
       `${item.name} (${item.status}) — Quantity: ${item.quantity} — ${money(item.unitPrice * item.quantity)}`,
       item.description, ...item.optionLines, ...item.additionalDetails, item.schedule, item.note, item.rsvpType && `RSVP: ${item.rsvpType}`, item.availabilityNote,
-      `Reactions: ${item.reactions || 'No reactions yet'}`, ...(guest ? [] : ['Tasks:', ...item.tasks.map(task => taskLines(task).join('\n')), !item.tasks.length && 'No tasks for this item.'])
+      `Reactions: ${item.reactions || 'No reactions yet'}`, 'Tasks:', ...item.tasks.map(task => taskLines(task).join('\n')), !item.tasks.length && 'No tasks for this item.'
     ].filter(Boolean).join('\n')),
-    ...(guest ? [] : ['Plan-wide tasks:', ...snapshot.planTasks.map(task => taskLines(task).join('\n')), !snapshot.planTasks.length && 'No plan-wide tasks.',
-    snapshot.otherTasks.length && 'Tasks for items no longer in this plan:', ...snapshot.otherTasks.map(task => taskLines(task).join('\n'))]),
-    `Included items subtotal: ${money(snapshot.subtotal)}`, guest ? 'Open the plan for its latest state.' : 'Open the plan for its latest state. Task totals count each task once.'
+    'Plan-wide tasks:', ...snapshot.planTasks.map(task => taskLines(task).join('\n')), !snapshot.planTasks.length && 'No plan-wide tasks.',
+    snapshot.otherTasks.length && 'Tasks for items no longer in this plan:', ...snapshot.otherTasks.map(task => taskLines(task).join('\n')),
+    `Included items subtotal: ${money(snapshot.subtotal)}`, 'Open the plan for its latest state. Task totals count each task once.'
   ].filter(Boolean).join('\n\n');
   const attachments = Buffer.byteLength(html, 'utf8') > 80000 ? [{ filename: 'complete-plan-snapshot.html', type: 'text/html', disposition: 'attachment', content: Buffer.from(`<!doctype html><meta charset="utf-8"><title>Plan snapshot</title>${html}`).toString('base64') }] : [];
   return { html, text, ...(attachments.length ? { attachments } : {}) };

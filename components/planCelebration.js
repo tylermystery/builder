@@ -1,15 +1,22 @@
-// The celebration when a chat, task or item is finished: confetti across the screen, and how
-// far along the plan is. It never takes clicks or focus, so work carries on underneath. After a
-// completed task three pieces of the confetti turn into buttons, one for each kind of quick game,
-// and back again a few seconds later: whoever catches one plays it. They are all that can be pressed.
+// Something was finished: an animation that takes over the screen for a few seconds, how far along the
+// plan is, and games to catch. The round button in the middle stops all of it; for a few seconds
+// after that it can be brought back. What a plan shows is up to its host (utils/celebrationSettings.js).
 import { getPlanCompletion } from './presentation/completionStatus.js';
-import { gamesOffered } from '../utils/taskGameChoice.js';
+import { celebrationEffect } from './celebrationEffects.js';
+import { animationsEnabled, gamesOffered, gameSeconds, peopleCounted, progressEnabled } from '../utils/celebrationSettings.js';
+import { loadPlanGames } from '../utils/planGames.js';
+import { isPlanGuest } from '../utils/planAccess.js';
+import { goingCount, rsvpsKnown } from '../utils/planRsvps.js';
+import { GAME_NAMES, gameGlyph } from './gameGlyphs.js';
 
 const TITLES = {
-    'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
-    'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail settled!'
+    'rsvp removed': 'RSVP removed', 'rsvp ticket': 'You’re going!', 'task moved': 'Task moved!', 'rsvp completed': 'RSVP recorded!', 'rsvp settled': 'RSVP is done!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
+    'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail done!'
 };
+// A guest is told about the event and themselves, not how far along the plan is.
+const GUEST_TITLES = { yes: 'You’re in!', maybe: 'Hope you can make it!', no: 'Thanks for letting them know' };
 const CHEERS = {
+    guest: ['🎉', '🥳', '🎈', '✨'],
     task: ['✅', '⭐', '💪', '🎉'], chat: ['💬', '✨', '🙌', '🎉'],
     item: ['🎟️', '🌟', '🎈', '🎉'], detail: ['📅', '✨', '🎯', '🎉'], archived: ['📦', '🗂️', '✨', '👋']
 };
@@ -17,17 +24,13 @@ const FINALE = ['🏆', '🎆', '🥳', '🎉', '⭐'];
 const COLORS = ['#ff5d8f', '#ffb703', '#22c55e', '#38bdf8', '#8b5cf6', '#f97316'];
 const SHOWN_MS = 3000;
 const FINALE_MS = 5500;
-// The games to catch, and the corner each is thrown from (0 left, 1 right).
-const CATCHES = [
-    { kind: 'word', label: '🔤 Words', from: 0 },
-    { kind: 'number', label: '🔢 Numbers', from: 1 },
-    { kind: 'person', label: '🏃 In person', from: 0 }
-];
-const CATCH_AFTER_MS = 500; // the first one leaves the confetti, then one every
-const CATCH_GAP_MS = 250;
-const CATCH_FLIGHT_MS = 700;
-const CATCH_MS = 4500; // how long each can be caught
-const CATCH_STILL_MS = 8000; // the same for people who asked for less motion
+// The games to catch, and the side each is thrown from (0 left, 1 right).
+const CATCHES = [{ kind: 'word', from: 0 }, { kind: 'number', from: 1 }, { kind: 'person', from: 0 }, { kind: 'brain', from: 1 }];
+/** Anything that counts in the plan's status offers a game when it is finished. */
+const GAME_AFTER = { task: ['completed', 'moved'], rsvp: ['completed', 'removed', 'settled', 'ticket'], chat: ['resolved'], item: ['done'], detail: ['settled'] };
+const UNDO_MS = 8000;
+const REGULAR = { delay: 500, gap: 250, flight: 700, shown: 4500, stillShown: 8000 };
+const QUICK = { delay: 100, gap: 80, flight: 280, shown: 3200, stillShown: 5500 };
 const RING = 2 * Math.PI * 52;
 
 let layer = null;
@@ -36,6 +39,8 @@ let particles = [];
 let frame = 0;
 let streak = 0;
 let lastPercent = 0;
+let latest = null; // what is being celebrated, to bring it back
+let undo = null;
 
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const between = (low, high) => low + Math.random() * (high - low);
@@ -47,6 +52,7 @@ function build() {
     layer.setAttribute('popover', 'manual'); // the top layer: above any open window
     layer.innerHTML = `
         <canvas aria-hidden="true"></canvas>
+        <div class="plan-celebration-shield" aria-hidden="true"></div>
         <div class="plan-celebration-card" role="status">
             <div class="plan-celebration-ring" aria-hidden="true">
                 <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="is-done" cx="60" cy="60" r="52" stroke-dasharray="${RING}" stroke-dashoffset="${RING}"/></svg>
@@ -57,40 +63,66 @@ function build() {
                 <span class="plan-celebration-name"></span>
                 <span class="plan-celebration-counts"></span>
                 <span class="plan-celebration-streak"></span>
-                <span class="plan-celebration-hint" hidden>Catch a 1-minute game!</span>
+                <span class="plan-celebration-hint" hidden></span>
             </div>
-        </div>`;
+        </div>
+        <button type="button" class="plan-celebration-stop" aria-label="Stop the celebration and games"><span aria-hidden="true">✕</span></button>`;
+    keepToItself(layer.querySelector('.plan-celebration-shield'));
+    const stop = layer.querySelector('.plan-celebration-stop');
+    keepToItself(stop);
+    stop.addEventListener('click', () => { finish(); offerUndo(); });
 }
 
-/** Where the three buttons go: around the card, never on it or on each other. */
-function catchSpots(card) {
-    const { top, bottom, left, right } = card;
-    const wide = left > 230; // room for a button on either side of the card
-    const spots = wide
-        ? [[left / 2, between(0.3, 0.7) * innerHeight], [(right + innerWidth) / 2, between(0.3, 0.7) * innerHeight], [between(0.4, 0.6) * innerWidth, top / 2]]
-        : [[innerWidth * 0.3, top * 0.35], [innerWidth * 0.7, top * 0.75], [between(0.35, 0.65) * innerWidth, (bottom + innerHeight) / 2]];
-    return spots.sort(() => Math.random() - 0.5);
+/** Work underneath keeps the keyboard, and does not take a press here for a click outside it. */
+function keepToItself(element) {
+    for (const type of ['pointerdown', 'mousedown', 'click']) element.addEventListener(type, event => event.stopPropagation());
+    element.addEventListener('mousedown', event => event.preventDefault());
 }
 
-function throwCatches(still, cheers) {
+function dropUndo() {
+    if (!undo) return;
+    clearTimeout(undo.timer);
+    undo.element.remove();
+    undo = null;
+}
+
+/** Stopped by mistake? It can be started again for a few seconds. */
+function offerUndo() {
+    dropUndo();
+    const what = latest;
+    if (!what) return;
+    const element = document.createElement('div');
+    element.className = 'plan-celebration-undo';
+    element.setAttribute('popover', 'manual');
+    element.setAttribute('role', 'status');
+    element.innerHTML = '<span>Celebration stopped</span><button type="button">↺ Resume</button>';
+    keepToItself(element);
+    element.querySelector('button').addEventListener('click', () => { dropUndo(); celebrate(what, { resumed: true }); });
+    undo = { element, timer: setTimeout(dropUndo, UNDO_MS) };
+    raise(element, true);
+}
+
+function throwCatches(still, cheers, timing) {
+    // Beside the card and the stop button on a wide, low screen; otherwise above and below them.
+    const low = innerHeight < 560;
+    const x = low ? Math.min(0.11 * innerWidth + 10, 90) : innerWidth * 0.25;
     const card = layer.querySelector('.plan-celebration-card');
-    // Its size without the entrance animation, which starts small. It is in the middle of the screen.
-    const box = { top: (innerHeight - card.offsetHeight) / 2, bottom: (innerHeight + card.offsetHeight) / 2, left: (innerWidth - card.offsetWidth) / 2, right: (innerWidth + card.offsetWidth) / 2 };
-    const spots = catchSpots(box);
-    CATCHES.forEach((game, i) => later(() => throwCatch(game, spots[i], still, cheers), still ? 0 : CATCH_AFTER_MS + i * CATCH_GAP_MS));
+    const half = innerWidth < 700 || low ? 48 : 64; // of a button, with room to drift
+    const above = card.hidden ? 48 : innerHeight / 2 - card.offsetTop;
+    const y = low ? innerHeight / 4 : Math.min(innerHeight / 2 - half - 8, Math.max(innerHeight / 4, above + half + 10));
+    const spots = [[x, innerHeight / 2 - y], [innerWidth - x, innerHeight / 2 - y], [x, innerHeight / 2 + y], [innerWidth - x, innerHeight / 2 + y]];
+    CATCHES.forEach((game, i) => later(() => throwCatch(game, spots[i], still, cheers, timing), still ? 0 : timing.delay + i * timing.gap));
 }
 
 /** One piece of confetti: it flies out, opens into a button, drifts, then closes up and falls away. */
-function throwCatch({ kind, label, from }, [x, y], still, cheers) {
+function throwCatch({ kind, from }, [x, y], still, cheers, timing) {
     const piece = document.createElement('div');
     piece.className = 'plan-celebration-catch';
     piece.style.left = `${x}px`;
     piece.style.top = `${y}px`;
-    piece.innerHTML = `<button type="button" data-kind="${kind}">${label}<i aria-hidden="true"></i></button>`;
+    piece.innerHTML = `<button type="button" data-kind="${kind}" aria-label="${GAME_NAMES[kind]}">${gameGlyph(kind)}<i aria-hidden="true"></i></button>`;
     const button = piece.firstChild;
-    // Work underneath keeps the keyboard, and does not take this for a click outside it.
-    for (const type of ['pointerdown', 'mousedown', 'click']) button.addEventListener(type, event => event.stopPropagation());
-    button.addEventListener('mousedown', event => event.preventDefault());
+    keepToItself(button);
     button.addEventListener('click', () => {
         finish();
         import('./taskGame.js').then(({ openTaskGame }) => openTaskGame(kind))
@@ -100,20 +132,21 @@ function throwCatch({ kind, label, from }, [x, y], still, cheers) {
 
     // Moved by script, not CSS, so moving to another window (raise) doesn't start it again.
     const middle = 'translate(-50%, -50%)';
-    const flight = still ? 0 : CATCH_FLIGHT_MS;
-    const shown = still ? CATCH_STILL_MS : CATCH_MS;
+    const flight = still ? 0 : timing.flight;
+    const shown = still ? timing.stillShown : timing.shown;
     if (!still) {
         piece.animate([
             { transform: `translate(${(from ? innerWidth : 0) - x}px, ${innerHeight - y}px) ${middle} rotate(-600deg) scale(0.12)` },
             { transform: `${middle} rotate(0deg) scale(1)` }
         ], { duration: flight, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.15)' });
-        const drift = () => `translate(${between(-22, 22)}px, ${between(-16, 16)}px) rotate(${between(-5, 5)}deg)`;
+        later(() => burst(x, y, 12, { speed: [2, 6], cheers }), flight);
+        const drift = () => `translate(${between(-8, 8)}px, ${between(-8, 8)}px) rotate(${between(-5, 5)}deg)`;
         const drifting = button.animate([{ transform: 'none' }, { transform: drift() }, { transform: drift() }, { transform: drift() }, { transform: 'none' }], { duration: 5200, iterations: Infinity, easing: 'ease-in-out' });
         // It holds still under the pointer, but its time runs on.
         button.addEventListener('pointerenter', () => drifting.pause());
         button.addEventListener('pointerleave', () => drifting.play());
     }
-    button.querySelector('i').animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { delay: flight, duration: shown, fill: 'both' });
+    if (!layer.classList.contains('is-static')) button.querySelector('i').animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { delay: flight, duration: shown, fill: 'both' });
     later(() => {
         button.disabled = true;
         if (still) { piece.remove(); return; }
@@ -128,17 +161,16 @@ function throwCatch({ kind, label, from }, [x, y], still, cheers) {
 
 /** Put it above everything open. An open modal window makes the rest of the page unclickable, so
     while the game is offered it sits inside that window, and moves out if the window closes. */
-function raise(clickable) {
+function raise(element, clickable) {
     const modal = clickable ? [...document.querySelectorAll('dialog:modal')].pop() : null;
     const home = modal || document.body;
-    if (layer.showPopover && layer.matches(':popover-open')) layer.hidePopover(); // shown again: above a window opened since
-    if (layer.parentNode !== home) home.appendChild(layer);
-    layer.showPopover?.();
-    const shown = layer;
+    if (element.showPopover && element.matches(':popover-open')) element.hidePopover(); // shown again: above a window opened since
+    if (element.parentNode !== home) home.appendChild(element);
+    element.showPopover?.();
     modal?.addEventListener('close', () => {
-        if (layer !== shown || shown.parentNode !== modal) return;
-        shown.querySelector('.plan-celebration-card').classList.remove('is-in'); // it has made its entrance
-        raise(clickable);
+        if (element.parentNode !== modal) return;
+        element.querySelector('.plan-celebration-card')?.classList.remove('is-in'); // it has made its entrance
+        raise(element, clickable);
     }, { once: true });
 }
 
@@ -186,7 +218,7 @@ function scatter(count, cheers) {
     animate(true);
 }
 
-function animate(still = false) {
+function animate(still = false, effect = null) {
     const canvas = layer.querySelector('canvas');
     const pen = canvas.getContext('2d');
     if (!pen) return;
@@ -196,12 +228,15 @@ function animate(still = false) {
     // Timed from the first frame drawn: on a busy phone that frame can be stamped earlier than
     // this moment, and going backwards would drop everything off the bottom of the screen.
     let before = null;
+    let began = null;
     cancelAnimationFrame(frame);
     const draw = now => {
         const step = still || before === null ? 0 : Math.min(Math.max(now - before, 0) / 16.7, 3); // the same speed on every screen
         before = now;
+        began ??= now;
         pen.setTransform(scale, 0, 0, scale, 0, 0);
         pen.clearRect(0, 0, innerWidth, innerHeight);
+        effect?.(pen, innerWidth, innerHeight, (now - began) / 1000);
         particles = particles.filter(p => (p.life -= step) > 0 && p.y < innerHeight + 40);
         for (const p of particles) {
             p.vx *= 0.985 ** step;
@@ -229,6 +264,15 @@ function animate(still = false) {
     };
     frame = requestAnimationFrame(draw);
 }
+
+/** "12 going", for a guest who answered the open plan. */
+function showGoing({ kind, answer, here }) {
+    const going = kind === 'rsvp' && here ? goingCount() : null;
+    layer.querySelector('.plan-celebration-ring').hidden = true;
+    layer.querySelector('.plan-celebration-counts').textContent = !going ? '' : answer === 'yes' && going === 1 ? 'You’re the first one going!' : `${going} going`;
+}
+// The answer just given, or a ticket just bought, is counted a moment later.
+if (typeof window !== 'undefined') window.addEventListener('plan-rsvps-known', () => { if (layer && latest && isPlanGuest()) showGoing(latest); });
 
 function showProgress(completion, still) {
     const ring = layer.querySelector('.plan-celebration-ring');
@@ -258,49 +302,95 @@ function showProgress(completion, still) {
     climb(began);
 }
 
-export function celebrate({ kind, how, name = '' }) {
-    const { completion } = getPlanCompletion();
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const allDone = completion?.status === 'complete';
+/** RSVPs and games are read with the plan's own page. Anywhere else, read them now and correct the count when they are here. */
+function readRest(show) {
+    const card = layer;
+    const correct = () => { if (card && layer === card) show(); };
+    window.addEventListener('plan-games-changed', correct, { once: true });
+    void loadPlanGames();
+    if (rsvpsKnown()) return;
+    window.addEventListener('plan-rsvps-known', correct, { once: true });
+    import('./presentation/rsvpSection.js').then(({ renderRsvpSection }) => renderRsvpSection())
+        .catch(error => console.warn('[Celebration] RSVPs not read:', error?.message));
+}
+
+const lengthText = seconds => (!seconds ? 'quick' : seconds < 60 ? `${seconds}-second` : `${seconds / 60}-minute`);
+
+export function celebrate(what, { resumed = false } = {}) {
+    const { kind, how, name = '', answer } = what;
+    const guest = isPlanGuest();
+    const quick = how === 'moved' || how === 'removed';
+    const timing = quick ? QUICK : REGULAR;
+    const motion = animationsEnabled();
+    const progress = progressEnabled();
+    const game = gamesOffered() && !!GAME_AFTER[kind]?.includes(how) && (kind !== 'rsvp' || peopleCounted());
+    dropUndo();
+    latest = what;
+    if (!motion && !progress && !game) { finish(); return; }
+
+    const completion = quick || guest ? null : getPlanCompletion().completion;
+    const still = !motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const allDone = completion?.status === 'complete' && rsvpsKnown();
     if (!layer) { build(); lastPercent = 0; }
     timers.forEach(clearTimeout);
     timers = [];
-    streak++;
+    if (!resumed) streak++;
 
-    const game = kind === 'task' && how === 'completed' && gamesOffered();
-    layer.querySelector('.plan-celebration-hint').hidden = !game;
+    const hint = layer.querySelector('.plan-celebration-hint');
+    hint.hidden = !game;
+    hint.textContent = `Catch a ${lengthText(gameSeconds())} game!`;
     layer.querySelectorAll('.plan-celebration-catch').forEach(piece => piece.remove()); // thrown again below
-    raise(game);
+    // Something that takes over the screen has to be stoppable, even inside an open window.
+    const inWay = game || (motion && !still);
+    raise(layer, inWay);
+    layer.classList.toggle('is-covering', motion && !still);
+    layer.querySelector('.plan-celebration-stop').hidden = !inWay;
     const card = layer.querySelector('.plan-celebration-card');
+    card.hidden = !progress;
+    layer.classList.toggle('is-static', !motion);
     card.classList.toggle('is-finale', allDone);
     card.classList.remove('is-in', 'is-out');
     void card.offsetWidth; // start its entrance again
-    card.classList.add('is-in');
-    layer.querySelector('.plan-celebration-title').textContent = allDone ? '🏆 Everything is done!' : TITLES[`${kind} ${how}`] || 'Done!';
+    if (motion) card.classList.add('is-in');
+    const title = (guest && kind === 'rsvp' && GUEST_TITLES[answer]) || TITLES[`${kind} ${how}`];
+    layer.querySelector('.plan-celebration-title').textContent = allDone ? '🏆 Everything is done!' : title || 'Done!';
     layer.querySelector('.plan-celebration-name').textContent = name;
     layer.querySelector('.plan-celebration-streak').textContent = streak > 1 ? `🔥 ${streak} in a row` : '';
-    showProgress(completion, still);
+    if (guest) showGoing(what);
+    else showProgress(completion, still);
+    if (!quick && progress && !guest) readRest(() => showProgress(getPlanCompletion().completion, still));
 
-    const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : kind] || CHEERS.task;
-    const count = innerWidth < 700 ? 45 : 85;
-    if (still) {
+    const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : guest && answer && answer !== 'no' ? 'guest' : kind] || CHEERS.task;
+    const count = quick ? 25 : innerWidth < 700 ? 45 : 85;
+    const offered = still ? timing.stillShown : timing.delay + timing.gap * (CATCHES.length - 1) + timing.flight + timing.shown + 500;
+    const lasts = Math.max(game ? offered : 0, allDone ? FINALE_MS : quick ? 1800 : SHOWN_MS);
+    if (!motion) {
+        cancelAnimationFrame(frame);
+        particles = [];
+        layer.querySelector('canvas').width = 0;
+    } else if (still) {
         particles = [];
         scatter(count, cheers);
     } else {
         const reach = Math.sqrt(innerHeight) * 0.78; // throws to above the middle of the screen, whatever its height
         const side = { spread: 45, speed: [reach * 0.6, reach], cheers };
-        if (particles.length < 500) {
-            burst(0, innerHeight, count, { ...side, angle: 68 });
-            burst(innerWidth, innerHeight, count, { ...side, angle: 112 });
-            rain(count, cheers);
+        const effect = celebrationEffect((lasts + 400) / 1000, { finale: allDone, pace: quick ? 1.65 : 1 });
+        if (!effect.confetti) particles = [];
+        else if (particles.length < 500) {
+            const shower = () => {
+                burst(0, innerHeight, count, { ...side, angle: 68 });
+                burst(innerWidth, innerHeight, count, { ...side, angle: 112 });
+                rain(count, cheers);
+            };
+            shower();
+            for (let at = 2400; at < lasts - 1500; at += 2400) later(shower, at);
         }
         if (allDone) {
             for (let i = 0; i < 7; i++) later(() => burst(between(0.12, 0.88) * innerWidth, between(0.12, 0.5) * innerHeight, count, { cheers }), 350 + i * 450);
         }
-        animate();
+        animate(false, effect.draw);
     }
     layer.classList.remove('is-out');
-    if (game) throwCatches(still, cheers);
-    const offered = still ? CATCH_STILL_MS : CATCH_AFTER_MS + CATCH_GAP_MS * (CATCHES.length - 1) + CATCH_FLIGHT_MS + CATCH_MS + 500;
-    leaveIn(game ? offered : allDone ? FINALE_MS : SHOWN_MS);
+    if (game) throwCatches(still, cheers, timing);
+    leaveIn(lasts);
 }

@@ -4,6 +4,8 @@
 // Phase 5: Real-time updates integration
 // Provides task management interface for a selected project
 
+import { TASK_WORDS } from '../utils/statusWords.js';
+import { workDone } from '../utils/workDone.js';
 import { state, setState } from '../state.js';
 import { loadProjectTasks } from '../utils/projectTasks.js';
 import { log } from '../utils/debug.js';
@@ -360,7 +362,7 @@ function renderTaskList(tasks) {
     if (completedTasks.length > 0) {
         html += `
             <div class="task-group completed-group" data-status-group="completed">
-                <h4 class="task-group-header">Completed (${completedTasks.length})</h4>
+                <h4 class="task-group-header">${TASK_WORDS.completed} (${completedTasks.length})</h4>
                 <div class="task-group-list task-sortable" data-status="completed">
                     ${completedTasks.map(task => renderTaskCard(task)).join('')}
                 </div>
@@ -518,17 +520,17 @@ function getStatusBadgeClass(status) {
 function getStatusLabel(status) {
     switch (status) {
         case api.TASK_STATUS.PENDING:
-            return 'Pending';
+            return TASK_WORDS.pending;
         case api.TASK_STATUS.IN_PROGRESS:
-            return 'In Progress';
+            return TASK_WORDS.in_progress;
         case api.TASK_STATUS.BLOCKED:
-            return 'Blocked';
+            return TASK_WORDS.blocked;
         case api.TASK_STATUS.COMPLETED:
-            return 'Completed';
+            return TASK_WORDS.completed;
         case 'archived':
             return 'Archive';
         default:
-            return 'Pending';
+            return TASK_WORDS.pending;
     }
 }
 
@@ -774,10 +776,10 @@ export function showTaskModal(task = null, projectId = null, messageId = null, {
                             <div class="task-status-select-wrapper">
                                 <span class="task-status-indicator" id="task-status-indicator"></span>
                                 <select id="task-status" name="status">
-                                    <option value="${api.TASK_STATUS.PENDING}" ${fields.Status === api.TASK_STATUS.PENDING || !fields.Status ? 'selected' : ''}>Pending</option>
-                                    <option value="${api.TASK_STATUS.IN_PROGRESS}" ${fields.Status === api.TASK_STATUS.IN_PROGRESS ? 'selected' : ''}>In Progress</option>
-                                    <option value="${api.TASK_STATUS.BLOCKED}" ${fields.Status === api.TASK_STATUS.BLOCKED ? 'selected' : ''}>Blocked</option>
-                                    <option value="${api.TASK_STATUS.COMPLETED}" ${fields.Status === api.TASK_STATUS.COMPLETED ? 'selected' : ''}>Completed</option>
+                                    <option value="${api.TASK_STATUS.PENDING}" ${fields.Status === api.TASK_STATUS.PENDING || !fields.Status ? 'selected' : ''}>${TASK_WORDS.pending}</option>
+                                    <option value="${api.TASK_STATUS.IN_PROGRESS}" ${fields.Status === api.TASK_STATUS.IN_PROGRESS ? 'selected' : ''}>${TASK_WORDS.in_progress}</option>
+                                    <option value="${api.TASK_STATUS.BLOCKED}" ${fields.Status === api.TASK_STATUS.BLOCKED ? 'selected' : ''}>${TASK_WORDS.blocked}</option>
+                                    <option value="${api.TASK_STATUS.COMPLETED}" ${fields.Status === api.TASK_STATUS.COMPLETED ? 'selected' : ''}>${TASK_WORDS.completed}</option>
                                     ${isEditing ? `<option value="archived" ${fields.Status === 'archived' ? 'selected' : ''} ${!state.session.user?.isAuthenticated && fields.Status !== 'archived' ? 'disabled' : ''}>Archive</option>` : ''}
                                 </select>
                             </div>
@@ -1239,6 +1241,7 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
             setBusy(false);
             if (form.isConnected) closeModal();
             showToast(`Task moved to ${planName}`, 3000);
+            workDone({ kind: 'task', how: 'moved', name: planName });
         } catch (error) {
             resetChoice();
             status.textContent = error.message || 'Unable to move the task. Please try again.';

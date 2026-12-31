@@ -172,14 +172,14 @@ async function run(browser, { name, options }) {
     const card = page.locator('#ucp-content .ucp-msg[data-message-id="recChatBoat"]');
     const line = card.locator(':scope > .task-line');
     await line.waitFor();
-    assert.match(await line.innerText(), /Book the boats[\s\S]*Pending[\s\S]*Due Jan 8/);
+    assert.match(await line.innerText(), /Book the boats[\s\S]*To do[\s\S]*Due Jan 8/);
     assert.equal(await counts(sup('#ucp-content', 'task', 'recTaskBoat')), '4/1');
     assert.equal(await card.getByText('Can someone book the boats?').isVisible(), false, 'the task’s name replaces the chat’s words');
     assert.equal(await card.locator(':scope > .ucp-actions').count(), 0);
     assert.equal(await page.getByText('Someone should ask the captain').isVisible(), false);
     assert.equal(await page.locator('.ucp-reply[data-message-id="recReplyBoat"] .ucp-reply-body').isVisible(), true, 'its replies stay');
     assert.equal(await page.locator('.ucp-msg[data-message-id="recChatMenu"] > .ucp-actions').count(), 1, 'other chats keep theirs');
-    assert.match(await page.locator('.ucp-reply[data-message-id="recReplyTask"] > .task-line').innerText(), /Ask the captain[\s\S]*In Progress/, 'a reply that became a task stays in its thread');
+    assert.match(await page.locator('.ucp-reply[data-message-id="recReplyTask"] > .task-line').innerText(), /Ask the captain[\s\S]*In progress/, 'a reply that became a task stays in its thread');
     await card.scrollIntoViewIfNeeded();
     await shot('chat-cards');
 
@@ -188,23 +188,23 @@ async function run(browser, { name, options }) {
     await status.focus();
     await page.keyboard.press('Enter');
     await menu.waitFor();
-    assert.deepEqual(await menu.locator('.plan-status-text').allTextContents(), ['Pending', 'In Progress', 'Blocked', 'Completed', 'Archive']);
+    assert.deepEqual(await menu.locator('.plan-status-text').allTextContents(), ['To do', 'In progress', 'Needs attention', 'Done', 'Archive']);
     assert.equal(await win.count(), 0, 'the task window stays closed');
     await shot('task-status-menu');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await until(() => /In Progress/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"] > .task-line').innerText));
+    await until(() => /In progress/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"] > .task-line').innerText));
     assert.equal(tasks[0].fields.Status, 'in_progress');
     await page.waitForTimeout(150);
     assert.ok(await page.evaluate(() => document.activeElement.classList.contains('task-status')), 'focus returns to the status');
     failWrites = true;
-    await status.click(); await menu.locator('.plan-status-option', { hasText: 'Blocked' }).click();
+    await status.click(); await menu.locator('.plan-status-option', { hasText: 'Needs attention' }).click();
     await page.waitForTimeout(400);
-    assert.match(await status.innerText(), /In Progress/, 'a failed save changes nothing');
+    assert.match(await status.innerText(), /In progress/, 'a failed save changes nothing');
     failWrites = false;
-    await status.click(); await menu.locator('.plan-status-option', { hasText: 'Completed' }).click();
+    await status.click(); await menu.locator('.plan-status-option', { hasText: 'Done' }).click();
     await until(() => document.querySelector('.ucp-msg[data-message-id="recChatBoat"]').classList.contains('ucp-msg-task-completed'));
-    await status.click(); await menu.locator('.plan-status-option', { hasText: 'In Progress' }).click();
+    await status.click(); await menu.locator('.plan-status-option', { hasText: 'In progress' }).click();
     await until(() => !document.querySelector('.ucp-msg[data-message-id="recChatBoat"]').classList.contains('ucp-msg-task-completed'));
 
     // ----- The task window: same summary, same replies.
@@ -242,11 +242,11 @@ async function run(browser, { name, options }) {
     await page.evaluate(async () => (await import('/components/unifiedChatPanel.js')).openUCPWorkspaceTab('tasks'));
     const taskCard = (id) => page.locator(`.ucp-task-card[data-task-id="${id}"]`);
     await taskCard('recTaskBoat').waitFor();
-    assert.match(await taskCard('recTaskBoat').innerText(), /Sam[\s\S]*Book the boats[\s\S]*In Progress/);
+    assert.match(await taskCard('recTaskBoat').innerText(), /Sam[\s\S]*Book the boats[\s\S]*In progress/);
     assert.equal(await page.locator('.ucp-task-card .ucp-actions, .ucp-task-card .ucp-msg-body').count(), 0);
     assert.equal(await counts(sup('.ucp-task-card', 'task', 'recTaskBoat')), '5/2', 'the same numbers as the chat');
     assert.doesNotMatch(await taskCard('recTaskGone').innerText(), /Deleted words/);
-    assert.match(await taskCard('recTaskOwn').innerText(), /Buy sunscreen[\s\S]*Blocked[\s\S]*Overdue Feb 1/);
+    assert.match(await taskCard('recTaskOwn').innerText(), /Buy sunscreen[\s\S]*Needs attention[\s\S]*Overdue Feb 1/);
     await shot('tasks');
     // Its first reaction starts its thread; the count is there at once.
     await taskCard('recTaskOwn').locator('.collab-sup-react').click();
@@ -257,8 +257,8 @@ async function run(browser, { name, options }) {
     assert.equal(messages.filter(m => /^\[TASK:recTaskOwn\]/.test(m.fields.Content)).length, 1);
     // Status here moves it to its new group, and the list keeps its top.
     await taskCard('recTaskOwn').locator('.task-status').click();
-    await menu.locator('.plan-status-option', { hasText: 'Pending' }).click();
-    await until(() => /Pending/.test(document.querySelector('.ucp-task-card[data-task-id="recTaskOwn"]')?.closest('.ucp-tasks-group').querySelector('.ucp-tasks-group-label').textContent));
+    await menu.locator('.plan-status-option', { hasText: 'To do' }).click();
+    await until(() => /To do/.test(document.querySelector('.ucp-task-card[data-task-id="recTaskOwn"]')?.closest('.ucp-tasks-group').querySelector('.ucp-tasks-group-label').textContent));
     assert.equal(await page.locator('#ucp-content .ucp-view-chips').count(), 1);
     assert.equal(await page.locator('.ucp-task-card').count(), 4);
     // 💬 goes to its replies, where there is a box for one.

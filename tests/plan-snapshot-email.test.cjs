@@ -83,7 +83,7 @@ test('snapshot loads persisted tasks across pages and nests every status, plan-w
   assert.deepEqual(snapshot.items[0].optionLines, ['Package: Premium', 'Meal: Vegetarian']);
   assert.equal(snapshot.subtotal, 30);
   const parts = buildSnapshotEmailParts(snapshot);
-  for (const value of ['Premium', 'Vegetarian', 'Bring banners', 'Book equipment', 'Arrange chairs', 'Alex', '2026-11-01', 'Completed', 'Confirm budget', 'Follow up on removed item', '👍 2', 'A day together', '123 Main Street']) {
+  for (const value of ['Premium', 'Vegetarian', 'Bring banners', 'Book equipment', 'Arrange chairs', 'Alex', '2026-11-01', 'Status: Done', 'Confirm budget', 'Follow up on removed item', '👍 2', 'A day together', '123 Main Street']) {
     assert.ok(parts.html.includes(value), `HTML includes ${value}`);
     assert.ok(parts.text.includes(value), `Plain text includes ${value}`);
   }
@@ -169,7 +169,8 @@ function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite
   if (isInvite) {
     const store = { setJSON: async () => {} };
     return async body => {
-      const { statusCode, body: payload } = await context.module.exports.sendInvite(store, JSON.stringify(body), recordSentInvite);
+      const { statusCode, body: payload } = await context.module.exports.sendInvite(store, JSON.stringify(body), recordSentInvite,
+        async details => (await import('../netlify/functions/utils/guest-invite-email.mjs')).buildGuestInviteEmail(details));
       return { statusCode, body: JSON.stringify(payload) };
     };
   }
@@ -224,7 +225,7 @@ test('guests are emailed about conversations they can see, without the plan’s 
     f.fetcher = async url => String(url).includes('/Messages/') ? { ok: true, json: async () => message } : normal(url);
     await handler('send-email-notification', f, sent, {}, { guests: ['recRecipient'], shared })({ recordId: 'recMessage' });
     assert.equal(sent.length, expected);
-    if (expected) assert.doesNotMatch(sent[0].html, /Book equipment/);
+    if (expected) assert.doesNotMatch(sent[0].html + sent[0].text, /Book equipment|Bring banners|Custom idea|subtotal|\$\d/i);
   }
 });
 
@@ -280,15 +281,17 @@ test('invitations preserve their join link and role while including the saved sn
   const result = await handler('send-invite', f, sent)({ sessionId: 'recPlan', email: 'invitee@example.test', inviterName: 'Owner', role: 'viewer', sessionName: 'Outdated client title', storeId: 'recStore', view: 'plan' });
   assert.equal(result.statusCode, 200);
   assert.equal(sent.length, 1);
-  const inviteUrl = new URL(sent[0].html.match(/href="([^"]*invite_token=[^"]*)"/)[1]);
+  const inviteUrl = new URL(sent[0].html.match(/href="([^"]*invite_token=[^"]*)"/)[1].replaceAll('&amp;', '&'));
   assert.equal(inviteUrl.searchParams.get('session'), 'recPlan');
-  assert.equal(inviteUrl.searchParams.get('view'), 'plan');
+  assert.equal(inviteUrl.searchParams.get('view'), 'present', 'guests land on the event, whatever view it was sent from');
   assert.ok(inviteUrl.searchParams.get('invite_token'));
   assert.ok(sent[0].text.includes(inviteUrl.href));
   assert.ok(sent[0].html.includes('<strong>guest</strong>'));
   assert.ok(sent[0].subject.includes('Team <day>'));
   assert.doesNotMatch(sent[0].subject + sent[0].text, /collaborate|editor/i);
-  // Tasks are private to collaborators.
+  // Nothing about how it is made: tasks, items, ideas, notes and prices are the hosts' own.
+  assert.doesNotMatch(sent[0].html + sent[0].text, /Bring banners|Custom idea|subtotal|Quantity|\$\d/i);
+  assert.ok(sent[0].text.includes('Celebrate the team'));
   assert.doesNotMatch(sent[0].html + sent[0].text, /Book equipment|Plan-wide tasks|Confirm budget/);
 
   // The plan view sends the role capitalized; it is the same invitation.
@@ -416,4 +419,28 @@ test('saved public item versions are read using their store and approved visibil
   const snapshot = await context.module.exports.loadPlanSnapshot(f.session, { fetcher: f.fetcher });
   assert.equal(checked, true);
   assert.equal(snapshot.items[0].name, 'Approved version');
+});
+
+test('a guest invitation says when, where and what it costs, and asks for one thing', async () => {
+  const { buildGuestInviteEmail } = await import('../netlify/functions/utils/guest-invite-email.mjs');
+  const plan = data => ({ id: 'recPlan', fields: { Name: 'Garden <party>', Date: '2027-06-05', Goals: 'Come as you are', 'Items with Variations': JSON.stringify({ eventDetails: { startTime: '5:00 PM' }, ...data }) } });
+  const link = 'https://example.test/?session=recPlan&invite_token=t&view=present';
+  const items = [{ id: 'recA', status: 'Included', name: 'Rose garden', place: '1 Main St' }, { id: 'recB', status: 'Included', name: 'Security team', place: 'Back gate' }];
+  const page = { join: 'ticket', items: { recA: 'location', recB: 'behind' }, tickets: { general: { price: 50, onSale: true }, vip: { name: 'VIP', price: 120.5 } } };
+  const ticket = buildGuestInviteEmail({ plan: plan({ guestPage: page }), items, senderName: 'Ana', link });
+  assert.match(ticket.text, /When: Saturday, June 5, 2027 at 5:00 PM\nWhere: Rose garden, 1 Main St\nTickets: From \$50 per person/);
+  assert.match(ticket.text, /Get tickets: https/);
+  assert.doesNotMatch(ticket.text + ticket.html, /Security|Back gate/);
+  assert.ok(ticket.html.includes('Garden &lt;party&gt;'));
+  assert.match(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, rsvpsOpen: true }).text, /RSVP: https/);
+  assert.match(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link }).text, /See your invitation: https/);
+  // Answering takes one press, except yes on a ticketed event.
+  const answers = { yes: 'https://example.test/?rsvp=yes', maybe: 'https://example.test/?rsvp=maybe', no: 'https://example.test/?rsvp=no' };
+  const free = buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, rsvpsOpen: true, answers });
+  assert.match(free.text, /Are you going\?\nYes: \S+rsvp=yes\nMaybe: \S+\nNo: \S+\n\nSee your invitation: https/);
+  assert.ok(free.html.includes('rsvp=maybe'));
+  const paid = buildGuestInviteEmail({ plan: plan({ guestPage: page }), items, senderName: 'Ana', link, rsvpsOpen: true, answers }).text;
+  assert.match(paid, /Get tickets: https/);
+  assert.doesNotMatch(paid, /rsvp=yes/);
+  assert.doesNotMatch(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, answers }).text, /rsvp=/);
 });

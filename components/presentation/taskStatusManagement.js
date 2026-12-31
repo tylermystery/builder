@@ -5,30 +5,14 @@
  * Extracted from presentation.js — modularization.
  */
 
-import { isPlanGuest } from '../../utils/planAccess.js';
+import { blockIfCannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
+import { getPlanRsvpTasks } from '../../utils/planRsvps.js';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 import { updateCompletionStatus } from './completionStatus.js';
 import { workDone } from '../../utils/workDone.js';
+import { ELEMENT_TASK_STATUS, STATUS_CHOICES, TASK_STATUS_CONFIG, isChosen } from '../../utils/statusWords.js';
 
 let deps = {};
-
-// Task status options for plan elements
-const ELEMENT_TASK_STATUS = {
-    NONE: 'none',
-    GTG: 'gtg',
-    NO_ACTION: 'no-action',
-    CHECK: 'check',
-    NEEDS_ATTENTION: 'needs-attention'
-};
-
-// Task status labels and icons
-const TASK_STATUS_CONFIG = {
-    [ELEMENT_TASK_STATUS.NONE]: { label: 'Set Status', icon: '○', className: 'task-status-none' },
-    [ELEMENT_TASK_STATUS.GTG]: { label: 'Good to Go', icon: '✓', className: 'task-status-gtg' },
-    [ELEMENT_TASK_STATUS.NO_ACTION]: { label: 'No Action', icon: '—', className: 'task-status-no-action' },
-    [ELEMENT_TASK_STATUS.CHECK]: { label: 'Check', icon: '?', className: 'task-status-check' },
-    [ELEMENT_TASK_STATUS.NEEDS_ATTENTION]: { label: 'Needs Attention', icon: '!', className: 'task-status-attention' }
-};
 
 // Guests see whether a detail is decided, never the hosts' task about it.
 const isGuestDetail = elementType => elementType === 'detail' && isPlanGuest();
@@ -107,6 +91,7 @@ const isSettled = status => ['gtg', 'no-action'].includes(status);
  * @param {string} status - Task status value from ELEMENT_TASK_STATUS
  */
 async function setElementTaskStatus(elementType, elementId, status) {
+    if (elementType === 'rsvp') { setRsvpStatus(elementId, status); return; }
     const key = `${elementType}:${elementId}`;
     const wasSettled = isSettled(elementTaskStatuses.get(key));
     elementTaskStatuses.set(key, status);
@@ -125,6 +110,21 @@ async function setElementTaskStatus(elementType, elementId, status) {
     deps.triggerSave();
 
     deps.log('Presentation', `Set task status for ${key}: ${status}`);
+}
+
+/** Someone's RSVP, marked by a host. An answer is good to go by itself, so that isn't noted. */
+function setRsvpStatus(personId, status) {
+    if (blockIfCannotEditPlan('change an RSVP’s status')) return;
+    const find = () => getPlanRsvpTasks().find(person => person.id === personId);
+    const before = find();
+    if (!before) return;
+    if (before.inviteId) elementTaskStatuses.delete(`rsvp:${before.inviteId}`);
+    elementTaskStatuses.set(`rsvp:${personId}`, status === 'gtg' && before.response ? 'none' : status);
+    saveElementTaskStatuses();
+    updateCompletionStatus();
+    window.dispatchEvent(new CustomEvent('rsvp-status-changed', { detail: { personId } }));
+    if (find()?.done && !before.done) workDone({ kind: 'rsvp', how: 'settled', name: before.name });
+    deps.triggerSave();
 }
 
 /**
@@ -246,13 +246,16 @@ function updateElementTaskStatusUI(elementType, elementId, status) {
     const statusBtn = document.querySelector(`.task-status-btn[data-element-type="${elementType}"][data-element-id="${elementId}"]`);
     if (!statusBtn) return;
 
-    const config = TASK_STATUS_CONFIG[status] || TASK_STATUS_CONFIG[ELEMENT_TASK_STATUS.NONE];
-
     // Update button appearance
-    statusBtn.innerHTML = `<span class="task-status-icon">${config.icon}</span>`;
-    statusBtn.className = `task-status-btn ${config.className}`;
-    statusBtn.title = config.label;
+    const shown = document.createElement('template');
+    shown.innerHTML = renderTaskStatusButton(elementType, elementId).trim();
+    const focused = document.activeElement === statusBtn;
+    statusBtn.replaceWith(shown.content.firstElementChild);
+    if (focused) document.querySelector(`.task-status-btn[data-element-type="${elementType}"][data-element-id="${elementId}"]`)?.focus({ preventScroll: true });
 }
+
+/** The date and description say how far along they are, in words. */
+const detailLabel = (elementId, label) => `${PLAN_DETAIL_NAMES[elementId] || 'This'}: ${label}. Change status`;
 
 /**
  * Render task status button HTML for an element
@@ -264,13 +267,15 @@ function renderTaskStatusButton(elementType, elementId) {
     const guest = isGuestDetail(elementType);
     const config = guest ? guestDetailStatus(elementId) : TASK_STATUS_CONFIG[getElementTaskStatus(elementType, elementId)];
 
+    const labelled = !guest && elementType === 'detail';
     return `
-        <button class="task-status-btn ${config.className}"
+        <button class="task-status-btn ${config.className}${labelled ? ' has-label' : ''}"
                 data-element-type="${elementType}"
                 data-element-id="${elementId}"
                 ${guest ? `aria-label="${config.label}" aria-expanded="false"` : ''}
+                ${labelled ? `aria-label="${detailLabel(elementId, config.label)}"` : ''}
                 title="${config.label}">
-            <span class="task-status-icon">${config.icon}</span>
+            <span class="task-status-icon" aria-hidden="true">${config.icon}</span>${labelled ? `<span class="task-status-word">${config.label}</span>` : ''}
         </button>
     `;
 }
@@ -282,7 +287,8 @@ function renderTaskStatusButton(elementType, elementId) {
 function showTaskStatusPicker(button) {
     const elementType = button.dataset.elementType;
     const elementId = button.dataset.elementId;
-    const currentStatus = getElementTaskStatus(elementType, elementId);
+    const person = elementType === 'rsvp' ? getPlanRsvpTasks().find(({ id }) => id === elementId) : null;
+    const currentStatus = person ? person.status : getElementTaskStatus(elementType, elementId);
 
     // Remove any existing picker
     const existingPicker = document.querySelector('.task-status-picker');
@@ -295,9 +301,10 @@ function showTaskStatusPicker(button) {
     picker.className = 'task-status-picker';
 
     // Build options
-    const optionsHTML = Object.entries(TASK_STATUS_CONFIG)
+    const optionsHTML = STATUS_CHOICES
+        .filter(([statusValue]) => !(person?.response && statusValue === ELEMENT_TASK_STATUS.NONE)) // an answer always has a status
         .map(([statusValue, config]) => `
-            <button class="task-status-option ${config.className} ${statusValue === currentStatus ? 'active' : ''}"
+            <button class="task-status-option ${config.className} ${isChosen(statusValue, currentStatus) ? 'active' : ''}"
                     data-status="${statusValue}">
                 <span class="option-icon">${config.icon}</span>
                 <span class="option-label">${config.label}</span>
@@ -314,6 +321,17 @@ function showTaskStatusPicker(button) {
     picker.style.zIndex = '10001';
 
     document.body.appendChild(picker);
+    // Kept on the screen, whichever way it has to open.
+    const size = picker.getBoundingClientRect();
+    picker.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - size.width - 8))}px`;
+    if (rect.bottom + 4 + size.height > window.innerHeight - 8) picker.style.top = `${Math.max(8, rect.top - 4 - size.height)}px`;
+    picker.querySelector('.active, button')?.focus();
+    picker.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        picker.remove();
+        document.querySelector(`[data-element-type="${elementType}"][data-element-id="${elementId}"]`)?.focus();
+    });
 
     // Handle option clicks
     picker.addEventListener('click', async (e) => {
@@ -398,8 +416,8 @@ function showTaskDetailPopup(elementType, elementId, elementName) {
                     <div class="task-detail-section">
                         <label>Status</label>
                         <div class="task-status-options">
-                            ${Object.entries(TASK_STATUS_CONFIG).map(([statusValue, cfg]) => `
-                                <button class="task-status-option-btn ${cfg.className} ${statusValue === currentStatus ? 'active' : ''}"
+                            ${STATUS_CHOICES.map(([statusValue, cfg]) => `
+                                <button class="task-status-option-btn ${cfg.className} ${isChosen(statusValue, currentStatus) ? 'active' : ''}"
                                         data-status="${statusValue}"
                                         ${!canUserEdit ? 'disabled' : ''}>
                                     <span class="option-icon">${cfg.icon}</span>
@@ -432,7 +450,7 @@ function showTaskDetailPopup(elementType, elementId, elementName) {
                     </div>
                 </div>
                 <div class="task-detail-modal-footer">
-                    <button class="task-detail-done-btn" id="task-detail-done-btn">Done</button>
+                    <button class="task-detail-done-btn" id="task-detail-done-btn">Close</button>
                 </div>
             </div>
         </div>
@@ -735,6 +753,13 @@ function handleTaskStatusClick(e) {
     if (detailBtn && isGuestDetail(detailBtn.dataset.elementType)) {
         e.stopPropagation();
         toggleGuestDetailNote(detailRow, detailBtn);
+        return;
+    }
+
+    const rsvp = e.target.closest('.rsvp-person');
+    if (rsvp) {
+        e.stopPropagation();
+        if (!blockIfCannotEditPlan('change an RSVP’s status')) showTaskStatusPicker(rsvp);
         return;
     }
 

@@ -47,8 +47,21 @@ body.plan-guest #event-apply-to-items-btn {
 .presentation-rsvp-section .rsvp-list-label { margin: 0; font-weight: 700; font-size: 1em; color: #ffffff; }
 .presentation-rsvp-section .rsvp-list-items, .presentation-rsvp-section .rsvp-empty-state { padding: 0; font-size: 1em; color: rgba(255, 255, 255, 0.92); }
 .presentation-rsvp-section .rsvp-empty-state { font-size: 0.85em; }
+/* Hosts: each person's answer is a button for the status of their RSVP (presentation/peopleList.js) */
+.rsvp-person { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 36px; padding: 3px 12px 3px 6px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 999px; background: rgba(0, 0, 0, 0.35); color: #ffffff; font: inherit; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
+.rsvp-person:hover { background: rgba(0, 0, 0, 0.55); }
+.rsvp-person:focus-visible { outline: 2px solid #ffffff; outline-offset: -3px; }
+.rsvp-person-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #dfe3ea; color: #1f2733; font-size: 13px; font-weight: 800; line-height: 1; }
+.rsvp-person.is-static { cursor: default; }
+.rsvp-person:is(.is-yes, .task-status-gtg) .rsvp-person-icon { background: #4ade80; color: #052e16; }
+.rsvp-person.is-maybe:not(.task-status-gtg) .rsvp-person-icon { background: #93c5fd; color: #0b2545; }
+.rsvp-person.task-status-check .rsvp-person-icon { background: #fbbf24; color: #332600; }
+.rsvp-person.task-status-attention { border-color: #f87171; }
+.rsvp-person.task-status-attention .rsvp-person-icon { background: #f87171; color: #3b0606; }
 
 .plan-rsvp-note { margin: 0 0 10px; font-size: 0.88em; color: rgba(255, 255, 255, 0.92); }
+.plan-rsvp-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 600; }
+.plan-rsvp-waiting .plan-rsvp-toggle { min-height: 40px; }
 .plan-rsvp-party { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 0.88em; color: #ffffff; }
 .plan-rsvp-party[hidden] { display: none; }
 .plan-rsvp-party input { width: 64px; min-height: 36px; padding: 4px 10px; border: 1px solid rgba(0, 0, 0, 0.1); border-radius: 18px; box-sizing: border-box; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; }
@@ -64,6 +77,11 @@ body.plan-guest #event-apply-to-items-btn {
 body.plan-guest .event-detail-with-status { cursor: pointer; }
 .guest-detail-note { display: table; margin: 6px auto 0; padding: 4px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); color: #ffffff; font-size: 0.82rem; font-weight: 600; }
 
+
+/* Someone invited, in the plan panel (utils/planInviteRoster.js) */
+.plan-invite-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px 4px 5px; border: 1px solid var(--store-line, #c6d2df); border-radius: 16px; box-sizing: border-box; background: var(--store-panel-2, #f5f8fb); color: var(--store-ink, #34465a); font-size: 0.85em; }
+.plan-invite-chip .collaborator-name-text { min-width: 0; overflow-wrap: anywhere; }
+.plan-invite-badge { flex: none; padding: 2px 7px; border-radius: 10px; background: var(--store-line, #dfe7f0); font-size: 0.87em; font-weight: 600; }
 
 /* Who is on the plan: hosts, then guests. */
 .people-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -160,22 +178,16 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
     outline: 2px solid rgba(0, 123, 255, 0.18);
     border-color: #007bff;
 }
-.rsvp-signup-check {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: #343a40;
-    font-size: 0.94rem;
-    line-height: 1.35;
+.rsvp-signup-form[hidden] {
+    display: none;
 }
-.rsvp-signup-check input {
-    width: 18px;
-    height: 18px;
-    margin-top: 1px;
-    flex: 0 0 auto;
-    accent-color: #28a745;
+.rsvp-signup-field input[name="code"] {
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 0.3em;
 }
 .rsvp-signup-message {
+    margin-top: 10px;
     min-height: 20px;
     color: #5f6b76;
     font-size: 0.88rem;

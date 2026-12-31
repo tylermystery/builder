@@ -12,12 +12,13 @@ function summarize(done, total) {
     return { done, total, status, percent: total ? Math.floor(done / total * 100) : 0 };
 }
 
-export function calculatePlanCompletion(itemIds, completedItems, archivedItems, conversations) {
+/** @param {number} games - games and questions finished on the plan. Each is one more thing done, once there is something to do. */
+export function calculatePlanCompletion(itemIds, completedItems, archivedItems, conversations, games = 0) {
     const byItem = new Map();
     for (const itemId of itemIds) {
         if (!archivedItems?.has(itemId)) byItem.set(itemId, { done: Number(!!completedItems?.has(itemId)), total: 1 });
     }
-    const counts = { items: tally(), tasks: tally(), chats: tally() };
+    const counts = { items: tally(), tasks: tally(), chats: tally(), rsvps: tally(), games: tally() };
     let done = 0;
     for (const item of byItem.values()) done += item.done;
 
@@ -34,7 +35,10 @@ export function calculatePlanCompletion(itemIds, completedItems, archivedItems, 
         byItem.set(itemId, summary);
         count(counts.items, summary.status === 'complete');
     }
-    return { ...summarize(done, byItem.size + conversations.length), byItem, counts };
+    const work = byItem.size + conversations.length;
+    const played = work ? games : 0; // playing alone doesn't settle an empty plan
+    counts.games = { done: played, total: played };
+    return { ...summarize(done + played, work + played), byItem, counts };
 }
 
 /**
@@ -51,8 +55,20 @@ export function planDetailTasks(details, started) {
     });
 }
 
-/** What's left to decide and how much is settled: "7 TBD · 41% settled". */
+/**
+ * RSVPs as tasks. An answer (yes, no or maybe) is good to go unless a host marked it otherwise; without
+ * one it is still open, unless a host settled it for them.
+ * @param {{ id: string, inviteId?: string, name: string, response: string|null }[]} people
+ */
+export function planRsvpTasks(people, statuses = {}) {
+    return people.map(person => {
+        const status = statuses[`rsvp:${person.id}`] || statuses[`rsvp:${person.inviteId}`] || (person.response ? 'gtg' : 'none');
+        return { ...person, type: 'rsvps', status, done: ['gtg', 'no-action'].includes(status), itemIds: [] };
+    });
+}
+
+/** What's left and how much is done: "7 to do · 41% done". */
 export function planStatusText({ done, total, percent }) {
     if (!total) return 'Nothing here yet';
-    return done === total ? 'All settled' : `${total - done} TBD · ${percent}% settled`;
+    return done === total ? 'All done' : `${total - done} to do · ${percent}% done`;
 }

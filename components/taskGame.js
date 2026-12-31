@@ -1,16 +1,28 @@
-// A quick game after a task is completed: words (a scramble or trivia), numbers (a mini Sudoku) or an
-// in-person challenge, with a minute on the clock. Only for fun: no result is saved or sent, but
-// people can suggest a challenge for everyone at the store. It is downloaded when someone catches one
-// of the buttons in the celebration (planCelebration.js). The puzzles are in utils/taskGames.mjs.
+// A quick game after a task, RSVP or anything else on a plan: words, numbers, something for the brain
+// or an in-person challenge, against the clock. The plan's host chooses how long (celebrationSettings.js);
+// that is for everything played until the window is closed, and a game can be swapped for another as
+// often as people like. Each game, challenge or question finished in that time counts as something
+// done on the plan (utils/planGames.js); how it went is not saved or sent. People can suggest a
+// challenge for everyone at the store. It is downloaded when someone catches one of the buttons in
+// the celebration (planCelebration.js). The puzzles are in utils/taskGames.mjs.
 import { state } from '../state.js';
 import { challengeRequest } from '../utils/challengeApi.js';
 import { CHALLENGES, CHALLENGES_SHOWN, IDEA_MAX, checkIdea } from '../utils/challenges.mjs';
-import { KINDS, ROUND_SECONDS, nextGame, pickFresh, shuffle, makeSudoku, sudokuClashes, scramble, WORDS, TRIVIA, WORD_COUNT, TRIVIA_COUNT } from '../utils/taskGames.mjs';
-import { gamesOffered, offerGames } from '../utils/taskGameChoice.js';
+import {
+    KINDS, nextGame, pickFresh, shuffle, makeSudoku, sudokuClashes, scramble, WORDS, TRIVIA, WORD_COUNT, TRIVIA_COUNT, makeCrossword, REBUS,
+    MERGE_GOAL, mergeStart, addTile, slideTiles, canSlide, OPERATIONS, step24, make24, FIBS, FIB_COUNT, PAIR_COUNT, makePairs
+} from '../utils/taskGames.mjs';
+import { countGame, sendGames } from '../utils/planGames.js';
+import { getPlanCompletion } from './presentation/completionStatus.js';
+import { isPlanGuest } from '../utils/planAccess.js';
+import { canChangeCelebration, gameSeconds, gamesOffered, setCelebration } from '../utils/celebrationSettings.js';
 
-const TITLES = { sudoku: 'Mini Sudoku', trivia: 'Quick trivia', words: 'Word scramble', challenge: 'In person' };
-let lastGame = null; // until the page is closed: a different game, questions and words each time
-const seen = { trivia: new Set(), words: new Set(), challenges: new Set(), ideas: new Set() };
+const TITLES = {
+    words: 'Word scramble', crossword: 'Tiny crossword', rebus: 'Picture words', sudoku: 'Mini Sudoku', merge: 'Mini 2048', make24: 'Make 24',
+    trivia: 'Quick trivia', fib: 'Fact or fib?', pairs: 'Find the pairs', challenge: 'In person'
+};
+const lastOf = new Map(); // until the page is closed: a different game of each kind, questions and words each time
+const seen = { trivia: new Set(), rebus: new Set(), fib: new Set(), words: new Set(), challenges: new Set(), ideas: new Set() };
 const ideas = new Map(); // what people suggested, by store
 const LOW_SECONDS = 10;
 const IDEAS_WAIT_MS = 1500; // the built-in challenges don't wait longer than this for the others
@@ -42,52 +54,73 @@ async function loadIdeas(storeId) {
     return ideas.get(storeId);
 }
 
-/** @param {'word'|'number'|'person'|string} which a kind of game, or one game */
+/** @param {'word'|'number'|'person'|'brain'|string} which a kind of game, or one game */
 export function openTaskGame(which = null) {
     if (document.getElementById('task-game')) return;
     const dialog = make('dialog', { id: 'task-game', class: 'task-game', 'aria-labelledby': 'task-game-title' });
     const title = make('h2', { id: 'task-game-title', tabindex: '-1' });
     const timer = make('span', { class: 'task-game-timer', role: 'timer', 'aria-label': 'Time left', hidden: true });
-    const how = make('p', { class: 'task-game-how' });
+    const swap = button('↻', { class: 'task-game-swap', title: 'Try a different one', 'aria-label': 'Try a different one', hidden: true }, () => play());
+    const how = make('p', { class: 'task-game-how', id: 'task-game-how' });
     const board = make('div', { class: 'task-game-board' });
     const status = make('p', { class: 'task-game-status', role: 'status' });
     const actions = make('div', { class: 'task-game-actions' });
     const offer = make('p', { class: 'task-game-offer' });
     dialog.append(
-        make('div', { class: 'task-game-head' }, title, timer, button('×', { class: 'task-game-close', 'aria-label': 'Close game' }, () => dialog.close())),
+        make('div', { class: 'task-game-head' }, title, timer, swap, button('×', { class: 'task-game-close', 'aria-label': 'Close game' }, () => dialog.close())),
         how, board, status, actions, offer);
 
-    const games = KINDS[which];
+    const games = KINDS[which] || Object.values(KINDS).find(kind => kind.includes(which)); // another one stays with the kind
+    const planId = state.session?.id;
+    const limit = gameSeconds() * 1000; // 0: no time limit
+    let left = limit; // of everything played here
+    let ends = 0;
+    let over = false;
+    let counted = 0;
     let onKey = null;
     let ticking = 0;
     const say = text => { status.textContent = text; };
 
     function showOffer() {
+        offer.hidden = !canChangeCelebration(); // the host's choice, for everyone on the plan
+        if (offer.hidden) return;
         const on = gamesOffered();
-        offer.replaceChildren(on ? '' : 'Games are off. You can also turn them on under your plans or in Account. ',
-            button(on ? 'Don’t offer games' : 'Turn back on', {}, () => { offerGames(!on); showOffer(); offer.querySelector('button').focus(); }));
+        offer.replaceChildren(on ? '' : 'Games are off for everyone on this plan. The ☰ menu has this setting too. ',
+            button(on ? 'Turn games off for this plan' : 'Turn back on', {}, () => { setCelebration('games', !on); showOffer(); offer.querySelector('button').focus(); }));
     }
 
+    const clockText = () => { const all = Math.ceil(left / 1000); return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, '0')}`; };
+
+    /** Pauses it: what is left is for the next game. */
     function stopClock() {
+        if (ticking) left = Math.max(0, ends - Date.now());
         clearInterval(ticking);
-        timer.hidden = true;
+        ticking = 0;
     }
 
-    /** A minute from now, by the clock, so a phone that was put down for a challenge keeps time. */
+    /** Goes on with what is left. Counted by the clock, so a phone that was put down for a challenge keeps time. */
     function startClock(onEnd = timeUp) {
         stopClock();
-        const ends = Date.now() + ROUND_SECONDS * 1000;
+        if (!limit || over) return;
+        ends = Date.now() + left;
         const show = () => {
-            const left = Math.max(0, Math.ceil((ends - Date.now()) / 1000));
-            timer.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-            timer.classList.toggle('is-low', left <= LOW_SECONDS);
+            left = Math.max(0, ends - Date.now());
+            timer.textContent = clockText();
+            timer.classList.toggle('is-low', left <= LOW_SECONDS * 1000);
             if (left) return;
             stopClock();
+            over = true;
+            timer.hidden = swap.hidden = true;
             onEnd();
         };
         timer.hidden = false;
         ticking = setInterval(show, 250);
         show();
+    }
+
+    /** One more thing done on the plan, unless the time ran out before it was. */
+    function count(inTime = !over) {
+        if (inTime && countGame(planId)) counted++;
     }
 
     /** Everything stops where it is, until they choose to finish without the clock or to leave it. */
@@ -101,33 +134,43 @@ export function openTaskGame(which = null) {
             onKey = held.key;
             actions.replaceChildren(...held.actions);
             say(held.said);
-            const back = dialog.contains(held.focus) && !held.focus.disabled ? held.focus : title;
+            const back = dialog.contains(held.focus) && !held.focus.disabled && !held.focus.hidden ? held.focus : title;
             back.focus();
         });
         actions.replaceChildren(more, button('Done', { class: 'is-main' }, () => dialog.close()));
         more.focus();
     }
 
+    /** `again` starts another with the time that is left. */
     function finished(text, again = 'Play another') {
         stopClock();
         onKey = null;
+        swap.hidden = true;
         say(text);
-        const done = button('Done', { class: 'is-main' }, () => dialog.close());
-        actions.replaceChildren(button(again, {}, () => play()), done);
+        if (counted) {
+            const completion = isPlanGuest() ? null : getPlanCompletion().completion; // how far along it is, is the hosts' business
+            how.textContent = `✅ ${counted} done here for the plan${completion?.total ? ` · ${completion.percent}% done` : ''}`;
+        }
+        const done = button('Done', { class: 'is-main', 'aria-describedby': counted ? 'task-game-how' : false }, () => dialog.close());
+        actions.replaceChildren(...(over ? [] : [button(again, {}, () => play())]), done);
         done.focus();
     }
 
-    function play(game = nextGame(lastGame, games)) {
-        lastGame = game;
+    function play(game = nextGame(lastOf.get(games), games)) {
+        lastOf.set(games, game);
         onKey = null;
         stopClock();
         board.inert = false;
+        swap.hidden = game === 'challenge'; // choosing one has its own button for others
         title.textContent = TITLES[game];
         say('');
         board.replaceChildren();
         actions.replaceChildren();
         board.className = `task-game-board is-${game}`;
-        ({ sudoku: playSudoku, trivia: playTrivia, words: playWords, challenge: playChallenge })[game]();
+        ({
+            sudoku: playSudoku, merge: playMerge, make24: playMake24, words: playWords, crossword: playCrossword, rebus: playRebus,
+            trivia: playTrivia, fib: playFib, pairs: playPairs, challenge: playChallenge
+        })[game]();
         if (game !== 'challenge') startClock(); // a challenge starts it once one is picked
     }
 
@@ -168,6 +211,7 @@ export function openTaskGame(which = null) {
             // One answer only, so a full grid without repeats is the answer.
             if (!clashes.length && !grid.includes(0)) {
                 cells.concat([...numbers.children]).forEach(element => { element.disabled = true; });
+                count();
                 finished('🎉 Solved! Nicely done.');
             }
         }
@@ -189,28 +233,34 @@ export function openTaskGame(which = null) {
     }
 
     // ---- Quick trivia
-    function playTrivia() {
-        const questions = pickFresh(TRIVIA, TRIVIA_COUNT, seen.trivia);
+    const playTrivia = () => playQuestions(pickFresh(TRIVIA, TRIVIA_COUNT, seen.trivia));
+    const playRebus = () => playQuestions(pickFresh(REBUS, TRIVIA_COUNT, seen.rebus), { ask: 'What do the pictures say?' });
+    const playFib = () => playQuestions(pickFresh(FIBS, FIB_COUNT, seen.fib).map(([statement, isTrue, why]) => [statement, isTrue ? 'Fact' : 'Fib', isTrue ? 'Fib' : 'Fact', why]), { fib: true });
+
+    /** Questions with a right answer among several. */
+    function playQuestions(questions, { ask: line = '', fib = false } = {}) {
         let right = 0;
         const ask = number => {
             const [question, answer, ...others] = questions[number];
+            const why = fib ? others.pop() : '';
             const last = number === questions.length - 1;
-            how.textContent = `Question ${number + 1} of ${questions.length}`;
+            how.textContent = `${fib ? 'Statement' : 'Question'} ${number + 1} of ${questions.length}${line && `. ${line}`}`;
             say('');
             actions.replaceChildren();
             const heading = make('h3', { tabindex: '-1' }, question);
-            const choices = shuffle([answer, ...others]).map(text => button(text, { class: 'task-game-choice' }, event => {
+            const choices = (fib ? ['Fact', 'Fib'] : shuffle([answer, ...others])).map(text => button(text, { class: 'task-game-choice' }, event => {
                 const correct = text === answer;
                 if (correct) right++;
+                count(); // answered, right or wrong
                 choices.forEach(choice => {
                     choice.disabled = true;
                     if (choice.textContent === answer) choice.classList.add('is-right');
                 });
                 if (!correct) event.currentTarget.classList.add('is-wrong');
-                const result = correct ? '✓ Right!' : `✗ It’s ${answer}.`;
+                const result = (correct ? '✓ Right!' : fib ? `✗ It’s a ${answer.toLowerCase()}.` : `✗ It’s ${answer}.`) + (why && ` ${why}`);
                 if (last) { finished(`${result} You got ${right} of ${questions.length}${right === questions.length ? '. 🎉 Perfect!' : '.'}`); return; }
                 say(result);
-                const next = button('Next question', { class: 'is-main' }, () => ask(number + 1));
+                const next = button(fib ? 'Next one' : 'Next question', { class: 'is-main' }, () => ask(number + 1));
                 actions.replaceChildren(next);
                 next.focus();
             }));
@@ -259,6 +309,7 @@ export function openTaskGame(which = null) {
                 draw();
                 if (solved) {
                     onKey = null;
+                    count();
                     if (number === words.length - 1) { finished('🎉 All three! Nicely done.'); return; }
                     say(`✓ ${word[0].toUpperCase()}${word.slice(1)}!`);
                     const next = button('Next word', { class: 'is-main' }, () => ask(number + 1));
@@ -283,6 +334,224 @@ export function openTaskGame(which = null) {
         ask(0);
     }
 
+    // ---- Tiny crossword
+    function playCrossword() {
+        const { size, cells: solution, words } = makeCrossword();
+        const grid = solution.map(letter => (letter ? '' : null));
+        let word = words[0];
+        let at = word.cells[0];
+        let solved = false;
+        how.textContent = 'Tap a square, then its letters.';
+        const clue = make('h3', { tabindex: '-1', 'aria-live': 'polite' });
+        const starts = new Map(words.map(({ number, cells }) => [cells[0], number]));
+        const squares = solution.map((letter, cell) => (letter ? button('', { class: 'task-game-square' }, () => choose(cell)) : make('span', { 'aria-hidden': 'true' })));
+        const letters = [...new Set(solution.filter(Boolean))].sort();
+        const keys = make('div', { class: 'task-game-letters', role: 'group', 'aria-label': 'Letters' }, ...letters.map(letter => button(letter, { class: 'task-game-letter' }, () => put(letter))));
+        const next = button('Next clue', {}, () => { word = words[(words.indexOf(word) + 1) % words.length]; at = word.cells.find(cell => !grid[cell]) ?? word.cells[0]; draw(); });
+        const hint = button('Hint', {}, () => {
+            if (grid[at] === solution[at]) choose(grid.findIndex((letter, cell) => letter !== solution[cell]));
+            put(solution[at]);
+        });
+
+        function draw() {
+            clue.textContent = `${word.number} ${word.down ? 'down' : 'across'}: ${word.clue}`;
+            squares.forEach((square, cell) => {
+                if (!solution[cell]) return;
+                square.replaceChildren(...(starts.has(cell) ? [make('small', { 'aria-hidden': 'true' }, String(starts.get(cell)))] : []), grid[cell]);
+                square.classList.toggle('is-word', word.cells.includes(cell));
+                square.classList.toggle('is-selected', cell === at && !solved);
+                square.classList.toggle('is-right', solved);
+                square.tabIndex = cell === at ? 0 : -1;
+                square.setAttribute('aria-label', `Row ${Math.floor(cell / size) + 1}, column ${cell % size + 1}: ${grid[cell] || 'empty'}`);
+            });
+        }
+        /** Pressing the chosen square again turns to the other word through it. */
+        function choose(cell) {
+            const through = words.filter(({ cells }) => cells.includes(cell));
+            word = cell === at ? through[(through.indexOf(word) + 1) % through.length] : through.includes(word) ? word : through[0];
+            at = cell;
+            draw();
+        }
+        function put(letter) {
+            if (solved) return;
+            grid[at] = letter;
+            solved = grid.every((value, cell) => value === solution[cell]);
+            if (!solved) {
+                const full = !grid.includes('');
+                say(full ? 'Every square is filled, but something isn’t right yet.' : '');
+                // On to the word's next empty square, or to the next word once this one is right.
+                const here = word.cells.indexOf(at);
+                const empty = word.cells.find((cell, i) => i > here && !grid[cell]) ?? word.cells.find(cell => !grid[cell]);
+                if (empty !== undefined) at = empty;
+                else if (word.cells.every(cell => grid[cell] === solution[cell])) next.click();
+            }
+            draw();
+            if (solved) {
+                for (const element of [...keys.children, ...squares.filter(square => square.tagName === 'BUTTON')]) element.disabled = true;
+                count();
+                finished('🎉 Solved! Nicely done.');
+            }
+        }
+        onKey = event => {
+            const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -size, ArrowDown: size }[event.key];
+            if (step) {
+                const cell = at + step;
+                if (!solution[cell] || (Math.abs(step) === 1 && Math.floor(cell / size) !== Math.floor(at / size))) return;
+                word = words.find(entry => entry.down === (Math.abs(step) === size) && entry.cells.includes(cell)) || words.find(({ cells }) => cells.includes(cell));
+                at = cell;
+                draw();
+                squares[at].focus();
+            } else if (/^[a-z]$/i.test(event.key)) put(event.key.toLowerCase());
+            else if (event.key === 'Backspace') {
+                const here = word.cells.indexOf(at);
+                if (!grid[at] && here > 0) at = word.cells[here - 1];
+                grid[at] = '';
+                say('');
+                draw();
+            } else return;
+            event.preventDefault();
+        };
+        board.append(clue, make('div', { class: 'task-game-crossword', role: 'group', 'aria-label': 'Crossword' }, ...squares), keys);
+        actions.append(next, hint);
+        draw();
+        clue.focus();
+    }
+
+    // ---- Mini 2048
+    function playMerge() {
+        how.textContent = `Swipe or use the arrows. Equal tiles join: make ${MERGE_GOAL}.`;
+        let tiles = mergeStart();
+        const cells = tiles.map(() => make('span', { class: 'task-game-tile' }));
+        const grid = make('div', { class: 'task-game-tiles', role: 'img' }, ...cells);
+        const ways = { ArrowLeft: ['left', '←'], ArrowUp: ['up', '↑'], ArrowDown: ['down', '↓'], ArrowRight: ['right', '→'] };
+        const pad = make('div', { class: 'task-game-pad', role: 'group', 'aria-label': 'Slide the tiles' },
+            ...Object.values(ways).map(([way, arrow]) => button(arrow, { 'aria-label': `Slide ${way}` }, () => slide(way))));
+        const draw = () => {
+            cells.forEach((cell, i) => { cell.textContent = tiles[i] || ''; cell.dataset.value = tiles[i]; });
+            grid.setAttribute('aria-label', [0, 4, 8, 12].map((row, i) => `Row ${i + 1}: ${tiles.slice(row, row + 4).map(value => value || 'empty').join(', ')}`).join('. '));
+        };
+        const end = text => { [...pad.children].forEach(element => { element.disabled = true; }); count(); finished(text); };
+        function slide(way) {
+            if (!onKey) return; // over, or out of time
+            const next = slideTiles(tiles, way);
+            if (next.every((value, i) => value === tiles[i])) { say('Nothing moves that way.'); return; }
+            tiles = next;
+            const best = Math.max(...tiles);
+            if (best >= MERGE_GOAL) { draw(); end(`🎉 ${MERGE_GOAL}! Nicely done.`); return; }
+            tiles = addTile(tiles);
+            draw();
+            say(`Best so far: ${best}`);
+            if (!canSlide(tiles)) end(`No moves left. You got to ${best}.`);
+        }
+        onKey = event => {
+            if (!ways[event.key]) return;
+            event.preventDefault();
+            slide(ways[event.key][0]);
+        };
+        let from = null;
+        grid.addEventListener('pointerdown', event => { from = [event.clientX, event.clientY]; grid.setPointerCapture?.(event.pointerId); });
+        grid.addEventListener('pointercancel', () => { from = null; });
+        grid.addEventListener('pointerup', event => {
+            if (!from) return;
+            const [x, y] = [event.clientX - from[0], event.clientY - from[1]];
+            from = null;
+            if (Math.max(Math.abs(x), Math.abs(y)) < 20) return;
+            slide(Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up'));
+        });
+        board.append(grid, pad);
+        draw();
+        pad.firstChild.focus();
+    }
+
+    // ---- Make 24
+    function playMake24() {
+        how.textContent = 'Tap a number, a sign and another number. Use all four to make 24.';
+        const start = make24();
+        let steps = [start];
+        let first = null;
+        let sign = null;
+        const show = value => String(Number.isInteger(value) ? value : Math.round(value * 100) / 100);
+        const numbers = make('div', { class: 'task-game-make', role: 'group', 'aria-label': 'Numbers' });
+        const signs = Object.keys(OPERATIONS).map(text => button(text, { 'aria-label': { '+': 'plus', '−': 'minus', '×': 'times', '÷': 'divided by' }[text], 'aria-pressed': 'false' }, () => {
+            if (first === null) { say('Start with a number.'); return; }
+            sign = text;
+            draw();
+        }));
+        const signRow = make('div', { class: 'task-game-signs', role: 'group', 'aria-label': 'Signs' }, ...signs);
+        const back = button('Undo', {}, () => { steps.pop(); first = sign = null; say(''); draw(); });
+        const hint = button('Hint', {}, () => {
+            const step = step24(steps.at(-1), ['+', '−', '×']) || step24(steps.at(-1)); // without dividing, if it can be
+            if (!step) { say('24 can’t be reached from here. Undo a step.'); return; }
+            const now = steps.at(-1);
+            first = step.a;
+            sign = step.sign;
+            draw();
+            say(`Try ${show(now[step.a])} ${step.sign} ${show(now[step.b])}.`);
+        });
+
+        function draw(focus = null) {
+            numbers.replaceChildren(...steps.at(-1).map((value, i) => button(show(value), { 'aria-pressed': String(i === first) }, () => press(i))));
+            signs.forEach(element => element.setAttribute('aria-pressed', String(element.textContent === sign)));
+            back.disabled = steps.length === 1;
+            if (focus !== null) numbers.children[focus]?.focus();
+        }
+        function press(i) {
+            const now = steps.at(-1);
+            if (first === null || !sign || i === first) {
+                first = i === first ? null : i;
+                sign = null;
+                draw(i);
+                return;
+            }
+            const value = OPERATIONS[sign](now[first], now[i]);
+            if (!Number.isFinite(value)) { say('Nothing can be divided by zero.'); return; }
+            say(`${show(now[first])} ${sign} ${show(now[i])} = ${show(value)}`);
+            steps.push([...now.filter((_, place) => place !== first && place !== i), value]);
+            first = sign = null;
+            const left = steps.at(-1);
+            draw(left.length - 1);
+            if (left.length > 1) return;
+            if (Math.abs(value - 24) > 1e-6) { say(`That makes ${show(value)}. Undo and try another way.`); return; }
+            [...numbers.children, ...signs].forEach(element => { element.disabled = true; });
+            count();
+            finished('🎉 24! Nicely done.');
+        }
+        board.append(numbers, signRow);
+        actions.append(back, hint);
+        draw(0);
+    }
+
+    // ---- Find the pairs
+    function playPairs() {
+        how.textContent = 'Turn over two at a time and find the six pairs.';
+        const pictures = makePairs();
+        const found = new Set();
+        let up = [];
+        const cards = pictures.map((_, i) => button('', { class: 'task-game-card' }, () => turn(i)));
+        const draw = () => cards.forEach((card, i) => {
+            const shown = up.includes(i) || found.has(i);
+            card.textContent = shown ? pictures[i][0] : '';
+            card.classList.toggle('is-up', shown);
+            card.classList.toggle('is-right', found.has(i));
+            card.setAttribute('aria-label', `Card ${i + 1}: ${shown ? pictures[i][1] : 'face down'}${found.has(i) ? ', found' : ''}`);
+        });
+        function turn(i) {
+            if (found.has(i) || up.includes(i)) return;
+            if (up.length === 2) up = []; // two that didn't match go back when the next is turned
+            up.push(i);
+            if (up.length === 2) {
+                const match = pictures[up[0]] === pictures[up[1]];
+                if (match) { up.forEach(card => found.add(card)); up = []; }
+                say(match ? `✓ ${found.size / 2} of ${PAIR_COUNT} pairs` : 'Not a pair. Keep them in mind.');
+            }
+            draw();
+            if (found.size === pictures.length) { cards.forEach(card => { card.disabled = true; }); count(); finished('🎉 All six pairs! Nicely done.'); }
+        }
+        board.append(make('div', { class: 'task-game-cards', role: 'group', 'aria-label': 'Cards' }, ...cards));
+        draw();
+        cards[0].focus();
+    }
+
     // ---- In-person challenge
     async function playChallenge() {
         how.textContent = 'Finding challenges…';
@@ -291,7 +560,9 @@ export function openTaskGame(which = null) {
         const suggested = await loadIdeas(storeId);
         if (!dialog.isConnected) return;
         const pick = () => {
-            how.textContent = 'Pick one. Your minute starts when you do.';
+            stopClock();
+            swap.hidden = true;
+            how.textContent = !limit ? 'Pick one and take your time.' : left === limit ? 'Pick one. Your time starts when you do.' : `Pick one. You have ${clockText()} left.`;
             say('');
             const some = suggested.length ? pickFresh(suggested, 1, seen.ideas) : [];
             const offered = [...pickFresh(CHALLENGES, CHALLENGES_SHOWN - some.length, seen.challenges), ...some.map(({ text }) => [text, ''])];
@@ -305,7 +576,8 @@ export function openTaskGame(which = null) {
             say('');
             const heading = make('h3', { tabindex: '-1' }, name);
             board.replaceChildren(heading, ...(what ? [make('p', {}, what)] : []));
-            const did = () => finished('🎉 You did it! Nicely done.', 'Another challenge');
+            const did = () => { count(true); finished('🎉 You did it! Nicely done.', 'Another challenge'); }; // also said once the time is up
+            swap.hidden = false;
             actions.replaceChildren(button('Did it!', { class: 'is-main' }, did));
             heading.focus();
             startClock(() => {
@@ -317,7 +589,7 @@ export function openTaskGame(which = null) {
         }
         function suggest() {
             say('');
-            const back = button('Back', {}, () => { stopClock(); pick(); board.firstChild.focus(); });
+            const back = button('Back', {}, () => { pick(); board.firstChild.focus(); });
             if (!storeId || !signedIn()) {
                 how.textContent = storeId ? 'Sign in to suggest a challenge for everyone here.' : 'Open a store first, then suggest a challenge for it.';
                 board.replaceChildren();
@@ -329,13 +601,12 @@ export function openTaskGame(which = null) {
                 actions.lastChild.focus();
                 return;
             }
-            how.textContent = 'You have a minute: what should people try in person?';
+            how.textContent = 'What should people try in person?';
             const text = make('textarea', { id: 'task-game-idea', rows: '3', maxlength: String(IDEA_MAX), 'aria-describedby': 'task-game-idea-note' });
             text.addEventListener('input', () => say(''));
             const send = button('Share it', { class: 'is-main' }, async () => {
                 const checked = checkIdea(text.value);
                 if (checked.error) { say(checked.error); text.focus(); return; }
-                stopClock(); // no time's up while it is on its way
                 send.disabled = back.disabled = text.readOnly = true;
                 say('Sharing…');
                 try {
@@ -354,7 +625,6 @@ export function openTaskGame(which = null) {
                 make('small', { id: 'task-game-idea-note' }, 'Everyone at this store sees it right away. Only its publishers see your name.'));
             actions.replaceChildren(back, send);
             text.focus();
-            startClock();
         }
         pick();
         board.firstChild.focus();
@@ -366,9 +636,9 @@ export function openTaskGame(which = null) {
         if (!event.ctrlKey && !event.metaKey && !event.altKey) onKey?.(event);
     });
     dialog.addEventListener('click', event => event.stopPropagation());
-    dialog.addEventListener('close', () => { stopClock(); dialog.remove(); }, { once: true });
+    dialog.addEventListener('close', () => { stopClock(); sendGames(); dialog.remove(); }, { once: true });
     document.body.append(dialog);
     showOffer();
     dialog.showModal();
-    play(games ? undefined : which || undefined);
+    play(KINDS[which] || !which ? undefined : which);
 }

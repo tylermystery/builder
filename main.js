@@ -44,6 +44,7 @@ import { loadPhotoChoices } from './utils/itemPhotos.mjs';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initPlanRole, loadPlanRole } from './utils/planRole.js';
+import { cameFromEmail } from './utils/rsvpLink.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
@@ -1192,7 +1193,11 @@ async function initialize() {
         const inviteEmail = urlParams.get('email');
         const inviteRole = urlParams.get('role');
 
-        if (inviteToken) {
+        if (cameFromEmail) {
+            // They answer without signing in. Once they do sign in, they join as the guest they were invited as.
+            sessionStorage.setItem('pendingInvite', JSON.stringify({ sessionId, email: '', role: 'viewer' }));
+            if (state.session.user.isAuthenticated) handlePendingInvite();
+        } else if (inviteToken) {
             // New tokenized invite flow — validate token server-side
             log('Main', `Tokenized invite link detected. Token: ${inviteToken.substring(0, 8)}...`);
 

@@ -2,7 +2,7 @@
 // search result. They get the full page. A card clicked inside the shop opens the usual window.
 
 // These addresses do something of their own: a shared plan, a checkout, an invitation, a payment.
-const OWN_PURPOSE = ['session', 'view', 'action', 'invite', 'invite_token', 'stream', 'token', 'payment_success', 'payment_intent', 'redirect_status'];
+const OWN_PURPOSE = ['session', 'view', 'action', 'invite', 'invite_token', 'rsvp_link', 'stream', 'token', 'payment_success', 'payment_intent', 'redirect_status'];
 
 /**
  * @param {string} address the page's address

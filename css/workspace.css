@@ -455,7 +455,7 @@ body.workspace-ready .presentation-search-content {
 .plan-celebration { position: fixed; inset: 0; z-index: 100000; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: none; pointer-events: none; }
 .plan-celebration canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity 0.35s; }
 .plan-celebration.is-out canvas { opacity: 0; }
-.plan-celebration-card { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; gap: 18px; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 32px)); padding: 18px 24px 18px 18px; border-radius: 24px; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 18px 60px rgba(20, 10, 60, 0.35); transform: translate(-50%, -50%); transition: opacity 0.35s; }
+.plan-celebration-card { position: absolute; bottom: calc(50% + 48px); left: 50%; display: flex; align-items: center; gap: 18px; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 32px)); padding: 18px 24px 18px 18px; border-radius: 24px; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 18px 60px rgba(20, 10, 60, 0.35); transform: translateX(-50%); transition: opacity 0.35s; }
 .plan-celebration-card.is-out { opacity: 0; }
 .plan-celebration-card.is-finale { box-shadow: 0 0 0 4px #ffb703, 0 18px 60px rgba(20, 10, 60, 0.45); }
 .plan-celebration-ring { position: relative; flex-shrink: 0; width: 104px; height: 104px; }
@@ -480,11 +480,13 @@ body.workspace-ready .presentation-search-content {
 .plan-celebration-hint[hidden] { display: none; }
 /* Confetti that opens into a button for a few seconds (components/planCelebration.js). */
 .plan-celebration-catch { position: absolute; transform: translate(-50%, -50%); }
-.plan-celebration-catch button { position: relative; min-height: 56px; padding: 10px 20px 14px; overflow: hidden; border: 3px solid; border-radius: 16px; background: #5835a3; color: #fff; font: inherit; font-size: 1.05rem; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 26px rgba(20, 10, 60, 0.4); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
-.plan-celebration-catch button[data-kind="number"] { background: #0b6480; }
-.plan-celebration-catch button[data-kind="person"] { background: #a83b12; }
+.plan-celebration-catch button { position: relative; display: grid; place-items: center; width: clamp(88px, 11vmin, 124px); height: clamp(88px, 11vmin, 124px); padding: 6px 6px 12px; overflow: hidden; border: 4px solid #fff; border-radius: 32% 38% 34% 40%; background: radial-gradient(circle at 50% 45%, #5a2bd0, #1a0f3d 75%); color: #ffd23f; box-shadow: 0 0 0 5px #ff4fa3, 0 0 0 10px #ffd23f, 0 0 0 14px #19c3d6, 0 12px 34px rgba(20, 10, 60, 0.6); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+.plan-celebration-catch button[data-kind="number"] { background: radial-gradient(circle at 50% 45%, #0b6480, #07202f 75%); box-shadow: 0 0 0 5px #19e3c2, 0 0 0 10px #ff8a1f, 0 0 0 14px #7a4bff, 0 12px 34px rgba(20, 10, 60, 0.6); }
+.plan-celebration-catch button[data-kind="person"] { background: radial-gradient(circle at 50% 45%, #a83b12, #330c26 75%); box-shadow: 0 0 0 5px #ffe14d, 0 0 0 10px #ff3d6e, 0 0 0 14px #36c275, 0 12px 34px rgba(20, 10, 60, 0.6); }
+.plan-celebration-catch button[data-kind="brain"] { background: radial-gradient(circle at 50% 45%, #9a2656, #1b0b45 75%); box-shadow: 0 0 0 5px #5cf2ff, 0 0 0 10px #ff62d3, 0 0 0 14px #ffe14d, 0 12px 34px rgba(20, 10, 60, 0.6); }
+.game-glyph { width: 100%; height: 100%; overflow: visible; }
 .plan-celebration-catch button:hover { filter: brightness(1.12); }
-.plan-celebration-catch button:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+.plan-celebration-catch button:focus-visible { outline: 4px solid #fff; outline-offset: 15px; }
 .plan-celebration-catch button:disabled { pointer-events: none; }
 .plan-celebration-catch i { position: absolute; right: 0; bottom: 0; left: 0; height: 5px; background: currentColor; transform-origin: left; }
 .plan-celebration.is-out .plan-celebration-catch button { pointer-events: none; }
@@ -503,7 +505,11 @@ body.workspace-ready .presentation-search-content {
 .task-game button { min-height: 44px; border: 1px solid var(--store-line, #cfc6e0); border-radius: 0.7rem; background: var(--store-panel-2, #f7f5fc); color: var(--store-ink, #241942); font: inherit; font-weight: 650; cursor: pointer; touch-action: manipulation; }
 .task-game button:disabled { cursor: default; }
 .task-game button:focus-visible { outline: 3px solid #8b5cf6; outline-offset: 2px; }
-.task-game .task-game-close { width: 44px; margin-right: -0.5rem; border-color: transparent; background: none; font-size: 1.5rem; font-weight: 400; line-height: 1; }
+.task-game :is(.task-game-close, .task-game-swap) { flex: none; width: 44px; padding: 0; border-color: transparent; background: none; font-size: 1.5rem; font-weight: 400; line-height: 1; }
+.task-game .task-game-close { margin-right: -0.5rem; }
+.task-game .task-game-swap { margin-right: -0.4rem; border-color: var(--store-line, #cfc6e0); border-radius: 50%; }
+.task-game .task-game-swap[hidden] { display: none; }
+.task-game .task-game-timer[hidden] + .task-game-swap { margin-left: auto; }
 .task-game .task-game-how { color: var(--store-muted, #5f5f6b); font-size: 0.9rem; line-height: 1.4; }
 .task-game-board { display: grid; gap: 0.6rem; margin-top: 0.9rem; }
 .task-game .task-game-status { min-height: 1.5em; margin-top: 0.75rem; font-weight: 650; line-height: 1.5; text-align: center; }
@@ -542,8 +548,11 @@ body.workspace-ready .presentation-search-content {
 @media (prefers-reduced-motion: no-preference) {
     .plan-celebration-card.is-in { animation: plan-celebration-in 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }
     .plan-celebration-card.is-finale .plan-celebration-ring { animation: plan-celebration-beat 0.7s ease-in-out infinite alternate; }
+    .game-glyph { animation: game-glyph-glow 4s linear infinite; }
 }
-@keyframes plan-celebration-in { from { opacity: 0; transform: translate(-50%, -20%) scale(0.5) rotate(-6deg); } }
+@media (max-height: 559px) { .plan-celebration-card { bottom: calc(50% + 42px); max-width: calc(100vw - 260px); padding: 8px 14px; } .plan-celebration-ring { width: 72px; height: 72px; } .plan-celebration-ring strong { font-size: 1rem; } }
+@keyframes plan-celebration-in { from { opacity: 0; transform: translate(-50%, 30%) scale(0.5) rotate(-6deg); } }
+@keyframes game-glyph-glow { to { filter: hue-rotate(360deg); } }
 @keyframes plan-celebration-beat { to { transform: scale(1.09); } }
 
 /* Moving a chat to an item or another plan */
@@ -1087,10 +1096,24 @@ html[data-home-store]:not([data-partner-store]) #main-header #hamburger-menu-con
 html[data-home-store]:not([data-partner-store]) #main-header #header-right { position: static; margin: 0; }
 html[data-home-store]:not([data-partner-store]) #main-header #header-center { order: 0; flex: 1 1 0; padding: 0; margin-inline: auto; }
 html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu-container, #header-right) { margin-top: 5px; }
-/* Whether games are offered after tasks (utils/taskGameChoice.js). */
-.wtf-plans-games { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); font-size: 14px; cursor: pointer; }
-@media (max-width: 600px) { .wtf-plans-games { justify-content: flex-start; } }
-:is(.wtf-plans-games input, .account-games-check) { flex: none; width: 22px; height: 22px; margin: 0; accent-color: #5835a3; cursor: pointer; }
+/* Games and animations on the open plan (utils/celebrationSettings.js), in the plan's ☰ menu and under the plans list. */
+[data-celebration-settings][hidden] { display: none; }
+.celebration-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 18px; color: var(--store-ink, #333); font-size: 14px; cursor: pointer; }
+.celebration-setting input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: #5835a3; cursor: pointer; }
+.celebration-setting select { min-height: 36px; max-width: 60%; padding: 0 6px; border: 1px solid var(--store-line, #8f86a5); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; }
+.celebration-setting select:disabled { opacity: 0.5; }
+.plan-menu-games summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 18px; color: var(--store-ink, #333); font-size: 0.95em; cursor: pointer; }
+.plan-menu-games summary::after { content: '▾'; }
+.plan-menu-games[open] summary::after { content: '▴'; }
+.plan-menu-games summary::-webkit-details-marker { display: none; }
+.plan-menu-games summary:hover { background: var(--store-panel-2, #f3f0fa); }
+.plan-menu-games summary:focus-visible { outline: 2px solid var(--store-primary, #7c3aed); outline-offset: -2px; }
+.wtf-plans-celebration { flex: none; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); font-size: 14px; }
+.wtf-plans-celebration summary { display: flex; align-items: center; min-height: 44px; padding: 0 16px; cursor: pointer; }
+.wtf-plans-celebration summary::after { content: '▾'; margin-left: 8px; }
+.wtf-plans-celebration .celebration-setting { padding: 0 16px; }
+@media (max-width: 600px) { .wtf-plans-celebration .celebration-setting { padding-right: 84px; } } /* clear of the round conversations button */
+.celebration-setting-note { margin: 0; padding: 0 16px 4px; color: var(--store-muted, #5f5f6b); font-size: 13px; overflow-wrap: anywhere; }
 /* Light / dark control (theme.js) at the foot of the Plans panel. */
 .wtf-plans-appearance { flex: none; padding: 10px 16px; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); }
 .account-appearance .theme-picker { flex: 1; font-size: 1em; }
@@ -1117,3 +1140,52 @@ html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu
 #profile-avatar { cursor: pointer; }
 .profile-photo-actions { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .profile-photo-actions button:disabled { opacity: 0.6; cursor: default; }
+
+.plan-celebration-card[hidden] { display: none; }
+.plan-celebration.is-static canvas,
+.plan-celebration.is-static .plan-celebration-catch i { display: none; }
+.plan-celebration.is-static .plan-celebration-card { transition: none; }
+.plan-celebration-shield { position: absolute; inset: 0; display: none; border-radius: 50%; pointer-events: auto; } /* where work can't be seen, it can't be pressed */
+.plan-celebration.is-covering:not(.is-out) .plan-celebration-shield { display: block; }
+.plan-celebration-stop { position: absolute; top: 50%; left: 50%; width: 64px; height: 64px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: #1a0f3d; color: #fff; font-size: 1.6rem; font-weight: 800; line-height: 1; box-shadow: 0 0 0 4px #ff4fa3, 0 8px 26px rgba(20, 10, 60, 0.5); transform: translate(-50%, -50%); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+.plan-celebration-stop[hidden], .plan-celebration.is-out .plan-celebration-stop { display: none; }
+.plan-celebration-stop:hover { background: #3a2380; }
+:is(.plan-celebration-stop, .plan-celebration-undo button):focus-visible { outline: 4px solid #ffb703; outline-offset: 5px; }
+.plan-celebration-undo { position: fixed; inset: auto auto 28px 50%; z-index: 100000; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; margin: 0; padding: 8px 8px 8px 20px; border: 0; border-radius: 999px; background: #1a0f3d; color: #fff; font-size: 0.95rem; box-shadow: 0 8px 26px rgba(20, 10, 60, 0.5); transform: translateX(-50%); }
+.plan-celebration-undo button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: #ffd23f; color: #241942; font: inherit; font-weight: 800; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+/* More of the quick games */
+.task-game-crossword { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; width: min(100%, 13.5rem, 30dvh); margin: 0 auto; }
+.task-game .task-game-square { position: relative; aspect-ratio: 1; min-width: 0; min-height: 0; padding: 0; border-color: var(--store-line, #8f86a5); border-radius: 0.35rem; background: var(--store-panel, #fff); font-size: 1.25rem; font-weight: 800; text-transform: uppercase; }
+.task-game .task-game-square small { position: absolute; top: 1px; left: 4px; color: inherit; font-size: 0.65rem; font-weight: 600; line-height: 1.2; }
+.task-game .task-game-square.is-word { background: #e6dcfb; color: #241942; }
+.task-game .task-game-square.is-selected { box-shadow: inset 0 0 0 3px #8b5cf6; }
+.task-game .task-game-square.is-right { background: #d9f2df; color: #14532d; }
+.is-crossword .task-game-letters { gap: 5px; }
+.task-game .is-crossword .task-game-letter { width: calc((100% - 30px) / 7); max-width: 44px; min-height: 44px; }
+@media (max-width: 400px) {
+    .task-game { padding-inline: 1rem; }
+    .task-game h2 { font-size: 1.05rem; line-height: 1.15; }
+    .task-game-head { gap: 0.35rem; }
+    .task-game-timer { padding-inline: 0.5rem; }
+    .task-game .task-game-swap { margin-right: -0.25rem; }
+}
+@media (max-width: 340px) { .task-game h2 { font-size: 0.95rem; } }
+.task-game-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(100%, 15rem); margin: 0 auto; padding: 6px; border-radius: 0.8rem; background: #4b3b7a; touch-action: none; user-select: none; cursor: grab; }
+.task-game-tile { display: grid; place-items: center; aspect-ratio: 1; border-radius: 0.5rem; background: #6a5a9b; color: #241942; font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.task-game-tile[data-value="2"] { background: #f3edff; }
+.task-game-tile[data-value="4"] { background: #ffe9a8; }
+.task-game-tile[data-value="8"] { background: #ffc46b; }
+.task-game-tile[data-value="16"] { background: #ff9f7a; }
+.task-game-tile[data-value="32"] { background: #ff8fc0; }
+.task-game-tile[data-value="64"] { background: #5ee6c5; }
+:is(.task-game-pad, .task-game-signs) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; width: min(100%, 15rem); margin: 0 auto; }
+.task-game :is(.task-game-pad, .task-game-signs) button { padding: 0; font-size: 1.3rem; }
+.task-game-make { display: flex; justify-content: center; gap: 0.6rem; min-height: 68px; }
+.task-game .task-game-make button { flex: 0 1 68px; min-width: 0; min-height: 64px; padding: 0 0.5rem; font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.task-game button[aria-pressed="true"] { border-color: #5835a3; background: #5835a3; color: #fff; }
+.task-game-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; width: min(100%, 18rem); margin: 0 auto; }
+.task-game .task-game-card { aspect-ratio: 1; min-width: 0; padding: 0; background: #5835a3; font-size: 1.8rem; line-height: 1; }
+.task-game .task-game-card.is-up { background: var(--store-panel-2, #f7f5fc); }
+.task-game .task-game-card.is-right { border-color: #1e7e34; background: #d9f2df; opacity: 1; }
+.task-game-board.is-rebus h3 { font-size: 2.4rem; text-align: center; }
+.task-game .task-game-offer[hidden] { display: none; }

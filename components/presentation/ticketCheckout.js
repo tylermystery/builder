@@ -7,10 +7,12 @@ import { state } from '../../state.js';
 import { STRIPE_PUBLISHABLE_KEY } from '../../config.js';
 import { loadStripe, renderRichText } from '../../utils.js';
 import { getPaymentAppConfig } from '../../utils/paymentApps.mjs';
-import { buyTickets, loadTickets, rememberOrder, ticketInfo } from '../../utils/ticketSales.js';
+import { announceHolders, buyTickets, loadTickets, rememberOrder, ticketInfo } from '../../utils/ticketSales.js';
 import { MOST_TICKETS, orderAmounts, orderCode, ticketWords } from '../../utils/ticketFees.mjs';
 import { element } from '../packages/packageView.js';
+import { workDone } from '../../utils/workDone.js';
 import { eventWhen } from './headerSummary.js';
+import { goingActions, ticketStub } from './guestMenu.js';
 
 const money = cents => `$${(cents / 100).toFixed(2)}`;
 const eventName = () => state.eventDetails.combined.get('eventName') || 'this event';
@@ -113,8 +115,8 @@ const RESULTS = {
     none: () => ['Payment not finished', 'You weren’t charged. You can try again.'],
 };
 
-/** Open the window. `result` shows an order that was already made instead of the form. */
-export async function openTicketCheckout({ result = null } = {}) {
+/** Open the window. `choose` is a kind of ticket to start with; `result` shows an order that was already made instead of the form. */
+export async function openTicketCheckout({ result = null, choose = null } = {}) {
     if (current) return;
     const planId = state.session.id;
     const before = document.activeElement;
@@ -124,7 +126,7 @@ export async function openTicketCheckout({ result = null } = {}) {
     const $ = selector => overlay.querySelector(selector);
     const form = $('form');
     let info = ticketInfo();
-    const chosen = {}; // how many of each kind
+    const chosen = choose ? { [choose]: 1 } : {}; // how many of each kind
     let pay = null;
     let type = 'card';
     let busy = false;
@@ -132,6 +134,7 @@ export async function openTicketCheckout({ result = null } = {}) {
     let stripe = null;
     let elements = null;
     let done = false;
+    let going = false; // paid: celebrated once they have read this window
     const directIds = { orderId: crypto.randomUUID(), key: crypto.randomUUID() };
 
     document.body.append(overlay);
@@ -146,7 +149,8 @@ export async function openTicketCheckout({ result = null } = {}) {
         document.removeEventListener('keydown', onKey, true);
         if (order && !done) buyTickets(planId, { action: 'release', orderId: order.id, key: order.key }).catch(() => {}).then(() => loadTickets());
         else if (done) void loadTickets();
-        (before?.isConnected ? before : document.querySelector('[data-get-tickets]'))?.focus({ preventScroll: true });
+        (before?.isConnected ? before : (choose && document.querySelector(`[data-choose-ticket="${CSS.escape(choose)}"]`)) || document.querySelector('[data-get-tickets]'))?.focus({ preventScroll: true });
+        if (going) workDone({ kind: 'rsvp', how: 'ticket', name: eventName(), answer: 'yes', here: true });
     }
     function onKey(event) { if (event.key === 'Escape') { event.stopPropagation(); close(); } }
     document.addEventListener('keydown', onKey, true);
@@ -155,6 +159,8 @@ export async function openTicketCheckout({ result = null } = {}) {
     function showResult(finished) {
         done = true;
         const known = RESULTS[finished.status] ? finished.status : finished.status === 'unknown' ? 'unknown' : 'none';
+        going = known === 'paid';
+        if (['paid', 'processing'].includes(known)) announceHolders();
         const [title, text] = RESULTS[known](finished);
         $('#ticket-title').textContent = title;
         const body = element('div', '', 'guest-dialog-body');
@@ -163,6 +169,7 @@ export async function openTicketCheckout({ result = null } = {}) {
         body.append(words);
         if (finished.test) body.append(element('p', 'Test mode: no money was taken.', 'guest-dialog-notice'));
         if (known === 'pending') body.append(...payInstructions(finished, info?.direct.find(({ key }) => key === finished.method)));
+        if (['paid', 'processing'].includes(known)) body.append(ticketStub(finished), goingActions());
         const finish = element('button', 'Done', known === 'pending' ? 'ticket-done' : 'ticket-submit');
         finish.type = 'button';
         finish.addEventListener('click', close);
@@ -315,6 +322,8 @@ export async function openTicketCheckout({ result = null } = {}) {
         if (step || tab) draw();
     });
     draw();
-    form.elements[form.elements.name.value ? 'email' : 'name'].focus();
+    // With several kinds, choosing comes first: typing would bring up a phone's keyboard over them.
+    if (info.types.length > 1) ($(`[data-kind="${CSS.escape(choose || '')}"] [data-step="1"]:enabled`) || $('[data-step="1"]:enabled') || $('.guest-dialog-close')).focus();
+    else form.elements[form.elements.name.value ? 'email' : 'name'].focus();
     if (info.card) void prepareCard();
 }

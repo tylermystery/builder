@@ -183,8 +183,8 @@ async function run(browser, { name, options }) {
     await win.locator('#task-description').fill('Three of them');
     await win.locator('.task-discussion textarea').fill('Half a reply');
     await chat(sam, 'recChatBoat').locator(':scope > .task-line .task-status').click();
-    await sam.page.locator('.plan-status-option', { hasText: 'In Progress' }).click();
-    await until(alex, () => /In Progress/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"] > .task-line').innerText));
+    await sam.page.locator('.plan-status-option', { hasText: 'In progress' }).click();
+    await until(alex, () => /In progress/.test(document.querySelector('.ucp-msg[data-message-id="recChatBoat"] > .task-line').innerText));
     assert.equal(await win.locator('#task-status').inputValue(), 'in_progress', 'saving the window won’t put the status back');
     assert.equal(await win.locator('#task-description').inputValue(), 'Three of them');
     await react(sam, 'recChatBoat', '🚀');

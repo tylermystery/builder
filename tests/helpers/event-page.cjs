@@ -16,7 +16,7 @@ const STRIPE = `window.stripeCalls = []; window.Stripe = key => ({
     async confirmPayment(options) { window.confirmed = { clientSecret: options.clientSecret, ...options.confirmParams }; return window.declined ? { error: { message: window.declined } } : {}; }
 });`;
 
-async function open(browser, { who, options, guestPage = null, rsvps = false, tickets = null, address = '', stored = {} }) {
+async function open(browser, { who, options, guestPage = null, rsvps = false, tickets = null, address = '', stored = {}, answers = null, invitees = [], people = [], before = null }) {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
@@ -40,7 +40,16 @@ async function open(browser, { who, options, guestPage = null, rsvps = false, ti
         if (url.pathname === '/api/task-archives') return route.fulfill({ json: { archived: [], itemLinks: {} } });
         if (url.pathname === '/api/plan-rsvp') {
             if (route.request().method() === 'PUT') setting.open = route.request().postDataJSON().open;
-            return route.fulfill({ json: { open: setting.open, canManage: who === 'host', counts: { yes: 0, maybe: 0, no: 0 }, mine: null, responses: [] } });
+            if (answers && route.request().method() === 'POST') {
+                const { response, partySize } = route.request().postDataJSON();
+                const at = answers.findIndex(answer => answer.userId === 'recMe');
+                if (at >= 0) answers.splice(at, 1);
+                if (response) answers.push({ userId: 'recMe', name: 'Me', response, partySize });
+            }
+            const counts = { yes: 0, maybe: 0, no: 0 };
+            for (const { response, partySize } of answers || []) counts[response] += partySize;
+            const mine = who !== 'visitor' && answers?.find(answer => answer.userId === 'recMe');
+            return route.fulfill({ json: { open: setting.open, canManage: who === 'host', counts, mine: mine || null, responses: who === 'visitor' ? [] : answers || [] } });
         }
         if (url.pathname === '/api/event-tickets') {
             const body = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
@@ -49,12 +58,14 @@ async function open(browser, { who, options, guestPage = null, rsvps = false, ti
             return route.fulfill({ status, json });
         }
         if (url.pathname === '/api/plan-access') return route.fulfill({ json: { role: who === 'host' ? 'owner' : 'guest', canManage: who === 'host', guests: ['recMe'], members: ['recHost', 'recMe'], shared: [] } });
+        if (url.pathname === '/api/plan-email-invites') return route.fulfill({ json: { invitees } });
         if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return route.fulfill({ json: {} });
         return route.continue();
     });
+    await before?.(page);
     await page.addInitScript(values => Object.entries(values).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value))), stored);
     await page.goto(`http://localhost:8889/${address}`);
-    await page.evaluate(async ({ role, guestPage }) => {
+    await page.evaluate(async ({ role, guestPage, people }) => {
         document.getElementById('loading-message').hidden = true;
         document.getElementById('boot-skeleton')?.remove();
         document.querySelectorAll('link[as="style"]').forEach(l => { l.rel = 'stylesheet'; });
@@ -65,7 +76,7 @@ async function open(browser, { who, options, guestPage = null, rsvps = false, ti
         state.ui.isInitializing = false;
         const planRole = await import('/utils/planRole.js');
         Object.assign(state.session, {
-            id: 'recPlanA', isOwned: role === 'host', loadedCollaborators: ['recHost'], userProfiles: new Map([['recHost', 'Host']]), reactions: new Map(),
+            id: 'recPlanA', isOwned: role === 'host', loadedCollaborators: ['recHost'], userProfiles: new Map([['recHost', 'Host'], ...people]), reactions: new Map(),
             user: { id: role === 'visitor' ? 'temp' : 'recMe', name: role === 'visitor' ? '' : 'Me', isAuthenticated: role !== 'visitor' },
             completedItems: new Set(), archivedItems: new Set(), goalItems: new Set(), planItemOrder: ['recA', 'recB', 'recC'], relatedGroups: [], guestPage
         });
@@ -85,7 +96,7 @@ async function open(browser, { who, options, guestPage = null, rsvps = false, ti
         await presentation.showPresentationView();
         await planRole.loadPlanRole('recPlanA');
         planRole.showPlanRole();
-    }, { role: who, guestPage });
+    }, { role: who, guestPage, people });
     const name = `${who}-${options.isMobile ? 'phone' : 'computer'}`;
     const shot = async part => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${part}.png` }); } };
     return { page, context, saves, sent, setting, shot, done: async () => { assert.deepEqual(errors, []); await context.close(); console.log(`${name}: ok`); } };

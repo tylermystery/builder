@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../utils/planCompletion.js';
+import { calculatePlanCompletion, planDetailTasks, planRsvpTasks, planStatusText } from '../utils/planCompletion.js';
 
 test('items start open and require their own completion plus every linked conversation', () => {
     const itemIds = ['venue', 'food'];
@@ -60,9 +60,9 @@ test('empty and archive-only plans are not complete, but standalone chats can co
 });
 
 test('the status line says what is left and how much is settled', () => {
-    assert.equal(planStatusText({ done: 5, total: 12, percent: 41 }), '7 TBD · 41% settled');
-    assert.equal(planStatusText({ done: 0, total: 1, percent: 0 }), '1 TBD · 0% settled');
-    assert.equal(planStatusText({ done: 3, total: 3, percent: 100 }), 'All settled');
+    assert.equal(planStatusText({ done: 5, total: 12, percent: 41 }), '7 to do · 41% done');
+    assert.equal(planStatusText({ done: 0, total: 1, percent: 0 }), '1 to do · 0% done');
+    assert.equal(planStatusText({ done: 3, total: 3, percent: 100 }), 'All done');
     assert.equal(planStatusText({ done: 0, total: 0, percent: 0 }), 'Nothing here yet');
 });
 
@@ -75,4 +75,24 @@ test('the event date and description count as tasks for collaborators', () => {
     details.get('_taskStatuses')['detail:goals'] = 'no-action';
     const completion = calculatePlanCompletion(['recA'], new Set(), null, planDetailTasks(details, true));
     assert.deepEqual([completion.done, completion.total], [2, 3]);
+});
+
+test('every invited person’s RSVP counts: an answer is good to go, unless a host marks it otherwise', () => {
+    const people = [{ id: 'recA', name: 'Ana', response: 'yes' }, { id: 'recB', name: 'Bo', response: 'no' }, { id: 'recC', name: 'Cy', response: 'maybe' }, { id: 'recD', inviteId: 'invite-9', name: 'Di', response: null }];
+    const read = statuses => calculatePlanCompletion(['venue'], new Set(['venue']), null, planRsvpTasks(people, statuses));
+    assert.deepEqual(planRsvpTasks(people).map(task => task.status), ['gtg', 'gtg', 'gtg', 'none']);
+    assert.deepEqual([read().done, read().total, read().status], [4, 5, 'in-progress'], 'no answer yet is still open');
+    assert.deepEqual(read().counts.rsvps, { done: 3, total: 4 });
+    assert.equal(read({ 'rsvp:recB': 'needs-attention' }).done, 3);
+    assert.equal(read({ 'rsvp:recB': 'check' }).done, 3);
+    assert.equal(read({ 'rsvp:recD': 'no-action' }).status, 'complete', 'a host can settle it for them');
+    assert.equal(read({ 'rsvp:invite-9': 'gtg' }).status, 'complete', 'also from before they joined');
+});
+
+test('games add to what is done and to the total, but only once something is on the plan', () => {
+    const read = (items, done, games) => calculatePlanCompletion(items, new Set(done), null, [], games);
+    assert.deepEqual([read(['a', 'b'], ['a'], 2)].map(({ done, total, percent, counts }) => [done, total, percent, counts.games]), [[3, 4, 75, { done: 2, total: 2 }]]);
+    assert.equal(read(['a'], [], 50).status, 'in-progress', 'playing never settles the rest');
+    assert.equal(read(['a'], ['a'], 5).status, 'complete');
+    assert.equal(read([], [], 5).status, 'empty');
 });

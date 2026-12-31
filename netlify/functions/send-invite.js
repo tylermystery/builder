@@ -6,7 +6,19 @@ import { getStore } from '@netlify/blobs';
 import inviteModule from './utils/send-invite-core.js';
 import roster from './utils/plan-email-invites.mjs';
 import { journalSentInvite } from './plan-write.mjs';
-import { readPlan, readPlanRole } from './utils/plan-guests.mjs';
+import { buildGuestInviteEmail } from './utils/guest-invite-email.mjs';
+import { openPool, readPlan, readPlanRole } from './utils/plan-guests.mjs';
+import { answerUrls } from './utils/rsvp-links.mjs';
+import { planRsvps } from './utils/shared-plan-rsvps.mjs';
+
+/** The button says "RSVP" when there is something to answer: RSVPs are on, or the plan is a published event. */
+async function guestEmail({ email, ...details }) {
+    const { plan } = details;
+    const rsvpsOpen = plan.fields?.LinkedItem?.length > 0 || await planRsvps({ getPool: openPool }).read(plan.id).then(record => Boolean(record.open), () => false);
+    let answers = null;
+    try { answers = answerUrls(new URL(details.link).origin, plan.id, email); } catch { /* they answer on the page */ }
+    return buildGuestInviteEmail({ ...details, rsvpsOpen, answers });
+}
 
 const json = (statusCode, body) => new Response(JSON.stringify(body), {
     status: statusCode,
@@ -32,6 +44,6 @@ export default async (req) => {
         console.error('[send-invite] Could not check access:', error?.message || error);
         return json(503, { error: 'Invitations are temporarily unavailable. Please try again.' });
     }
-    const { statusCode, body } = await inviteModule.sendInvite(store, text, details => journalSentInvite(actor, details));
+    const { statusCode, body } = await inviteModule.sendInvite(store, text, details => journalSentInvite(actor, details), guestEmail);
     return json(statusCode, body);
 };

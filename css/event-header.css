@@ -18,6 +18,14 @@ button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outl
 
 @container event-header (max-width: 480px) { #presentation-header.plan-context-bar { column-gap: 6px; } body:not(.plan-guest) #presentation-header.plan-context-bar { padding-right: 14px; } #presentation-header.plan-context-bar #presentation-header-center { flex-basis: 84px; } #presentation-header.plan-context-bar #presentation-header-right { margin-left: auto; } }
 
+/* Hosts, when there is room: the plan on the left; its people, then tickets, on the right. */
+@container event-header (min-width: 680px) {
+    body:not(.plan-guest) .itinerary-header .event-grid.event-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); grid-template-rows: auto 1fr; column-gap: 28px; }
+    body:not(.plan-guest) .event-grid > .event-about { grid-column: 1; grid-row: 1 / span 2; }
+    body:not(.plan-guest) .event-grid > .event-people { grid-column: 2; grid-row: 1; padding-top: 0; border-top: 0; }
+    body:not(.plan-guest) .event-grid > .event-tickets:not([hidden]) { grid-column: 2; grid-row: 2; }
+}
+
 /* What it is */
 .event-about .itinerary-event-meta { margin: 0; justify-content: flex-start; text-align: left; }
 .event-about .itinerary-date { flex: 1 1 auto; min-width: 0; }
@@ -36,6 +44,16 @@ button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outl
 /* Editing them in place (components/presentation/headerEditing.js), for collaborators */
 .event-about .event-detail-with-status { display: flex; align-items: flex-start; }
 .event-about .detail-content { flex: 0 1 auto; min-width: 0; padding-top: 3px; overflow-wrap: anywhere; }
+/* The date's and description's status, in words */
+.event-about .task-status-btn.has-label { width: auto; height: auto; min-width: 0; min-height: 32px; gap: 6px; margin-right: 4px; padding: 2px 10px 2px 8px; border-width: 1px; border-radius: 16px; background: rgba(0, 0, 0, 0.28); color: #ffffff; border-color: rgba(255, 255, 255, 0.45); font-family: inherit; font-size: 0.8rem; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.event-about .task-status-btn.has-label:hover { background: rgba(0, 0, 0, 0.45); transform: none; }
+.event-about .task-status-btn.has-label:focus-visible { outline: 2px solid #ffffff; outline-offset: 1px; }
+.event-about .task-status-btn.has-label.task-status-gtg .task-status-icon { color: #4ade80; }
+.event-about .task-status-btn.has-label.task-status-check .task-status-icon { color: #fbbf24; }
+.event-about .task-status-btn.has-label.task-status-attention { border-color: #f87171; }
+.event-about .task-status-btn.has-label.task-status-attention .task-status-icon { color: #fca5a5; }
+@media (pointer: coarse) { .event-about .task-status-btn.has-label { min-height: 44px; margin-block: -6px; border-radius: 22px; } }
+
 .event-about .detail-content.is-editable { cursor: text; }
 .event-edit-btn { display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: #ffffff; opacity: 0.75; cursor: pointer; }
 .event-edit-btn:hover { background: rgba(255, 255, 255, 0.2); opacity: 1; }
@@ -70,6 +88,90 @@ button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outl
 /* With only hosts on a plan, everyone and Share wrap together. */
 .event-people .people-group:has(+ .people-group[hidden]), .event-people .people-group:has(+ .people-group[hidden]) #itinerary-collaborators-list { display: contents; }
 .event-people .presentation-rsvp-section { margin-top: 14px; padding: 0; border: 0; border-radius: 0; background: none; backdrop-filter: none; }
+
+.event-people-head { display: flex; align-items: center; gap: 8px 10px; min-height: 36px; margin-bottom: 10px; }
+.event-people-head .event-part-title { margin: 0; }
+body.plan-guest .event-people-head { min-height: 0; }
+.event-people-head .people-summary { min-width: 0; font-size: 0.88rem; font-weight: 600; color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.event-people:not(.has-one-list) .people-summary { display: none; }
+.event-people-head .add-share-btn { flex: none; min-height: 36px; margin-left: auto; padding: 6px 16px; border: 1px solid rgba(0, 0, 0, 0.1); border-radius: 22px; background: var(--store-panel, #fff); color: var(--store-ink, #333); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+.event-people-head .add-share-btn:focus-visible, .people-fold:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.people-fold { display: none; }
+.has-one-list .itinerary-collaborators { display: none; }
+@container event-header (max-width: 679px) {
+    .has-one-list .event-people-head > .people-summary { display: none; }
+    .has-one-list .event-people-head { flex-wrap: wrap; row-gap: 0; }
+    .people-fold:not([hidden]) { display: flex; order: 1; flex: 1 1 100%; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 4px 0; border: 0; background: none; color: #ffffff; font: inherit; text-align: left; cursor: pointer; }
+    .people-fold::after { content: '▾'; flex: none; margin-left: auto; padding-inline: 8px; }
+    .people-fold[aria-expanded="true"]::after { content: '▴'; }
+    .has-one-list.is-folded .people-body { display: none; }
+    .has-one-list.is-folded .event-people-head { margin-bottom: 0; }
+}
+
+/* Hosts: everyone on the plan, with what they answered (components/presentation/peopleList.js) */
+.people-list[hidden] { display: none; }
+.people-list { max-height: 24rem; overflow-y: auto; padding: 4px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 12px; background: rgba(0, 0, 0, 0.35); color: #ffffff; }
+.people-list .people-group-label { margin: 10px 0 2px; }
+.people-list ul { margin: 0; padding: 0; list-style: none; }
+.person-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-height: 48px; padding: 4px 0; }
+.person-row + .person-row { border-top: 1px solid rgba(255, 255, 255, 0.16); }
+.person-name { position: relative; display: flex; flex: 1 1 140px; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; color: #ffffff; font: inherit; text-align: left; cursor: pointer; }
+.person-row > .person-name { flex-basis: 90px; }
+.person-row:has(> .person-resend) > .person-name { flex-basis: 210px; }
+.person-name:focus-visible { outline: 2px solid #ffffff; outline-offset: 1px; border-radius: 8px; }
+.person-name .collaborator-avatar { position: relative; width: 30px; height: 30px; margin: 0; font-size: 13px; }
+.person-name .pending-avatar { background: #b45309; }
+.person-name.online::after { content: ''; position: absolute; left: 22px; bottom: 4px; width: 10px; height: 10px; border: 2px solid #1d2430; border-radius: 50%; background: #4ade80; }
+.person-text { min-width: 0; line-height: 1.3; }
+.person-text .collaborator-name-text { display: block; overflow-wrap: anywhere; font-size: 0.95rem; font-weight: 600; }
+.person-text small { display: block; font-size: 0.8rem; color: rgba(255, 255, 255, 0.85); }
+.person-row .rsvp-person { font-size: 0.85rem; }
+.person-row .rsvp-person small { display: block; font-size: 0.78rem; font-weight: 600; }
+.person-row .person-resend { min-height: 36px; background: rgba(255, 255, 255, 0.16); }
+@media (pointer: coarse) { .event-people-head .add-share-btn, .person-row :is(.person-name, .rsvp-person, .person-resend) { min-height: 44px; } }
+
+/* A host's own answer, once given */
+.own-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 0.92rem; font-weight: 600; color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.own-answer .plan-rsvp-toggle { min-height: 36px; }
+@media (pointer: coarse) { .own-answer .plan-rsvp-toggle { min-height: 44px; } }
+.presentation-rsvp-buttons.is-answered > :not(.own-answer) { display: none; }
+.has-one-list .presentation-rsvp-section .presentation-rsvp-heading { margin-bottom: 6px; }
+.has-one-list .presentation-rsvp-section .rsvp-button-group { max-width: 320px; }
+.has-one-list .presentation-rsvp-section .rsvp-btn { padding: 4px 8px; font-size: 0.88rem; }
+@media (pointer: fine) { .has-one-list .presentation-rsvp-section .rsvp-btn { min-height: 36px; } }
+
+.itinerary-header .plan-completion-summary.plan-header-completion .plan-completion-heading { flex-wrap: nowrap; }
+.itinerary-header .plan-completion-summary.plan-header-completion .plan-completion-title-group { min-width: 0; row-gap: 0; }
+
+/* What's next, in the plan status (components/presentation/whatsNext.js) */
+.whats-next-btn[hidden], .whats-next-list[hidden] { display: none; }
+.whats-next-btn { justify-self: start; min-height: 36px; padding: 4px 0; border: 0; background: none; color: #ffffff; font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; }
+.whats-next-btn::after { content: '▾'; margin-left: 6px; }
+.whats-next-btn[aria-expanded="true"]::after { content: '▴'; }
+.whats-next-list { margin: 0; padding: 0; list-style: none; }
+.whats-next-list li { border-top: 1px solid rgba(255, 255, 255, 0.18); }
+.whats-next-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; background: none; color: #ffffff; font: inherit; font-size: 0.92rem; text-align: left; cursor: pointer; }
+.whats-next-list button:hover { background: rgba(255, 255, 255, 0.1); }
+.whats-next-list button span { min-width: 0; overflow-wrap: anywhere; }
+.whats-next-list button small { flex: none; padding: 2px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.35); font-size: 0.78rem; font-weight: 600; }
+.whats-next-list button.is-urgent small { background: #f87171; color: #3b0606; }
+.whats-next-list .whats-next-all { justify-content: center; font-weight: 700; }
+:is(.whats-next-btn, .whats-next-list button):focus-visible { outline: 2px solid #ffffff; outline-offset: -2px; border-radius: 6px; }
+@media (pointer: coarse) {
+    .whats-next-btn, .itinerary-header .plan-open-convo-badge, #presentation-header.plan-context-bar #presentation-header-total:not(:empty) { min-height: 44px; }
+    .itinerary-header .plan-open-convo-badge { min-width: 44px; justify-content: center; }
+}
+
+/* Under the header: adding items, the collab board, and what is hidden or done. (Their look was in style.css, which isn't loaded.) */
+.itinerary-add-section.itinerary-section { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.itinerary-add-section button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 18px; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 22px; background: rgba(0, 0, 0, 0.5); color: #ffffff; font: inherit; font-size: 0.92rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.itinerary-add-section button:hover { background: rgba(0, 0, 0, 0.68); }
+.itinerary-add-section button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.itinerary-add-section .presentation-add-item-btn { padding-inline: 24px; border-color: rgba(0, 0, 0, 0.1); background: var(--store-panel, #fff); color: var(--store-ink, #333); }
+.itinerary-add-section .presentation-add-item-btn:hover { background: var(--store-panel-2, #ececf3); }
+.itinerary-add-section .add-icon { font-size: 1.25em; line-height: 1; }
+.itinerary-add-section .presentation-status-toggle.active { border-color: #ffffff; background: rgba(76, 29, 149, 0.85); }
+.itinerary-add-section .toggle-count { padding: 1px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.22); font-size: 0.85em; }
 
 /* Tickets */
 .event-grid > .event-tickets { align-self: start; margin: 0; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.25); }

@@ -2,7 +2,7 @@
 
 import { state, setState } from './state.js';
 import { log } from './utils/debug.js';
-import { getTempRsvps, setTempRsvps } from './utils.js';
+import { celebrateSent, sendPendingRsvps } from './utils/pendingRsvps.js';
 import * as api from './api.js';
 import { showToast } from './ui.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
@@ -121,30 +121,9 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
 
     await Promise.allSettled(syncPromises);
 
-    // Flush any RSVPs the user made as a guest (held in localStorage) to Airtable
-    // now that they have a user id. Each pending event is committed as their RSVP
-    // (membership + party size) and ensured present in the plan. Best-effort: a
-    // failure on one event does not block login or the others.
-    try {
-        const tempRsvps = getTempRsvps();
-        const eventIds = Object.keys(tempRsvps);
-        if (eventIds.length > 0) {
-            log('Auth', `Flushing ${eventIds.length} pending guest RSVP(s)`);
-            const flushPromises = eventIds.map(async (eventId) => {
-                const { rsvpType = 'yes', quantity = 1, planId = null } = tempRsvps[eventId] || {};
-                if (eventId.startsWith('plan:')) { // an RSVP to a plan (see rsvpSection.js)
-                    await api.answerPlanRsvp(rsvpType, quantity, eventId.slice(5));
-                    return;
-                }
-                await api.updateRsvpForEvent(eventId, state.session.user.id, rsvpType, planId);
-                try { await api.saveEventRsvpQuantity(eventId, rsvpType, quantity); } catch (e) { /* party size is best-effort */ }
-            });
-            await Promise.allSettled(flushPromises);
-            setTempRsvps({});
-        }
-    } catch (e) {
-        console.error('[Auth] Error flushing pending guest RSVPs:', e);
-    }
+    // Send the RSVPs they gave before signing in. One that fails is kept and tried again, and doesn't
+    // block signing in.
+    const rsvps = await sendPendingRsvps().catch(e => { console.error('[Auth] Error sending pending guest RSVPs:', e); return { sent: [] }; });
 
     // Migrate guest user activity (userProfiles, itemReactions, chat messages) to the newly authenticated account
     const guestUserId = localStorage.getItem('chatUserId');
@@ -232,6 +211,7 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
     });
 
     hideUserModal();
+    celebrateSent(rsvps);
     console.log(`[LOGIN-ASSOC] ========== _handleSuccessfulLogin END ==========`);
 }
 
@@ -515,22 +495,25 @@ export async function startEmailSignIn(email, opts = {}) {
     waitForEmailSignIn(pending, onStatus);
 }
 
-async function submitEmailCode(code) {
+/** The email sign-in this device is waiting for, or null: { email }. */
+export const pendingEmailSignIn = () => readPendingEmailSignIn();
+
+/** Stop waiting for it, to use another address. */
+export function cancelEmailSignIn() {
+    stopEmailWait();
+    clearPendingEmailSignIn();
+    showCodeForm(null);
+}
+
+/** Sign in with the code from the email. Resolves to {} when signed in, or { error, ended }; `ended` when a new email is needed. */
+export async function confirmEmailCode(code) {
     const pending = readPendingEmailSignIn();
     if (!pending) {
         showCodeForm(null);
-        showSigninMessage('That sign-in email has expired. Send a new one to try again.');
-        return;
+        return { error: 'That sign-in email has expired. Send a new one to try again.', ended: true };
     }
     const digits = String(code || '').replace(/\D/g, '');
-    if (digits.length !== 6) {
-        showSigninMessage('Enter the 6-digit code from the email.');
-        return;
-    }
-    const codeForm = document.getElementById('signin-code-form');
-    const submitBtn = codeForm?.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
-    showSigninMessage('Checking your code…', 'info');
+    if (digits.length !== 6) return { error: 'Enter the 6-digit code from the email.' };
     try {
         const response = await fetch('/api/auth-email', {
             method: 'POST',
@@ -540,24 +523,27 @@ async function submitEmailCode(code) {
         const data = await response.json().catch(() => null);
         if (response.ok && data?.status === 'ok') {
             const wait = emailWait && emailWait.channelId === pending.channelId ? emailWait : { ...pending, done: false };
-            showSigninMessage('Signed in.', 'success');
             await finishEmailSignIn(wait, data);
-            return;
+            return {};
         }
-        showSigninMessage(data?.error || 'That code didn’t work. Please try again.');
-        if (data?.status && data.status !== 'wrong') {
-            stopEmailWait();
-            clearPendingEmailSignIn();
-            showCodeForm(null);
-        } else {
-            const input = document.getElementById('signin-code');
-            if (input) { input.select(); input.focus(); }
-        }
+        const ended = Boolean(data?.status && data.status !== 'wrong');
+        if (ended) cancelEmailSignIn();
+        return { error: data?.error || 'That code didn’t work. Please try again.', ended };
     } catch {
-        showSigninMessage('Couldn’t check the code. Check your connection and try again.');
-    } finally {
-        if (submitBtn) submitBtn.disabled = false;
+        return { error: 'Couldn’t check the code. Check your connection and try again.' };
     }
+}
+
+async function submitEmailCode(code) {
+    const submitBtn = document.querySelector('#signin-code-form button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    showSigninMessage('Checking your code…', 'info');
+    const { error, ended } = await confirmEmailCode(code);
+    if (submitBtn) submitBtn.disabled = false;
+    if (!error) { showSigninMessage('Signed in.', 'success'); return; }
+    showSigninMessage(error);
+    const input = document.getElementById('signin-code');
+    if (!ended && input) { input.select(); input.focus(); }
 }
 
 // Shows the code entry for a pending email sign-in (or the email form when null).

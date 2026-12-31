@@ -187,6 +187,82 @@ test('plan RSVPs: owners open them, guests answer, and the reply says whether th
     assert.equal((await call('POST', { response: 'yes' }, owner))[0], 200);
 });
 
+test('an answer from an invitation counts without signing in, and becomes the account’s later', async context => {
+    process.env.JWT_SECRET ||= 'test-only';
+    const { signRsvpLink } = await import('../netlify/functions/utils/rsvp-links.mjs');
+    const { plan } = world(context);
+    const invited = new Set(['ann@example.test', 'bob@example.test']);
+    const pool = { query: async (sql, [, email]) => ({ rows: sql.includes('plan_email_invites WHERE session_id = $1 AND email') && invited.has(email) ? [{}] : [] }) };
+    const users = { 'bob@example.test': { id: guest, email: 'bob@example.test', name: 'Bob' } };
+    const lists = { RSVPs: [], RSVPMaybe: [], RSVPNo: [] };
+    const stopped = []; const emails = [];
+    const { eventAnswer } = await import('../netlify/functions/utils/event-answers.mjs');
+    const handler = createPlanRsvpHandler({ getPool: async () => pool, load: async () => plan, readRole: async actor => (actor?.id === owner ? 'owner' : 'guest'), rsvps: planRsvps({ records: sharedRecords('rsvps', memoryBlobs()), getPool: async () => pool }),
+        sendEmail: async (_, person, response) => { emails.push([person.email, response]); return true; }, findUser: async email => users[email] || null, stop: async (id, email) => { stopped.push(email); },
+        loadEvent: async () => ({ id: 'recEvent111111111', fields: lists }),
+        saveEvent: async (eventId, userId, response) => { for (const [answer, field] of [['yes', 'RSVPs'], ['maybe', 'RSVPMaybe'], ['no', 'RSVPNo']]) lists[field] = [...lists[field].filter(id => id !== userId), ...(answer === response ? [userId] : [])]; return { eventId, fields: { ...lists } }; } });
+    const token = (id, email) => `Bearer ${jwt.sign({ userId: id, email, name: 'Ann' }, process.env.JWT_SECRET)}`;
+    const call = async (method, body = {}, { link = null, auth = null } = {}) => {
+        const response = await handler(new Request(`https://example.test/api/plan-rsvp${method === 'GET' ? `?sessionId=${planId}` : ''}`, { method, headers: { ...(auth && { Authorization: auth }), ...(link && method === 'GET' && { 'X-Rsvp-Link': link }) }, ...(method !== 'GET' && { body: JSON.stringify({ sessionId: planId, ...(link && { link }), ...body }) }) }));
+        return [response.status, await response.json()];
+    };
+    const [annLink, bobLink, noLink] = ['ann@example.test', 'bob@example.test', 'zed@example.test'].map(email => signRsvpLink(planId, email));
+    assert.equal((await call('POST', { response: 'yes' }, { link: annLink }))[0], 409, 'RSVPs are off');
+    await call('PUT', { open: true }, { auth: token(owner, 'host@example.test') });
+    const [status, yes] = await call('POST', { response: 'yes', partySize: 2 }, { link: annLink });
+    assert.deepEqual([status, yes.mine, yes.counts.yes, yes.emailed, yes.responses], [200, { response: 'yes', partySize: 2 }, 2, true, []]);
+    assert.equal((await call('POST', { response: 'yes' }, { link: noLink }))[0], 403, 'not invited');
+    assert.equal((await call('POST', { response: 'yes' }, { link: signRsvpLink('recOther111111111', 'ann@example.test') }))[0], 400);
+    assert.equal((await call('POST', { response: 'yes' }, { link: `${annLink}x` }))[0], 400);
+    assert.equal((await call('GET', {}, { link: annLink }))[1].mine.response, 'yes');
+    // Someone who has an account answers as that account, and the host sees which invitation it was.
+    await call('POST', { response: 'maybe' }, { link: bobLink });
+    const seen = (await call('GET', {}, { auth: token(owner, 'host@example.test') }))[1];
+    assert.deepEqual(seen.responses.map(({ userId, email }) => [userId.replace(/-.*/, ''), email]), [['email', 'ann@example.test'], [guest, 'bob@example.test']]);
+    assert.ok(!JSON.stringify((await call('GET', {}, { auth: token(guest, 'bob@example.test') }))[1]).includes('@'), 'guests don’t');
+    // Ann makes an account: the answer moves to it, once.
+    const annId = 'recAnn11111111111';
+    const moved = (await call('GET', {}, { auth: token(annId, 'ann@example.test') }))[1];
+    assert.deepEqual([moved.mine, moved.counts], [{ response: 'yes', partySize: 2 }, { yes: 2, maybe: 1, no: 0 }]);
+    assert.deepEqual((await call('POST', { response: 'no' }, { auth: token(annId, 'ann@example.test') }))[1].counts, { yes: 0, maybe: 1, no: 1 });
+    // Once it is a published event, an account's answer goes on the event.
+    plan.fields.LinkedItem = ['recEvent111111111'];
+    const event = (await call('POST', { response: 'no' }, { link: bobLink }))[1];
+    assert.deepEqual([event.mine.response, event.counted, eventAnswer({ fields: lists }, guest)], ['no', true, 'no']);
+    // Stopping reminders takes the page, or a mail program's own button; opening the address alone does nothing.
+    const ask = method => handler(new Request(`https://example.test/api/plan-rsvp?stop=${encodeURIComponent(annLink)}`, { method, ...(method === 'POST' && { body: 'List-Unsubscribe=One-Click' }) }));
+    const opened = await ask('GET');
+    assert.equal(opened.status, 302);
+    assert.match(opened.headers.get('location'), /reminders=off/);
+    assert.deepEqual(stopped, []);
+    assert.equal((await ask('POST')).status, 200);
+    await call('POST', { reminders: false }, { link: annLink });
+    assert.deepEqual(stopped, ['ann@example.test', 'ann@example.test']);
+    assert.deepEqual(emails, [['ann@example.test', 'yes'], ['bob@example.test', 'maybe']]);
+});
+
+test('a paid ticket is an RSVP, until it is refunded or they say they can’t go', async context => {
+    const { pool, plan } = world(context);
+    plan.fields['Items with Variations'] = JSON.stringify({ planActivity: { createdBy: owner }, guestPage: { join: 'ticket', tickets: { general: { price: 20, onSale: true } } } });
+    const order = (id, changes) => ({ id, name: id, email: `${id}@example.test`, quantity: 2, status: 'paid', createdAt: '2026-01-01T00:00:00.000Z', ...changes });
+    const orders = [order('a', { userId: guest }), order('b', {}), order('c', { status: 'pending' }), order('d', { status: 'refunded' }), order('e', { test: true }), order('f', { email: 'b@example.test', quantity: 1 })];
+    const ticketOrders = sharedRecords('tickets', memoryBlobs());
+    await ticketOrders.change(planId, () => ({ orders }));
+    const handler = createPlanRsvpHandler({ getPool: async () => pool, load: async () => plan, rsvps: planRsvps({ records: sharedRecords('rsvps', memoryBlobs()), getPool: async () => pool }), sendEmail: async () => true, ticketOrders });
+    const call = async (method, body, user) => { const response = await handler(request(`plan-rsvp${method === 'GET' ? `?sessionId=${planId}` : ''}`, method, { sessionId: planId, ...body }, user)); return response.json(); };
+    await call('PUT', { open: true }, owner);
+    const seen = await call('GET', {}, owner);
+    assert.deepEqual(seen.counts, { yes: 5, maybe: 0, no: 0 });
+    assert.deepEqual(seen.responses.map(({ userId, partySize, email }) => [userId, partySize, email]), [[guest, 2, undefined], ['ticket-b', 3, 'b@example.test']]);
+    const theirs = await call('GET', {}, guest);
+    assert.deepEqual(theirs.mine, { response: 'yes', partySize: 2, ticket: true });
+    assert.ok(theirs.responses.every(({ email }) => !email), 'addresses are for the hosts');
+    assert.deepEqual((await call('POST', { response: 'no' }, guest)).mine, { response: 'no', partySize: 1, ticket: true });
+    assert.deepEqual((await call('POST', { response: null }, guest)).mine, { response: 'yes', partySize: 2, ticket: true });
+    await ticketOrders.change(planId, record => ({ orders: record.orders.map(each => ({ ...each, status: 'refunded' })) }));
+    assert.deepEqual((await call('GET', {}, guest)).counts, { yes: 0, maybe: 0, no: 0 });
+});
+
 test('the confirmation email links to the plan', () => {
     const data = planEventData({ id: planId, fields: { Name: 'Picnic', Date: '2026-12-30T00:00:00.000Z', 'Items with Variations': '{"eventDetails":{"startTime":"5:00 PM","duration":"3"}}' } }, 'https://example.test');
     assert.deepEqual([data.date, data.time, data.duration, data.wtfLink], ['2026-12-30', '5:00 PM', 3, `https://example.test/?session=${planId}&view=present`]);

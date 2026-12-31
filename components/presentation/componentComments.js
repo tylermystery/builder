@@ -14,28 +14,11 @@ import { showToast } from '../../ui.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
 import { resizeImageForUpload } from '../../utils/imageResizer.js';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
+import { STATUS_CHOICES } from '../../utils/statusWords.js';
 
 // Quick reaction emojis for comment reaction picker
 // The scored collab set, everywhere.
 const QUICK_REACTIONS = EMOJI_REACTIONS;
-
-// Task status options for plan elements
-const ELEMENT_TASK_STATUS = {
-    NONE: 'none',           // Default - no status set
-    GTG: 'gtg',             // Good to go / confirmed
-    NO_ACTION: 'no-action', // No action needed
-    CHECK: 'check',         // Needs checking
-    NEEDS_ATTENTION: 'needs-attention' // Needs attention
-};
-
-// Task status labels and icons
-const TASK_STATUS_CONFIG = {
-    [ELEMENT_TASK_STATUS.NONE]: { label: 'Set Status', icon: '\u25CB', className: 'task-status-none' },
-    [ELEMENT_TASK_STATUS.GTG]: { label: 'Good to Go', icon: '\u2713', className: 'task-status-gtg' },
-    [ELEMENT_TASK_STATUS.NO_ACTION]: { label: 'No Action', icon: '\u2014', className: 'task-status-no-action' },
-    [ELEMENT_TASK_STATUS.CHECK]: { label: 'Check', icon: '?', className: 'task-status-check' },
-    [ELEMENT_TASK_STATUS.NEEDS_ATTENTION]: { label: 'Needs Attention', icon: '!', className: 'task-status-attention' }
-};
 
 // Cache for component comments - keyed by componentType:componentId
 const componentCommentsCache = new Map();
@@ -919,7 +902,6 @@ function showLinkedTaskPopup(task, sourceCommentId) {
     const taskName = task.fields?.Name || 'Unnamed Task';
     const taskDescription = task.fields?.Description || '';
     const taskStatus = task.fields?.Status || 'pending';
-    const statusConfig = TASK_STATUS_CONFIG[taskStatus] || TASK_STATUS_CONFIG.pending;
 
     // Create modal HTML
     const modalHTML = `
@@ -945,7 +927,7 @@ function showLinkedTaskPopup(task, sourceCommentId) {
                     <div class="task-detail-section">
                         <label>Status</label>
                         <div class="task-status-options">
-                            ${Object.entries(TASK_STATUS_CONFIG).map(([statusValue, cfg]) => `
+                            ${STATUS_CHOICES.map(([statusValue, cfg]) => `
                                 <button class="task-status-option-btn ${cfg.className} ${statusValue === taskStatus ? 'active' : ''}"
                                         data-status="${statusValue}"
                                         ${!canUserEdit ? 'disabled' : ''}>
@@ -1117,7 +1099,7 @@ function showCreateTaskFromCommentPopup(commentId, commentContent, componentId, 
                     <div class="task-detail-section">
                         <label>Status</label>
                         <div class="task-status-options">
-                            ${Object.entries(TASK_STATUS_CONFIG).map(([statusValue, cfg]) => `
+                            ${STATUS_CHOICES.map(([statusValue, cfg]) => `
                                 <button class="task-status-option-btn ${cfg.className} ${statusValue === 'pending' ? 'active' : ''}"
                                         data-status="${statusValue}">
                                     <span class="option-icon">${cfg.icon}</span>

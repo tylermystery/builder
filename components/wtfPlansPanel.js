@@ -2,7 +2,8 @@
 // WTF Plans Panel - Master view for all user's plans, RSVPs, favorites, and projects
 // Similar UX to chat lists with sorting by most recent
 
-import { isTotalHidden } from '../utils/guestPage.js';
+import { syncControls } from '../utils/celebrationSettings.js';
+import { isCostHidden } from '../utils/guestPage.js';
 import { totalHidden } from '../utils/guestPageData.mjs';
 import { priceNumber } from '../utils/itemPrice.mjs';
 import { state, setState, getFavoriteRecords } from '../state.js';
@@ -299,7 +300,7 @@ function buildCurrentSessionItem() {
         date: eventDate,
         createdTime: new Date().toISOString(), // Use now to sort to top
         itemCount: lockedItemsCount,
-        totalCost: isTotalHidden() ? null : summary.subtotal || 0,
+        totalCost: isCostHidden() ? null : summary.subtotal || 0,
         icon: '📋',
         // Live count once this plan's messages/tasks are loaded, otherwise the saved snapshot
         openConversations: getOpenConversationSnapshot() ||
@@ -463,6 +464,7 @@ export async function showWtfPlansPanel(options = {}) {
     });
 
     document.dispatchEvent(new CustomEvent('workspace-panel-opening', { detail: { surface: 'left', panel: 'plans' } }));
+    syncControls();
     if (panel) {
         panel.style.display = 'flex';
         // Trigger reflow for animation
@@ -870,7 +872,7 @@ function parsePlanItemsData(plan) {
         const itemsWithVariations = plan.fields?.['Items with Variations'];
         if (itemsWithVariations) {
             const parsed = JSON.parse(itemsWithVariations);
-            hideTotal = !!parsed.guestCopy && totalHidden(parsed.guestPage);
+            hideTotal = !!parsed.guestCopy && (totalHidden(parsed.guestPage) || parsed.guestPage?.showTotal !== true);
             const lockedInItems = parsed.lockedInItems || {};
             openConversations = readSavedOpenConversations(parsed);
 

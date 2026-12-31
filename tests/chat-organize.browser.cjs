@@ -166,7 +166,7 @@ async function run(browser, { name, options }) {
         await page.locator('.ucp-task-card', { hasText: name }).locator('.task-status').click();
         await page.locator('.plan-status-menu .plan-status-option', { hasText: label }).click();
     };
-    await setStatus('Bring towels', 'Completed');
+    await setStatus('Bring towels', 'Done');
     await party.waitFor();
     await page.waitForTimeout(1100);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/organize-${name}-party.png` });
@@ -175,16 +175,19 @@ async function run(browser, { name, options }) {
     const [, finished, open] = stats.match(/(\d+) completed · (\d+) open/).map(Number);
     assert.equal(finished, 1);
     assert.match(stats, new RegExp(`${Math.floor(finished / (finished + open) * 100)}%`));
-    assert.equal(await party.evaluate(e => { const c = e.querySelector('.plan-celebration-card').getBoundingClientRect(); return e.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)); }), false, 'it takes no clicks');
+    assert.equal(await party.evaluate(e => { const c = e.querySelector('.plan-celebration-card').getBoundingClientRect(); return e.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)); }), true, 'what is behind it can’t be pressed');
     const play = party.locator('.plan-celebration-hint');
     assert.equal(await play.isVisible(), true, 'a completed task offers a game');
+    const stop = async () => { await page.locator('.plan-celebration-stop').click(); await party.waitFor({ state: 'detached' }); };
+    await page.evaluate(async () => (await import('/utils/workDone.js')).workDone({ kind: 'item', how: 'done', name: 'Another' }));
+    await party.getByText('2 in a row').waitFor();
+    await stop();
     await setStatus('Check the paddles', 'Archive');
     await party.getByText('Task archived!').waitFor();
-    assert.equal(await play.isVisible(), false, 'only a completed task does');
-    assert.match(await party.innerText(), /2 in a row/);
+    assert.equal(await play.isVisible(), false, 'archiving doesn’t');
     await party.waitFor({ state: 'detached' });
     await page.locator('details.ucp-tasks-group summary').click();
-    await setStatus('Check the paddles', 'Pending');
+    await setStatus('Check the paddles', 'To do');
     await page.waitForTimeout(500);
     assert.equal(await party.count(), 0, 'reopening is not celebrated');
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -215,7 +218,7 @@ async function run(browser, { name, options }) {
         setThreadResolved('recChatMenu', false);
         setThreadResolved('recChatBoat', false);
     });
-    await party.waitFor({ state: 'detached' });
+    await stop();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // A busy phone can stamp the first frame earlier than the confetti was thrown. It still shows.
@@ -231,7 +234,7 @@ async function run(browser, { name, options }) {
         return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value);
     });
     assert.equal(painted, true, 'confetti is there after an early first frame');
-    await party.waitFor({ state: 'detached' });
+    await stop();
 
     // ----- Creating a task has Priority and Organize, and can put it in another plan.
     const win = page.locator('#task-modal-overlay');
