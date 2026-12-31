@@ -1,6 +1,7 @@
 // The celebration when a chat, task or item is finished: confetti across the screen, and how
 // far along the plan is. It never takes clicks or focus, so work carries on underneath. After a
-// completed task it also offers a quick game: that button is the one part that can be pressed.
+// completed task three pieces of the confetti turn into buttons, one for each kind of quick game,
+// and back again a few seconds later: whoever catches one plays it. They are all that can be pressed.
 import { getPlanCompletion } from './presentation/completionStatus.js';
 import { gamesOffered } from '../utils/taskGameChoice.js';
 
@@ -16,12 +17,21 @@ const FINALE = ['🏆', '🎆', '🥳', '🎉', '⭐'];
 const COLORS = ['#ff5d8f', '#ffb703', '#22c55e', '#38bdf8', '#8b5cf6', '#f97316'];
 const SHOWN_MS = 3000;
 const FINALE_MS = 5500;
-const GAME_MS = 6000; // time to notice the game and decide
+// The games to catch, and the corner each is thrown from (0 left, 1 right).
+const CATCHES = [
+    { kind: 'word', label: '🔤 Words', from: 0 },
+    { kind: 'number', label: '🔢 Numbers', from: 1 },
+    { kind: 'person', label: '🏃 In person', from: 0 }
+];
+const CATCH_AFTER_MS = 500; // the first one leaves the confetti, then one every
+const CATCH_GAP_MS = 250;
+const CATCH_FLIGHT_MS = 700;
+const CATCH_MS = 4500; // how long each can be caught
+const CATCH_STILL_MS = 8000; // the same for people who asked for less motion
 const RING = 2 * Math.PI * 52;
 
 let layer = null;
 let timers = [];
-let leaving = []; // the timers that take it away again
 let particles = [];
 let frame = 0;
 let streak = 0;
@@ -47,20 +57,73 @@ function build() {
                 <span class="plan-celebration-name"></span>
                 <span class="plan-celebration-counts"></span>
                 <span class="plan-celebration-streak"></span>
+                <span class="plan-celebration-hint" hidden>Catch a 1-minute game!</span>
             </div>
-            <button type="button" class="plan-celebration-play" hidden>🎲 Play a 1-minute game</button>
         </div>`;
-    const play = layer.querySelector('.plan-celebration-play');
+}
+
+/** Where the three buttons go: around the card, never on it or on each other. */
+function catchSpots(card) {
+    const { top, bottom, left, right } = card;
+    const wide = left > 230; // room for a button on either side of the card
+    const spots = wide
+        ? [[left / 2, between(0.3, 0.7) * innerHeight], [(right + innerWidth) / 2, between(0.3, 0.7) * innerHeight], [between(0.4, 0.6) * innerWidth, top / 2]]
+        : [[innerWidth * 0.3, top * 0.35], [innerWidth * 0.7, top * 0.75], [between(0.35, 0.65) * innerWidth, (bottom + innerHeight) / 2]];
+    return spots.sort(() => Math.random() - 0.5);
+}
+
+function throwCatches(still, cheers) {
+    const card = layer.querySelector('.plan-celebration-card');
+    // Its size without the entrance animation, which starts small. It is in the middle of the screen.
+    const box = { top: (innerHeight - card.offsetHeight) / 2, bottom: (innerHeight + card.offsetHeight) / 2, left: (innerWidth - card.offsetWidth) / 2, right: (innerWidth + card.offsetWidth) / 2 };
+    const spots = catchSpots(box);
+    CATCHES.forEach((game, i) => later(() => throwCatch(game, spots[i], still, cheers), still ? 0 : CATCH_AFTER_MS + i * CATCH_GAP_MS));
+}
+
+/** One piece of confetti: it flies out, opens into a button, drifts, then closes up and falls away. */
+function throwCatch({ kind, label, from }, [x, y], still, cheers) {
+    const piece = document.createElement('div');
+    piece.className = 'plan-celebration-catch';
+    piece.style.left = `${x}px`;
+    piece.style.top = `${y}px`;
+    piece.innerHTML = `<button type="button" data-kind="${kind}">${label}<i aria-hidden="true"></i></button>`;
+    const button = piece.firstChild;
     // Work underneath keeps the keyboard, and does not take this for a click outside it.
-    for (const type of ['pointerdown', 'mousedown', 'click']) play.addEventListener(type, event => event.stopPropagation());
-    play.addEventListener('mousedown', event => event.preventDefault());
-    play.addEventListener('click', () => {
+    for (const type of ['pointerdown', 'mousedown', 'click']) button.addEventListener(type, event => event.stopPropagation());
+    button.addEventListener('mousedown', event => event.preventDefault());
+    button.addEventListener('click', () => {
         finish();
-        import('./taskGame.js').then(({ openTaskGame }) => openTaskGame())
+        import('./taskGame.js').then(({ openTaskGame }) => openTaskGame(kind))
             .catch(error => console.warn('[Task game] Not opened:', error?.message));
     });
-    for (const type of ['pointerenter', 'focus']) play.addEventListener(type, () => leaving.forEach(clearTimeout));
-    for (const type of ['pointerleave', 'blur']) play.addEventListener(type, () => { if (layer) leaveIn(2000); });
+    layer.append(piece);
+
+    // Moved by script, not CSS, so moving to another window (raise) doesn't start it again.
+    const middle = 'translate(-50%, -50%)';
+    const flight = still ? 0 : CATCH_FLIGHT_MS;
+    const shown = still ? CATCH_STILL_MS : CATCH_MS;
+    if (!still) {
+        piece.animate([
+            { transform: `translate(${(from ? innerWidth : 0) - x}px, ${innerHeight - y}px) ${middle} rotate(-600deg) scale(0.12)` },
+            { transform: `${middle} rotate(0deg) scale(1)` }
+        ], { duration: flight, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.15)' });
+        const drift = () => `translate(${between(-22, 22)}px, ${between(-16, 16)}px) rotate(${between(-5, 5)}deg)`;
+        const drifting = button.animate([{ transform: 'none' }, { transform: drift() }, { transform: drift() }, { transform: drift() }, { transform: 'none' }], { duration: 5200, iterations: Infinity, easing: 'ease-in-out' });
+        // It holds still under the pointer, but its time runs on.
+        button.addEventListener('pointerenter', () => drifting.pause());
+        button.addEventListener('pointerleave', () => drifting.play());
+    }
+    button.querySelector('i').animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { delay: flight, duration: shown, fill: 'both' });
+    later(() => {
+        button.disabled = true;
+        if (still) { piece.remove(); return; }
+        burst(x, y, 10, { speed: [2, 6], cheers });
+        piece.animate([
+            { transform: `${middle} scale(1)`, opacity: 1 },
+            { transform: `${middle} rotate(200deg) scale(0.12)`, opacity: 1, offset: 0.55 },
+            { transform: `translateY(90px) ${middle} rotate(420deg) scale(0.1)`, opacity: 0 }
+        ], { duration: 500, easing: 'ease-in', fill: 'forwards' }).finished.then(() => piece.remove(), () => {});
+    }, flight + shown);
 }
 
 /** Put it above everything open. An open modal window makes the rest of the page unclickable, so
@@ -80,18 +143,14 @@ function raise(clickable) {
 }
 
 function leaveIn(ms) {
-    leaving.forEach(clearTimeout);
-    leaving = [
-        setTimeout(() => { layer?.classList.add('is-out'); layer?.querySelector('.plan-celebration-card').classList.add('is-out'); }, ms),
-        setTimeout(finish, ms + 400)
-    ];
+    later(() => { layer?.classList.add('is-out'); layer?.querySelector('.plan-celebration-card').classList.add('is-out'); }, ms);
+    later(finish, ms + 400);
 }
 
 function finish() {
     cancelAnimationFrame(frame);
-    [...timers, ...leaving].forEach(clearTimeout);
+    timers.forEach(clearTimeout);
     timers = [];
-    leaving = [];
     frame = 0;
     particles = [];
     streak = 0;
@@ -209,7 +268,8 @@ export function celebrate({ kind, how, name = '' }) {
     streak++;
 
     const game = kind === 'task' && how === 'completed' && gamesOffered();
-    layer.querySelector('.plan-celebration-play').hidden = !game;
+    layer.querySelector('.plan-celebration-hint').hidden = !game;
+    layer.querySelectorAll('.plan-celebration-catch').forEach(piece => piece.remove()); // thrown again below
     raise(game);
     const card = layer.querySelector('.plan-celebration-card');
     card.classList.toggle('is-finale', allDone);
@@ -240,5 +300,7 @@ export function celebrate({ kind, how, name = '' }) {
         animate();
     }
     layer.classList.remove('is-out');
-    leaveIn(game ? GAME_MS : allDone ? FINALE_MS : SHOWN_MS);
+    if (game) throwCatches(still, cheers);
+    const offered = still ? CATCH_STILL_MS : CATCH_AFTER_MS + CATCH_GAP_MS * (CATCHES.length - 1) + CATCH_FLIGHT_MS + CATCH_MS + 500;
+    leaveIn(game ? offered : allDone ? FINALE_MS : SHOWN_MS);
 }

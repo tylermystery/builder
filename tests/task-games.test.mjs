@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GAMES, SUDOKU_GIVENS, TRIVIA, WORDS, countSolutions, makeSudoku, nextGame, pickFresh, scramble, sudokuClashes } from '../utils/taskGames.mjs';
+import { GAMES, KINDS, SUDOKU_GIVENS, TRIVIA, WORDS, countSolutions, makeSudoku, nextGame, pickFresh, scramble, sudokuClashes } from '../utils/taskGames.mjs';
 
 test('every mini Sudoku has seven numbers and exactly one answer', () => {
     for (let i = 0; i < 300; i++) {
@@ -24,6 +24,13 @@ test('a repeated number is found in its row, column and box', () => {
 test('the same game never comes up twice in a row', () => {
     for (const last of GAMES) for (let i = 0; i < 50; i++) assert.notEqual(nextGame(last), last);
     assert.ok(GAMES.includes(nextGame()));
+});
+
+test('each kind has its own games, and one with a single game repeats it', () => {
+    assert.deepEqual(Object.keys(KINDS), ['word', 'number', 'person']);
+    assert.equal(nextGame('words', KINDS.word), 'trivia');
+    assert.equal(nextGame('sudoku', KINDS.number), 'sudoku');
+    assert.equal(nextGame('trivia', KINDS.person), 'challenge');
 });
 
 test('questions and words do not repeat until most have been used', () => {

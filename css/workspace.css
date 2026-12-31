@@ -476,13 +476,18 @@ body.workspace-ready .presentation-search-content {
 }
 .plan-celebration-streak { font-size: 0.88rem; font-weight: 700; }
 .plan-celebration-words > :empty { display: none; }
-.plan-celebration-card:has(> .plan-celebration-play:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-.plan-celebration-ring[hidden] + .plan-celebration-words { grid-column: 1 / -1; }
-.plan-celebration-play { grid-column: 1 / -1; min-height: 44px; padding: 8px 16px; border: 0; border-radius: 12px; background: #5835a3; color: #fff; font: inherit; font-size: 0.95rem; font-weight: 700; cursor: pointer; pointer-events: auto; }
-.plan-celebration-play[hidden] { display: none; }
-.plan-celebration-play:hover { background: #472a86; }
-.plan-celebration-play:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
-.plan-celebration.is-out .plan-celebration-play { pointer-events: none; }
+.plan-celebration-hint { font-size: 0.88rem; font-weight: 700; }
+.plan-celebration-hint[hidden] { display: none; }
+/* Confetti that opens into a button for a few seconds (components/planCelebration.js). */
+.plan-celebration-catch { position: absolute; transform: translate(-50%, -50%); }
+.plan-celebration-catch button { position: relative; min-height: 56px; padding: 10px 20px 14px; overflow: hidden; border: 3px solid; border-radius: 16px; background: #5835a3; color: #fff; font: inherit; font-size: 1.05rem; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 26px rgba(20, 10, 60, 0.4); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+.plan-celebration-catch button[data-kind="number"] { background: #0b6480; }
+.plan-celebration-catch button[data-kind="person"] { background: #a83b12; }
+.plan-celebration-catch button:hover { filter: brightness(1.12); }
+.plan-celebration-catch button:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+.plan-celebration-catch button:disabled { pointer-events: none; }
+.plan-celebration-catch i { position: absolute; right: 0; bottom: 0; left: 0; height: 5px; background: currentColor; transform-origin: left; }
+.plan-celebration.is-out .plan-celebration-catch button { pointer-events: none; }
 
 /* The quick game (components/taskGame.js) */
 .task-game { box-sizing: border-box; width: min(25rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); margin: auto; padding: 1.1rem 1.25rem 0.9rem; overflow: auto; border: 1px solid var(--store-line, #decff5); border-radius: 1.25rem; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 1rem 3rem rgba(20, 10, 60, 0.35); font-size: 1rem; }
@@ -491,6 +496,9 @@ body.workspace-ready .presentation-search-content {
 .task-game :is(h2, h3, p) { margin: 0; color: inherit; }
 .task-game :is(h2, h3):focus { outline: none; }
 .task-game h2 { font-size: 1.3rem; }
+.task-game-timer { margin-left: auto; padding: 0.2rem 0.7rem; border-radius: 999px; background: #5835a3; color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+.task-game-timer[hidden] { display: none; }
+.task-game-timer.is-low { background: #a4161a; }
 .task-game h3 { font-size: 1.08rem; line-height: 1.35; }
 .task-game button { min-height: 44px; border: 1px solid var(--store-line, #cfc6e0); border-radius: 0.7rem; background: var(--store-panel-2, #f7f5fc); color: var(--store-ink, #241942); font: inherit; font-weight: 650; cursor: pointer; touch-action: manipulation; }
 .task-game button:disabled { cursor: default; }
@@ -515,6 +523,14 @@ body.workspace-ready .presentation-search-content {
 .task-game-numbers { display: grid; grid-template-columns: repeat(4, 1fr) 1.5fr; gap: 0.4rem; width: min(100%, 18rem); margin: 0.3rem auto 0; }
 .task-game-numbers button { padding: 0; }
 .task-game .task-game-choice { padding: 0.55rem 0.9rem; text-align: left; }
+.task-game-board[inert] { opacity: 0.5; }
+.task-game-board.is-challenge + .task-game-status:empty { min-height: 0; margin-top: 0; }
+.task-game .task-game-challenge { display: grid; gap: 0.15rem; }
+.task-game-board small { color: var(--store-muted, #5f5f6b); font-size: 0.85rem; font-weight: 450; line-height: 1.35; }
+.task-game .task-game-suggest { border-style: dashed; }
+.task-game-board textarea { box-sizing: border-box; width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--store-line, #8f86a5); border-radius: 0.7rem; background: var(--store-panel, #fff); color: var(--store-ink, #241942); font: inherit; resize: vertical; }
+.task-game-board textarea:focus-visible { outline: 3px solid #8b5cf6; outline-offset: 2px; }
+.task-game-board :is(h3, p, small, span) { overflow-wrap: anywhere; }
 .task-game .task-game-choice.is-right { border-color: #1e7e34; background: #d9f2df; color: #14532d; }
 .task-game .task-game-choice.is-wrong { border-color: #a4161a; background: #fde2e4; color: #a4161a; }
 .task-game-answer { display: flex; justify-content: center; gap: 0.3rem; }

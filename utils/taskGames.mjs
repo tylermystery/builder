@@ -2,6 +2,9 @@
 // components/taskGame.js draws them. Each is sized to take an adult about a minute.
 
 export const GAMES = ['sudoku', 'trivia', 'words'];
+/** What can be caught in the celebration, and the games behind each. In person is a challenge away from the screen. */
+export const KINDS = { word: ['words', 'trivia'], number: ['sudoku'], person: ['challenge'] };
+export const ROUND_SECONDS = 60;
 export const SUDOKU_GIVENS = 7;
 export const TRIVIA_COUNT = 3;
 export const WORD_COUNT = 3;
@@ -16,9 +19,9 @@ export function shuffle(list, random = Math.random) {
     return mixed;
 }
 
-/** Any game but the last one played. */
-export function nextGame(last = null, random = Math.random) {
-    return shuffle(GAMES.filter(game => game !== last), random)[0];
+/** Any of the games but the last one played, unless it is the only one. */
+export function nextGame(last = null, games = GAMES, random = Math.random) {
+    return shuffle(games.filter(game => game !== last), random)[0] || games[0];
 }
 
 /** `count` entries, leaving out those already seen until there are too few left. `seen` is updated. */

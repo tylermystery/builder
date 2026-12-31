@@ -145,8 +145,10 @@ Debug diagnostics are available via `[REACTIONS-DEBUG]` and `[SUMMARY-DEBUG]` co
 
 ## Quick Games After Tasks
 
-- **What it is:** the celebration for a completed task (`components/planCelebration.js`) has a "Play a 1-minute game" button. It opens `components/taskGame.js`, downloaded only then: a 4 by 4 Sudoku, three trivia questions or three scrambled words, never the same game twice in a row. Chats, items and archived tasks are celebrated without it.
-- **Only for fun:** results are not saved or sent. The one thing kept is whether games are offered (`taskGames` in localStorage, `utils/taskGameChoice.js`). Any `<input type="checkbox" data-task-games>` controls it.
+- **What it is:** in the celebration for a completed task (`components/planCelebration.js`), three pieces of confetti open into drifting buttons: Words, Numbers and In person. Each can be caught for 4.5 seconds (8 with reduced motion, when they don't move), then it is confetti again; there is deliberately no other way in. Catching one opens `components/taskGame.js`, downloaded only then, with a game of that kind (`KINDS` in `utils/taskGames.mjs`). Chats, items and archived tasks are celebrated without them.
+- **The minute:** every game counts down 60 seconds. At zero it stops where it is and offers "Finish anyway" (no clock) or "Done". An in-person challenge starts its minute when it is picked, and asks "Did you do it?".
+- **In-person challenges:** the built-in ones are `CHALLENGES` in `utils/challenges.mjs`. Anyone signed in can suggest one for the store they are in; it is live right away, 5 a day per person, without links. `/api/challenge-ideas` keeps them in Netlify Blobs (`challenge-ideas`, one record per store; previews use `challenge-ideas-practice`). Publishers remove them on the store dashboard (`components/challengeIdeas.js`).
+- **Only for fun:** results are not saved or sent. The one thing kept on the device is whether games are offered (`taskGames` in localStorage, `utils/taskGameChoice.js`). Any `<input type="checkbox" data-task-games>` controls it.
 - **Adding questions or words:** edit `TRIVIA` and `WORDS` in `utils/taskGames.mjs`. Use facts that will not change, and words of 6 to 8 letters whose letters spell nothing else.
 
 ## Weekly Post Maker
