@@ -1118,3 +1118,10 @@ html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu
 #profile-avatar { cursor: pointer; }
 .profile-photo-actions { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .profile-photo-actions button:disabled { opacity: 0.6; cursor: default; }
+
+.plan-celebration-card[hidden] { display: none; }
+.plan-celebration.is-static canvas,
+.plan-celebration.is-static .plan-celebration-catch i { display: none; }
+.plan-celebration.is-static .plan-celebration-card { transition: none; }
+.plan-celebration-settings { color: var(--store-ink, #333); }
+.plan-celebration-settings summary { padding: 12px 16px; cursor: pointer; }

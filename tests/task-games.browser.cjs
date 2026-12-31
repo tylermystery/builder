@@ -270,13 +270,13 @@ async function run(browser, { name, options }) {
     await open('trivia');
     const settings = () => page.evaluate(() => [...document.querySelectorAll('input[data-task-games]')].map(i => i.checked));
     await press('Don’t offer games');
-    assert.deepEqual(await settings(), [false, false]);
+    assert.deepEqual(await settings(), [false, false, false]);
     await press('Close game');
     await done();
     await party.waitFor();
     assert.equal(await hint.isVisible(), false, 'turned off: celebrated as before');
     await page.evaluate(() => document.querySelector('#account-task-games').click());
-    assert.deepEqual(await settings(), [true, true]);
+    assert.deepEqual(await settings(), [true, true, true]);
     await done();
     await hint.waitFor();
     await party.waitFor({ state: 'detached' });
@@ -290,6 +290,30 @@ async function run(browser, { name, options }) {
     await page.waitForTimeout(6000);
     assert.deepEqual(await places(), before);
     await party.waitFor({ state: 'detached' });
+
+    // A move and clearing a Yes/Maybe RSVP both offer a fresh game.
+    await done({ kind: 'task', how: 'moved' });
+    await party.getByText('Task moved!').waitFor();
+    await grab('number');
+    await game.getByRole('heading', { name: 'Mini Sudoku' }).waitFor();
+    await press('Close game');
+    await done({ kind: 'rsvp', how: 'removed' });
+    await grab('trivia');
+    await game.locator('.is-trivia').waitFor();
+    await press('Close game');
+
+    // The plan switches work independently.
+    await page.evaluate(() => {
+        document.querySelector('[data-celebration-animations]').click();
+        document.querySelector('[data-celebration-progress]').click();
+    });
+    await done();
+    await catches.nth(3).waitFor();
+    assert.equal(await party.locator('.plan-celebration-card').isVisible(), false);
+    assert.equal(await party.locator('canvas').isVisible(), false);
+    await grab('trivia');
+    await game.locator('.is-trivia').waitFor();
+    await press('Close game');
 
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => /game/i.test(k))), ['taskGames'], 'only the choice is kept');
     assert.deepEqual(errors, []);

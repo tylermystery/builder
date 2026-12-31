@@ -2848,6 +2848,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                     applyRsvpButtonState(rsvpBtn, null);
                     closeRsvpSignupPopup();
                     ui.showToast('RSVP removed.');
+                    if (rsvpType === 'yes' || rsvpType === 'maybe') workDone({ kind: 'rsvp', how: 'removed' });
                 } else {
                     tempRsvps[recordId] = { rsvpType, quantity: partyQty };
                     setTempRsvps(tempRsvps);
@@ -2918,6 +2919,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                     // Show confirmation toast
                     if (wasActive) {
                         ui.showToast('RSVP removed.');
+                        if (rsvpType === 'yes' || rsvpType === 'maybe') workDone({ kind: 'rsvp', how: 'removed' });
                     } else {
                         const labels = { yes: "You're going!", maybe: "Marked as maybe.", no: "Marked as can't go." };
                         const confirmMsg = labels[rsvpType] || 'RSVP updated!';

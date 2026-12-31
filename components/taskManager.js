@@ -4,6 +4,7 @@
 // Phase 5: Real-time updates integration
 // Provides task management interface for a selected project
 
+import { workDone } from '../utils/workDone.js';
 import { state, setState } from '../state.js';
 import { loadProjectTasks } from '../utils/projectTasks.js';
 import { log } from '../utils/debug.js';
@@ -1239,6 +1240,7 @@ function setupTaskMove(form, task, sourcePlanId, closeModal, setBusy, picker) {
             setBusy(false);
             if (form.isConnected) closeModal();
             showToast(`Task moved to ${planName}`, 3000);
+            workDone({ kind: 'task', how: 'moved', name: planName });
         } catch (error) {
             resetChoice();
             status.textContent = error.message || 'Unable to move the task. Please try again.';

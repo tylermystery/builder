@@ -102,7 +102,30 @@ function smoke(p, w, h, time, seeds) {
     }
 }
 
-const effects = [null, fireworks, matrixBlocks, wormhole, kaleidoscope, lasers, smoke];
+function mandala(p, w, h, time) {
+    const radius = Math.min(w, h) * 0.39;
+    p.translate(w / 2, h / 2);
+    p.rotate(time * 0.22);
+    for (let ring = 1; ring <= 4; ring++) {
+        const reach = radius * ring / 4 * (0.88 + 0.12 * Math.sin(time * 2 - ring * 0.65));
+        const petals = ring * 6;
+        p.strokeStyle = PALETTE[ring];
+        p.lineWidth = 2;
+        for (let petal = 0; petal < petals; petal++) {
+            p.rotate(TAU / petals);
+            p.beginPath();
+            p.moveTo(reach * 0.38, 0);
+            p.bezierCurveTo(reach * 0.65, -reach * 0.24, reach * 0.92, -reach * 0.16, reach, 0);
+            p.bezierCurveTo(reach * 0.92, reach * 0.16, reach * 0.65, reach * 0.24, reach * 0.38, 0);
+            p.stroke();
+        }
+        p.beginPath();
+        p.arc(0, 0, reach, 0, TAU);
+        p.stroke();
+    }
+}
+
+const effects = [null, fireworks, matrixBlocks, wormhole, kaleidoscope, lasers, smoke, mandala];
 let rotation = Math.floor(Math.random() * effects.length);
 
 export function celebrationEffect() {
