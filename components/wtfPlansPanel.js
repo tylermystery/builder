@@ -2,6 +2,7 @@
 // WTF Plans Panel - Master view for all user's plans, RSVPs, favorites, and projects
 // Similar UX to chat lists with sorting by most recent
 
+import { syncControls } from '../utils/celebrationSettings.js';
 import { isTotalHidden } from '../utils/guestPage.js';
 import { totalHidden } from '../utils/guestPageData.mjs';
 import { priceNumber } from '../utils/itemPrice.mjs';
@@ -463,6 +464,7 @@ export async function showWtfPlansPanel(options = {}) {
     });
 
     document.dispatchEvent(new CustomEvent('workspace-panel-opening', { detail: { surface: 'left', panel: 'plans' } }));
+    syncControls();
     if (panel) {
         panel.style.display = 'flex';
         // Trigger reflow for animation

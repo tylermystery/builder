@@ -1,0 +1,120 @@
+// Run against any static server on :8889. All reads and writes use fixture data.
+// RSVPs in the plan status: everyone invited counts, a host marks them like tasks, answering offers a
+// game, and guests see only their own. Also the games and animations settings in the plan's ☰ menu.
+const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const { open } = require('./helpers/event-page.cjs');
+
+const status = page => page.locator('.plan-completion-status').innerText();
+const settled = page => page.locator('#plan-completion-summary progress').evaluate(bar => [bar.value, bar.max]);
+const isSettled = (page, ...values) => page.waitForFunction(([value, max]) => { const bar = document.querySelector('#plan-completion-summary progress'); return bar.value === value && bar.max === max; }, values)
+    .catch(async () => assert.deepEqual(await settled(page), values));
+
+async function host(browser, options) {
+    const answers = [{ userId: 'recAna', name: 'Ana <b>', response: 'yes', partySize: 3 }, { userId: 'recBo', name: 'Bo', response: 'no', partySize: 1 }];
+    const { page, saves, shot, done } = await open(browser, { who: 'host', options, rsvps: true, answers, people: [['recMe', 'Me'], ['recCy', 'Cy'], ['recAna', 'Ana']],
+        invitees: [{ id: 7, email: 'di@example.com', status: 'pending', role: 'viewer' }] });
+    // The status waits for chats and tasks; say they are here.
+    await page.evaluate(async () => {
+        window.dispatchEvent(new CustomEvent('plan-messages-loaded', { detail: { sessionId: 'recPlanA', records: [] } }));
+        (await import('/components/presentation/completionStatus.js')).updateCompletionStatus();
+    });
+    const person = name => page.locator('.rsvp-person', { hasText: name });
+    await person('di@example.com').waitFor();
+    const groups = (await page.locator('#presentation-rsvp-list').innerText()).replace(/\s+/g, ' ');
+    assert.match(groups, /Going \(3\).*Ana <b> \(\+2\).*Can't Go \(1\).*Bo.*Waiting for \(3\)/);
+    assert.equal(await page.locator('.rsvp-person').count(), 5, 'Ana, Bo, Cy, me and the invited one; not whoever made the plan');
+    // Three items, the date and the description are open; two of five RSVPs are good to go.
+    await isSettled(page, 2, 10);
+    assert.match(await status(page), /8 TBD · 20% settled/);
+    await page.locator('#presentation-rsvp-list').scrollIntoViewIfNeeded();
+    await shot('rsvps');
+
+    // Marked like a task: open again, then good to go, which is celebrated with games.
+    const choose = async (name, label) => { await person(name).click(); await page.locator('.task-status-picker').getByRole('button', { name: label }).click(); };
+    await person('Bo').click();
+    assert.deepEqual(await page.locator('.task-status-picker .option-label').allInnerTexts(), ['Good to Go', 'No Action', 'Check', 'Needs Attention']);
+    assert.ok(await page.locator('.task-status-picker').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
+    await shot('picker');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.elementId), 'recBo');
+    await choose('Bo', 'Needs Attention');
+    await isSettled(page, 1, 10);
+    assert.match(await person('Bo').getAttribute('aria-label'), /Needs Attention/);
+    await choose('Bo', 'Good to Go');
+    await isSettled(page, 2, 10);
+    const party = page.locator('.plan-celebration');
+    await party.getByText('RSVP is good to go!').waitFor();
+    await party.locator('.plan-celebration-catch button').nth(3).waitFor();
+    assert.match(await party.locator('.plan-celebration-counts').innerText(), /2 completed · 8 open/);
+    await page.locator('.plan-celebration-stop').click();
+    await choose('di@example.com', 'No Action');
+    await isSettled(page, 3, 10);
+    await page.locator('.plan-celebration-stop').click();
+    assert.deepEqual(await page.evaluate(() => window.appState.eventDetails.combined.get('_taskStatuses')), { 'rsvp:invite-7': 'no-action' }, 'an answer that is good to go needs no note');
+
+    // Answering counts at once, and taking it back opens it again.
+    await page.locator('[data-plan-rsvp="maybe"]').click();
+    await isSettled(page, 4, 10);
+    await party.getByText('4 completed · 6 open').waitFor();
+    await page.locator('.plan-celebration-stop').click();
+    await page.locator('[data-plan-rsvp="maybe"]').click();
+    await isSettled(page, 3, 10);
+    await page.locator('.plan-celebration-stop').click();
+
+    // Settings in the plan's own menu.
+    // (Scrolling closes that menu, so get to its button first.)
+    await page.locator('#presentation-plan-menu-btn').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.locator('#presentation-plan-menu-btn').click();
+    const menu = page.locator('#presentation-plan-menu');
+    await menu.getByText('Games & animations').waitFor();
+    await menu.locator('[data-celebration-key="seconds"]').selectOption('180');
+    await menu.getByText('Celebration animations').click();
+    assert.ok(await menu.isVisible(), 'it stays open');
+    await shot('menu');
+    await page.locator('#presentation-plan-menu-btn').click();
+    await menu.waitFor({ state: 'hidden' });
+    await page.locator('#presentation-plan-menu-btn').click();
+    assert.equal(await menu.locator('[data-celebration-key="seconds"]').inputValue(), '180', 'shown as chosen when opened again');
+    assert.equal(await menu.locator('[data-celebration-key="animations"]').isChecked(), false);
+    await page.evaluate(async () => { window.triggerSave ||= (await import('/events.js')).triggerSave; window.triggerSave(); });
+    const saved = () => saves.map(save => JSON.parse(save.data?.fields?.['Items with Variations'] || '{}').eventDetails).find(details => details?._celebration?.seconds === 180);
+    for (let i = 0; i < 40 && !saved(); i++) await page.waitForTimeout(200);
+    assert.deepEqual(saved()._celebration, { seconds: 180, animations: false });
+    assert.deepEqual(saved()._taskStatuses, { 'rsvp:invite-7': 'no-action' });
+    await page.locator('#presentation-plan-menu-btn').click();
+
+    // The same controls under the plans list, which the main ☰ opens.
+    await page.evaluate(async () => (await import('/components/wtfPlansPanel.js')).showWtfPlansPanel({ skipPushState: true }));
+    const panel = page.locator('.wtf-plans-celebration');
+    await panel.locator('summary').click();
+    assert.match(await panel.innerText(), /For everyone on Garden party/);
+    assert.equal(await panel.locator('[data-celebration-key="seconds"]').inputValue(), '180');
+    await shot('plans-panel');
+    await done();
+}
+
+async function guest(browser, options) {
+    const answers = [{ userId: 'recAna', name: 'Ana', response: 'yes', partySize: 1 }];
+    const { page, shot, done } = await open(browser, { who: 'guest', options, rsvps: true, answers });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('plan-messages-loaded', { detail: { sessionId: 'recPlanA', records: [] } })));
+    await isSettled(page, 0, 4); // three items and their own RSVP
+    assert.equal(await page.locator('.rsvp-person').count(), 0, 'names, nothing to change');
+    await page.locator('[data-plan-rsvp="yes"]').click();
+    await isSettled(page, 1, 4);
+    await page.locator('.plan-celebration-catch button').nth(3).waitFor();
+    await shot('answered');
+    assert.equal(await page.locator('[data-celebration-settings]:not([hidden])').count(), 0);
+    await done();
+}
+
+(async () => {
+    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    const computer = { viewport: { width: 1280, height: 900 } };
+    const phone = { viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true };
+    const results = await Promise.allSettled([host(browser, computer), host(browser, phone), guest(browser, computer), guest(browser, phone)]);
+    await browser.close();
+    const failed = results.filter(r => r.status === 'rejected');
+    if (failed.length) { console.error(failed.map(r => r.reason.stack).join('\n\n')); process.exit(1); }
+})();

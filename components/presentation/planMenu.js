@@ -16,6 +16,7 @@ import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 import { preparePlanOptionsMenu } from '../sidebar.js';
 import { planText } from '../../utils/planWording.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
+import { syncControls } from '../../utils/celebrationSettings.js';
 import { fillGuestMenu, runGuestOption } from './guestMenu.js';
 
 const BTN_ID = 'presentation-plan-menu-btn';
@@ -43,6 +44,7 @@ function isOpen() {
 function renderMenu() {
     const source = sourceMenu();
     if (!menuEl || !source) return;
+    syncControls();
     if (isPlanGuest()) { fillGuestMenu(menuEl, source); return; }
     menuEl.replaceChildren();
     for (const child of source.children) {
@@ -56,6 +58,7 @@ function renderMenu() {
         if (copy.matches('button')) copy.setAttribute('role', 'menuitem');
         menuEl.appendChild(copy);
     }
+    syncControls(); // a copied list doesn't keep what was chosen in it
     // Drop dividers left with nothing after them (or stacked together).
     const kids = Array.from(menuEl.children);
     kids.forEach((el, i) => {

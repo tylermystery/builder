@@ -5,7 +5,8 @@
  * Extracted from presentation.js — modularization.
  */
 
-import { isPlanGuest } from '../../utils/planAccess.js';
+import { blockIfCannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
+import { getPlanRsvpTasks } from '../../utils/planRsvps.js';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 import { updateCompletionStatus } from './completionStatus.js';
 import { workDone } from '../../utils/workDone.js';
@@ -107,6 +108,7 @@ const isSettled = status => ['gtg', 'no-action'].includes(status);
  * @param {string} status - Task status value from ELEMENT_TASK_STATUS
  */
 async function setElementTaskStatus(elementType, elementId, status) {
+    if (elementType === 'rsvp') { setRsvpStatus(elementId, status); return; }
     const key = `${elementType}:${elementId}`;
     const wasSettled = isSettled(elementTaskStatuses.get(key));
     elementTaskStatuses.set(key, status);
@@ -125,6 +127,21 @@ async function setElementTaskStatus(elementType, elementId, status) {
     deps.triggerSave();
 
     deps.log('Presentation', `Set task status for ${key}: ${status}`);
+}
+
+/** Someone's RSVP, marked by a host. An answer is good to go by itself, so that isn't noted. */
+function setRsvpStatus(personId, status) {
+    if (blockIfCannotEditPlan('change an RSVP’s status')) return;
+    const find = () => getPlanRsvpTasks().find(person => person.id === personId);
+    const before = find();
+    if (!before) return;
+    if (before.inviteId) elementTaskStatuses.delete(`rsvp:${before.inviteId}`);
+    elementTaskStatuses.set(`rsvp:${personId}`, status === 'gtg' && before.response ? 'none' : status);
+    saveElementTaskStatuses();
+    updateCompletionStatus();
+    window.dispatchEvent(new CustomEvent('rsvp-status-changed', { detail: { personId } }));
+    if (find()?.done && !before.done) workDone({ kind: 'rsvp', how: 'settled', name: before.name });
+    deps.triggerSave();
 }
 
 /**
@@ -282,7 +299,8 @@ function renderTaskStatusButton(elementType, elementId) {
 function showTaskStatusPicker(button) {
     const elementType = button.dataset.elementType;
     const elementId = button.dataset.elementId;
-    const currentStatus = getElementTaskStatus(elementType, elementId);
+    const person = elementType === 'rsvp' ? getPlanRsvpTasks().find(({ id }) => id === elementId) : null;
+    const currentStatus = person ? person.status : getElementTaskStatus(elementType, elementId);
 
     // Remove any existing picker
     const existingPicker = document.querySelector('.task-status-picker');
@@ -296,6 +314,8 @@ function showTaskStatusPicker(button) {
 
     // Build options
     const optionsHTML = Object.entries(TASK_STATUS_CONFIG)
+        .filter(([statusValue]) => !(person?.response && statusValue === ELEMENT_TASK_STATUS.NONE)) // an answer always has a status
+        .map(([statusValue, config]) => [statusValue, person && statusValue === ELEMENT_TASK_STATUS.NONE ? { ...config, label: 'Waiting' } : config])
         .map(([statusValue, config]) => `
             <button class="task-status-option ${config.className} ${statusValue === currentStatus ? 'active' : ''}"
                     data-status="${statusValue}">
@@ -314,6 +334,17 @@ function showTaskStatusPicker(button) {
     picker.style.zIndex = '10001';
 
     document.body.appendChild(picker);
+    // Kept on the screen, whichever way it has to open.
+    const size = picker.getBoundingClientRect();
+    picker.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - size.width - 8))}px`;
+    if (rect.bottom + 4 + size.height > window.innerHeight - 8) picker.style.top = `${Math.max(8, rect.top - 4 - size.height)}px`;
+    picker.querySelector('.active, button')?.focus();
+    picker.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        picker.remove();
+        document.querySelector(`[data-element-type="${elementType}"][data-element-id="${elementId}"]`)?.focus();
+    });
 
     // Handle option clicks
     picker.addEventListener('click', async (e) => {
@@ -735,6 +766,13 @@ function handleTaskStatusClick(e) {
     if (detailBtn && isGuestDetail(detailBtn.dataset.elementType)) {
         e.stopPropagation();
         toggleGuestDetailNote(detailRow, detailBtn);
+        return;
+    }
+
+    const rsvp = e.target.closest('.rsvp-person');
+    if (rsvp) {
+        e.stopPropagation();
+        if (!blockIfCannotEditPlan('change an RSVP’s status')) showTaskStatusPicker(rsvp);
         return;
     }
 

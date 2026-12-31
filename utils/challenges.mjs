@@ -1,7 +1,7 @@
 // The in-person challenges offered after a task (components/taskGame.js), and the rules for one that
 // somebody suggests. Used by the page and by /api/challenge-ideas.
 
-/** [title, what to do]. Each fits in a minute and needs nothing special. */
+/** [title, what to do]. Each takes a minute or so and needs nothing special. */
 export const CHALLENGES = [
     ['Make the biggest improvement', 'Improve something around you as much as you can: tidy it, fix it or move it.'],
     ['Come up with the craziest new idea', 'Think of the wildest idea you can, then tell it to someone.'],

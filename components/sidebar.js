@@ -1,5 +1,6 @@
 // REPLACE THE ENTIRE CONTENTS of components/sidebar.js
 
+import { syncControls } from '../utils/celebrationSettings.js';
 import { planCoverPosition } from '../utils/itemPhotos.mjs';
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
 import * as ui from '../ui.js';
@@ -605,6 +606,7 @@ export function initializeShareMenu() {
             shareMenuDropdown.style.display = 'none';
         } else {
             updatePlanManageMenu();
+            syncControls();
             shareMenuDropdown.style.display = 'block';
             // Ensure dropdown doesn't overflow the viewport
             positionDropdownWithinViewport(shareMenuDropdown, shareMenuBtn);

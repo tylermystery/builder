@@ -11,7 +11,10 @@ import { showToast } from '../../ui.js';
 import { getTempRsvps, setTempRsvps } from '../../utils.js';
 import { workDone } from '../../utils/workDone.js';
 import { needsTicket } from '../../utils/guestPage.js';
-import { isPlanGuest } from '../../utils/planAccess.js';
+import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
+import { forgetRsvps, getPlanRsvpTasks, noteRsvps } from '../../utils/planRsvps.js';
+import { TASK_STATUS_CONFIG } from './taskStatusManagement.js';
+import { updateCompletionStatus } from './completionStatus.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../../utils/calendarExport.js';
 
@@ -63,6 +66,39 @@ window.addEventListener('plan-remote-applied', () => { if (isShowing()) { if (li
 window.addEventListener('plan-access-changed', () => { if (isShowing()) void renderRsvpSection(); });
 document.addEventListener('userLoggedIn', () => { if (isShowing()) void renderRsvpSection(); });
 
+// Someone was invited, joined or left, or a host marked an answer.
+const redrawPeople = () => { if (isShowing()) { drawPeople(); updateCompletionStatus(); } };
+for (const name of ['plan-people-changed', 'rsvp-status-changed']) window.addEventListener(name, redrawPeople);
+for (const name of ['planInviteRosterChanged', 'planStateChanged']) document.addEventListener(name, redrawPeople);
+
+function note(open, answers) {
+    noteRsvps(state.session.id, open, answers);
+    updateCompletionStatus();
+}
+
+const GROUPS = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"], [null, 'Waiting for']];
+/** For hosts: everyone invited, each a button for the status of their RSVP. Returns false when that isn't theirs to see. */
+function drawPeople() {
+    const list = document.getElementById('presentation-rsvp-list');
+    if (!list || cannotEditPlan()) return false;
+    const people = getPlanRsvpTasks();
+    if (!people.length) return false;
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.elementId : null;
+    list.innerHTML = GROUPS.map(([response, label]) => {
+        const group = people.filter(person => person.response === response);
+        if (!group.length) return '';
+        const count = linkedEventRecord ? group.length : group.reduce((sum, person) => sum + (person.partySize || 1), 0);
+        return `<div class="rsvp-list-group"><div class="rsvp-list-label">${label} (${count})</div><div class="rsvp-list-items rsvp-people">${group.map(person => {
+            const { icon, label: status, className } = TASK_STATUS_CONFIG[person.status] || TASK_STATUS_CONFIG.none;
+            const name = escapeHtml(person.name) + (person.partySize > 1 ? ` (+${person.partySize - 1})` : '');
+            const said = person.status === 'none' ? 'Waiting' : status;
+            return `<button type="button" class="rsvp-person ${className}" data-element-type="rsvp" data-element-id="${escapeHtml(person.id)}" aria-haspopup="true" aria-label="${name}: ${said}. Change status" title="${said}"><span class="rsvp-person-icon" aria-hidden="true">${icon}</span>${name}</button>`;
+        }).join('')}</div></div>`;
+    }).join('');
+    if (focused) list.querySelector(`[data-element-id="${CSS.escape(focused)}"]`)?.focus();
+    return true;
+}
+
 async function drawEventRsvps() {
     const buttons = document.getElementById('presentation-rsvp-buttons');
     const list = document.getElementById('presentation-rsvp-list');
@@ -77,6 +113,7 @@ function drawPlanRsvps() {
     const list = document.getElementById('presentation-rsvp-list');
     if (!section || !buttons || !list) return;
     const { open, counts, responses } = planRsvps || {};
+    note(!!open, responses);
     announce();
     section.style.display = open ? 'block' : 'none';
     document.getElementById('presentation-calendar-export')?.replaceChildren();
@@ -93,6 +130,7 @@ function drawPlanRsvps() {
             <input type="number" id="plan-rsvp-party" min="1" max="99" step="1" value="${partySize}" inputmode="numeric"></label>
         ${pending ? '<p class="plan-rsvp-note">Sign in to send your RSVP.</p>' : ''}`;
 
+    if (drawPeople()) return;
     const groups = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', "Can't Go"]].filter(([type]) => counts?.[type]);
     list.innerHTML = groups.length ? groups.map(([type, label]) => {
         const names = (responses || []).filter(r => r.response === type)
@@ -312,10 +350,13 @@ async function renderRsvpList(container, eventRecord) {
     const earlier = planAnswers.filter(r => !answered.has(r.userId));
     const lists = { yes: [...rsvpYes], maybe: [...rsvpMaybe], no: [...rsvpNo] };
     for (const { userId, response } of earlier) lists[response]?.push(userId);
+    const answers = names => Object.entries(lists).flatMap(([response, ids]) => ids.map(userId => ({ userId, response, name: names?.get(userId) || state.session.userProfiles?.get(userId) })));
+    note(true, answers());
+    const listed = drawPeople();
     const run = container._run = (container._run || 0) + 1;
 
     if (lists.yes.length === 0 && lists.maybe.length === 0 && lists.no.length === 0) {
-        container.innerHTML = nobodyYet();
+        if (!listed) container.innerHTML = nobodyYet();
         return;
     }
 
@@ -348,7 +389,7 @@ async function renderRsvpList(container, eventRecord) {
         `;
     }
 
-    container.innerHTML = html;
+    if (!listed) container.innerHTML = html;
 
     // Fetch user names asynchronously
     const allUserIds = [...answered];
@@ -356,6 +397,8 @@ async function renderRsvpList(container, eventRecord) {
         const userNameMap = new Map(allUserIds.length ? await api.fetchUserNamesByIds(allUserIds) : []);
         if (run !== container._run) return; // drawn again since
         for (const { userId, name } of earlier) userNameMap.set(userId, name);
+        note(true, answers(userNameMap));
+        if (listed) { drawPeople(); return; }
 
         const formatNames = (userIds) => {
             if (userIds.length === 0) return '';
@@ -478,5 +521,6 @@ export function cleanup() {
     linkedEventRecord = null;
     planRsvps = null;
     planAnswers = [];
+    forgetRsvps(); // answers given elsewhere aren't followed from here on
     closeRsvpSignupPopup();
 }

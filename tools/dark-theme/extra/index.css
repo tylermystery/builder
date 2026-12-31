@@ -8,3 +8,13 @@ html[data-theme="dark"]:not(.store-styled) :is(.grouping-carousel-section,.itine
 [data-theme="dark"] #detail-modal-overlay[data-look="tmt"]{--fv-accent:#f8af31;--fv-accent-l:#f8af31;--fv-on-accent-t:#00303f}
 [data-theme="dark"] #detail-modal-overlay .fv-button:not(.fv-button-main):hover{color:var(--fv-deep)}
 [data-theme="dark"] #detail-modal-overlay.full-view .modal-sidebar-column{box-shadow:0 0 0 1px var(--fv-line), 0 18px 48px rgba(0,0,0,.5)}
+/* Celebrations (components/planCelebration.js) bring their own dark, bright-lined look, the same at any hour. */
+[data-theme="dark"] .plan-celebration-catch button[data-kind],[data-theme="dark"] .plan-celebration-stop{border-color:#fff}
+[data-theme="dark"] .plan-celebration-catch button[data-kind="word"]{box-shadow:0 0 0 5px #ff4fa3,0 0 0 10px #ffd23f,0 0 0 14px #19c3d6,0 12px 34px rgba(0,0,0,.6)}
+[data-theme="dark"] .plan-celebration-catch button[data-kind="person"]{box-shadow:0 0 0 5px #ffe14d,0 0 0 10px #ff3d6e,0 0 0 14px #36c275,0 12px 34px rgba(0,0,0,.6)}
+[data-theme="dark"] .plan-celebration-catch button[data-kind="brain"]{box-shadow:0 0 0 5px #5cf2ff,0 0 0 10px #ff62d3,0 0 0 14px #ffe14d,0 12px 34px rgba(0,0,0,.6)}
+[data-theme="dark"] .plan-celebration-catch button[data-kind]:focus-visible{outline-color:#fff}
+[data-theme="dark"] :is(.plan-celebration-stop,.plan-celebration-undo button):focus-visible{outline-color:#ffb703}
+[data-theme="dark"] .plan-celebration-undo button{background:#ffd23f;color:#241942}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-person:not(.task-status-attention){border-color:rgba(255,255,255,.4)}
+[data-theme="dark"] .presentation-rsvp-section .rsvp-person:focus-visible{outline-color:#fff}

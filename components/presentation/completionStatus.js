@@ -1,17 +1,19 @@
 import { state } from '../../state.js';
 import { getPlanConversationStatuses } from '../../utils/openConversations.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
+import { getPlanRsvpTasks } from '../../utils/planRsvps.js';
 import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../utils/planCompletion.js';
 
 const labels = { open: 'Open', 'in-progress': 'In progress', complete: 'Complete' };
 
-/** How much of the open plan is done. `completion` is null until its chats and tasks are here. */
+/** How much of the open plan is done. `completion` is null until its chats and tasks are here;
+    RSVPs join in once they are read (rsvpsKnown in utils/planRsvps.js). */
 export function getPlanCompletion() {
     const { entries, ready, error } = getPlanConversationStatuses();
     const { completedItems, archivedItems } = state.session;
     const itemIds = [...state.cart.items.keys(), ...state.cart.lockedItems.keys()];
     const details = isPlanGuest() ? [] : planDetailTasks(state.eventDetails.combined, itemIds.length > 0 || entries.length > 0);
-    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details]);
+    const completion = !ready ? null : calculatePlanCompletion(itemIds, completedItems, archivedItems, [...entries, ...details, ...getPlanRsvpTasks()]);
     return { completion, ready, error };
 }
 

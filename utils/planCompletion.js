@@ -17,7 +17,7 @@ export function calculatePlanCompletion(itemIds, completedItems, archivedItems, 
     for (const itemId of itemIds) {
         if (!archivedItems?.has(itemId)) byItem.set(itemId, { done: Number(!!completedItems?.has(itemId)), total: 1 });
     }
-    const counts = { items: tally(), tasks: tally(), chats: tally() };
+    const counts = { items: tally(), tasks: tally(), chats: tally(), rsvps: tally() };
     let done = 0;
     for (const item of byItem.values()) done += item.done;
 
@@ -48,6 +48,18 @@ export function planDetailTasks(details, started) {
     return [['date', 'Event date'], ['goals', 'Description']].map(([id, name]) => {
         const status = statuses[`detail:${id}`] || 'none';
         return { type: 'tasks', id, name, status, done: ['gtg', 'no-action'].includes(status), itemIds: [] };
+    });
+}
+
+/**
+ * RSVPs as tasks. An answer (yes, no or maybe) is good to go unless a host marked it otherwise; without
+ * one it is still open, unless a host settled it for them.
+ * @param {{ id: string, inviteId?: string, name: string, response: string|null }[]} people
+ */
+export function planRsvpTasks(people, statuses = {}) {
+    return people.map(person => {
+        const status = statuses[`rsvp:${person.id}`] || statuses[`rsvp:${person.inviteId}`] || (person.response ? 'gtg' : 'none');
+        return { ...person, type: 'rsvps', status, done: ['gtg', 'no-action'].includes(status), itemIds: [] };
     });
 }
 
