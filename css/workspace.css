@@ -480,9 +480,10 @@ body.workspace-ready .presentation-search-content {
 .plan-celebration-hint[hidden] { display: none; }
 /* Confetti that opens into a button for a few seconds (components/planCelebration.js). */
 .plan-celebration-catch { position: absolute; transform: translate(-50%, -50%); }
-.plan-celebration-catch button { position: relative; min-height: 56px; padding: 10px 20px 14px; overflow: hidden; border: 3px solid; border-radius: 16px; background: #5835a3; color: #fff; font: inherit; font-size: 1.05rem; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 26px rgba(20, 10, 60, 0.4); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+.plan-celebration-catch button { position: relative; min-height: 56px; max-width: calc(50vw - 24px); padding: 10px clamp(5px, 2vw, 20px) 14px; overflow: hidden; border: 3px solid; border-radius: 16px; background: #5835a3; color: #fff; font: inherit; font-size: clamp(0.83rem, 4vw, 1.05rem); font-weight: 800; white-space: nowrap; box-shadow: 0 8px 26px rgba(20, 10, 60, 0.4); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
 .plan-celebration-catch button[data-kind="number"] { background: #0b6480; }
 .plan-celebration-catch button[data-kind="person"] { background: #a83b12; }
+.plan-celebration-catch button[data-kind="trivia"] { background: #9a2656; }
 .plan-celebration-catch button:hover { filter: brightness(1.12); }
 .plan-celebration-catch button:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
 .plan-celebration-catch button:disabled { pointer-events: none; }

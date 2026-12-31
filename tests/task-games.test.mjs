@@ -27,10 +27,11 @@ test('the same game never comes up twice in a row', () => {
 });
 
 test('each kind has its own games, and one with a single game repeats it', () => {
-    assert.deepEqual(Object.keys(KINDS), ['word', 'number', 'person']);
+    assert.deepEqual(Object.keys(KINDS), ['word', 'number', 'person', 'trivia']);
     assert.equal(nextGame('words', KINDS.word), 'trivia');
     assert.equal(nextGame('sudoku', KINDS.number), 'sudoku');
     assert.equal(nextGame('trivia', KINDS.person), 'challenge');
+    assert.equal(nextGame('trivia', KINDS.trivia), 'trivia');
 });
 
 test('questions and words do not repeat until most have been used', () => {

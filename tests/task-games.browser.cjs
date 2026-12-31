@@ -62,12 +62,12 @@ async function run(browser, { name, options }) {
     await party.waitFor();
     assert.equal(await hint.isVisible(), false);
     await done();
-    await catches.nth(2).waitFor();
+    await catches.nth(3).waitFor();
     await page.waitForTimeout(250);
     await shot('flying');
     await page.waitForTimeout(900);
     await shot('offer');
-    assert.deepEqual((await catches.evaluateAll(all => all.map(b => b.dataset.kind))).sort(), ['number', 'person', 'word']);
+    assert.deepEqual((await catches.evaluateAll(all => all.map(b => b.dataset.kind))).sort(), ['number', 'person', 'trivia', 'word']);
     const overlaps = await page.evaluate(() => {
         const boxes = [...document.querySelectorAll('.plan-celebration-catch button, .plan-celebration-card')].map(e => e.getBoundingClientRect());
         const off = boxes.some(b => b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight);
@@ -81,10 +81,16 @@ async function run(browser, { name, options }) {
     await party.waitFor({ state: 'detached' });
     assert.equal(await game.count(), 0);
 
+    await done({ kind: 'rsvp', name: 'Boat day' });
+    await party.getByText('RSVP recorded!').waitFor();
+    await grab('trivia');
+    await game.locator('.is-trivia').waitFor();
+    await game.getByRole('button', { name: 'Close game' }).click();
+
     // ----- Inside an open modal window it can still be pressed, and it outlives that window.
     await page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'other'; d.innerHTML = '<input>'; d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); });
     await done();
-    await catches.nth(2).waitFor();
+    await catches.nth(3).waitFor();
     await page.evaluate(() => document.getElementById('other').close());
     await page.waitForFunction(() => document.querySelector('.plan-celebration')?.parentNode === document.body && document.querySelector('.plan-celebration').matches(':popover-open'));
     await page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'other'; d.innerHTML = '<input>'; document.body.append(d); d.showModal(); });
@@ -249,7 +255,7 @@ async function run(browser, { name, options }) {
     await press('Close game');
     await game.waitFor({ state: 'detached' });
     await done();
-    await catches.nth(2).waitFor();
+    await catches.nth(3).waitFor();
     await page.waitForTimeout(1200);
     await shot('dark-offer');
     await party.waitFor({ state: 'detached' });
@@ -278,7 +284,7 @@ async function run(browser, { name, options }) {
     // ----- Less motion: they are simply there, still, and for longer.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await done();
-    await catches.nth(2).waitFor();
+    await catches.nth(3).waitFor();
     const places = () => catches.evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return [r.x, r.y]; }));
     const before = await places();
     await page.waitForTimeout(6000);

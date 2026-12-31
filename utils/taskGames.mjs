@@ -3,7 +3,7 @@
 
 export const GAMES = ['sudoku', 'trivia', 'words'];
 /** What can be caught in the celebration, and the games behind each. In person is a challenge away from the screen. */
-export const KINDS = { word: ['words', 'trivia'], number: ['sudoku'], person: ['challenge'] };
+export const KINDS = { word: ['words', 'trivia'], number: ['sudoku'], person: ['challenge'], trivia: ['trivia'] };
 export const ROUND_SECONDS = 60;
 export const SUDOKU_GIVENS = 7;
 export const TRIVIA_COUNT = 3;

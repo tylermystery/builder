@@ -1,12 +1,10 @@
-// The celebration when a chat, task or item is finished: confetti across the screen, and how
-// far along the plan is. It never takes clicks or focus, so work carries on underneath. After a
-// completed task three pieces of the confetti turn into buttons, one for each kind of quick game,
-// and back again a few seconds later: whoever catches one plays it. They are all that can be pressed.
+// Celebration and catchable games sit above the current view without blocking it.
 import { getPlanCompletion } from './presentation/completionStatus.js';
+import { celebrationEffect } from './celebrationEffects.js';
 import { gamesOffered } from '../utils/taskGameChoice.js';
 
 const TITLES = {
-    'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
+    'rsvp completed': 'RSVP recorded!', 'task completed': 'Task complete!', 'task archived': 'Task archived!', 'chat resolved': 'Chat resolved!',
     'item done': 'Item done!', 'item archived': 'Item archived!', 'detail settled': 'Detail settled!'
 };
 const CHEERS = {
@@ -21,7 +19,8 @@ const FINALE_MS = 5500;
 const CATCHES = [
     { kind: 'word', label: '🔤 Words', from: 0 },
     { kind: 'number', label: '🔢 Numbers', from: 1 },
-    { kind: 'person', label: '🏃 In person', from: 0 }
+    { kind: 'person', label: '🏃 In person', from: 0 },
+    { kind: 'trivia', label: '❔ Trivia', from: 1 }
 ];
 const CATCH_AFTER_MS = 500; // the first one leaves the confetti, then one every
 const CATCH_GAP_MS = 250;
@@ -62,21 +61,15 @@ function build() {
         </div>`;
 }
 
-/** Where the three buttons go: around the card, never on it or on each other. */
-function catchSpots(card) {
-    const { top, bottom, left, right } = card;
-    const wide = left > 230; // room for a button on either side of the card
-    const spots = wide
-        ? [[left / 2, between(0.3, 0.7) * innerHeight], [(right + innerWidth) / 2, between(0.3, 0.7) * innerHeight], [between(0.4, 0.6) * innerWidth, top / 2]]
-        : [[innerWidth * 0.3, top * 0.35], [innerWidth * 0.7, top * 0.75], [between(0.35, 0.65) * innerWidth, (bottom + innerHeight) / 2]];
-    return spots.sort(() => Math.random() - 0.5);
-}
-
 function throwCatches(still, cheers) {
     const card = layer.querySelector('.plan-celebration-card');
-    // Its size without the entrance animation, which starts small. It is in the middle of the screen.
-    const box = { top: (innerHeight - card.offsetHeight) / 2, bottom: (innerHeight + card.offsetHeight) / 2, left: (innerWidth - card.offsetWidth) / 2, right: (innerWidth + card.offsetWidth) / 2 };
-    const spots = catchSpots(box);
+    const rowOffset = Math.min(innerHeight / 2 - 35, Math.max(innerHeight / 4, card.offsetHeight / 2 + 44));
+    const spots = [
+        [innerWidth * 0.25, innerHeight / 2 - rowOffset],
+        [innerWidth * 0.75, innerHeight / 2 - rowOffset],
+        [innerWidth * 0.25, innerHeight / 2 + rowOffset],
+        [innerWidth * 0.75, innerHeight / 2 + rowOffset]
+    ];
     CATCHES.forEach((game, i) => later(() => throwCatch(game, spots[i], still, cheers), still ? 0 : CATCH_AFTER_MS + i * CATCH_GAP_MS));
 }
 
@@ -107,7 +100,8 @@ function throwCatch({ kind, label, from }, [x, y], still, cheers) {
             { transform: `translate(${(from ? innerWidth : 0) - x}px, ${innerHeight - y}px) ${middle} rotate(-600deg) scale(0.12)` },
             { transform: `${middle} rotate(0deg) scale(1)` }
         ], { duration: flight, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.15)' });
-        const drift = () => `translate(${between(-22, 22)}px, ${between(-16, 16)}px) rotate(${between(-5, 5)}deg)`;
+        later(() => burst(x, y, 12, { speed: [2, 6], cheers }), flight);
+        const drift = () => `translate(${between(-8, 8)}px, ${between(-8, 8)}px) rotate(${between(-5, 5)}deg)`;
         const drifting = button.animate([{ transform: 'none' }, { transform: drift() }, { transform: drift() }, { transform: drift() }, { transform: 'none' }], { duration: 5200, iterations: Infinity, easing: 'ease-in-out' });
         // It holds still under the pointer, but its time runs on.
         button.addEventListener('pointerenter', () => drifting.pause());
@@ -186,7 +180,7 @@ function scatter(count, cheers) {
     animate(true);
 }
 
-function animate(still = false) {
+function animate(still = false, effect = null) {
     const canvas = layer.querySelector('canvas');
     const pen = canvas.getContext('2d');
     if (!pen) return;
@@ -196,12 +190,15 @@ function animate(still = false) {
     // Timed from the first frame drawn: on a busy phone that frame can be stamped earlier than
     // this moment, and going backwards would drop everything off the bottom of the screen.
     let before = null;
+    let began = null;
     cancelAnimationFrame(frame);
     const draw = now => {
         const step = still || before === null ? 0 : Math.min(Math.max(now - before, 0) / 16.7, 3); // the same speed on every screen
         before = now;
+        began ??= now;
         pen.setTransform(scale, 0, 0, scale, 0, 0);
         pen.clearRect(0, 0, innerWidth, innerHeight);
+        effect?.(pen, innerWidth, innerHeight, (now - began) / 1000);
         particles = particles.filter(p => (p.life -= step) > 0 && p.y < innerHeight + 40);
         for (const p of particles) {
             p.vx *= 0.985 ** step;
@@ -258,8 +255,8 @@ function showProgress(completion, still) {
     climb(began);
 }
 
-export function celebrate({ kind, how, name = '' }) {
-    const { completion } = getPlanCompletion();
+export function celebrate({ kind, how, name = '', pending = false }) {
+    const completion = kind === 'rsvp' ? null : getPlanCompletion().completion;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const allDone = completion?.status === 'complete';
     if (!layer) { build(); lastPercent = 0; }
@@ -267,7 +264,7 @@ export function celebrate({ kind, how, name = '' }) {
     timers = [];
     streak++;
 
-    const game = kind === 'task' && how === 'completed' && gamesOffered();
+    const game = (kind === 'task' || kind === 'rsvp') && how === 'completed' && gamesOffered();
     layer.querySelector('.plan-celebration-hint').hidden = !game;
     layer.querySelectorAll('.plan-celebration-catch').forEach(piece => piece.remove()); // thrown again below
     raise(game);
@@ -276,7 +273,8 @@ export function celebrate({ kind, how, name = '' }) {
     card.classList.remove('is-in', 'is-out');
     void card.offsetWidth; // start its entrance again
     card.classList.add('is-in');
-    layer.querySelector('.plan-celebration-title').textContent = allDone ? '🏆 Everything is done!' : TITLES[`${kind} ${how}`] || 'Done!';
+    const title = pending ? 'RSVP saved on this device' : TITLES[`${kind} ${how}`];
+    layer.querySelector('.plan-celebration-title').textContent = allDone ? '🏆 Everything is done!' : title || 'Done!';
     layer.querySelector('.plan-celebration-name').textContent = name;
     layer.querySelector('.plan-celebration-streak').textContent = streak > 1 ? `🔥 ${streak} in a row` : '';
     showProgress(completion, still);
@@ -289,7 +287,9 @@ export function celebrate({ kind, how, name = '' }) {
     } else {
         const reach = Math.sqrt(innerHeight) * 0.78; // throws to above the middle of the screen, whatever its height
         const side = { spread: 45, speed: [reach * 0.6, reach], cheers };
-        if (particles.length < 500) {
+        const effect = allDone ? null : celebrationEffect();
+        if (effect) particles = [];
+        else if (particles.length < 500) {
             burst(0, innerHeight, count, { ...side, angle: 68 });
             burst(innerWidth, innerHeight, count, { ...side, angle: 112 });
             rain(count, cheers);
@@ -297,7 +297,7 @@ export function celebrate({ kind, how, name = '' }) {
         if (allDone) {
             for (let i = 0; i < 7; i++) later(() => burst(between(0.12, 0.88) * innerWidth, between(0.12, 0.5) * innerHeight, count, { cheers }), 350 + i * 450);
         }
-        animate();
+        animate(false, effect);
     }
     layer.classList.remove('is-out');
     if (game) throwCatches(still, cheers);

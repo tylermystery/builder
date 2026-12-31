@@ -9,6 +9,7 @@ import * as api from '../../api.js';
 import { log } from '../../utils/debug.js';
 import { showToast } from '../../ui.js';
 import { getTempRsvps, setTempRsvps } from '../../utils.js';
+import { workDone } from '../../utils/workDone.js';
 import { needsTicket } from '../../utils/guestPage.js';
 import { isPlanGuest } from '../../utils/planAccess.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from '../rsvpSignupPopup.js';
@@ -107,6 +108,8 @@ async function handlePlanRsvpClick(target) {
     const type = answer.dataset.planRsvp;
     const remove = answer.classList.contains('active');
 
+    const celebrateAnswer = (pending = false) => workDone({ kind: 'rsvp', how: 'completed', pending, name: state.eventDetails.combined.get('eventName') || '' });
+
     // Signed out: held here, and sent when they sign in (see auth.js).
     if (!state.session.user.isAuthenticated) {
         const temp = getTempRsvps();
@@ -116,6 +119,7 @@ async function handlePlanRsvpClick(target) {
         drawPlanRsvps();
         if (remove) { closeRsvpSignupPopup(); showToast('RSVP removed.'); return; }
         showRsvpSignupPopup({ eventId: planKey(), rsvpType: type, eventRecord: { fields: { Name: state.eventDetails.combined.get('eventName') || 'this event' } }, needsAccount: true });
+        celebrateAnswer(true);
         return;
     }
 
@@ -123,7 +127,10 @@ async function handlePlanRsvpClick(target) {
     try {
         await api.answerPlanRsvp(remove ? null : type, partySize);
         if (remove) showToast('RSVP removed.');
-        else if (type === 'no') showToast(LABELS.no); // yes and maybe are confirmed with the email
+        else {
+            if (type === 'no') showToast(LABELS.no); // yes and maybe are confirmed with the email
+            celebrateAnswer();
+        }
     } catch (error) {
         showToast(error.message, 4000, 'error');
         answer.disabled = false;
@@ -394,6 +401,7 @@ export function handleRsvpClick(e, modal) {
         return;
     }
 
+    const celebrateAnswer = (pending = false) => workDone({ kind: 'rsvp', how: 'completed', pending, name: linkedEventRecord?.fields?.Name });
     const currentlyActive = rsvpBtn.classList.contains('active');
 
     // Guest path: no sign-in wall. Hold the RSVP locally (committed to Airtable
@@ -416,6 +424,7 @@ export function handleRsvpClick(e, modal) {
         setTempRsvps(tempRsvps);
         const rsvpButtonsContainer = document.getElementById('presentation-rsvp-buttons');
         if (rsvpButtonsContainer) renderRsvpButtons(rsvpButtonsContainer, linkedEventRecord);
+        if (!currentlyActive) celebrateAnswer(true);
         return;
     }
 
@@ -434,7 +443,10 @@ export function handleRsvpClick(e, modal) {
             if (result) {
                 // api.js has announced the change, which redraws the section (see the top).
                 if (!newRsvpType) showToast('RSVP removed.');
-                else if (newRsvpType === 'no') showToast(LABELS.no);
+                else {
+                    if (newRsvpType === 'no') showToast(LABELS.no);
+                    celebrateAnswer();
+                }
 
                 log('Presentation', `RSVP updated: ${rsvpType} for event ${recordId}`);
             } else {

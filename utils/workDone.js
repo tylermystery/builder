@@ -2,7 +2,7 @@
 // The celebration is only downloaded the first time it is needed.
 import './taskGameChoice.js'; // the on/off controls for the game it offers
 
-/** @param {{ kind: 'task'|'chat'|'item'|'detail', how: 'completed'|'resolved'|'archived'|'done'|'settled', name?: string }} what */
+/** @param {{ kind: 'task'|'rsvp'|'chat'|'item'|'detail', how: 'completed'|'resolved'|'archived'|'done'|'settled', name?: string, pending?: boolean }} what */
 export function workDone(what) {
     if (typeof document === 'undefined') return;
     import('../components/planCelebration.js').then(({ celebrate }) => celebrate(what))

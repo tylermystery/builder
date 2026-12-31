@@ -1,4 +1,4 @@
-// Whether a quick game is offered after a task. Kept in this browser, on unless turned off.
+// Whether a quick game is offered after a task or RSVP. Kept in this browser, on unless turned off.
 // Any <input type="checkbox" data-task-games> on the page shows the choice and changes it.
 const KEY = 'taskGames';
 let chosen = null; // used when the browser blocks storage

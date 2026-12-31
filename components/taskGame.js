@@ -1,4 +1,4 @@
-// A quick game after a task is completed: words (a scramble or trivia), numbers (a mini Sudoku) or an
+// A quick game after a task or RSVP: words, mini Sudoku, trivia or an
 // in-person challenge, with a minute on the clock. Only for fun: no result is saved or sent, but
 // people can suggest a challenge for everyone at the store. It is downloaded when someone catches one
 // of the buttons in the celebration (planCelebration.js). The puzzles are in utils/taskGames.mjs.

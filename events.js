@@ -6,6 +6,7 @@ import { getStoreCategoryNames, getStoreCategoryTree, storeSearchPlaceholderFor 
 import { CONSTANTS, RECORDS_PER_LOAD } from './config.js';
 import * as ui from './ui.js';
 import * as api from './api.js';
+import { workDone } from './utils/workDone.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
@@ -2868,6 +2869,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                     const labels = { yes: "You're going!", maybe: "Marked as maybe.", no: "Marked as can't go." };
                     const confirmMsg = labels[rsvpType] || 'RSVP updated!';
                     ui.showToast(confirmMsg);
+                    workDone({ kind: 'rsvp', how: 'completed', pending: true, name: record?.fields?.Name });
                     if (rsvpType === 'yes' || rsvpType === 'maybe') {
                         showRsvpSignupPopup({ eventId: recordId, rsvpType, eventRecord: record });
                     } else {
@@ -2920,6 +2922,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
                         const labels = { yes: "You're going!", maybe: "Marked as maybe.", no: "Marked as can't go." };
                         const confirmMsg = labels[rsvpType] || 'RSVP updated!';
                         ui.showToast(confirmMsg); // api.js reports on the email once it is sent
+                        workDone({ kind: 'rsvp', how: 'completed', name: updatedRecord.fields?.Name });
                     }
                 } else {
                     throw new Error('RSVP update failed.');
