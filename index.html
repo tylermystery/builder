@@ -5799,6 +5799,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <div id="wtf-plans-list-container">
             <div class="wtf-plans-loading">Loading your plans...</div>
         </div>
+        <label class="wtf-plans-games"><span>Offer a quick game after tasks</span><input type="checkbox" data-task-games checked></label>
         <div class="wtf-plans-appearance" data-theme-picker></div>
     </div>
     <div id="wtf-plans-panel-overlay" class="wtf-plans-panel-overlay"></div>
@@ -7578,6 +7579,13 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <button type="button" id="add-passkey-btn" class="account-small-btn">Set up</button>
                     </div>
                     <div class="account-setting account-appearance" data-theme-picker></div>
+                    <div class="account-setting">
+                        <div class="account-setting-text">
+                            <label for="account-task-games">Quick games</label>
+                            <small id="account-task-games-hint">Offered when you complete a task, on this device</small>
+                        </div>
+                        <input type="checkbox" id="account-task-games" class="account-games-check" data-task-games checked aria-describedby="account-task-games-hint">
+                    </div>
                     <button type="button" class="account-setting" id="bg-settings-trigger">
                         <span class="account-setting-text">Background animation</span>
                         <span class="account-chevron" aria-hidden="true">›</span>
@@ -7745,6 +7753,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/taskItemIds.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/openConversations.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/workDone.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/taskGameChoice.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planMerge.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planAccess.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planRole.js" fetchpriority="low">

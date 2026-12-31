@@ -476,6 +476,53 @@ body.workspace-ready .presentation-search-content {
 }
 .plan-celebration-streak { font-size: 0.88rem; font-weight: 700; }
 .plan-celebration-words > :empty { display: none; }
+.plan-celebration-card:has(> .plan-celebration-play:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.plan-celebration-ring[hidden] + .plan-celebration-words { grid-column: 1 / -1; }
+.plan-celebration-play { grid-column: 1 / -1; min-height: 44px; padding: 8px 16px; border: 0; border-radius: 12px; background: #5835a3; color: #fff; font: inherit; font-size: 0.95rem; font-weight: 700; cursor: pointer; pointer-events: auto; }
+.plan-celebration-play[hidden] { display: none; }
+.plan-celebration-play:hover { background: #472a86; }
+.plan-celebration-play:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+.plan-celebration.is-out .plan-celebration-play { pointer-events: none; }
+
+/* The quick game (components/taskGame.js) */
+.task-game { box-sizing: border-box; width: min(25rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); margin: auto; padding: 1.1rem 1.25rem 0.9rem; overflow: auto; border: 1px solid var(--store-line, #decff5); border-radius: 1.25rem; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 1rem 3rem rgba(20, 10, 60, 0.35); font-size: 1rem; }
+.task-game::backdrop { background: rgba(20, 10, 60, 0.55); }
+.task-game-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.task-game :is(h2, h3, p) { margin: 0; color: inherit; }
+.task-game :is(h2, h3):focus { outline: none; }
+.task-game h2 { font-size: 1.3rem; }
+.task-game h3 { font-size: 1.08rem; line-height: 1.35; }
+.task-game button { min-height: 44px; border: 1px solid var(--store-line, #cfc6e0); border-radius: 0.7rem; background: var(--store-panel-2, #f7f5fc); color: var(--store-ink, #241942); font: inherit; font-weight: 650; cursor: pointer; touch-action: manipulation; }
+.task-game button:disabled { cursor: default; }
+.task-game button:focus-visible { outline: 3px solid #8b5cf6; outline-offset: 2px; }
+.task-game .task-game-close { width: 44px; margin-right: -0.5rem; border-color: transparent; background: none; font-size: 1.5rem; font-weight: 400; line-height: 1; }
+.task-game .task-game-how { color: var(--store-muted, #5f5f6b); font-size: 0.9rem; line-height: 1.4; }
+.task-game-board { display: grid; gap: 0.6rem; margin-top: 0.9rem; }
+.task-game .task-game-status { min-height: 1.5em; margin-top: 0.75rem; font-weight: 650; line-height: 1.5; text-align: center; }
+.task-game-actions { display: flex; justify-content: center; gap: 0.6rem; min-height: 44px; margin-top: 0.5rem; }
+.task-game-actions button { padding: 0.4rem 1.1rem; }
+.task-game .is-main { border-color: #5835a3; background: #5835a3; color: #fff; }
+.task-game .task-game-offer { margin-top: 0.6rem; color: var(--store-muted, #5f5f6b); font-size: 0.82rem; line-height: 1.4; text-align: center; }
+.task-game .task-game-offer button { padding: 0 0.4rem; border: 0; background: none; color: inherit; font-weight: 500; text-decoration: underline; }
+.task-game-grid { display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 15rem); margin: 0 auto; overflow: hidden; border: 3px solid var(--store-ink, #241942); border-radius: 0.6rem; }
+.task-game .task-game-cell { aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid var(--store-line, #cfc6e0); border-radius: 0; background: var(--store-panel, #fff); color: #5835a3; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.task-game .task-game-cell:nth-child(4n + 2) { border-right: 3px solid var(--store-ink, #241942); }
+.task-game .task-game-cell:nth-child(n + 5):nth-child(-n + 8) { border-bottom: 3px solid var(--store-ink, #241942); }
+.task-game .task-game-cell.is-given { background: var(--store-panel-2, #efecf7); color: var(--store-ink, #241942); font-weight: 800; }
+.task-game .task-game-cell.is-clash { background: #fde2e4; color: #a4161a; text-decoration: underline; }
+.task-game .task-game-cell.is-selected:not(:disabled) { box-shadow: inset 0 0 0 3px #8b5cf6; }
+.task-game .task-game-cell:focus-visible { outline: none; }
+.task-game-numbers { display: grid; grid-template-columns: repeat(4, 1fr) 1.5fr; gap: 0.4rem; width: min(100%, 18rem); margin: 0.3rem auto 0; }
+.task-game-numbers button { padding: 0; }
+.task-game .task-game-choice { padding: 0.55rem 0.9rem; text-align: left; }
+.task-game .task-game-choice.is-right { border-color: #1e7e34; background: #d9f2df; color: #14532d; }
+.task-game .task-game-choice.is-wrong { border-color: #a4161a; background: #fde2e4; color: #a4161a; }
+.task-game-answer { display: flex; justify-content: center; gap: 0.3rem; }
+.task-game-answer span { flex: 0 1 2.2rem; display: grid; place-items: center; height: 2.6rem; border-bottom: 3px solid var(--store-muted, #5f5f6b); font-size: 1.35rem; font-weight: 800; text-transform: uppercase; }
+.task-game-answer.is-right span { border-color: #1e7e34; }
+.task-game-letters { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.4rem; }
+.task-game .task-game-letter { width: 48px; min-height: 48px; padding: 0; font-size: 1.2rem; text-transform: uppercase; }
+.task-game .task-game-letter:disabled, .task-game-actions button:disabled { opacity: 0.35; }
 @media (prefers-reduced-motion: no-preference) {
     .plan-celebration-card.is-in { animation: plan-celebration-in 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }
     .plan-celebration-card.is-finale .plan-celebration-ring { animation: plan-celebration-beat 0.7s ease-in-out infinite alternate; }
@@ -1024,6 +1071,10 @@ html[data-home-store]:not([data-partner-store]) #main-header #hamburger-menu-con
 html[data-home-store]:not([data-partner-store]) #main-header #header-right { position: static; margin: 0; }
 html[data-home-store]:not([data-partner-store]) #main-header #header-center { order: 0; flex: 1 1 0; padding: 0; margin-inline: auto; }
 html[data-home-store]:not([data-partner-store]) #main-header :is(#hamburger-menu-container, #header-right) { margin-top: 5px; }
+/* Whether games are offered after tasks (utils/taskGameChoice.js). */
+.wtf-plans-games { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); font-size: 14px; cursor: pointer; }
+@media (max-width: 600px) { .wtf-plans-games { justify-content: flex-start; } }
+:is(.wtf-plans-games input, .account-games-check) { flex: none; width: 22px; height: 22px; margin: 0; accent-color: #5835a3; cursor: pointer; }
 /* Light / dark control (theme.js) at the foot of the Plans panel. */
 .wtf-plans-appearance { flex: none; padding: 10px 16px; border-top: 1px solid var(--store-line, #e5e7eb); color: var(--store-ink, #333); }
 .account-appearance .theme-picker { flex: 1; font-size: 1em; }

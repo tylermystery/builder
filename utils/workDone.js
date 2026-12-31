@@ -1,5 +1,6 @@
 // Something on the open plan was just finished by the person using this device.
 // The celebration is only downloaded the first time it is needed.
+import './taskGameChoice.js'; // the on/off controls for the game it offers
 
 /** @param {{ kind: 'task'|'chat'|'item'|'detail', how: 'completed'|'resolved'|'archived'|'done'|'settled', name?: string }} what */
 export function workDone(what) {
