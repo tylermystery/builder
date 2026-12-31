@@ -2,6 +2,7 @@ import { mountManualPayments } from './components/manualPayments.js';
 import { mountEmailPayments } from './components/emailPayments.js';
 import { mountEmailInsights } from './components/emailInsights.js';
 import { mountMarketingPosts } from './components/marketingPosts.js';
+import { mountChallengeIdeas } from './components/challengeIdeas.js';
 import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
@@ -228,6 +229,9 @@ async function initializeDashboard() {
         const postsSection = document.getElementById('marketing-posts-section');
         postsSection.hidden = false;
         mountMarketingPosts(postsSection.querySelector('[data-marketing-posts]'), { storeId: store.id });
+        const challengesSection = document.getElementById('challenge-ideas-section');
+        challengesSection.hidden = false;
+        mountChallengeIdeas(challengesSection.querySelector('[data-challenge-ideas]'), { storeId: store.id });
 
     } catch (error) {
         document.body.innerHTML = `<h1>Error: ${error.message}</h1>`;
