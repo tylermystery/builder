@@ -290,6 +290,23 @@ async function run(browser, { name, options }) {
     await chip('In a week').click();
     assert.ok(await sheet.boundingBox().then(b => b.x >= 0 && b.x + b.width <= options.viewport.width + 1));
     await shot('sheet-several');
+    // Save stays in view and can be clicked on a short screen, and above a keyboard.
+    const goInView = async height => {
+        const spot = await go.boundingBox();
+        assert.ok(spot.y >= 0 && spot.y + spot.height <= height + 1, `Save is in view at ${height}px`);
+        assert.equal(await go.evaluate(e => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), true, 'nothing covers Save');
+    };
+    await sheet.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));
+    await goInView(options.viewport.height);
+    await page.setViewportSize({ width: options.viewport.width, height: 420 });
+    await page.waitForTimeout(200);
+    await goInView(420);
+    await page.setViewportSize(options.viewport);
+    await page.evaluate(() => { const v = window.visualViewport; Object.defineProperty(v, 'height', { configurable: true, get: () => window.innerHeight - 300 }); v.dispatchEvent(new Event('resize')); });
+    await page.waitForTimeout(200);
+    await goInView(options.viewport.height - 300);
+    assert.ok((await sheet.boundingBox()).y >= 0, 'its top is in view too');
+    await page.evaluate(() => { delete window.visualViewport.height; window.visualViewport.dispatchEvent(new Event('resize')); });
     await go.click();
     await closed();
     await bar.waitFor({ state: 'detached' });
