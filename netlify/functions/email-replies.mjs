@@ -7,21 +7,16 @@
 // Anything else is not posted, and the person whose email it was is told, with a link.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import busboy from 'busboy';
-import jwt from 'jsonwebtoken';
-import Pusher from 'pusher';
 import sgMail from '@sendgrid/mail';
 import emailConfig from './utils/email-config.js';
-import { handlePlanWrite } from './plan-write.mjs';
+import { MOST_TEXT, airtable, createChatReply, hash } from './utils/chat-reply.mjs';
 import { linkedPlans } from './utils/plan-replay.mjs';
 import { readReplyAddress, replyRecords } from './utils/reply-address.mjs';
 import { numberedAnswers, replyText } from './utils/reply-text.mjs';
 
-const MOST_TEXT = 10000;
 const done = (status, outcome) => Response.json({ outcome }, { status, headers: { 'Cache-Control': 'no-store' } });
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const clean = email => String(email || '').trim().toLowerCase();
-const hash = (...parts) => createHash('sha256').update(parts.join('\n')).digest('hex');
-const asUuid = hex => hex.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 
 function keyMatches(given) {
     const key = process.env.EMAIL_REPLY_KEY;
@@ -75,29 +70,9 @@ function isGenuine(fields, envelope, sender) {
     return signed.some(same) || (/^\s*pass\b/i.test(fields.SPF || '') && same(clean(envelope.from).split('@')[1]));
 }
 
-async function airtable(path) {
-    const response = await fetch(`https://api.airtable.com/v0/${process.env.BASE_ID}/${path}`, {
-        headers: { Authorization: `Bearer ${process.env.AIRTABLE_PAT}` }, signal: AbortSignal.timeout(8000)
-    });
-    if ([403, 404].includes(response.status)) return null; // Airtable answers 403 for a record that is gone
-    if (!response.ok) throw new Error(`Could not read ${path.split('/')[0]} (${response.status})`);
-    return response.json();
-}
-
 async function findUserByEmail(email) {
     const data = await airtable(`Users?${new URLSearchParams({ maxRecords: '1', filterByFormula: `LOWER({Email})='${email.replace(/[\\']/g, '\\$&')}'` })}`);
     return data?.records?.[0] || null;
-}
-
-/** Everyone who has the plan open reads its chats again. Says nothing about what was written. */
-async function signalPlan(planId) {
-    const { PUSHER_APP_ID: appId, PUSHER_KEY: key, PUSHER_SECRET: secret, PUSHER_CLUSTER: cluster } = process.env;
-    if (appId && key && secret && cluster) await new Pusher({ appId, key, secret, cluster, useTLS: true }).trigger(`presence-session-${planId}`, 'plan-refresh', {});
-}
-
-async function notifyThread(recordId, origin) {
-    const response = await fetch(`${origin}/api/send-email-notification`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recordId, reply: true }) });
-    if (!response.ok) throw new Error(`Thread emails: ${response.status}`);
 }
 
 async function sendMail(message) {
@@ -119,47 +94,8 @@ const WHY = {
 };
 
 export function createEmailRepliesHandler({ records = replyRecords, load = airtable, findUser = findUserByEmail, storeSettings = emailConfig.fetchStoreEmailSettings,
-    savePlan = handlePlanWrite, signal = signalPlan, notify = notifyThread, send = sendMail, now = Date.now } = {}) {
-
-    /** Saves one answer. Returns { planId, why }; `why` is set when it was not posted. Throws when trying again may help. */
-    async function post({ messageId, text, operation, user, store, origin }) {
-        const message = await load(`Messages/${messageId}`);
-        const planId = linkedPlans('Messages', message)[0];
-        if (!message || !planId || message.fields.IsDeleted) return { planId, why: 'gone' };
-        if (!text) return { planId, why: 'empty' };
-        if (text.length > MOST_TEXT) return { planId, why: 'long' };
-        let root = message;
-        for (let depth = 0; root.fields.ParentMessageID && depth < 10; depth++) {
-            const parent = await load(`Messages/${root.fields.ParentMessageID}`);
-            if (!parent || !linkedPlans('Messages', parent).includes(planId)) break;
-            root = parent;
-        }
-        const headers = new Headers({ 'Content-Type': 'application/json' });
-        const team = store && `store-team-${store.id}`;
-        if (user) {
-            const ownedStore = user.fields.OwnedStore?.[0];
-            const isOwner = Boolean(ownedStore && (await load(`Stores/${ownedStore}`))?.fields?.OwnerDashboardID);
-            headers.set('authorization', `Bearer ${jwt.sign({ userId: user.id, name: user.fields.Name, email: user.fields.Email, isOwner }, process.env.JWT_SECRET, { expiresIn: '2m' })}`);
-        } else headers.set('x-plan-guest', team);
-        const response = await savePlan(new Request(`${origin}/api/plan-write`, { method: 'POST', headers, body: JSON.stringify({
-            table: 'Messages', operationId: asUuid(operation), data: { records: [{ fields: {
-                SessionID: [planId], ParentMessageID: root.id, Content: text,
-                SenderID: user?.id || team, SenderName: user ? user.fields.Name || 'Anonymous' : `${store.name || 'Store'} team`,
-                ...(root.fields['Item Link']?.length && { 'Item Link': root.fields['Item Link'] })
-            } }] }
-        }) }), undefined, { storeId: store?.id });
-        if (response.status === 409) return { planId, why: 'unsure' };
-        if (response.status >= 500 || response.status === 429) throw new Error(`Saving the reply failed (${response.status})`);
-        if (!response.ok) return { planId, why: 'refused' };
-        const saved = (await response.json()).records?.[0];
-        // SendGrid may deliver an email twice. The save above then only repeats its answer; don't announce it again.
-        let first = false;
-        await records.change(`handled/${operation}`, before => { first = !before; return before ? undefined : { at: new Date(now()).toISOString() }; });
-        if (first && saved?.id) {
-            for (const { reason } of await Promise.allSettled([signal(planId), notify(saved.id, origin)])) if (reason) console.error('email-replies: posted, but not announced:', reason?.message || reason);
-        }
-        return { planId };
-    }
+    savePlan, signal, notify, send = sendMail, now = Date.now } = {}) {
+    const post = createChatReply({ records, load, savePlan, signal, notify, now });
 
     /** Tells the person whose email it was, at the address we have for them, never at the one that wrote. */
     async function tell(email, parts, { posted = 0, origin }) {

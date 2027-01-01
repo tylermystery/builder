@@ -46,36 +46,21 @@ async function findMessage(id) {
   return response.ok ? response.json() : null;
 }
 
-/** Who wrote in the chat this message belongs to: its first message and every reply under it. */
-async function chatWriters(message, planId) {
-  const inPlan = record => record?.fields?.SessionID?.includes(planId);
-  let root = message;
-  for (let depth = 0; root.fields.ParentMessageID && depth < 10; depth++) {
-    const parent = await findMessage(root.fields.ParentMessageID);
-    if (!inPlan(parent)) break;
-    root = parent;
+/** Reads a path in Airtable for chat-writers.mjs: null when it isn't there. */
+async function readPath(path) {
+  const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${path}`, { headers: { Authorization: `Bearer ${AIRTABLE_PAT}` } });
+  return response.ok ? response.json() : null;
+}
+
+/** Who gets this as a text instead (send-notification-handler.js). If that can't be read, everyone is emailed. */
+async function loadTexted(userIds) {
+  try {
+    const { textedPeople } = await import('./phone-texts.mjs');
+    return await textedPeople(userIds);
+  } catch (error) {
+    console.error('Send-email-notification: could not read who gets texts:', error.message);
+    return new Set();
   }
-  const found = new Map([[root.id, root]]);
-  let level = [root.id];
-  for (let depth = 0; level.length && depth < 10; depth++) {
-    const replies = [];
-    for (let i = 0; i < level.length; i += 50) {
-      const params = new URLSearchParams({ filterByFormula: `OR(${level.slice(i, i + 50).map(id => `{ParentMessageID}='${id}'`).join(',')})` });
-      let offset;
-      do {
-        if (offset) params.set('offset', offset);
-        const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/Messages?${params}`, { headers: { Authorization: `Bearer ${AIRTABLE_PAT}` } });
-        if (!response.ok) throw new Error('Failed to fetch the chat from Airtable.');
-        const page = await response.json();
-        replies.push(...page.records);
-        offset = page.offset;
-      } while (offset);
-    }
-    const fresh = replies.filter(record => inPlan(record) && !found.has(record.id));
-    for (const record of fresh) found.set(record.id, record);
-    level = fresh.map(record => record.id);
-  }
-  return new Set([...found.values()].filter(record => !record.fields.IsDeleted).map(record => record.fields.SenderID));
 }
 
 /** How each recipient can answer by email, or null while that isn't set up (reply-address.mjs). */
@@ -161,13 +146,13 @@ exports.handler = async (event) => {
     const guestsMayRead = !guests.size || await guestCanSeeMessage(message, {
       shared: await readSharedIds(sessionId), selfId: null, find: findMessage
     });
-    const planRecipients = users.filter(user =>
-      (guestsMayRead || !guests.has(user.id)) && user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && user.id !== SenderID
-    );
-    const writers = isReply ? await chatWriters(message, sessionId) : null;
+    const listeners = users.filter(user => (guestsMayRead || !guests.has(user.id)) && user.id !== SenderID);
+    const texted = listeners.length ? await loadTexted(listeners.map(user => user.id)) : new Set();
+    const planRecipients = listeners.filter(user => user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && !texted.has(user.id));
+    const writers = isReply ? (await (await import('./chat-writers.mjs')).chatWriters(message, sessionId, readPath)).writers : null;
     const recipients = writers ? planRecipients.filter(user => writers.has(user.id)) : planRecipients;
     // The store's default chat email is its default collaborator: it hears about
-    // plan activity only when no collaborator would get a real-time email, and
+    // plan activity only when no collaborator would get a real-time email or text, and
     // never about the activity of whoever owns that address.
     let sender = users.find(user => user.id === SenderID);
     if (isReply && !sender && defaultChatEmail && /^rec\w+$/.test(SenderID)) { // whoever answers for the store may not be on the plan
@@ -177,7 +162,7 @@ exports.handler = async (event) => {
     const senderEmail = String(sender?.fields?.Email || '').trim().toLowerCase();
     // It also hears the replies in a chat it answered by email as the store's team.
     const team = `store-team-${storeId}`;
-    const storeListens = !planRecipients.length || Boolean(writers?.has(team));
+    const storeListens = (!planRecipients.length && !texted.size) || Boolean(writers?.has(team));
     if (storeListens && defaultChatEmail && SenderID !== team && ![senderEmail, ...recipients.map(user => String(user.fields.Email).trim().toLowerCase())].includes(defaultChatEmail.toLowerCase())) {
       recipients.push({ id: null, isStoreDefault: true, fields: { Name: storeName ? `${storeName} team` : 'there', Email: defaultChatEmail } });
     }

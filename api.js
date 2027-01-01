@@ -3657,13 +3657,15 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
         log('API', `Reply posted successfully with ID: ${result.records[0].id}`);
         announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
         notePlanParticipation(sessionId, senderId);
-        // Emails the people in this chat. Not waited for: the reply is saved either way.
-        fetch('/api/send-email-notification', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ recordId: result.records[0].id, reply: true }),
-            keepalive: true
-        }).catch(err => console.error('Reply email trigger failed:', err));
+        // Emails or texts the people in this chat. Not waited for: the reply is saved either way.
+        for (const path of ['/api/send-email-notification', '/api/send-notification']) {
+            fetch(path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ recordId: result.records[0].id, reply: true }),
+                keepalive: true
+            }).catch(err => console.error('Reply notification trigger failed:', err));
+        }
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
         return result.records[0];
     } catch (error) {

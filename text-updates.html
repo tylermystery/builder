@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="/theme.js" data-dark-css="/css/dark/text-updates.css"></script>
+    <meta name="description" content="Get new chat messages from your WTFun plans as texts, and answer by texting back.">
+    <meta name="theme-color" content="#007bff">
+    <meta name="robots" content="index, follow">
+    <title>Chats by Text - WTFun</title>
+    <link rel="canonical" href="https://whatthefun.wtf/text-updates.html">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://whatthefun.wtf/text-updates.html">
+    <meta property="og:title" content="Chats by Text - WTFun">
+    <meta property="og:description" content="Get new chat messages from your WTFun plans as texts, and answer by texting back.">
+    <meta property="og:site_name" content="WTFun">
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 40px 20px;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        .container {
+            background-color: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-radius: 24px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            padding: 48px;
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .back-link {
+            display: inline-block;
+            margin-bottom: 24px;
+            color: #667eea;
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .back-link:hover {
+            text-decoration: underline;
+        }
+
+        h1 {
+            font-size: 2.25rem;
+            font-weight: 700;
+            color: #1a1a2e;
+            margin-bottom: 16px;
+            line-height: 1.2;
+        }
+
+
+        h2 {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #1a1a2e;
+            margin-top: 32px;
+            margin-bottom: 16px;
+        }
+
+
+        p {
+            color: #4b5563;
+            line-height: 1.7;
+            margin-bottom: 16px;
+        }
+
+        ul {
+            color: #4b5563;
+            line-height: 1.7;
+            margin-bottom: 16px;
+            padding-left: 24px;
+        }
+
+        li {
+            margin-bottom: 8px;
+        }
+
+
+
+
+
+        a {
+            color: #667eea;
+        }
+
+        .footer-links {
+            margin-top: 40px;
+            padding-top: 24px;
+            border-top: 1px solid #e5e7eb;
+            text-align: center;
+        }
+
+        .footer-links a {
+            margin: 0 16px;
+            color: #6b7280;
+            text-decoration: none;
+        }
+
+        .footer-links a:hover {
+            color: #667eea;
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 32px 24px;
+            }
+
+            h1 {
+                font-size: 1.75rem;
+            }
+
+            h2 {
+                font-size: 1.25rem;
+            }
+        }
+
+        [hidden] { display: none !important; }
+        .lead { font-size: 1.0625rem; }
+        .panel { margin: 24px 0; padding: 24px; border: 1px solid #e5e7eb; border-radius: 16px; background-color: #f9fafb; }
+        .panel label { color: #374151; }
+        .field-label { display: block; margin-bottom: 6px; font-weight: 600; }
+        .field { width: 100%; padding: 12px 14px; border: 1px solid #6b7280; border-radius: 10px; background-color: #ffffff; color: #1a1a2e; font: inherit; font-size: 1.0625rem; }
+        .consent { display: flex; gap: 12px; align-items: flex-start; margin: 18px 0; line-height: 1.55; font-size: 0.9375rem; }
+        .consent input { flex: none; width: 22px; height: 22px; margin-top: 1px; accent-color: #4f5fd0; }
+        .small { font-size: 0.875rem; margin-bottom: 0; margin-top: 14px; }
+        .btn { display: block; width: 100%; min-height: 48px; padding: 12px 20px; border: 0; border-radius: 10px; background-color: #4f5fd0; color: #ffffff; font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+        .btn:hover { background-color: #4150bd; }
+        .btn:disabled { opacity: 0.6; cursor: default; }
+        .link-row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 12px; }
+        .link-btn { min-height: 44px; padding: 8px 0; border: 0; background: none; color: #4f5fd0; font: inherit; text-decoration: underline; cursor: pointer; }
+        .field:focus-visible, .btn:focus-visible, .link-btn:focus-visible, .consent input:focus-visible { outline: 3px solid #a5b0f5; outline-offset: 2px; }
+        .status-line { margin-bottom: 4px; color: #1a1a2e; font-weight: 600; font-size: 1.125rem; }
+        .message { min-height: 1.7em; margin: 12px 0 0; color: #374151; }
+        .message.error { color: #b91c1c; }
+        .sample { margin: 0 0 16px; padding: 14px 16px; border-radius: 14px; background-color: #eef0fb; color: #1a1a2e; line-height: 1.5; white-space: pre-line; }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <a href="/" class="back-link">&larr; Back to WTFun</a>
+
+        <h1>Get chats by text</h1>
+        <p class="lead">WTFun can text you when someone writes in one of your plans. Text back, and your answer is posted in the chat.</p>
+
+        <section class="panel" aria-label="Sign up for texts">
+            <form id="phone-form" novalidate>
+                <div id="phone-field">
+                    <label class="field-label" for="phone">Mobile number</label>
+                    <input class="field" id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(555) 555-0123" aria-describedby="text-message">
+                    <p class="small">US and Canadian numbers only. We text you a code to check that it’s yours.</p>
+                </div>
+                <div class="consent">
+                    <input type="checkbox" id="consent">
+                    <label for="consent">I agree to receive text messages from WTFun about chats in my plans: new messages and replies, sent as they happen. Message frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help.</label>
+                </div>
+                <button class="btn" id="phone-submit" type="submit">Text me a code</button>
+                <a class="btn" id="signin-link" href="/?view=account" hidden>Sign in to get texts</a>
+                <p class="small">Texts are optional: you don’t need them to use WTFun. Agreeing here covers text messages only, not calls or email. See our <a href="/terms-of-service.html#texts">Terms</a> and <a href="/privacy-policy.html#texts">Privacy Policy</a>. We don’t share your number or consent with third parties for marketing.</p>
+            </form>
+
+            <form id="code-form" novalidate hidden>
+                <label class="field-label" for="code">Enter the 6-digit code we texted you</label>
+                <input class="field" id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="text-message">
+                <button class="btn" type="submit" style="margin-top: 16px;">Confirm my number</button>
+                <div class="link-row"><button class="link-btn" type="button" id="change-number">Use a different number or get a new code</button></div>
+            </form>
+
+            <div id="status" hidden>
+                <p class="status-line" id="status-line"></p>
+                <p id="status-detail"></p>
+                <div class="link-row">
+                    <button class="link-btn" type="button" id="turn-off">Turn texts off</button>
+                    <button class="link-btn" type="button" id="remove">Remove my number</button>
+                </div>
+            </div>
+            <p class="message" id="text-message" role="status" aria-live="polite"></p>
+        </section>
+
+        <h2>What you’ll get</h2>
+        <p class="sample">WTFun [1] Beach weekend
+Sam: Does 6pm work for dinner?
+Reply to answer.</p>
+        <ul>
+            <li><strong>New messages and replies</strong> in the plans you’re on, as they happen. How many depends on how busy your chats are.</li>
+            <li><strong>Texts replace chat emails.</strong> Receipts, tickets and invitations still come by email.</li>
+            <li><strong>Several chats at once?</strong> Each has a number. Start your answer with it: <em>2: 6pm works</em>.</li>
+        </ul>
+
+        <h2>Stop or get help</h2>
+        <p>Reply <strong>STOP</strong> to any text to stop them all, or <strong>START</strong> to get them again. You can also turn them off on this page. Reply <strong>HELP</strong> for help, or write to <a href="mailto:support@whatthefun.wtf">support@whatthefun.wtf</a>. Message and data rates may apply.</p>
+
+        <div class="footer-links">
+            <a href="/">Home</a>
+            <a href="/terms-of-service.html">Terms</a>
+            <a href="/privacy-policy.html">Privacy Policy</a>
+        </div>
+        <div class="theme-picker-foot" data-theme-picker></div>
+    </main>
+    <script type="module">
+        const $ = id => document.getElementById(id);
+        const forms = ['phone-form', 'code-form', 'status'];
+        let current = null;
+
+        const say = (text, isError = false) => { $('text-message').textContent = text; $('text-message').classList.toggle('error', isError); };
+        const show = (...ids) => forms.forEach(id => { $(id).hidden = !ids.includes(id); });
+
+        async function call(body) {
+            const response = await fetch('/api/phone-texts', { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${localStorage.getItem('jwt') || ''}`, ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }) });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) return data;
+            throw Object.assign(new Error(data.error || 'That didn’t work. Please try again.'), { status: response.status });
+        }
+
+        function signedOut() {
+            show('phone-form');
+            $('phone-field').hidden = false;
+            $('phone-submit').hidden = true;
+            $('signin-link').hidden = false;
+        }
+
+        /** The form asks for a number, or only for consent when we have one and texts are off. */
+        function render(state) {
+            current = state;
+            $('signin-link').hidden = true;
+            $('phone-submit').hidden = false;
+            $('consent').checked = false;
+            $('phone-field').hidden = Boolean(state.phone);
+            $('phone-submit').textContent = state.phone ? 'Turn texts on' : 'Text me a code';
+            if (!state.phone) return show('phone-form');
+            $('status-line').textContent = `Texts are ${state.on ? 'on' : 'off'} for ${state.phone}`;
+            $('status-detail').textContent = state.stopped ? 'You replied STOP. Text START to the same number to get texts again.'
+                : !state.on ? 'You get chats by email, as set in your account. To get texts, agree below.'
+                : state.approved ? 'New chat messages come as texts instead of emails.'
+                : 'Texts start once the phone carriers approve our number. Until then, chats keep coming by email.';
+            $('turn-off').hidden = !state.on;
+            show('status', ...(state.on || state.stopped ? [] : ['phone-form']));
+        }
+
+        /** Runs one request at a time and shows what went wrong. */
+        async function run(work) {
+            const buttons = [...document.querySelectorAll('.panel button')];
+            buttons.forEach(button => { button.disabled = true; });
+            say('One moment…');
+            try { say(await work() || ''); } catch (error) {
+                if (error.status === 401) signedOut();
+                say(error.status ? error.message : 'We couldn’t reach WTFun. Check your connection and try again.', true);
+            } finally { buttons.forEach(button => { button.disabled = false; }); }
+        }
+
+        $('phone-form').addEventListener('submit', event => {
+            event.preventDefault();
+            if (!$('signin-link').hidden) return;
+            if (!current?.phone && !$('phone').value.trim()) { say('Enter your mobile number.', true); $('phone').focus(); return; }
+            if (!$('consent').checked) { say('Tick the box to agree to texts first.', true); $('consent').focus(); return; }
+            run(async () => {
+                if (current?.phone) { render(await call({ action: 'on', consent: true })); return 'Texts are on.'; }
+                await call({ action: 'start', phone: $('phone').value, consent: true });
+                $('code').value = '';
+                show('code-form');
+                $('code').focus();
+                return 'Code sent. It can take a minute to arrive.';
+            });
+        });
+        $('code-form').addEventListener('submit', event => {
+            event.preventDefault();
+            run(async () => { render(await call({ action: 'confirm', code: $('code').value })); return 'Your number is confirmed.'; });
+        });
+        $('change-number').addEventListener('click', () => { say(''); show('phone-form'); $('phone').focus(); });
+        $('turn-off').addEventListener('click', () => run(async () => { render(await call({ action: 'off' })); return 'Texts are off.'; }));
+        $('remove').addEventListener('click', () => run(async () => { render(await call({ action: 'remove' })); return 'Your number was removed.'; }));
+
+        if (!localStorage.getItem('jwt')) signedOut();
+        else run(async () => { render(await call()); });
+    </script>
+</body>
+</html>

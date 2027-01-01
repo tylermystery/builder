@@ -610,9 +610,8 @@ function syncUiWithUrl(event) {
         } else if (view === 'itinerary') {
             void openPlanCollage();
         } else if (view === 'account-phone') {
-            // Direct link to account popup with phone sign-in section expanded (for Twilio verification)
-            showUserModal({ section: 'phone' });
-            log('Main', 'Opened account modal with phone section for direct link (Twilio)');
+            // An older link to the phone form, which now has its own page
+            window.location.replace('/text-updates.html');
         } else if (view === 'account') {
             // Direct link to account popup (general account access)
             showUserModal();

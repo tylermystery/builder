@@ -11,6 +11,8 @@ exports.handler = async (event) => {
         sgMail.setApiKey(process.env.SENDGRID_API_KEY);
         const { connectReplies } = await import('./utils/reply-address.mjs');
         connectReplies(event);
+        const { connectTexts } = await import('./utils/phone-texts.mjs');
+        connectTexts(event);
         const { sendDailyDigests } = await import('./utils/daily-digest.mjs');
         const result = await sendDailyDigests({
             guests: await loadPlanGuests(event), messageText,

@@ -1,6 +1,7 @@
 // The daily digest: every new chat message in someone's plans, numbered, so one email can answer
 // several of them (email-replies.mjs). When each person last got one is kept in Blobs.
 import { DIGEST_USERS, updatesFooter } from './email-updates.mjs';
+import { textedPeople } from './phone-texts.mjs';
 import { newDigestId, repliesReady, replyAddress, replyRecords, REPLY_MARKER } from './reply-address.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -77,8 +78,11 @@ export function buildDigestEmail({ plans, replyTo, address, baseUrl, footer = { 
     };
 }
 
-export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, now = Date.now() }) {
-    const users = (await list('Users', DIGEST_USERS, ['Name', 'Email', 'NotificationFrequency'])).filter(user => user.fields.Email);
+export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, texted = textedPeople, now = Date.now() }) {
+    let users = (await list('Users', DIGEST_USERS, ['Name', 'Email', 'NotificationFrequency'])).filter(user => user.fields.Email);
+    // People who get chats as texts have had them already.
+    const byText = await texted(users.map(user => user.id)).catch(error => { console.error('[daily-digest] Could not read who gets texts:', error.message); return new Set(); });
+    users = users.filter(user => !byText.has(user.id));
     if (!users.length) return { users: 0, sent: 0, failed: 0 };
     const since = new Map(await Promise.all(users.map(async user => {
         const last = Date.parse((await records.read(`digest-sent/${user.id}`))?.at);
