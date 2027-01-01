@@ -3,17 +3,18 @@
 import * as api from '../../api.js';
 import { getRecordById } from '../../state.js';
 import { canEditCatalogFromPage } from '../../utils/catalogOrigin.mjs';
-import { GAPS, MOST_CUTOUTS, MOST_PHOTOS, RATIOS, cleanWant, cropFor, framesFor, isInside, layoutNames, newCollage, newCutout, newPhoto, pickPhotos } from '../../utils/collage.mjs';
+import { GAPS, MOST_CUTOUTS, MOST_PHOTOS, RATIOS, cropFor, fitWidth, framesFor, isInside, layoutNames, newCollage, newCutout, newPhoto, nextPlace, paperCollage, pickPhotos } from '../../utils/collage.mjs';
 import { resizeImageForUpload } from '../../utils/imageResizer.js';
 import { photoKey } from '../../utils/itemPhotos.mjs';
 import { uploadItemPhoto } from '../modal.js';
 import { element } from '../packages/packageView.js';
-import { boxes, draw, imageFor, inLibrary, photoAddress, photoData, renderPicture, retryImage } from './collageDraw.js';
+import { boxes, canCut, draw, imageFor, inLibrary, photoAddress, photoData, renderPicture, retryImage } from './collageDraw.js';
+import { pickCut } from './cutPicker.js';
 import { collagePhotos, findItems, groupOf } from './collagePhotos.js';
 
 const LARGEST_FILE = 20 * 1024 * 1024; // made smaller before it is sent
 const MOST_UNDO = 60;
-const CUTTING = 'Cutting it out. You can carry on meanwhile.';
+const CUTTING = 'Cutting out… This can take up to a minute. You can carry on meanwhile.';
 const LAYOUT_LABELS = { full: 'One photo', even: 'Even', lead: 'One large', top: 'Large on top', rows: 'Rows', middle: 'Large in the middle', scrapbook: 'Scrapbook' };
 const GAP_LABELS = { none: 'None', thin: 'Thin', wide: 'Wide' };
 const limit = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -53,22 +54,20 @@ const TEMPLATE = `
                 </div>
                 <p class="collage-empty" data-empty hidden></p>
             </div>
-            <p id="collage-help" class="collage-help">Tap a photo to adjust it. Drag to choose which part shows, or to move a cutout. Arrow keys work too.</p>
+            <p id="collage-help" class="collage-help">Tap a photo to adjust it. Drag to choose which part shows, or to move a cut piece. Arrow keys work too.</p>
             <div class="collage-tools" data-tools role="group" aria-label="Selected piece"></div>
         </section>
         <section class="collage-panel" aria-label="Collage choices">
             <div data-saved-section hidden><h3>Saved collages</h3><div class="collage-row" data-saved></div></div>
-            <h3>Layout</h3>
+            <h3>Style</h3>
+            <div class="collage-row" data-styles role="group" aria-label="Style"></div>
             <div class="collage-row" data-layouts role="group" aria-label="Layout"></div>
             <div class="collage-row" data-ratios data-label="Shape" role="group" aria-label="Shape"></div>
             <div class="collage-row" data-gaps data-label="Spacing" role="group" aria-label="Spacing"></div>
             <label class="collage-colour">Background color <input type="color" data-colour></label>
-            <h3>Add to the collage</h3>
+            <h3 data-add-title>Add to the collage</h3>
             <div class="collage-row" data-modes role="group" aria-label="Add as"></div>
-            <label class="collage-want" data-want-row hidden>What to cut out
-                <input type="text" data-want maxlength="60" placeholder="Leave empty for the main subject">
-                <small>For example “taco bar” or “person in blue”. Then tap the photo it is in. Cutting out can take up to a minute.</small>
-            </label>
+            <p class="collage-note" data-note></p>
             <div data-groups></div>
             <div class="collage-more">
                 <input type="file" accept="image/*" multiple id="collage-files" class="page-photo-input">
@@ -119,12 +118,14 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
     let changed = false;
     let busy = false;
     let width = 0;
+    const unfitted = new Set(); // cutouts that get their size once they are there
+    const other = {}; // the collage as it was in the other style
 
     const say = (text, isError = false) => { find('status').textContent = text; find('status').classList.toggle('is-error', isError); };
     const piece = () => doc.pieces.find(entry => entry.id === chosen);
     const count = kind => doc.pieces.filter(entry => entry.kind === kind).length;
     const nameOf = itemId => groups.find(group => group.itemId === itemId)?.name || getRecordById(itemId)?.fields.Name || '';
-    const describe = entry => `${isPhoto(entry) ? 'Photo' : `Cutout${entry.want ? ` of ${entry.want}` : ''}`}${nameOf(entry.itemId) ? `: ${nameOf(entry.itemId)}` : ''}`;
+    const describe = entry => `${isPhoto(entry) ? 'Photo' : `Cut piece${entry.want ? ` of ${entry.want}` : ''}`}${nameOf(entry.itemId) ? `: ${nameOf(entry.itemId)}` : ''}`;
     const isUnsaved = () => doc !== keptDoc && doc.pieces.length > 0;
     const mayDrop = () => !isUnsaved() || window.confirm('This collage has changes that aren’t saved. Leave them?');
 
@@ -158,6 +159,15 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         paper.style.height = `${width / ratio}px`;
         paint();
     }
+    /** Gives new cutouts a size that suits their shape, without that being a step for Undo. */
+    function fitNew() {
+        const fits = entry => unfitted.has(entry.id) && imageFor(entry).image;
+        if (!doc.pieces.some(fits)) return;
+        const wasKept = doc === keptDoc;
+        doc = { ...doc, pieces: doc.pieces.map(entry => (fits(entry) ? { ...entry, w: fitWidth(imageFor(entry).image, RATIOS[doc.ratio].value) } : entry)) };
+        doc.pieces.forEach(entry => { if (imageFor(entry).image) unfitted.delete(entry.id); });
+        if (wasKept) keptDoc = doc;
+    }
     const followed = new Set();
     function loadPieces() {
         for (const entry of doc.pieces) {
@@ -165,6 +175,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
             if (loading.image || followed.has(loading)) continue;
             followed.add(loading);
             loading.then(() => {
+                fitNew();
                 paint();
                 if (find('status').textContent === CUTTING && doc.pieces.every(other => imageFor(other).image)) say('');
             }, error => {
@@ -182,7 +193,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         if (!piece()) { chosen = ''; swapping = false; }
         if (all) show(); else paint();
     }
-    const changePiece = (id, values, options) => change({ ...doc, pieces: doc.pieces.map(entry => (entry.id === id ? { ...entry, ...values } : entry)) }, options);
+    const changePiece = (id, values, options) => { if ('w' in values) unfitted.delete(id); change({ ...doc, pieces: doc.pieces.map(entry => (entry.id === id ? { ...entry, ...values } : entry)) }, options); };
     const select = (id, { focus = false } = {}) => {
         if (chosen !== id) swapping = false;
         chosen = id;
@@ -278,17 +289,60 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
             changePiece(chosen, { url: photo.url, itemId: photo.itemId, zoom: 1, fx: 0.5, fy: 0.5 });
             return say('');
         }
-        const [kind, most, words] = asCutout ? ['cutout', MOST_CUTOUTS, 'cutouts'] : ['photo', MOST_PHOTOS, 'photos'];
-        if (count(kind) >= most) return say(`A collage can have up to ${most} ${words}. Remove one first.`, true);
-        const id = crypto.randomUUID();
-        const cutout = asCutout && { ...newCutout(id, { ...photo, want: find('want').value }), x: limit(0.5 + (count('cutout') % 3 - 1) * 0.22, 0, 1) };
-        chosen = id;
-        change({ ...doc, pieces: [...doc.pieces, cutout || newPhoto(id, photo)] });
-        say(cutout ? CUTTING : '');
-        if (cutout && !inLibrary(photo.url)) void store(photo.url, photo.itemId).catch(error => say(error.message, true));
+        if (asCutout) return void cut(photo);
+        const behind = isPaper() && doc.pieces.find(isPhoto);
+        if (behind) {
+            changePiece(behind.id, { url: photo.url, itemId: photo.itemId, zoom: 1, fx: 0.5, fy: 0.5, flip: false });
+            return say('');
+        }
+        if (count('photo') >= MOST_PHOTOS) return say(`A collage can have up to ${MOST_PHOTOS} photos. Remove one first.`, true);
+        chosen = crypto.randomUUID();
+        change({ ...doc, pieces: [...doc.pieces, newPhoto(chosen, photo)] });
+        say('');
+    }
+    /** Asks what to cut out of a photo and adds it, or cuts a piece that is there again. */
+    async function cut(photo, entry = null) {
+        if (!entry && count('cutout') >= MOST_CUTOUTS) return say(`A collage can have up to ${MOST_CUTOUTS} cut pieces. Remove one first.`, true);
+        const choice = await pickCut(dialog, { url: photo.url, name: nameOf(photo.itemId) || 'The photo', box: entry?.box, want: entry?.want });
+        if (!choice || !dialog.isConnected) return undefined;
+        if (entry) {
+            unfitted.add(entry.id);
+            changePiece(entry.id, choice);
+        } else {
+            chosen = crypto.randomUUID();
+            unfitted.add(chosen);
+            change({ ...doc, pieces: [...doc.pieces, { ...newCutout(chosen, { ...photo, ...choice }), ...nextPlace(count('cutout')) }] });
+        }
+        startCuts();
+        canvas.focus({ preventScroll: true });
+        return undefined;
+    }
+    /** Says so while pieces are being cut, and first uploads photos the service can't reach. */
+    function startCuts() {
+        const waiting = doc.pieces.filter(entry => entry.kind === 'cutout' && !imageFor(entry).image);
+        if (waiting.length) say(CUTTING);
+        for (const entry of waiting.filter(({ url }) => !canCut(url))) void store(entry.url, entry.itemId).catch(error => say(error.message, true));
+    }
+    const isPaper = () => doc.style === 'paper';
+    const itemGroups = () => { const items = groups.filter(group => group.itemId); return place === 'plan' ? [null, ...items] : items; };
+    /** To the other style and back; each remembers how it was. */
+    function restyle(style) {
+        if (style === doc.style) return;
+        other[doc.style] = doc;
+        let next = other[style] || fresh();
+        if (!other[style] && style === 'paper') {
+            next = paperCollage(itemGroups(), doc, () => crypto.randomUUID());
+            next.pieces.forEach(entry => { if (entry.kind === 'cutout' && !doc.pieces.includes(entry)) unfitted.add(entry.id); });
+        }
+        chosen = '';
+        change(next);
+        say('');
+        if (style !== 'paper') return;
+        startCuts();
+        if (!count('cutout')) say('There is only one photo so far. Tap it below to cut something out of it, or add others.');
     }
     const uploads = new Map();
-    /** Puts a photo that isn't in our library there, and uses that one from then on. */
+    /** Puts a photo that isn't in our library (or is a video there, as its still) there, and uses that one from then on. */
     async function store(url, itemId) {
         if (!uploads.has(url)) uploads.set(url, photoData(url).then(data => uploadItemPhoto(data, itemId || 'collage-photo')).catch(error => { uploads.delete(url); throw error; }));
         const kept = await uploads.get(url);
@@ -297,6 +351,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         doc = use(doc);
         if (wasKept) keptDoc = doc;
         history = history.map(use);
+        Object.keys(other).forEach(style => { other[style] = use(other[style]); });
         groups = groups.map(group => ({ ...group, photos: group.photos.map(photo => (photo === url ? kept : photo)) }));
         show();
     }
@@ -311,7 +366,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
                     const url = await resizeImageForUpload(file);
                     if (device.photos.includes(url)) continue;
                     device.photos.push(url);
-                    if (!cutting && count('photo') < MOST_PHOTOS) add({ url, itemId: '' });
+                    if (!cutting && !isPaper() && count('photo') < MOST_PHOTOS) add({ url, itemId: '' });
                 } catch { notes.push(`${file.name} can’t be opened here. Try a JPEG or PNG.`); }
             }
         }
@@ -355,15 +410,13 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
                 show();
                 if (swapping) find('groups').scrollIntoView({ block: 'start', behavior: 'smooth' });
             }, { pressed: swapping });
-            tools.replaceChildren(slider('Zoom', { range: { min: 1, max: 4, step: 0.05 }, value: entry.zoom, set: zoom => ({ zoom }) }),
-                step('←', 'Move it one place earlier', -1), step('→', 'Move it one place later', 1), flip, swap, gone);
+            const moves = isPaper() ? [] : [step('←', 'Move it one place earlier', -1), step('→', 'Move it one place later', 1)];
+            tools.replaceChildren(slider('Zoom', { range: { min: 1, max: 4, step: 0.05 }, value: entry.zoom, set: zoom => ({ zoom }) }), ...moves, flip, swap, gone);
         } else {
-            const want = element('label', 'Cut out', 'collage-slider');
-            const input = Object.assign(document.createElement('input'), { type: 'text', value: entry.want, maxLength: 60, placeholder: 'Main subject' });
-            input.addEventListener('change', () => { if (cleanWant(input.value) !== entry.want) changePiece(entry.id, { want: cleanWant(input.value) }); });
-            want.append(input);
+            const again = button('Cut again', () => void cut(entry, entry), { label: 'Cut something else out of this photo' });
+            const paperEdge = button('Paper edge', () => changePiece(entry.id, { paper: !entry.paper }), { pressed: entry.paper });
             tools.replaceChildren(slider('Size', { range: { min: 0.04, max: 1.5, step: 0.01 }, value: entry.w, set: w => ({ w }) }), slider('Turn', { range: { min: -180, max: 180, step: 1 }, value: entry.turn, set: turn => ({ turn }) }),
-                step('Back', 'Move it behind the next cutout', -1), step('Front', 'Move it in front of the next cutout', 1), flip, want, gone);
+                step('Back', 'Move it behind the next piece', -1), step('Front', 'Move it in front of the next piece', 1), flip, paperEdge, again, gone);
         }
         return undefined;
     }
@@ -387,7 +440,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
                 const row = element('div', '', 'collage-row');
                 row.append(...group.photos.map((url, index) => {
                     const node = button('', () => {
-                        const here = !cutting && !swapping && doc.pieces.find(entry => isPhoto(entry) && photoKey(entry.url) === photoKey(url));
+                        const here = !cutting && !swapping && !isPaper() && doc.pieces.find(entry => isPhoto(entry) && photoKey(entry.url) === photoKey(url));
                         if (here) select(here.id); else add({ url, itemId: group.itemId });
                     }, { label: 'Photo', className: 'collage-thumb' });
                     Object.assign(node.dataset, { key: photoKey(url), name: `photo ${index + 1} of ${group.name}` });
@@ -402,7 +455,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         for (const node of find('groups').querySelectorAll('.collage-thumb')) {
             const isUsed = used.has(node.dataset.key);
             node.classList.toggle('is-used', isUsed);
-            node.title = `${cutting ? 'Cut out from' : swapping ? 'Use' : isUsed ? 'Select' : 'Add'} ${node.dataset.name}`;
+            node.title = `${cutting ? 'Cut out from' : swapping || isPaper() ? 'Use' : isUsed ? 'Select' : 'Add'} ${node.dataset.name}`;
             node.setAttribute('aria-label', node.title);
         }
     }
@@ -444,16 +497,22 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         render();
         if (at >= 0 && !focused.contains(document.activeElement)) (controls()[at] || controls().at(-1) || canvas).focus({ preventScroll: true });
     }
+    let drawnStyle = '';
     function render() {
         const photos = count('photo');
         loadPieces();
+        const paper = isPaper();
+        if (drawnStyle !== doc.style) { drawnStyle = doc.style; cutting = paper; } // also after Undo
+        choices('styles', [['photos', 'Photo layout'], ['paper', 'Paper cut']], doc.style, restyle);
+        find('layouts').hidden = paper;
         choices('layouts', photos ? layoutNames(photos).map(layout => [layout, LAYOUT_LABELS[layout], layoutPicture(layout, photos, doc.ratio)]) : [], doc.layout, layout => change({ ...doc, layout }));
         choices('ratios', Object.entries(RATIOS).map(([value, { label }]) => [value, label]), doc.ratio, ratio => change({ ...doc, ratio }));
         choices('gaps', Object.keys(GAPS).map(gap => [gap, GAP_LABELS[gap]]), doc.gap, gap => change({ ...doc, gap }));
-        find('gaps').hidden = doc.layout === 'scrapbook' || !photos;
+        find('gaps').hidden = paper || doc.layout === 'scrapbook' || !photos;
         find('colour').value = doc.colour;
-        choices('modes', [[false, 'Photos'], [true, 'Cutouts']], cutting, value => { cutting = value; swapping = false; show(); });
-        find('want-row').hidden = !cutting;
+        find('colour').parentElement.hidden = paper && photos > 0; // the background covers it
+        choices('modes', paper ? [[true, 'Cut a piece'], [false, 'Change background']] : [[false, 'Photos'], [true, 'Cut pieces']], cutting, value => { cutting = value; swapping = false; show(); });
+        find('note').textContent = cutting ? 'Tap a photo, then the thing in it to cut out.' : paper ? 'Tap the photo to put behind the pieces.' : '';
         find('empty').hidden = doc.pieces.length > 0;
         find('empty').textContent = busy ? 'Getting the photos…' : groups.some(group => group.photos.length) ? 'Tap a photo to add it.' : 'There are no photos here yet. Add some from this device, or from another item.';
         canvas.setAttribute('aria-label', doc.pieces.length ? `Collage: ${doc.pieces.map(describe).join(', ')}` : 'Empty collage');
@@ -466,10 +525,13 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         find('close').disabled = value && Boolean(dialog.dataset.saving);
         showHead();
     }
-    const fresh = () => newCollage(pickPhotos(place === 'plan' ? [null, ...groups.filter(group => group.itemId)] : groups.filter(group => group.itemId)).map(photo => newPhoto(crypto.randomUUID(), photo)));
+    const fresh = () => newCollage(pickPhotos(itemGroups()).map(photo => newPhoto(crypto.randomUUID(), photo)));
     function open(next, from = null) {
-        doc = keptDoc = next;
+        doc = keptDoc = { style: 'photos', ...next };
         history = [];
+        unfitted.clear();
+        Object.keys(other).forEach(style => delete other[style]);
+        drawnStyle = '';
         chosen = '';
         swapping = false;
         current = from;
@@ -499,15 +561,24 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         }
         find('where').replaceChildren(...rows);
     }
-    async function save() {
-        const target = place === 'plan' ? (wantsEvent() ? published.id : '') : record.id;
-        const id = current?.id || crypto.randomUUID();
-        for (const entry of doc.pieces.filter(({ url }) => !inLibrary(url))) {
+    /** Uploads the photos the picture needs: for a cutout, always; for others, to save the collage. */
+    async function storeAll(needed = () => false) {
+        for (const entry of doc.pieces.filter(one => needed(one) || (one.kind === 'cutout' && !canCut(one.url)))) {
             say('Uploading photos…');
             await store(entry.url, entry.itemId);
         }
+    }
+    async function makePicture() {
         say(doc.pieces.some(entry => !imageFor(entry).image) ? 'Waiting for the last pieces…' : 'Making the picture…');
-        const picture = await renderPicture(doc);
+        await Promise.all(doc.pieces.map(imageFor));
+        fitNew();
+        return renderPicture(doc);
+    }
+    async function save() {
+        const target = place === 'plan' ? (wantsEvent() ? published.id : '') : record.id;
+        const id = current?.id || crypto.randomUUID();
+        await storeAll(({ url }) => !inLibrary(url));
+        const picture = await makePicture();
         say('Saving…');
         const image = await uploadItemPhoto(picture, `collage-${id}`);
         const before = onPage;
@@ -543,8 +614,8 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         focused?.focus();
     }
     async function download() {
-        say('Making the picture…');
-        const picture = await renderPicture(doc);
+        await storeAll();
+        const picture = await makePicture();
         Object.assign(document.createElement('a'), { href: picture, download: `${(name || 'collage').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'collage'}-collage.jpg` }).click();
         return 'Downloaded.';
     }

@@ -1,11 +1,14 @@
 // A collage of photos: what one is, its ready-made layouts, and how it is laid out. No DOM and no
 // network, so the editor (components/collage/) and the server (/api/collages) share the rules.
 //
-//   { v, ratio, layout, gap, colour, pieces: [piece] }
+//   { v, style, ratio, layout, gap, colour, pieces: [piece] }
+//   style         'photos', or 'paper': one photo behind, with pieces cut out of other photos on it
 //   photo piece   { id, kind: 'photo', url, itemId, zoom, fx, fy, flip }: fills the layout's next frame,
 //                 in the order of `pieces`; fx and fy (0–1) say which part of it shows
-//   cutout piece  { id, kind: 'cutout', url, itemId, want, x, y, w, turn, flip }: on top of the photos,
-//                 its middle at x, y and its width w; `want` is what was cut out, '' for the main subject
+//   cutout piece  { id, kind: 'cutout', url, itemId, box, want, paper, x, y, w, turn, flip }: on top of the
+//                 photos, its middle at x, y and its width w. `box` is the part of the photo it was cut
+//                 from, [x, y, w, h], or null for all of it; `want` says what in words, '' for the main
+//                 subject; `paper` gives it a white paper edge
 //
 // Places and sizes are parts of the collage's own width and height, so it looks the same on any screen.
 // Every piece keeps the photo and the item it came from, so a later version can build on them.
@@ -96,12 +99,88 @@ export function pickPhotos(groups, most = 5) {
 const clamp = (value, low, high, usual) => (Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.min(high, Math.max(low, Number(value))) : usual);
 const text = (value, most) => (typeof value === 'string' ? value.slice(0, most) : '');
 
+const round = value => Math.round(value * 1000) / 1000;
+/** A part of a photo as [x, y, w, h], each 0–1, or null for (nearly) all of it or none. */
+export function cleanBox(value) {
+    if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) return null;
+    const x = Math.min(0.99, Math.max(0, value[0])), y = Math.min(0.99, Math.max(0, value[1]));
+    const w = Math.min(1 - x, Math.max(0.01, value[2])), h = Math.min(1 - y, Math.max(0.01, value[3]));
+    return w > 0.98 && h > 0.98 ? null : [x, y, Math.min(w, 0.999), Math.min(h, 0.999)].map(round);
+}
+
+/** The box for a tap on a photo of this shape: as tall as half its short side and more, within the photo. */
+export function boxAround([x, y], ratio) {
+    const w = 0.5 * Math.min(1, 1 / ratio), h = 0.6 * Math.min(1, ratio);
+    return [Math.min(1 - w, Math.max(0, x - w / 2)), Math.min(1 - h, Math.max(0, y - h / 2)), w, h];
+}
+
+/**
+ * Which parts of a cutout to keep, from how opaque each pixel is: the largest, and any others nearly as
+ * big. A box around one thing often has a bit of its neighbour at the edge.
+ * Returns { keep: Uint8Array, x, y, w, h } (the area the kept parts take up), or null when it is empty.
+ */
+export function mainParts(alpha, width, height) {
+    const part = new Uint32Array(alpha.length), stack = [], parts = [null];
+    for (let start = 0; start < alpha.length; start += 1) {
+        if (alpha[start] < 40 || part[start]) continue;
+        const found = { size: 0, left: width, top: height, right: 0, bottom: 0 }, number = parts.push(found) - 1;
+        part[start] = number;
+        stack.push(start);
+        while (stack.length) {
+            const at = stack.pop(), x = at % width, y = (at - x) / width;
+            found.size += 1;
+            if (x < found.left) found.left = x;
+            if (x > found.right) found.right = x;
+            if (y < found.top) found.top = y;
+            if (y > found.bottom) found.bottom = y;
+            for (const next of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+                if (next >= 0 && next < alpha.length && !part[next] && alpha[next] >= 40) { part[next] = number; stack.push(next); }
+            }
+        }
+    }
+    const largest = Math.max(0, ...parts.slice(1).map(({ size }) => size).sort((a, b) => b - a).slice(0, 1));
+    if (!largest) return null;
+    const kept = parts.map(found => Boolean(found) && found.size >= largest * 0.3);
+    const shown = parts.filter((_, number) => kept[number]);
+    const edge = (side, pick) => pick(...shown.map(found => found[side]));
+    const x = edge('left', Math.min), y = edge('top', Math.min);
+    return { keep: Uint8Array.from(part, number => (kept[number] ? 1 : 0)), x, y, w: edge('right', Math.max) - x + 1, h: edge('bottom', Math.max) - y + 1 };
+}
+
 /** What someone asked to cut out, in the letters the image service takes. */
 export const cleanWant = value => text(value, 200).replace(/[^\p{L}\p{N} '-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 export const newPhoto = (id, { url, itemId = '' }) => ({ id, kind: 'photo', url, itemId, zoom: 1, fx: 0.5, fy: 0.5, flip: false });
-export const newCutout = (id, { url, itemId = '', want = '' }) => ({ id, kind: 'cutout', url, itemId, want: cleanWant(want), x: 0.5, y: 0.5, w: 0.36, turn: 0, flip: false });
-export const newCollage = pieces => ({ v: 1, ratio: '4:3', layout: layoutNames(pieces.length)[0] || 'full', gap: 'thin', colour: '#ffffff', pieces });
+export const newCutout = (id, { url, itemId = '', want = '', box = null, paper = true }) => ({ id, kind: 'cutout', url, itemId, box: cleanBox(box), want: cleanWant(want), paper, x: 0.5, y: 0.5, w: 0.36, turn: 0, flip: false });
+export const newCollage = pieces => ({ v: 1, style: 'photos', ratio: '4:3', layout: layoutNames(pieces.length)[0] || 'full', gap: 'thin', colour: '#ffffff', pieces });
+
+// Where cut pieces go on their background: [x, y, turn], the front ones first.
+const PLACES = [[0.22, 0.66, -5], [0.78, 0.66, 5], [0.5, 0.7, -2], [0.24, 0.27, 4], [0.76, 0.27, -4], [0.5, 0.28, 2], [0.12, 0.5, -3], [0.88, 0.5, 3]];
+/** The place for the next piece, when there are this many. */
+export const nextPlace = count => { const [x, y, turn] = PLACES[count % PLACES.length]; return { x, y, turn }; };
+
+/** A cutout's width, for a piece that is neither too wide nor too tall, nor blown up from a tiny one. */
+export function fitWidth(image, ratio) {
+    return Math.max(0.1, Math.min(0.36, 0.55 / (ratio * image.height / image.width), image.width * 3 / PICTURE_SIZE));
+}
+
+/**
+ * The paper cut version of these photos: the collage's first photo behind (or the thing's main one), and
+ * something cut out of one photo from every other item, up to five. Pieces already cut stay.
+ */
+export function paperCollage(groups, now, newId, most = 5) {
+    const all = pickPhotos(groups, 1000);
+    const first = now?.pieces.find(({ kind }) => kind === 'photo');
+    const behind = first || (all[0] && newPhoto(newId(), all[0]));
+    const cut = (now?.pieces || []).filter(({ kind }) => kind === 'cutout');
+    const other = all.filter(({ url }) => url !== behind?.url && !cut.some(piece => piece.url === url));
+    const items = new Set([behind?.itemId, ...cut.map(({ itemId }) => itemId)]);
+    const chosen = other.filter(({ itemId }) => !items.has(itemId) && items.add(itemId)).slice(0, Math.max(0, most - cut.length));
+    // An item on its own, or nearly: more of its own photos.
+    for (const photo of other) if (cut.length + chosen.length < Math.min(3, most) && !chosen.includes(photo)) chosen.push(photo);
+    const pieces = chosen.map((photo, index) => ({ ...newCutout(newId(), photo), ...nextPlace(cut.length + index) }));
+    return { ...newCollage([]), ...(now && { ratio: now.ratio, colour: now.colour }), style: 'paper', gap: 'none', layout: 'full', pieces: [...(behind ? [{ ...behind, zoom: 1, fx: 0.5, fy: 0.5 }] : []), ...cut, ...pieces] };
+}
 
 /** A collage with only what one can have, or null. `usable` says which photo addresses may be kept. */
 export function cleanCollage(value, usable = () => true) {
@@ -115,13 +194,13 @@ export function cleanCollage(value, usable = () => true) {
         const shared = { id, kind: piece.kind, url: piece.url, itemId: text(piece.itemId, 160), flip: piece.flip === true };
         pieces.push(piece.kind === 'photo'
             ? { ...shared, zoom: clamp(piece.zoom, 1, 4, 1), fx: clamp(piece.fx, 0, 1, 0.5), fy: clamp(piece.fy, 0, 1, 0.5) }
-            : { ...shared, want: cleanWant(piece.want), x: clamp(piece.x, -0.2, 1.2, 0.5), y: clamp(piece.y, -0.2, 1.2, 0.5), w: clamp(piece.w, 0.04, 2, 0.36), turn: clamp(piece.turn, -360, 360, 0) });
+            : { ...shared, box: cleanBox(piece.box), want: cleanWant(piece.want), paper: piece.paper === true, x: clamp(piece.x, -0.2, 1.2, 0.5), y: clamp(piece.y, -0.2, 1.2, 0.5), w: clamp(piece.w, 0.04, 2, 0.36), turn: clamp(piece.turn, -360, 360, 0) });
     }
     const photos = pieces.filter(piece => piece.kind === 'photo').length;
     if (!pieces.length || photos > MOST_PHOTOS || pieces.length - photos > MOST_CUTOUTS) return null;
     const names = layoutNames(photos);
     return {
-        v: 1, ratio: Object.hasOwn(RATIOS, value.ratio) ? value.ratio : '4:3', layout: names.includes(value.layout) ? value.layout : names[0] || 'full',
+        v: 1, style: value.style === 'paper' && photos <= 1 ? 'paper' : 'photos', ratio: Object.hasOwn(RATIOS, value.ratio) ? value.ratio : '4:3', layout: names.includes(value.layout) ? value.layout : names[0] || 'full',
         gap: Object.hasOwn(GAPS, value.gap) ? value.gap : 'thin', colour: /^#[0-9a-f]{6}$/i.test(value.colour) ? value.colour : '#ffffff', pieces
     };
 }
@@ -136,9 +215,9 @@ export function collageFromScene(positions, background) {
     const edge = (place, side) => (Number(place[side]) || 0) + 125 * (1 + (Number(place.scale) || 1));
     const width = Math.max(1000, ...cutouts.map(([, place]) => edge(place, 'x')), ...cutouts.map(([, place]) => edge(place, 'y') * 16 / 9));
     const pieces = cutouts.map(([, place], index) => ({
-        ...newCutout(`scene-${index}`, { url: place.imageUrl, itemId: place.recordId, want: place.prompt }),
+        ...newCutout(`scene-${index}`, { url: place.imageUrl, itemId: place.recordId, want: place.prompt, paper: false }),
         x: ((Number(place.x) || 0) + 125) / width, y: ((Number(place.y) || 0) + 125) / (width * 9 / 16),
         w: 250 * (Number(place.scale) || 1) / width, turn: Number(place.rotation) || 0, flip: place.flipped === true
     }));
-    return cleanCollage({ ...newCollage([]), ratio: '16:9', gap: 'none', colour: '#e9ecef', pieces: [...(background ? [newPhoto('background', background)] : []), ...pieces] });
+    return cleanCollage({ ...newCollage([]), style: 'paper', ratio: '16:9', gap: 'none', colour: '#e9ecef', pieces: [...(background ? [newPhoto('background', background)] : []), ...pieces] });
 }

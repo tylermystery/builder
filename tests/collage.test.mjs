@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOST_PHOTOS, RATIOS, cleanCollage, cleanWant, collageFromScene, cropFor, framesFor, isInside, layoutNames, newCollage, newCutout, newPhoto, pickPhotos, placePhotos } from '../utils/collage.mjs';
+import { MOST_PHOTOS, RATIOS, cleanCollage, cleanWant, collageFromScene, boxAround, cleanBox, cropFor, fitWidth, framesFor, isInside, layoutNames, mainParts, newCollage, newCutout, newPhoto, paperCollage, pickPhotos, placePhotos } from '../utils/collage.mjs';
 import { choiceWithPhoto, photoKey } from '../utils/itemPhotos.mjs';
 import { createCollagesHandler, MOST_COLLAGES } from '../netlify/functions/collages.mjs';
 
@@ -59,6 +59,52 @@ test('only what a collage can have is kept', () => {
     assert.equal(cleanCollage({ ...doc, pieces: [...photos(1), ...photos(1)] }), null, 'the same id twice');
     assert.equal(cleanCollage({ ...doc, pieces: photos(MOST_PHOTOS + 1) }), null);
     assert.equal(cleanCollage(null), null);
+});
+
+test('a paper cut has one photo behind and a piece from every other item', () => {
+    const group = (itemId, ...names) => ({ itemId, photos: names.map(lib) });
+    let n = 0;
+    const make = (groups, now, most) => paperCollage(groups, now, () => `id${n += 1}`, most);
+    const names = doc => doc.pieces.map(({ kind, url }) => `${kind}:${url.match(/shop\/(\w+)/)[1]}`).join(' ');
+    const groups = [group('e', 'e1', 'e2'), group('a', 'a1', 'a2'), group('b', 'b1'), group('c', 'c1')];
+    const doc = make(groups);
+    assert.equal(names(doc), 'photo:e1 cutout:a1 cutout:b1 cutout:c1');
+    assert.deepEqual([doc.style, doc.gap, doc.pieces[1].paper], ['paper', 'none', true]);
+    assert.deepEqual(cleanCollage(doc), doc);
+    assert.equal(names(make(groups, null, 2)), 'photo:e1 cutout:a1 cutout:b1');
+    assert.equal(names(make([group('e', 'e1', 'e2', 'e3', 'e4', 'e5')])), 'photo:e1 cutout:e2 cutout:e3 cutout:e4', 'an item on its own uses more of its own');
+    assert.equal(names(make([null, group('a', 'a1'), group('b', 'b1')])), 'photo:a1 cutout:b1');
+    assert.equal(names(make([group('e', 'e1')])), 'photo:e1');
+    assert.deepEqual(make([]).pieces, []);
+    const now = { ...newCollage([newPhoto('mine', { url: lib('b1'), itemId: 'b' }), newCutout('cut', { url: lib('c1'), itemId: 'c' })]), ratio: '1:1' };
+    const kept = make(groups, now);
+    assert.equal(names(kept), 'photo:b1 cutout:c1 cutout:e1 cutout:a1', 'its first photo, and what was cut already, stay');
+    assert.equal(kept.ratio, '1:1');
+    assert.equal(cleanCollage({ ...doc, pieces: photos(2) }).style, 'photos');
+});
+
+test('a box around part of a photo stays within it', () => {
+    assert.deepEqual(cleanBox([0.1234567, 0.2, 0.3, 0.4]), [0.123, 0.2, 0.3, 0.4]);
+    assert.equal(cleanBox([0, 0, 1, 1]), null, 'all of it');
+    assert.deepEqual(cleanBox([0.5, -1, 9, 1]), [0.5, 0, 0.5, 0.999], 'never 1, which the service takes for a pixel');
+    for (const bad of [null, 'x', [1, 2], [0, 0, NaN, 1], ['0', 0, 1, 1]]) assert.equal(cleanBox(bad), null);
+    for (const ratio of [0.5, 1, 2]) for (const tap of [[0, 0], [1, 1], [0.5, 0.5]]) {
+        const [x, y, w, h] = boxAround(tap, ratio);
+        assert.ok(x >= 0 && y >= 0 && x + w <= 1 + 1e-9 && y + h <= 1 + 1e-9);
+    }
+    assert.ok(fitWidth({ width: 200, height: 900 }, 4 / 3) < fitWidth({ width: 900, height: 900 }, 4 / 3), 'a tall piece is narrower');
+    assert.equal(fitWidth({ width: 20, height: 20 }, 1), 0.1, 'a tiny one isn’t blown up');
+});
+
+test('bits of a neighbour at the edge of a cutout are left out', () => {
+    const rows = ['.........9', '.999.....9', '.9999.....', '.999...1..'];
+    const alpha = Uint8Array.from(rows.join(''), c => (c === '.' ? 0 : Number(c) * 28));
+    const { keep, ...area } = mainParts(alpha, 10, 4);
+    assert.deepEqual(area, { x: 1, y: 1, w: 4, h: 3 });
+    assert.equal(keep.reduce((sum, value) => sum + value, 0), 10);
+    assert.equal(mainParts(new Uint8Array(20), 10, 2), null);
+    const pair = mainParts(Uint8Array.from([255, 255, 0, 255, 255]), 5, 1);
+    assert.equal(pair.w, 5, 'two things of a size are both kept');
 });
 
 test('an old scene opens as a collage that looks close to it', () => {

@@ -58,14 +58,37 @@
 .collage-thumb.is-used::before { content: '✓'; position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #5835a3; color: #fff; font-size: 0.75rem; }
 .collage-colour { display: flex; align-items: center; gap: 0.6rem; margin: 0; }
 .collage-colour input { width: 52px; height: 40px; padding: 2px; border: 1px solid var(--store-line, #cbbfe4); border-radius: 0.5rem; background: var(--store-panel, #fff); }
-.collage-want, .collage-more > label:not(.page-photo-add) { display: grid; gap: 0.3rem; margin: 0; }
-.collage-want small { color: var(--store-muted, #5b5275); line-height: 1.4; }
+.collage-more > label:not(.page-photo-add) { display: grid; gap: 0.3rem; margin: 0; }
 .collage-more { position: relative; margin-top: 0.4rem; }
 .collage-more .page-photo-input:focus-visible + .page-photo-add { outline: 3px solid #8056cf; outline-offset: 2px; }
 .collage-pieces { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 .collage-pieces li { display: grid; gap: 0.25rem; }
 .collage-editor .collage-piece { width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .collage-pieces small { color: #a71c32; }
+
+.collage-note { color: var(--store-muted, #5b5275); font-size: 0.85rem; }
+.collage-note:empty { display: none; }
+
+/* What to cut out of a photo (cutPicker.js). */
+.collage-cutter { box-sizing: border-box; width: min(60rem, 100vw - 1rem); max-width: none; height: min(54rem, 100dvh - 1rem); max-height: none; margin: auto; padding: 1rem; border: 1px solid var(--store-line, #decff5); border-radius: 0.8rem; background: var(--store-panel-2, #fcfaff); color: var(--store-ink, #241942); }
+.collage-cutter[open] { display: flex; flex-direction: column; gap: 0.6rem; }
+.collage-cutter::backdrop { background: #171126b3; }
+.collage-cutter-stage { flex: 1; display: grid; place-items: center; min-height: 0; container-type: size; }
+.collage-cutter-photo { position: relative; overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.collage-cutter-photo img { display: block; max-width: 100cqw; max-height: 100cqh; pointer-events: none; -webkit-touch-callout: none; }
+.collage-cutter-photo:focus-visible { outline: 3px solid #8056cf; outline-offset: 2px; }
+.collage-cutter-box { position: absolute; border: 2px solid #fff; outline: 2px dashed #5835a3; outline-offset: -2px; box-shadow: 0 0 0 200vmax #17112680; cursor: move; }
+.collage-cutter-box:focus-visible { outline: 3px solid #8056cf; }
+.collage-cutter-box span { position: absolute; width: 34px; height: 34px; margin: -17px; cursor: nwse-resize; }
+.collage-cutter-box span::before { content: ''; position: absolute; inset: 9px; border: 2px solid #fff; border-radius: 50%; background: #5835a3; }
+.collage-cutter-box [data-corner="0,0"] { left: 0; top: 0; }
+.collage-cutter-box [data-corner="1,0"] { left: 100%; top: 0; cursor: nesw-resize; }
+.collage-cutter-box [data-corner="0,1"] { left: 0; top: 100%; cursor: nesw-resize; }
+.collage-cutter-box [data-corner="1,1"] { left: 100%; top: 100%; }
+.collage-cutter summary { min-height: 32px; cursor: pointer; }
+.collage-cutter details label { display: grid; gap: 0.3rem; margin: 0; }
+.collage-cutter-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.collage-editor .collage-cutter-actions [data-cut] { border-color: #5835a3; background: #5835a3; color: #fff; font-weight: 600; }
 
 @media (max-width: 800px) {
     .collage-body { display: flex; flex-direction: column; }

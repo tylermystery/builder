@@ -1,11 +1,13 @@
 // Draws a collage (utils/collage.mjs). The editor and the finished picture use the same code, so what
 // someone sees is what is saved.
-import { PICTURE_SIZE, RATIOS, cropFor, isScrapbook, placePhotos } from '../../utils/collage.mjs';
+import { PICTURE_SIZE, RATIOS, cropFor, isScrapbook, mainParts, placePhotos } from '../../utils/collage.mjs';
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from '../../utils/imageOptimizer.js';
 
 const LARGE = 1600;
 const WAIT_MS = 120000; // a new cutout takes the image service 10–60 seconds
 export const inLibrary = url => url.includes('res.cloudinary.com') && url.includes('/upload/');
+/** Whether the service can cut something out of it as it is. A video shown as a photo can't be cut. */
+export const canCut = url => inLibrary(url) && !url.includes('/video/upload/');
 
 /** An address that can be drawn on a canvas and saved from it again. */
 export function photoAddress(url, size = LARGE) {
@@ -14,10 +16,11 @@ export function photoAddress(url, size = LARGE) {
     return `/.netlify/images?${new URLSearchParams({ url, w: size, fm: 'jpg' })}`; // same site, so the canvas stays readable
 }
 
-/** The main subject without its background, or only what was asked for, with the empty edges cut off. */
-export function cutoutAddress({ url, want }) {
+/** What is in the box (or the whole photo) without its background, or only what was asked for, with the empty edges cut off. */
+export function cutoutAddress({ url, want, box }) {
+    const part = box ? `c_limit,w_3000,h_3000/c_crop,g_north_west,x_${box[0]},y_${box[1]},w_${box[2]},h_${box[3]}/` : '';
     const how = want ? `e_extract:prompt_${encodeURIComponent(want)}` : 'e_background_removal';
-    return getBaseCloudinaryUrl(url).replace('/upload/', `/upload/${how}/e_trim/c_limit,w_${LARGE / 2},h_${LARGE / 2},f_png/`);
+    return getBaseCloudinaryUrl(url).replace('/upload/', `/upload/${part}${how}/e_trim/c_limit,w_${LARGE / 2},h_${LARGE / 2},f_png/`);
 }
 
 const load = address => new Promise((resolve, reject) => {
@@ -28,21 +31,61 @@ const load = address => new Promise((resolve, reject) => {
     image.src = address;
 });
 
+/** A canvas with only the main parts of a cutout. */
+function tidy(image) {
+    const canvas = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight });
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height), { data } = pixels;
+    const parts = mainParts(Uint8Array.from({ length: data.length / 4 }, (_, at) => data[at * 4 + 3]), canvas.width, canvas.height);
+    if (!parts) throw new Error('Nothing was found to cut out there.');
+    parts.keep.forEach((kept, at) => { if (!kept) data[at * 4 + 3] = 0; });
+    const result = Object.assign(document.createElement('canvas'), { width: parts.w, height: parts.h });
+    result.getContext('2d').putImageData(pixels, -parts.x, -parts.y);
+    return result;
+}
+
+const papers = new WeakMap();
+/** White paper in the shape of a cutout, this many of its pixels wider all around. */
+function paperUnder(image, edge) {
+    const sizes = papers.get(image) || papers.set(image, new Map()).get(image);
+    if (!sizes.has(edge)) {
+        if (sizes.size > 8) sizes.clear(); // made again for every size while it is being resized
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width + edge * 2, height: image.height + edge * 2 });
+        const ctx = canvas.getContext('2d');
+        const steps = Math.min(48, Math.max(12, Math.ceil(edge * 2.5)));
+        for (const reach of edge > 8 ? [edge, edge / 2] : [edge]) for (let step = 0; step < steps; step += 1) {
+            const angle = step / steps * Math.PI * 2;
+            ctx.drawImage(image, edge + Math.cos(angle) * reach, edge + Math.sin(angle) * reach);
+        }
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        sizes.set(edge, canvas);
+    }
+    return sizes.get(edge);
+}
+
 /** The service answers 423 while it is still cutting. */
 async function loadCutout(address, pause = 3000) {
     const until = Date.now() + WAIT_MS;
     while (Date.now() < until) {
         const response = await fetch(address, { cache: 'no-store' }).catch(() => null);
-        if (response?.ok) return load(URL.createObjectURL(await response.blob()));
-        if (response && ![420, 423, 429].includes(response.status) && response.status < 500) throw new Error('That couldn’t be cut out. Try other words, or another photo.');
+        if (response?.ok) {
+            const address = URL.createObjectURL(await response.blob());
+            try { return tidy(await load(address)); } finally { URL.revokeObjectURL(address); }
+        }
+        if (response && ![420, 423, 429].includes(response.status) && response.status < 500) throw new Error('That couldn’t be cut out. Try another part of the photo, or another photo.');
         await new Promise(resolve => { setTimeout(resolve, pause); });
     }
     throw new Error('Cutting it out is taking too long. Try again in a minute.');
 }
 
 const images = new Map();
+const waiting = new Promise(() => {}); // for its photo to be in the library (`store` in collageEditor.js)
 /** A piece's image, loaded once: a promise with `image` or `error` on it when it is done. */
 export function imageFor(piece) {
+    if (piece.kind === 'cutout' && !canCut(piece.url)) return waiting;
     const address = piece.kind === 'cutout' ? cutoutAddress(piece) : photoAddress(piece.url);
     if (!images.has(address)) {
         const loading = piece.kind === 'cutout' ? loadCutout(address) : load(address);
@@ -101,6 +144,12 @@ export function draw(ctx, doc, width) {
         } else if (image) {
             if (piece.flip) ctx.scale(-1, 1);
             Object.assign(ctx, { shadowColor: 'rgba(0,0,0,.3)', shadowBlur: width * 0.012, shadowOffsetY: width * 0.005 });
+            if (piece.paper) {
+                const scale = image.width / w, edge = Math.max(1, Math.round(Math.max(width, height) * 0.008 * scale));
+                const paper = paperUnder(image, edge);
+                ctx.drawImage(paper, -w / 2 - edge / scale, -h / 2 - edge / scale, paper.width / scale, paper.height / scale);
+                ctx.shadowColor = 'transparent';
+            }
             ctx.drawImage(image, -w / 2, -h / 2, w, h);
         }
         ctx.restore();

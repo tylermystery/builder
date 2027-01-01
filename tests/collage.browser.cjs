@@ -117,19 +117,43 @@ async function run(browser, { name, options }) {
     assert.equal(await pieces.count(), 5);
     assert.equal(await button('Rows').getAttribute('aria-pressed'), 'true');
 
-    // A cutout: what to cut out in words, a wait, then on top of the photos, where it can be dragged.
-    await button('Cutouts').click();
-    await editor.getByLabel('What to cut out').fill('person in blue');
+    // A cut piece: tap the thing in the photo, adjust the box, wait, and it is on top of the photos.
+    const cutter = editor.locator('.collage-cutter');
+    const inPhoto = async (x, y) => { const area = await cutter.locator('img').boundingBox(); return [area.x + area.width * x, area.y + area.height * y]; };
+    const cutBox = () => cutter.locator('[data-box]').evaluate(node => ['left', 'top', 'width', 'height'].map(side => Math.round(parseFloat(node.style[side]))));
+    const dragBox = async (from, to) => { await page.mouse.move(...await inPhoto(...from)); await page.mouse.down(); await page.mouse.move(...await inPhoto(...to), { steps: 4 }); await page.mouse.up(); };
+    await button('Cut pieces').click();
     await button('Cut out from photo 2 of Bandaroke').click();
+    await cutter.locator('img').evaluate(image => image.decode());
+    assert.equal(await button('Cut it out').isDisabled(), true);
+    await page.mouse.click(...await inPhoto(0.5, 0.5));
+    assert.deepEqual(await cutBox(), [25, 30, 50, 40], 'a tap puts a box around it');
+    await dragBox([0.5, 0.5], [0.4, 0.5]);
+    assert.deepEqual(await cutBox(), [15, 30, 50, 40], 'dragged inside, it moves');
+    await dragBox([0.65, 0.7], [0.7, 0.8]);
+    assert.deepEqual(await cutBox(), [15, 30, 55, 50], 'a corner resizes it');
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual(await cutBox(), [17, 30, 55, 50]);
+    await shot('cutter');
+    await dragBox([0.1, 0.1], [0.5, 0.25]);
+    assert.deepEqual(await cutBox(), [10, 10, 40, 15], 'dragged outside, a new one');
+    await button('Cut it out').click();
     await editor.locator('.collage-mark', { hasText: 'Cutting out…' }).waitFor();
     await ready();
-    assert.match(cutouts[0], /e_extract:prompt_person in blue\/e_trim\//);
+    assert.match(cutouts[0], /\/c_limit,w_3000,h_3000\/c_crop,g_north_west,x_0\.1(00|01)?,y_0\.(1|099|101),w_0\.(4|399|401),h_0\.(15|149|151)\/e_background_removal\/e_trim\//);
     assert.ok(cutouts.length >= 2, 'asked again until it was there');
-    assert.match(await pieces.last().innerText(), /^Cutout of person in blue: Bandaroke$/);
+    assert.match(await pieces.last().innerText(), /^Cut piece: Bandaroke$/);
+    await editor.getByLabel('Turn').fill('0');
     const YELLOW = '255,212,0';
     const box = await editor.locator('[data-outline]').boundingBox(), paper = await editor.locator('canvas').boundingBox();
     const cx = (box.x + box.width / 2 - paper.x) / paper.width, cy = (box.y + box.height / 2 - paper.y) / paper.height;
     assert.equal(await colourAt(cx, cy), YELLOW);
+    // Its white paper edge, just outside the shape; it can be turned off.
+    const edgeX = (box.x - paper.x - 1.5) / paper.width;
+    assert.equal(await colourAt(edgeX, cy), '255,255,255');
+    await button('Paper edge').click();
+    assert.notEqual(await colourAt(edgeX, cy), '255,255,255');
+    await button('Paper edge').click();
     await dragFrom(cx, cy, paper.width * (0.75 - cx), paper.height * (0.3 - cy));
     assert.equal(await colourAt(0.75, 0.3), YELLOW);
     assert.notEqual(await colourAt(0.5, 0.75), YELLOW);
@@ -200,6 +224,50 @@ async function run(browser, { name, options }) {
     await editor.waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.querySelector('#modal-thumbnail-strip [style*="_collage-"], #modal-thumbnail-strip img[src*="_collage-"]'));
 
+    // Paper cut: one photo behind, and something cut out of every other item, in one tap.
+    await page.evaluate(id => window.showItem(id), EVENT);
+    await page.locator('#modal-header-menu-toggle').click();
+    await page.locator('#modal-collage-btn').click();
+    await ready();
+    const layoutPieces = await pieces.allInnerTexts();
+    const cutsBefore = cutouts.length;
+    await button('Paper cut').click();
+    await ready();
+    assert.deepEqual(await pieces.allInnerTexts(), ['Photo: Garden party', 'Cut piece: Bandaroke', 'Cut piece: Taco bar', 'Cut piece: Garden party']);
+    assert.ok(cutouts.length >= cutsBefore + 3);
+    assert.equal(await editor.locator('[data-layouts]').isVisible(), false);
+    assert.equal(await colourAt(0.22, 0.66), YELLOW);
+    await shot('paper');
+    await button('Change background').click();
+    await button('Use photo 1 of Taco bar').click();
+    assert.deepEqual((await pieces.allInnerTexts())[0], 'Photo: Taco bar');
+    assert.equal(await pieces.count(), 4);
+    // To the photo layout and back: both are as they were.
+    await button('Photo layout').click();
+    assert.deepEqual(await pieces.allInnerTexts(), layoutPieces);
+    await button('Paper cut').click();
+    assert.deepEqual((await pieces.allInnerTexts())[0], 'Photo: Taco bar');
+    // Cut something else out of the same photo, described in words.
+    await pieces.nth(1).click();
+    await button('Cut something else out of this photo').click();
+    await cutter.locator('summary').click();
+    await cutter.getByLabel('What it is').fill('microphone!');
+    await button('Cut it out').click();
+    await pieces.filter({ hasText: 'microphone' }).waitFor();
+    await ready();
+    assert.match(cutouts.at(-1), /e_extract:prompt_microphone\/e_trim/);
+    assert.equal(await pieces.nth(1).innerText(), 'Cut piece of microphone: Bandaroke');
+    await button('Cut something else out of this photo').click();
+    await page.keyboard.press('Escape');
+    await cutter.waitFor({ state: 'detached' });
+    assert.equal(await editor.count(), 1, 'Escape closes only the photo');
+    await button('Save').click();
+    await waitFor('Saved. It is with the other photos now.');
+    assert.equal(saves.at(-1).collage.doc.style, 'paper');
+    await button('Close').click();
+    await editor.waitFor({ state: 'detached' });
+    photoPosts.pop();
+
     // A plan: from its own menu, with its confirmed items and ideas.
     await page.evaluate(async () => { (await import('/components/modal.js')).hideDetailModal(); void (await import('/components/collage/openCollage.js')).openPlanCollage(); });
     await ready();
@@ -222,7 +290,7 @@ async function run(browser, { name, options }) {
         void (await import('/components/collage/openCollage.js')).openPlanCollage();
     }, [EVENT, ITEM, PLAN, photo('singer', '800x1200')]);
     await ready();
-    assert.deepEqual(await pieces.allInnerTexts(), ['Cutout: Bandaroke']);
+    assert.deepEqual(await pieces.allInnerTexts(), ['Cut piece: Bandaroke']);
     assert.match(cutouts.at(-1), /e_background_removal\/e_trim\//);
     await shot('scene');
     await editor.getByLabel('Add to the published event’s photos').check();
