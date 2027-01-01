@@ -5,6 +5,7 @@
 // on the plan, so theirs goes over the presence channel.
 //
 // openPlanChannel returns one channel that works like Pusher's own and picks between the two.
+import { state } from '../state.js';
 import { isPlanGuest } from './planAccess.js';
 
 export const GUEST_REFRESH_EVENT = 'client-guest-refresh';
@@ -23,7 +24,17 @@ export function planChannelAuth(user) {
     };
 }
 
+/** Someone wrote to you privately: a signal to look, without saying who or what (utils/directMessages.js). */
+function followPrivateMessages(pusher) {
+    try {
+        const { user } = state.session;
+        if (!user?.isAuthenticated || !user.id) return;
+        pusher.subscribe(`private-user-${user.id}`)?.bind('inbox', () => window.dispatchEvent(new CustomEvent('private-messages-signal')));
+    } catch { /* it is looked at now and then as well */ }
+}
+
 export function openPlanChannel(pusher, planId) {
+    followPrivateMessages(pusher);
     const presence = pusher.subscribe(`presence-session-${planId}`);
     const teamName = `private-plan-team-${planId}`;
     const bound = [];

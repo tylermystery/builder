@@ -5600,6 +5600,20 @@ export async function moveChatToItem(messageId, itemId) {
     window.dispatchEvent(new CustomEvent('plan-chat-activity'));
 }
 
+/** Put a chat under another one as a reply, or take it out again when parentId is null. Its own replies go with it. */
+export async function setChatParent(messageId, parentId) {
+    if (blockIfCannotEditPlan('merge chats')) throw new Error('You can’t merge chats in this plan.');
+    const fields = { ParentMessageID: parentId || null };
+    const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}/${messageId}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields })
+    }).catch(() => null);
+    if (!response?.ok) throw new Error('The chat could not be merged. Please try again.');
+    updatePlanMessage(messageId, fields);
+    window.dispatchEvent(new CustomEvent('plan-messages-changed'));
+    announceLive({ type: 'message-fields', id: messageId, fields });
+    window.dispatchEvent(new CustomEvent('plan-chat-activity'));
+}
+
 async function duplicatePlanRequest(url, options = {}) {
     const token = localStorage.getItem('jwt');
     if (!token) throw new Error('Sign in to duplicate plans.');

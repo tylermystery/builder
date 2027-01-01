@@ -2336,6 +2336,7 @@ export async function sendMessage(message, recordId = null) {
 
         // Reset component selector after sending (optional - uncomment if desired)
         // setSelectedComponent(null);
+        return newMessageId;
     }
 }
 

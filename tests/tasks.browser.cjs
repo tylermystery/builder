@@ -83,7 +83,7 @@ const assert = require('node:assert/strict');
     async function organizeTask(itemId, name) {
         await page.locator(`.ucp-task-card[data-task-id="${newTaskId}"] .task-line-name`).click();
         if (name) await page.locator('#task-name').fill(name);
-        await page.getByLabel('Organize').selectOption(itemId);
+        await page.getByLabel('Organize', { exact: true }).selectOption(itemId);
         await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
         await page.locator('#task-modal-overlay').waitFor({ state: 'detached' });
     }

@@ -17,6 +17,7 @@ let myId = null;
 let unreadIds = new Set();
 let notedIds = new Set(); // the same message can be announced more than once
 let panelOpen = false;
+let privateUnread = 0; // private messages are counted by the server, for every device
 
 function storageKey(id) {
     return `${STORAGE_PREFIX}${id}`;
@@ -51,7 +52,7 @@ function isChatRecord(fields) {
 }
 
 function renderBadges() {
-    const count = unreadIds.size;
+    const count = unreadIds.size + privateUnread;
     const text = count > 99 ? '99+' : String(count);
     const label = count > 0
         ? `Open conversations (${count} new message${count === 1 ? '' : 's'})`
@@ -145,6 +146,13 @@ export function setChatPanelOpen(open) {
     panelOpen = !!open;
     // Opening reads what's there; closing reads anything that arrived while open.
     if (canSeePanel() || wasVisible) markChatRead();
+}
+
+/** How many private messages are unread (utils/directMessages.js). */
+export function setPrivateUnread(count) {
+    if (count === privateUnread) return;
+    privateUnread = count;
+    renderBadges();
 }
 
 export function getChatUnreadCount() {

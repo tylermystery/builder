@@ -1,10 +1,12 @@
 // In netlify/functions/pusher-auth.js
 // Signs realtime channel subscriptions. Channels that carry a plan's private chats and
-// tasks are for its collaborators only; guests use the plan's presence channel.
+// tasks are for its collaborators only; guests use the plan's presence channel. A person's own
+// channel (they have a new private message) is for that person only.
 import Pusher from 'pusher';
 import invites from './utils/plan-email-invites.mjs';
 import { readPlan, readPlanRole } from './utils/plan-guests.mjs';
 
+const USER_CHANNEL = /^private-user-(.*)$/;
 const TEAM_CHANNEL = /^private-(?:plan-team|project)-(rec[A-Za-z0-9]{10,20})$/;
 
 let pusher;
@@ -25,6 +27,8 @@ export function createPusherAuthHandler({ authorize = authorizeChannel, load = r
         const params = new URLSearchParams(await request.text());
         const channel = params.get('channel_name') || '';
         try {
+            const owner = channel.match(USER_CHANNEL)?.[1];
+            if (owner !== undefined && invites.getActor(request)?.id !== owner) return Response.json({ msg: 'Not your channel' }, { status: 403 });
             const planId = channel.match(TEAM_CHANNEL)?.[1];
             if (planId) {
                 const plan = await load(planId);

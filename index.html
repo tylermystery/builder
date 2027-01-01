@@ -5649,6 +5649,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/full-view.css">
     <link rel="stylesheet" href="/css/quote-arranger.css">
     <link rel="stylesheet" href="/css/collage.css">
+    <link rel="stylesheet" href="/css/chat-tools.css">
     <link rel="stylesheet" href="/css/home-directory.css">
     </head>
 <body>
@@ -7349,6 +7350,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <option value="tasks">Tasks</option>
                     <option value="open">Open</option>
                     <option value="history">History</option>
+                    <option value="private" hidden>Private</option>
                     <option value="toggle-community" hidden>Hide community</option>
                     <option value="filtered-all" hidden disabled>All · this plan</option>
                 </select>
@@ -7405,9 +7407,13 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 <button type="button" id="ucp-task-details-btn" class="chat-upload-plus-btn" title="Add with priority, due date and more" aria-label="Add a task with more details"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
                 <input type="file" id="ucp-image-file-input" accept="image/*" style="display: none;">
                 <textarea id="ucp-message-input" class="ucp-message-input" placeholder="Message the team..." rows="1" autocomplete="off" aria-label="Message" enterkeyhint="send"></textarea>
-                <button type="submit" class="ucp-send-btn" title="Send">
-                    <span>&#10148;</span>
-                </button>
+                <!-- ▲ (or holding Send): where it goes, as a task, for whom (components/chat/organizeSheet.js) -->
+                <div class="ucp-send-stack">
+                    <button type="button" id="ucp-organize-btn" class="ucp-organize-btn" title="Organize before sending: item, task, date, person, private" aria-label="Organize before sending"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>
+                    <button type="submit" class="ucp-send-btn" title="Send (hold for more)" aria-label="Send">
+                        <span>&#10148;</span>
+                    </button>
+                </div>
             </form>
         </div>
     </div>
@@ -7834,6 +7840,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/packages/publishPackageDialog.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/taskDiscussion.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/taskCollaboratorPicker.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/chat/chatSelection.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/chatOrganize.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/directMessages.js" fetchpriority="low">
     <link rel="modulepreload" href="/pusher.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/planPackagesApi.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/linkedPlanBalance.js" fetchpriority="low">
