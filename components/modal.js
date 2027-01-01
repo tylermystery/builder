@@ -56,6 +56,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          renderItemVariations, isCatalogEditTarget, editSavesAsVersion, recordEditAsVariation,
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
+import { openItemCollage } from './collage/openCollage.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 import { SHOWN_BY_DEFAULT, orderPhotos, photoChoice, photoKey, planCoverPosition } from '../utils/itemPhotos.mjs';
 import { SHARE_BRANDS, WTFUN, brandDescription, shareBrand } from '../utils/shareBrand.mjs';
@@ -13238,7 +13239,7 @@ function renderModalStoreLink(descriptionEl, store) {
     descriptionEl.after(row);
 }
 
-/** Where publishers set an event's photos, and how an item shows its price and similar offerings. */
+/** Where publishers set an event's photos and how an item shows its price and similar offerings, and make collages. */
 function buildPageSettingsItem(record, draft) {
     if (draft || record.planSourceId || record.catalogReadOnly || !/^rec/.test(record.id) || !api.userHasPublishPermission()) return [];
     const button = document.createElement('button');
@@ -13247,14 +13248,27 @@ function buildPageSettingsItem(record, draft) {
     button.id = 'modal-page-settings-btn';
     button.textContent = record.fields['Item Type'] === 'Event' ? '🖼️ Photos & page settings' : '⚙️ Page settings';
     button.addEventListener('click', () => openPageSettings(record));
-    return [button];
+    const collage = document.createElement('button');
+    collage.type = 'button';
+    collage.className = 'card-action-btn';
+    collage.id = 'modal-collage-btn';
+    collage.textContent = '🧩 Make a collage';
+    collage.addEventListener('click', async () => {
+        if (await openItemCollage(record)) await showChangedPage(record);
+    });
+    return [button, collage];
+}
+
+/** Draws the item's window again, if it is still open. */
+async function showChangedPage(record) {
+    if (modalOverlay.dataset.recordId !== record.id) return;
+    await syncFullView(null); // drawn again with what was chosen
+    await showDetailModal(getRecordById(record.id) || record);
 }
 
 async function openPageSettings(record) {
     const { showPageSettingsDialog } = await import('./pageSettingsDialog.js');
-    if (!await showPageSettingsDialog(record) || modalOverlay.dataset.recordId !== record.id) return;
-    await syncFullView(null); // drawn again with what was chosen
-    await showDetailModal(getRecordById(record.id) || record);
+    if (await showPageSettingsDialog(record)) await showChangedPage(record);
 }
 
 function buildStoreMenuItems(record, linkedStore, rerender) {

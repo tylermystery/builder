@@ -8,8 +8,6 @@ import { log } from './utils/debug.js';
 import { applyPlanWording } from './utils/planWording.js';
 import { forgetCurrentPlan } from './utils/currentPlan.js';
 import { createInteractiveCard, updateCardIcon } from './components/card.js';
-// --- THIS LINE IS MODIFIED (renderItineraryHeader and renderItinerary removed) ---
-import { setupItineraryEventListeners, showItineraryModal, hideItineraryModal } from './components/itinerary.js';
 import { getDayStatus, getCombinedPlanStatus, AVAILABILITY_STATUS, checkAvailability, buildGoalBucket } from './availability.js';
 import { updateAllCardAvailabilityIcons } from './events.js';
 import * as api from './api.js';
@@ -26,7 +24,6 @@ console.log('[MODULE DEBUG] ui.js imports resolved. Checking key imports...');
 console.log('[MODULE DEBUG] ui.js: createInteractiveCard:', typeof createInteractiveCard);
 console.log('[MODULE DEBUG] ui.js: showPresentationView:', typeof showPresentationView);
 console.log('[MODULE DEBUG] ui.js: hidePresentationView:', typeof hidePresentationView);
-console.log('[MODULE DEBUG] ui.js: showItineraryModal:', typeof showItineraryModal);
 
 
 // Re-export functions from component modules
@@ -34,8 +31,7 @@ export * from './components/card.js';
 export * from './components/modal.js';
 export { updateEventPlanSection, updateIdeasCarousel, updateTotalCost, displayReservedStatus, updateHeader as updateSidebarHeader, verifyNoDuplicateItems, initializeShareMenu, initializeSidebarSync } from './components/sidebar.js';
 export * from './utils.js';
-// --- THIS LINE IS MODIFIED (renderItineraryHeader and renderItinerary removed) ---
-export { setupItineraryEventListeners, showItineraryModal, hideItineraryModal, checkAvailability };
+export { checkAvailability };
 export { showPresentationView, hidePresentationView, setupPresentationEventListeners };
 export { updateFooter, initializeFooter } from './components/footer.js';
 // Phase 3a: Task Manager exports

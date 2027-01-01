@@ -1,5 +1,6 @@
 // REPLACE THE ENTIRE CONTENTS of components/sidebar.js
 
+import { openPlanCollage } from './collage/openCollage.js';
 import { syncControls } from '../utils/celebrationSettings.js';
 import { planCoverPosition } from '../utils/itemPhotos.mjs';
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
@@ -25,7 +26,7 @@ import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
-import { blockIfCannotManagePlan, hasPlan, isPlanGuest } from '../utils/planAccess.js';
+import { blockIfCannotManagePlan, cannotEditPlan, hasPlan, isPlanGuest } from '../utils/planAccess.js';
 import { forgetCurrentPlan } from '../utils/currentPlan.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { balanceText } from '../utils/planPackageTotals.mjs';
@@ -552,6 +553,11 @@ export function initializeShareMenu() {
         const trigger = !focused || focused === document.body || shareMenuDropdown.contains(focused) ? shareMenuBtn : focused;
         shareMenuDropdown.style.display = 'none';
         void showLinkPlanDialog([id], trigger);
+    });
+
+    document.getElementById('plan-collage-btn')?.addEventListener('click', () => {
+        shareMenuDropdown.style.display = 'none';
+        void openPlanCollage();
     });
 
     document.getElementById('plan-duplicate-btn')?.addEventListener('click', () => {
@@ -1379,6 +1385,8 @@ function updatePlanManageMenu() {
             : 'Hide this {plan} from everyone\'s lists (you can restore it later)');
     }
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
+    const collageBtn = document.getElementById('plan-collage-btn');
+    if (collageBtn) collageBtn.style.display = hasPlan() && !cannotEditPlan() ? '' : 'none';
     if (linkPackageBtn) linkPackageBtn.style.display = signedIn && !isPlanGuest() ? '' : 'none';
     // Owners and editors can duplicate; the server checks again.
     const duplicateBtn = document.getElementById('plan-duplicate-btn');

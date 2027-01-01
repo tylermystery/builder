@@ -2,7 +2,7 @@
 //
 //   GET                         Everyone: { photos: { [eventId]: [url] } }, read once when the app starts.
 //   POST { eventId, photos }    Publishers of the event's stores: all of its photos, in order. None takes them away.
-//   POST { eventId, imageUrl }  The same people: a scene from the Visual Scene Builder (components/itinerary.js)
+//   POST { eventId, imageUrl }  The same people, from pages opened before collages: a Visual Scene Builder scene
 //                               becomes the main photo, in place of the last scene; other photos stay.
 //
 // All of them are one JSON record in Netlify Blobs, which every release of the site shares. An event

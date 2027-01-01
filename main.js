@@ -3,6 +3,7 @@
 
 console.log('[MODULE DEBUG] main.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { openPlanCollage } from './components/collage/openCollage.js';
 import { storeEnabledFilters } from './utils/storeSettingsFields.mjs';
 import { refreshStatusFilterOptions } from './utils/storeStatusState.js';
 import { state, setState, getSavedManualFavorite } from './state.js';
@@ -522,17 +523,12 @@ function syncUiWithUrl(event) {
     const isDirectModalAccess = !!openItemId && !document.querySelector('#detail-modal-overlay.active');
 
     // Close any open overlays first
-    console.log('[SYNC-URL DEBUG] Closing open overlays (hideDetailModal, hideItineraryModal, hidePresentationView)...');
+    console.log('[SYNC-URL DEBUG] Closing open overlays (hideDetailModal, hidePresentationView)...');
     try {
         ui.hideDetailModal();
         console.log('[SYNC-URL DEBUG] hideDetailModal completed.');
     } catch (e) {
         console.error('[SYNC-URL DEBUG] hideDetailModal FAILED:', e.message, e.stack);
-    }
-    try {
-        ui.hideItineraryModal();
-    } catch (e) {
-        console.error('[SYNC-URL DEBUG] hideItineraryModal FAILED:', e.message, e.stack);
     }
     try {
         ui.hidePresentationView();
@@ -607,7 +603,7 @@ function syncUiWithUrl(event) {
 
             ui.showPresentationView('ideas');
         } else if (view === 'itinerary') {
-            ui.showItineraryModal();
+            void openPlanCollage();
         } else if (view === 'account-phone') {
             // Direct link to account popup with phone sign-in section expanded (for Twilio verification)
             showUserModal({ section: 'phone' });

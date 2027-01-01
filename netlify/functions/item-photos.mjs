@@ -1,7 +1,8 @@
 // /api/item-photos: the order of a catalog item's photos, and which ones are hidden (utils/itemPhotos.mjs).
 //
 //   GET                                                      Everyone: every item's choice.
-//   POST { storeId, itemId, order, hidden, base, lead }      Publishers of a store that offers the item.
+//   POST { storeId, itemId, order, hidden, base, lead, added? }  Publishers of a store that offers the item.
+//     `added`: addresses of photos made for the item, such as collages. Left out, they stay as they are.
 //
 // A choice applies in every shop that offers the item. They are kept in Netlify Blobs, which every
 // release and preview reads, so one can only be saved from the live site (or `netlify dev`).
@@ -13,6 +14,7 @@ import { isRecordId, requestUser } from './utils/wtf-directory.mjs';
 
 const KEY = 'choices';
 const MAX_PHOTOS = 300;
+const MAX_ADDED = 24;
 const ATTEMPTS = 5;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const openStore = () => getStore({ name: 'item-photos', consistency: 'strong' });
@@ -41,6 +43,13 @@ function keys(value, name) {
 const lasting = (url, key) => (typeof url === 'string' && url.length <= 600 && process.env.CLOUDINARY_CLOUD_NAME
     && url.startsWith(`https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/`) && photoKey(url) === key ? originalPhoto(url) : null);
 
+function addedPhotos(value) {
+    if (!Array.isArray(value) || value.length > MAX_ADDED) fail(400, `An item can have up to ${MAX_ADDED} added photos.`);
+    const photos = value.map(url => lasting(url, photoKey(url)));
+    if (photos.some(url => !url)) fail(400, 'That photo can’t be used.');
+    return [...new Set(photos)];
+}
+
 export function createItemPhotosHandler({ store = openStore, authenticate = requestUser, loadStore = loadStoreForPublisher, loadItem = id => airtable(`tblUA4uuS8IYlhKpD/${id}`), access = url => catalogAccess(url, process.env.NETLIFY_DEV) } = {}) {
     async function save(request, url) {
         if (access(url) === 'read-only') fail(403, 'Photos can only be arranged on the live site.');
@@ -53,6 +62,7 @@ export function createItemPhotosHandler({ store = openStore, authenticate = requ
         const first = order.find(key => !hidden.includes(key));
         if (!first) fail(400, 'Keep at least one photo showing.');
         const base = keys(data.base, 'list');
+        const added = data.added === undefined ? null : addedPhotos(data.added);
         await loadStore(data.storeId, user);
         const item = await loadItem(data.itemId);
         if (!(item?.fields?.Stores || []).includes(data.storeId)) fail(403, 'This store doesn’t offer that item.');
@@ -61,14 +71,14 @@ export function createItemPhotosHandler({ store = openStore, authenticate = requ
             const found = await store().getWithMetadata(KEY, { type: 'json' });
             const all = found?.data || {};
             // What plans' covers refer to never changes once it's known.
-            const choice = { order, hidden, base: all[data.itemId]?.base || base, lead: lasting(data.lead, first), updatedAt: new Date().toISOString(), updatedBy: user.userId };
+            const choice = { order, hidden, base: all[data.itemId]?.base || base, lead: lasting(data.lead, first), added: added || all[data.itemId]?.added || [], updatedAt: new Date().toISOString(), updatedBy: user.userId };
             const { modified } = await store().setJSON(KEY, { ...all, [data.itemId]: choice }, found ? { onlyIfMatch: found.etag } : { onlyIfNew: true });
             if (modified) return Response.json({ choice: shown(choice) }, { headers: NO_STORE });
         }
         return fail(503, 'Someone else is saving photos. Try again.');
     }
 
-    const shown = ({ order, hidden, base }) => ({ order, hidden, base });
+    const shown = ({ order, hidden, base, added }) => ({ order, hidden, base, ...(added?.length && { added }) });
 
     return async function itemPhotos(request) {
         const url = new URL(request.url);

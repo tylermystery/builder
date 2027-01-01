@@ -20,7 +20,7 @@ import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam, getTempRsvps, setTempRsvps } from './utils.js';
 import { log } from './utils/debug.js';
 import { setDisplayChoice } from './utils/itemDisplay.mjs';
-import { arrangePhotos, loadPhotoChoices, photoChoice, setPhotoChoice, uniquePhotos } from './utils/itemPhotos.mjs';
+import { arrangePhotos, choiceWithPhoto, loadPhotoChoices, photoChoice, setPhotoChoice, uniquePhotos } from './utils/itemPhotos.mjs';
 import { isVideoFile } from './utils/imageOptimizer.js';
 import { debugLog } from './utils/debug-panel.js';
 import { serializeIterations, deserializeIterations } from './components/refinementHandler.js';
@@ -2580,7 +2580,7 @@ export async function fetchPhotoLibrary(record) {
         fetchCuratedImagesByRecord(record),
         fetchImagesByTags(record.fields[CONSTANTS.FIELD_NAMES.MEDIA_TAGS], 2, true),
     ]);
-    return { uploads, photos: uniquePhotos([...uploads, ...attached, ...tagged]) };
+    return { uploads, photos: uniquePhotos([...uploads, ...attached, ...tagged, ...(photoChoice(record.id)?.added || [])]) };
 }
 
 /** Save a catalog item's photo order, and which photos are hidden, for every shop that offers it. */
@@ -2588,12 +2588,54 @@ export async function savePhotoChoice(itemId, choice) {
     const response = await fetch('/api/item-photos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
-        body: JSON.stringify({ ...choice, itemId, storeId: state.ui.activeShopId }),
+        body: JSON.stringify({ storeId: state.ui.activeShopId, ...choice, itemId }),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.choice) throw new Error(data?.error || 'The photos could not be saved. Try again.');
     setPhotoChoice(itemId, data.choice);
 }
+
+/** Add a picture made for an item, such as a collage, to the photos it shows in every shop. */
+export async function addItemPhoto(record, url, { main = false, replaces = '' } = {}) {
+    await loadPhotoChoices();
+    const [{ uploads, photos }, now] = await Promise.all([fetchPhotoLibrary(record), fetchImagesForRecord(record, state.records.all, new Map())]);
+    const stores = [record.fields.Stores || []].flat();
+    const choice = choiceWithPhoto(url, { choice: photoChoice(record.id), uploads, photos, shown: now.imageUrls, main, replaces });
+    await savePhotoChoice(record.id, { ...choice, storeId: stores.includes(state.ui.activeShopId) ? state.ui.activeShopId : stores[0] });
+    forgetShownPhotos(record.id);
+}
+
+/** The same for a published event, which keeps its photos apart. */
+export async function addEventPhoto(eventId, url, { main = false, replaces = '' } = {}) {
+    const photos = (await readEventPhotos(eventId)).filter(photo => photo !== url);
+    const place = photos.indexOf(replaces);
+    if (place >= 0) photos.splice(place, 1);
+    photos.splice(main ? 0 : place >= 0 ? place : photos.length, 0, url);
+    const saved = await setEventPhotos(eventId, photos);
+    state.records.all.filter(record => record.id === eventId).forEach(record => showEventPhotos(record, saved));
+    forgetShownPhotos(eventId);
+}
+
+function forgetShownPhotos(itemId) {
+    window.imageCache?.delete(itemId);
+    window.itemImagesCache?.delete(itemId);
+}
+
+async function callCollages(method, subject, more = {}) {
+    const query = method === 'GET' ? `?${new URLSearchParams(subject)}` : '';
+    const response = await fetch(`/api/collages${query}`, {
+        method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt') || ''}` },
+        ...(method !== 'GET' && { body: JSON.stringify({ ...subject, ...more }) })
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw new Error(data?.error || 'Collages are unavailable right now. Try again shortly.');
+    return data;
+}
+
+/** Collages that can be edited again. `subject` is { item } or { plan }. */
+export const fetchCollages = async subject => (await callCollages('GET', subject)).collages || [];
+export const saveCollage = async (subject, collage) => (await callCollages('POST', subject, { collage })).collage;
+export const deleteCollage = (subject, id) => callCollages('DELETE', subject, { id });
 
 export async function fetchImagesForRecord(record, allRecords, imageCache) {
     // === IMAGE DEBUG: Log entry to fetchImagesForRecord ===
@@ -4807,8 +4849,8 @@ export async function publishSessionAsEvent(sessionId, eventData, { listingId = 
 // EVENT PHOTOS
 // ------------------------------------------------------------
 // Published events have no native image field; their photos are kept by event id by the
-// event-cover-image function: uploaded in "Photos & page settings", or a scene made in the
-// Visual Scene Builder. They are put on the event records as _customImages, which
+// event-cover-image function: uploaded in "Photos & page settings", or a collage
+// (components/collage/). They are put on the event records as _customImages, which
 // fetchImagesForRecord treats as highest priority; the first is the main photo.
 // ============================================================
 
@@ -4851,9 +4893,6 @@ async function saveEventPhotos(body) {
 
 /** Save all of an event's photos, in order. Resolves to what was saved. */
 export const setEventPhotos = (eventId, photos) => saveEventPhotos({ eventId, photos });
-
-/** Make a Scene Builder image an event's main photo. Resolves to all of its photos. */
-export const setEventCoverImage = (eventId, imageUrl) => saveEventPhotos({ eventId, imageUrl });
 
 /** Show an event's photos on its record. */
 export function showEventPhotos(record, photos) {

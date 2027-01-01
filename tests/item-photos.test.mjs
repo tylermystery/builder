@@ -80,3 +80,16 @@ test('photos can’t be arranged from a preview, signed out, by other people, fo
     assert.equal(await status({}, { itemId: 'public-4' }), 400);
     assert.equal(await status({}, { order: 'shop/a' }), 400);
 });
+
+test('photos made for an item, such as collages, are kept with its choice until told otherwise', async () => {
+    const { post, get } = setup();
+    const made = 'https://res.cloudinary.com/demo/image/upload/v1/shop/made.jpg';
+    process.env.CLOUDINARY_CLOUD_NAME = 'demo';
+    assert.equal((await post({ added: [made] })).status, 200);
+    assert.deepEqual((await get()).choices[ITEM].added, [made]);
+    await post({ order: ['shop/a', 'shop/b'] });
+    assert.deepEqual((await get()).choices[ITEM].added, [made], 'arranging them doesn’t lose one');
+    await post({ added: [] });
+    assert.equal('added' in (await get()).choices[ITEM], false);
+    assert.equal((await post({ added: ['https://elsewhere.test/a.jpg'] })).status, 400);
+});

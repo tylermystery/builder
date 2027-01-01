@@ -15,7 +15,7 @@ import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTemp
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
-import { showItineraryModal, setupItineraryEventListeners } from './components/itinerary.js';
+import { openPlanCollage } from './components/collage/openCollage.js';
 import { updateMobileBarAvailability } from './ui.js';
 import { showUserModal, startEmailSignIn, generateAuthChannelId, listenForEmailSignIn } from './auth.js';
 import { addEnergy, updateProgress, refreshAtmosphere } from './components/backgroundEngine.js';
@@ -3820,10 +3820,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         });
     }
 
-    safeAddEventListener('itinerary-btn', 'click', () => {
-        log('Events', 'Itinerary button clicked, showing modal.');
-        showItineraryModal();
-    });
+    safeAddEventListener('itinerary-btn', 'click', () => void openPlanCollage());
     
     ui.setupPresentationEventListeners();
     safeAddEventListener('payment-form', 'submit', handlePaymentFormSubmit);
@@ -3838,8 +3835,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
     if (p2pOptionsContainer) {
         p2pOptionsContainer.addEventListener('click', handleP2PCheckoutClick, true);
     }
-
-    setupItineraryEventListeners();
 
     // Phase 5: Initialize project selector for "Add to Project" functionality
     initializeProjectSelector();
