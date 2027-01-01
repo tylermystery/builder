@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventDay, eventPlan, goingLabel, hasEnded, ticketLabel } from '../utils/eventPage.mjs';
+import { eventDay, eventPlan, goingLabel, ticketLabel } from '../utils/eventPage.mjs';
 import { PALETTES, contrast, pageColours } from '../utils/storeStyle.mjs';
 
 const plan = data => ({ id: 'recPlan', fields: { 'Items with Variations': JSON.stringify(data) } });
@@ -49,10 +49,7 @@ test('the number going is said from ten people, counting parties', () => {
     assert.equal(goingLabel(['a', 'a'], { a: 9 }), '');
 });
 
-test('an event is over once its day is', () => {
-    assert.equal(hasEnded('2027-03-13', new Date(2027, 2, 13, 23, 59)), false);
-    assert.equal(hasEnded('2027-03-13', new Date(2027, 2, 14)), true);
-    assert.equal(hasEnded('', new Date()), false);
+test('an event’s day is put in words', () => {
     assert.equal(eventDay('2027-03-13T10:00').full, 'Saturday, March 13, 2027');
     assert.equal(eventDay('soon'), null);
 });

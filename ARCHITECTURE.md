@@ -93,6 +93,10 @@ Opening a store never saves a plan (`tests/no-blank-plans.browser.cjs`). The vis
 - Don't connect to live chat without an id.
 - **/api/blank-plans:** lets WTF publishers find and delete empty plans from the store dashboard (`components/blankPlans.js`). `isBlankPlan` keeps a plan with any field it doesn't know, so new plan data is safe by default. Deleting works only on the live site, checks each plan again, and first keeps a copy in the `deleted-blank-plans` Netlify Blobs store.
 
+## Finished events and the "Needs attention" list
+- **utils/eventEnd.mjs:** the only rule for when an event is over: the day after it ends, in Pacific time. `isFinishedEvent` takes events out of store listings: the catalog, carousels and search (`filtering.js`, `ui.js`), the plan's item search, suggested similar items, and the public index behind `/site-index`, the sitemap and `/llms.txt`. Nothing is saved on the event, so giving it a new date lists it again. Plans, likes, RSVPs, the calendar and the event's own page must keep showing finished events, so don't remove them from `state.records.all`.
+- **/api/catalog-attention:** lists a store's visible items without a price or photo, undated events and other items whose date has passed (`components/catalogAttention.js` on the store dashboard). "It's fine" marks are kept per item and problem in the `catalog-attention` Netlify Blobs store and can be saved only on the live site.
+
 ## UI Modules
 - **ui.js:** The central "hub" for the user interface, importing and re-exporting functions from component modules. It also contains general-purpose UI functions.
 - **components/card.js:** Responsible for creating and rendering all card-based elements.

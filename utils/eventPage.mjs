@@ -16,12 +16,6 @@ export function eventDay(value) {
     return { month: words({ month: 'short' }), day: String(date.getDate()), full: words({ weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), short: words({ month: 'short', day: 'numeric' }) };
 }
 
-/** Whether its day is over where the visitor is. */
-export function hasEnded(value, now = new Date()) {
-    const [, year, month, day] = DAY.exec(value || '') || [];
-    return Boolean(day) && new Date(year, month - 1, Number(day) + 1) <= now;
-}
-
 /**
  * The plan as every visitor may see it, whoever is looking: hosts get the same page as the
  * public, without what they hid from guests.

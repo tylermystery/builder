@@ -3,6 +3,7 @@
 // so a new shop or item reaches crawlers without any of them being edited.
 import { listBusinesses } from '../business-pages.mjs';
 import { fetchPublishedCatalog } from './published-catalog.mjs';
+import { EVENT_END_FIELDS, isFinishedEvent } from '../../../utils/eventEnd.mjs';
 import { shareBrand } from '../../../utils/shareBrand.mjs';
 
 export const SITE_URL = 'https://whatthefun.wtf';
@@ -62,13 +63,15 @@ export async function availableItems(extraFields = []) {
     return records;
 }
 
-export async function loadPublicIndex(url, { loadItems = () => availableItems(['Categories']), loadShops = listBusinesses, loadPublished = fetchPublishedCatalog } = {}) {
+export async function loadPublicIndex(url, { loadItems = () => availableItems(['Categories', ...EVENT_END_FIELDS]), loadShops = listBusinesses, loadPublished = fetchPublishedCatalog } = {}) {
     const [records, shops] = await Promise.all([loadItems(), loadShops(url)]);
     // One shop's published items being unavailable must not hide everything else.
     const published = await Promise.all(shops.map(shop => shop.id ? loadPublished(shop.id).catch(() => []) : []));
 
     const items = [];
-    for (const { id, fields = {} } of records) {
+    for (const record of records) {
+        const { id, fields = {} } = record;
+        if (isFinishedEvent(record)) continue; // its page stays
         if (typeof fields.Name !== 'string' || !fields.Name.trim() || isPlaceholderName(fields.Name)) continue;
         items.push({
             id,

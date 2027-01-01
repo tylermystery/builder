@@ -13,6 +13,7 @@ import * as api from '../../api.js';
 import { getModalZIndex } from '../../config.js';
 import { updateUrl, getRecordPrice, parseOptions, flattenOptionGroups } from '../../utils.js';
 import { authHeader } from '../../utils/signedIn.js';
+import { isFinishedEvent } from '../../utils/eventEnd.mjs';
 import { log } from '../../utils/debug.js';
 import { showDetailModal } from '../modal.js';
 import { updateEventPlanSection, updateIdeasCarousel } from '../sidebar.js';
@@ -326,7 +327,7 @@ async function performPresentationSearch(searchTerm) {
     // Filter catalog items
     const searchLower = searchTerm.toLowerCase();
     const catalogMatches = state.records.all.filter(record => {
-        if (record.planSourceId || isPackageRecord(record)) return false; // packages have their own section
+        if (record.planSourceId || isPackageRecord(record) || isFinishedEvent(record)) return false; // packages have their own section
         const name = (record.fields.Name || '').toLowerCase();
         const description = (record.fields.Description || '').toLowerCase();
         const category = (record.fields.Category || '').toLowerCase();

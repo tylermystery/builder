@@ -6,6 +6,7 @@ import { mountChallengeIdeas } from './components/challengeIdeas.js';
 import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountBlankPlans } from './components/blankPlans.js';
+import { mountCatalogAttention } from './components/catalogAttention.js';
 import { mountCatalogBackup } from './components/catalogBackup.js';
 import { authHeader } from './utils/signedIn.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
@@ -215,6 +216,7 @@ async function initializeDashboard() {
             },
         });
 
+        void mountCatalogAttention(document.querySelector('[data-catalog-attention]'), { storeId: store.id });
         mountStoreOrganizer(document.querySelector('[data-store-organizer]'), { storeId: store.id });
 
         void mountCatalogBackup(document.querySelector('[data-catalog-backup]'), { storeId: store.id });

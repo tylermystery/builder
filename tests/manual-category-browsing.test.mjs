@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { isFinishedEvent } from '../utils/eventEnd.mjs';
 import { categoryBranchKeys, getStoreNesting, getBrowsingCategories, getBrowsingSubcategories, getStoreCatalogRecords, isLocalManualItem, taxonomyKey } from '../utils/storeTaxonomy.mjs';
 
 function readFunction(file, name, bindings) {
@@ -49,7 +50,8 @@ test('carousels include the categorized manual item, even when the default previ
         activeStoreNesting: records => getStoreNesting({ id: storeId, fields: {} }, records),
         state: { ui: { activeShopId: storeId } },
         getActiveCatalogStatusFilter: () => 'Available',
-        childItemMatchesStatusFilter: () => true
+        childItemMatchesStatusFilter: () => true,
+        isFinishedEvent
     });
     const preview = readFunction('ui.js', 'selectGroupingPreviewItems', { isLocalManualItem });
     const curated = Array.from({ length: 12 }, (_, index) => ({

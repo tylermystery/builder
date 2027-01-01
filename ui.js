@@ -2,6 +2,7 @@
 console.log('[MODULE DEBUG] ui.js module starting to load...', performance.now().toFixed(2) + 'ms');
 import { orderByStatusGroup } from './utils/storeStatusState.js';
 import { state } from './state.js';
+import { isFinishedEvent } from './utils/eventEnd.mjs';
 import { CONSTANTS } from './config.js';
 import { log } from './utils/debug.js';
 import { applyPlanWording } from './utils/planWording.js';
@@ -263,7 +264,7 @@ function getChildItemsForGrouping(groupingRecord, allRecords) {
     const results = allRecords.filter(r => {
         const itemType = r.fields['Item Type'];
         if (itemType !== 'Bookable Item' && itemType !== 'Event' && itemType !== 'Package') return false;
-        if (!childItemMatchesStatusFilter(r, statusFilter)) return false;
+        if (!childItemMatchesStatusFilter(r, statusFilter) || isFinishedEvent(r)) return false;
         if (isLocalManualItem(r) && (r.planSourceId || !r.fields.Stores?.includes(state.ui.activeShopId))) return false;
         // Every store has its own "Events" row, so another store's events stay out of it.
         const elsewhere = itemType === 'Event' && !r.fields.Stores?.includes(state.ui.activeShopId);

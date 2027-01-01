@@ -1,6 +1,7 @@
 // /merchant-feed.xml and /api/merchant-feed: priced catalog items for Google Merchant Center.
 import { escapeHtml as escapeXml } from './business-pages.mjs';
 import { SITE_URL, availableItems, isPlaceholderName, itemSlug, itemTags, plainText } from './utils/public-index.mjs';
+import { pacificDay } from '../../utils/eventEnd.mjs';
 import { priceNumber } from '../../utils/itemPrice.mjs';
 import { photoKey } from '../../utils/itemPhotos.mjs';
 import { readPhotoChoices } from './item-photos.mjs';
@@ -13,7 +14,7 @@ const LOOKUPS_AT_ONCE = 20;
 const list = value => (Array.isArray(value) ? value : String(value || '').split(',')).map(entry => String(entry).trim()).filter(Boolean);
 
 /** Google requires a name and a price above zero, and an event that is over can't be bought. */
-export function isForSale({ fields = {} }, today = new Date().toISOString().slice(0, 10)) {
+export function isForSale({ fields = {} }, today = pacificDay()) {
     return typeof fields.Name === 'string' && Boolean(fields.Name.trim()) && !isPlaceholderName(fields.Name)
         && priceNumber(fields.Price) > 0 && !NOT_FOR_SALE.includes(fields['Item Type'])
         && !(fields.Date && String(fields.Date).slice(0, 10) < today);

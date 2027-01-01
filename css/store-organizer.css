@@ -26,3 +26,10 @@
     .organizer-tree select { flex-basis: 45%; }
 }
 .organizer-actions + .status-msg { margin: 0 0 14px; }
+.attention-lists { margin: 12px 0; }
+.attention-list { list-style: none; max-height: 360px; overflow: auto; }
+.attention-list li { display: flex; gap: 14px; align-items: center; padding: 8px 14px; font-size: 14px; }
+.attention-list li + li { border-top: 1px solid #f0f0f4; }
+.attention-list .organizer-name { flex: 1; }
+.attention-list a { color: #5b51c8; }
+.attention-list li > a, .attention-list .btn-link { flex: none; }

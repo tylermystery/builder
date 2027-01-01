@@ -21,6 +21,7 @@ import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { authHeader } from '../utils/signedIn.js';
+import { isFinishedEvent } from '../utils/eventEnd.mjs';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
@@ -6522,7 +6523,7 @@ function deriveSimilarOfferings(record, storeId) {
     const itemType = String(record.fields?.['Item Type'] || '').toLowerCase();
 
     return state.records.all
-        .filter((candidate) => isSimilarOfferingCandidate(candidate, record, storeId))
+        .filter((candidate) => isSimilarOfferingCandidate(candidate, record, storeId) && !isFinishedEvent(candidate))
         .map((candidate) => {
             const categories = getComparableValues(candidate, CONSTANTS.FIELD_NAMES.CATEGORIES);
             const subcategories = getComparableValues(candidate, CONSTANTS.FIELD_NAMES.SUBCATEGORIES);

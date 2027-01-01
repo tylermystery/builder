@@ -7716,6 +7716,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <!-- Every module main.js statically imports, fetched in parallel. Without this the browser
          discovers them one import level at a time. tests/startup.test.mjs checks the list. -->
     <link rel="modulepreload" href="/utils/storeStyle.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/eventEnd.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/components/storeStyle.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/effects/storeEffects.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/debug-panel.js" fetchpriority="low">

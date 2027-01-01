@@ -95,6 +95,8 @@
 [data-theme="dark"] .organizer-name small,[data-theme="dark"] .organizer-chips small{color:#b6b9bf}
 [data-theme="dark"] .organizer-chips .organizer-tag{background:#25272c;color:#bec1c7}
 [data-theme="dark"] .organizer-tree li{border-bottom:1px solid #3b3d42}
+[data-theme="dark"] .attention-list li + li{border-top:1px solid #3b3d42}
+[data-theme="dark"] .attention-list a{color:#adb0fe}
 [data-theme="dark"] body{background:#14161a;color:#ced2d8}
 [data-theme="dark"] header h1{color:#ced2d8}
 [data-theme="dark"] h2{color:#c6c9cf}
