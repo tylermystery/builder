@@ -115,7 +115,7 @@ export function initializeWorkspace(actions) {
             (!narrow || document.body.dataset.workspaceSurface === 'right');
         let clearance = 0;
         if (showing) {
-            const tops = [chatInputArea, chatReadonlyNote]
+            const tops = [chatInputArea, chatReadonlyNote, byId('ucp-select-bar')] // the bar stands in for the box while picking
                 .map(node => node?.getBoundingClientRect())
                 .filter(rect => rect && rect.height > 0)
                 .map(rect => rect.top);

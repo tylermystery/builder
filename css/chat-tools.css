@@ -18,17 +18,19 @@
 @keyframes organize-halo { 0%, 50%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); } 70% { box-shadow: 0 0 0 5px rgba(139, 92, 246, 0.28); } }
 
 /* The sheet: over the bottom of the panel on a computer, along the bottom of a phone */
-.organize-sheet { position: fixed; inset: auto auto var(--sheet-bottom, 0) var(--sheet-left, 0); box-sizing: border-box; width: var(--sheet-width, 100%); max-width: 100vw; max-height: min(92dvh, 780px); margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--store-line, #decff5); border-bottom: 0; border-radius: 20px 20px 0 0; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 -12px 48px rgba(33, 24, 61, 0.28); }
-.organize-sheet[open] { display: flex; animation: organize-rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+.organize-sheet { --sheet-max: min(92dvh, 780px, var(--sheet-room, 92dvh)); position: fixed; inset: auto auto var(--sheet-bottom, 0) var(--sheet-left, 0); box-sizing: border-box; width: var(--sheet-width, 100%); max-width: 100vw; max-height: var(--sheet-max); margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--store-line, #decff5); border-bottom: 0; border-radius: 20px 20px 0 0; background: var(--store-panel, #fff); color: var(--store-ink, #241942); box-shadow: 0 -12px 48px rgba(33, 24, 61, 0.28); }
+.organize-sheet[open] { display: flex; flex-direction: column; animation: organize-rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 .organize-sheet::backdrop { background: rgba(36, 25, 66, 0.42); }
 @keyframes organize-rise { from { transform: translateY(70%); opacity: 0.4; } }
 .organize-sheet [hidden] { display: none !important; }
-.organize-sheet form { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+/* The form has the height limit itself, so its middle scrolls and the button below stays in view in every browser */
+.organize-sheet form { display: flex; flex: 0 1 auto; flex-direction: column; min-width: 0; min-height: 0; max-height: calc(var(--sheet-max) - 1px); }
+.organize-sheet :is(.organize-head, .organize-foot) { flex-shrink: 0; }
 .organize-sheet form[inert] { opacity: 0.75; }
 .organize-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 10px 4px 18px; }
 .organize-head h2 { margin: 0; color: inherit; font-size: 1.08rem; }
 .organize-close { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
-.organize-body { flex: 1; min-height: 0; padding: 4px 18px 14px; overflow: auto; overscroll-behavior: contain; }
+.organize-body { flex: 1 1 auto; min-height: 0; padding: 4px 18px 14px; overflow: auto; overscroll-behavior: contain; }
 .organize-text { box-sizing: border-box; width: 100%; min-height: 62px; padding: 10px 12px; resize: vertical; border: 1px solid #a995ce; border-radius: 14px 14px 4px 14px; background: var(--store-panel-2, #f6f2ff); color: inherit; font: inherit; line-height: 1.4; }
 .organize-picked { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--store-panel-2, #f6f2ff); list-style: none; font-size: 0.88rem; overflow-wrap: anywhere; }
 .organize-more { margin-top: 8px; padding: 6px 12px; border: 1px dashed #a995ce; border-radius: 999px; background: none; color: #5835a3; font: inherit; font-size: 0.84rem; font-weight: 650; cursor: pointer; }
@@ -109,6 +111,12 @@
 .ucp-select-actions button > span { color: #5835a3; font-size: 1.05rem; line-height: 1.15; }
 .ucp-select-actions button:disabled { opacity: 0.42; cursor: not-allowed; }
 .ucp-select-bar button:focus-visible { outline: 2px solid #5835a3; outline-offset: 1px; }
+@media (max-height: 480px) { /* a phone on its side */
+    .is-selecting #ucp-content { padding-bottom: 0; }
+    .ucp-select-bar { padding: 2px 10px calc(4px + env(safe-area-inset-bottom, 0px)); }
+    .ucp-select-top { padding-bottom: 0; }
+    .ucp-select-actions button { flex-direction: row; justify-content: center; gap: 5px; min-height: 36px; padding: 2px; }
+}
 .ucp-undo { display: flex; flex-shrink: 0; align-items: center; gap: 8px; margin: 0 52px 6px 10px; padding: 4px 4px 4px 14px; border-radius: 12px; background: #2b2140; color: #fff; font-size: 0.86rem; }
 .ucp-undo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ucp-undo button { min-width: 36px; min-height: 36px; border: 0; border-radius: 8px; background: none; color: #d6c4ff; font: inherit; font-weight: 750; cursor: pointer; }
