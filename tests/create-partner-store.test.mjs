@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handler } from '../netlify/functions/create-partner-store.mjs';
+import handler from '../netlify/functions/create-partner-store.mjs';
+
+const send = (method, body) => handler(new Request('https://whatthefun.wtf/.netlify/functions/create-partner-store', { method, ...(body && { body: JSON.stringify(body) }) }));
 
 test('create-partner-store validates request method and required name', async () => {
-    const getRes = await handler({ httpMethod: 'GET' });
-    assert.equal(getRes.statusCode, 405);
+    const getRes = await send('GET');
+    assert.equal(getRes.status, 405);
 
-    const emptyRes = await handler({ httpMethod: 'POST', body: JSON.stringify({ name: '' }) });
-    assert.equal(emptyRes.statusCode, 400);
+    const emptyRes = await send('POST', { name: '' });
+    assert.equal(emptyRes.status, 400);
 });
 
 test('create-partner-store creates store and returns storeId, dashboardId and URLs', async t => {
@@ -41,19 +43,16 @@ test('create-partner-store creates store and returns storeId, dashboardId and UR
         if (previousBase === undefined) delete process.env.BASE_ID; else process.env.BASE_ID = previousBase;
     });
 
-    const res = await handler({
-        httpMethod: 'POST',
-        body: JSON.stringify({
-            name: 'Seattle Puzzle Adventures',
-            description: 'Immersive urban quests.',
-            websiteUrl: 'https://seattlepuzzle.test',
-            location: 'Seattle, WA',
-            contactEmail: 'hello@seattlepuzzle.test',
-        }),
+    const res = await send('POST', {
+        name: 'Seattle Puzzle Adventures',
+        description: 'Immersive urban quests.',
+        websiteUrl: 'https://seattlepuzzle.test',
+        location: 'Seattle, WA',
+        contactEmail: 'hello@seattlepuzzle.test',
     });
 
-    assert.equal(res.statusCode, 200);
-    const data = JSON.parse(res.body);
+    assert.equal(res.status, 200);
+    const data = await res.json();
     assert.equal(data.ok, true);
     assert.equal(data.storeId, 'recNewStore123456');
     assert.ok(data.dashboardId.startsWith('dash_'));

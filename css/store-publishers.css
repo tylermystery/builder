@@ -1,0 +1,18 @@
+/* Publishers of a store: in the shop list and on the store dashboard. Colours follow the page's text. */
+.store-publishers ul { list-style: none; margin: 0; padding: 0; }
+.store-publishers h4 { margin: 12px 0 4px; }
+.store-publishers small { opacity: .75; }
+.store-publishers details { margin-top: 12px; font-size: .85em; }
+.store-publishers details li { padding: 3px 0; overflow-wrap: anywhere; }
+.store-publisher-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.store-publisher-who { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.store-publisher-who small { display: block; }
+.store-publisher-btn { min-height: 36px; padding: 6px 12px; font: inherit; font-size: .85em; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px; cursor: pointer; }
+.store-publisher-btn:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.store-publisher-btn:disabled { opacity: .5; cursor: default; }
+.store-publisher-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; }
+.store-publisher-form input { flex: 1 1 200px; min-width: 0; padding: 8px 10px; font-size: 16px; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px; }
+.store-publisher-status { margin: 6px 0; font-size: .9em; }
+.store-publisher-status:empty { display: none; }
+.store-publisher-error { font-weight: 600; }
+.shop-list-publishers { padding: 4px 10px 14px; }

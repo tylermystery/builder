@@ -1181,6 +1181,21 @@
 
                     if (storeRes.ok) {
                         const storeData = await storeRes.json();
+                        if (storeData.access) {
+                            // The store exists and this visitor doesn't publish for it.
+                            statusBox.textContent = storeData.message;
+                            const links = document.createElement('div');
+                            links.style.cssText = 'display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px;';
+                            const addLink = (href, text) => {
+                                const link = Object.assign(document.createElement('a'), { href, textContent: text });
+                                link.style.cssText = 'text-decoration: underline; font-weight: bold; color: inherit;';
+                                links.append(link);
+                            };
+                            if (storeData.access === 'sign-in') addLink('/?view=account', 'Sign in');
+                            addLink(storeData.storeUrl, `See ${storeData.storeName || 'the store'}`);
+                            statusBox.append(links);
+                            return;
+                        }
                         const storeId = storeData.storeId;
                         const dashboardId = storeData.dashboardId;
                         const dashUrl = storeData.dashboardUrl || `/store-dashboard.html?id=${encodeURIComponent(dashboardId)}`;
