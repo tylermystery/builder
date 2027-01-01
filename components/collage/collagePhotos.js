@@ -6,7 +6,10 @@ import { eventPlan } from '../../utils/eventPage.mjs';
 import { getGuestPage } from '../../utils/guestPage.js';
 import { guestRoleOf } from '../../utils/guestPageData.mjs';
 import { uniquePhotos } from '../../utils/itemPhotos.mjs';
+import { isGuestMember } from '../../utils/planRole.js';
+import { findProfilePhotos } from '../../utils/profilePhotos.js';
 import { loadCatalogPackage, packageRecords } from '../packages/packageActions.js';
+import { getDisplayRoster } from '../presentation/peopleList.js';
 
 const MOST_ITEMS = 40;
 // Finished collages are uploaded as "collage-<id>": one is not material for the next.
@@ -52,6 +55,18 @@ export const groupOf = async record => ({ itemId: record.id, name: record.fields
 export async function collagePhotos(record) {
     const items = record ? await itemsInside(record).catch(error => { console.warn('[collage] What is in it could not be read:', error.message); return []; }) : planItems();
     return Promise.all([record && groupOf(record), ...items.filter(item => item.id !== record?.id).slice(0, MOST_ITEMS).map(groupOf)].filter(Boolean));
+}
+
+/**
+ * People whose profile picture can be cut out: the plan's collaborators (not its guests), or for an item or
+ * event, which anyone can see, only the person making it. One group each, so a piece remembers whose it is.
+ */
+export async function collagePeople(record) {
+    const me = state.session.user || {};
+    const people = new Map(me.isAuthenticated && me.id ? [[me.id, me.name || 'You']] : []);
+    if (!record) for (const [id, name] of getDisplayRoster().profiles) if (!people.has(id) && !isGuestMember(id)) people.set(id, name || 'Collaborator');
+    const pictures = await findProfilePhotos([...people.keys()]);
+    return [...people].filter(([id]) => pictures.has(id)).map(([id, name]) => ({ itemId: `person-${id}`, name, person: true, photos: [pictures.get(id)] }));
 }
 
 /** Catalog items whose photos can be added as well. */

@@ -39,6 +39,22 @@ export function profilePhotoUrl(id) {
     return photos.get(id) || null;
 }
 
+/** Map of account id → address, for those of these people who have a picture. Empty when they can't be looked up. */
+export async function findProfilePhotos(ids) {
+    const accounts = [...new Set(ids)].filter(id => ACCOUNT_ID.test(id || ''));
+    const unknown = accounts.filter(id => !photos.has(id));
+    for (let from = 0; from < unknown.length; from += MAX_IDS) {
+        const group = unknown.slice(from, from + MAX_IDS);
+        try {
+            const response = await fetch(`/api/profile-photos?ids=${group.join(',')}`);
+            const found = response.ok ? (await response.json())?.photos : null;
+            if (!found) throw new Error(`status ${response.status}`);
+            for (const id of group) if (!photos.has(id)) setProfilePhoto(id, found[id] || null);
+        } catch (error) { console.warn('[ProfilePhotos] Pictures could not be loaded:', error?.message); }
+    }
+    return new Map(accounts.filter(id => photos.get(id)).map(id => [id, photos.get(id)]));
+}
+
 async function lookUp() {
     timer = null;
     const ids = [...waiting].slice(0, MAX_IDS);
@@ -113,7 +129,7 @@ export async function removeProfilePhoto(id, token) {
 }
 
 /** The middle of the picture as a small square JPEG, without the camera's location data. */
-async function squarePhoto(file, size = 320) {
+async function squarePhoto(file, size = 512) {
     const source = URL.createObjectURL(file);
     try {
         const image = new Image();

@@ -146,7 +146,7 @@ const scenarios = {
             context.drawImage(image, 0, 0);
             return { size: [image.naturalWidth, image.naturalHeight], edge: [...context.getImageData(4, 160, 1, 1).data] };
         });
-        assert.deepEqual(pixel.size, [320, 320]);
+        assert.deepEqual(pixel.size, [512, 512]);
         assert.ok(pixel.edge[1] > 90 && pixel.edge[0] < 60, 'only the middle is kept');
         assert.equal(await headerIcon(page), 'photo');
         await shot('saved');

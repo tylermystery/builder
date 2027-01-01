@@ -10,7 +10,7 @@ import { uploadItemPhoto } from '../modal.js';
 import { element } from '../packages/packageView.js';
 import { boxes, canCut, draw, imageFor, inLibrary, photoAddress, photoData, renderPicture, retryImage } from './collageDraw.js';
 import { pickCut } from './cutPicker.js';
-import { collagePhotos, findItems, groupOf } from './collagePhotos.js';
+import { collagePeople, collagePhotos, findItems, groupOf } from './collagePhotos.js';
 
 const LARGEST_FILE = 20 * 1024 * 1024; // made smaller before it is sent
 const MOST_UNDO = 60;
@@ -324,7 +324,7 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         for (const entry of waiting.filter(({ url }) => !canCut(url))) void store(entry.url, entry.itemId).catch(error => say(error.message, true));
     }
     const isPaper = () => doc.style === 'paper';
-    const itemGroups = () => { const items = groups.filter(group => group.itemId); return place === 'plan' ? [null, ...items] : items; };
+    const itemGroups = () => { const items = groups.filter(group => group.itemId && !group.person); return place === 'plan' ? [null, ...items] : items; };
     /** To the other style and back; each remembers how it was. */
     function restyle(style) {
         if (style === doc.style) return;
@@ -435,21 +435,26 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
         const signature = JSON.stringify(filled.map(({ itemId, photos }) => [itemId, photos.map(photoKey)]));
         if (signature !== drawnGroups) { // drawn again only when there are other photos: there can be hundreds
             drawnGroups = signature;
-            find('groups').replaceChildren(...filled.map(group => {
-                const section = element('div', '', 'collage-group');
+            const thumbs = group => group.photos.map((url, index) => {
+                const node = button('', () => {
+                    const here = !cutting && !swapping && !isPaper() && doc.pieces.find(entry => isPhoto(entry) && photoKey(entry.url) === photoKey(url));
+                    if (here) select(here.id); else add({ url, itemId: group.itemId });
+                }, { label: 'Photo', className: 'collage-thumb' });
+                Object.assign(node.dataset, { key: photoKey(url), name: group.person ? `the profile picture of ${group.name}` : `photo ${index + 1} of ${group.name}` });
+                node.append(Object.assign(document.createElement('img'), { src: photoAddress(url, 240), alt: '', loading: 'lazy' }));
+                if (group.person) node.append(element('span', group.name, 'collage-thumb-name'));
+                return node;
+            });
+            const section = (title, nodes) => {
+                const part = element('div', '', 'collage-group');
                 const row = element('div', '', 'collage-row');
-                row.append(...group.photos.map((url, index) => {
-                    const node = button('', () => {
-                        const here = !cutting && !swapping && !isPaper() && doc.pieces.find(entry => isPhoto(entry) && photoKey(entry.url) === photoKey(url));
-                        if (here) select(here.id); else add({ url, itemId: group.itemId });
-                    }, { label: 'Photo', className: 'collage-thumb' });
-                    Object.assign(node.dataset, { key: photoKey(url), name: `photo ${index + 1} of ${group.name}` });
-                    node.append(Object.assign(document.createElement('img'), { src: photoAddress(url, 240), alt: '', loading: 'lazy' }));
-                    return node;
-                }));
-                section.append(element('h4', group.name), row);
-                return section;
-            }));
+                row.append(...nodes);
+                part.append(element('h4', title), row);
+                return part;
+            };
+            const people = filled.filter(group => group.person);
+            find('groups').replaceChildren(...filled.filter(group => !group.person).map(group => section(group.name, thumbs(group))),
+                ...(people.length ? [section(place === 'plan' ? 'Collaborators’ profile pictures' : 'Your profile picture', people.flatMap(thumbs))] : []));
         }
         const used = new Set(doc.pieces.filter(entry => isPhoto(entry) !== cutting).map(entry => photoKey(entry.url)));
         for (const node of find('groups').querySelectorAll('.collage-thumb')) {
@@ -663,14 +668,17 @@ export async function showCollageEditor({ subject, record = null, name = '', pla
     show();
     say('Getting the photos…');
     const problem = [];
-    [groups, saved, published] = await Promise.all([
+    let people;
+    [groups, people, saved, published] = await Promise.all([
         collagePhotos(record),
+        collagePeople(record).catch(() => []),
         signedIn ? api.fetchCollages(subject).catch(error => { problem.push(error.message); return []; }) : [],
         Promise.resolve(event).catch(() => null)
     ]);
     if (!dialog.isConnected) return closed;
     setBusy(false);
     showWhere();
+    groups = [...groups, ...people];
     if (saved.length) open(saved[0].doc, saved[0]);
     else open(scene || fresh());
     say(problem.join(' '), problem.length > 0);

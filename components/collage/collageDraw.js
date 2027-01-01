@@ -11,7 +11,7 @@ export const canCut = url => inLibrary(url) && !url.includes('/video/upload/');
 
 /** An address that can be drawn on a canvas and saved from it again. */
 export function photoAddress(url, size = LARGE) {
-    if (url.startsWith('data:')) return url;
+    if (url.startsWith('data:') || url.startsWith('/')) return url; // from this device, or a profile picture
     if (inLibrary(url)) return applyCloudinaryTransform(getBaseCloudinaryUrl(url), `c_limit,w_${size},h_${size},f_jpg,q_auto:good`);
     return `/.netlify/images?${new URLSearchParams({ url, w: size, fm: 'jpg' })}`; // same site, so the canvas stays readable
 }

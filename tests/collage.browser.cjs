@@ -15,7 +15,7 @@ async function run(browser, { name, options }) {
     const context = await browser.newContext({ ...options, acceptDownloads: true });
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
-    const errors = [], saves = [], cutouts = [], uploads = [], photoPosts = [];
+    const errors = [], saves = [], cutouts = [], uploads = [], photoPosts = [], looked = [];
     let waits = 1;
     page.on('pageerror', error => errors.push(error.message));
     const asked = [];
@@ -41,6 +41,12 @@ async function run(browser, { name, options }) {
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
         if (url.pathname.includes('cloudinary-upload')) { const body = request.postDataJSON(); uploads.push(body); return route.fulfill({ json: { success: true, secure_url: `https://res.cloudinary.com/demo/image/upload/v1/user-uploads/recOther_${body.itemId}_${1000 + uploads.length}.jpg` } }); }
         if (url.pathname.endsWith('/cloudinary')) return route.fulfill({ json: { resources: (LIBRARY[/"(\w+)"/.exec(url.searchParams.get('expression'))?.[1]] || []).map(secure_url => ({ secure_url, format: 'jpg' })) } });
+        if (url.pathname === '/api/profile-photos') {
+            const ids = url.searchParams.get('ids').split(',');
+            looked.push(...ids);
+            return route.fulfill({ json: { photos: Object.fromEntries(ids.map(id => [id, id === 'recNoPicture' ? null : `/api/profile-photos/${id}?v=1`])) } });
+        }
+        if (url.pathname.startsWith('/api/profile-photos/')) return route.fulfill({ contentType: 'image/svg+xml', body: picture('added', 320, 320) });
         if (url.pathname === '/api/collages') {
             if (request.method() === 'GET') return route.fulfill({ json: { collages: [] } });
             const body = request.postDataJSON();
@@ -71,7 +77,7 @@ async function run(browser, { name, options }) {
         Object.assign(state.session, { id: 'recOther', isOwned: true, user: { id: 'me', name: 'Me', isAuthenticated: true }, userProfiles: new Map(), reactions: new Map(), completedItems: new Set(), archivedItems: new Set(), goalItems: new Set(), planItemOrder: [] });
         state.permissions = { ...state.permissions, currentRole: 'Owner', isLoading: false };
         state.ui.activeShopId = STORE;
-        state.stores.all = [{ id: STORE, fields: { Name: 'Test store', PublishPermission: ['me'], 'Store Details json': '{}' } }];
+        state.stores.all = [{ id: STORE, fields: { Name: 'Test store', PublishPermission: ['me', 'recMe'], 'Store Details json': '{}' } }];
         state.records.all = records;
         state.cart.lockedItems = new Map([[ITEM, {}]]);
         state.cart.items = new Map([[TACOS, {}]]);
@@ -269,15 +275,41 @@ async function run(browser, { name, options }) {
     photoPosts.pop();
 
     // A plan: from its own menu, with its confirmed items and ideas.
+    assert.equal(await editor.count(), 0);
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        Object.assign(state.session, { user: { ...state.session.user, id: 'recMe' }, loadedCollaborators: ['recMe', 'recPat', 'recNoPicture'], userProfiles: new Map([['recMe', 'Me'], ['recPat', 'Pat Doe'], ['recNoPicture', 'Sam'], ['recGuest', 'Guest Gil']]) });
+        state.planAccess = { planId: 'recOther', userId: 'recMe', role: 'owner', guests: ['recGuest'], members: ['recMe', 'recPat', 'recNoPicture', 'recGuest'] };
+    });
     await page.evaluate(async () => { (await import('/components/modal.js')).hideDetailModal(); void (await import('/components/collage/openCollage.js')).openPlanCollage(); });
     await ready();
     assert.deepEqual([...new Set(await pieces.allInnerTexts())].sort(), ['Photo: Bandaroke', 'Photo: Taco bar']);
     assert.equal(await editor.getByLabel('Make main photo').count(), 0);
+    // Collaborators' profile pictures can be cut out as well: not guests', and only when someone chooses to.
+    assert.deepEqual(await editor.locator('.collage-thumb-name').allInnerTexts(), ['Me', 'Pat Doe']);
+    assert.ok(!looked.includes('recGuest'));
+    const ownOnly = await page.evaluate(async record => (await (await import('/components/collage/collagePhotos.js')).collagePeople(record)).map(({ name }) => name), records[0]);
+    assert.deepEqual(ownOnly, ['Me'], 'on a public item or event, only one’s own');
+    await button('Cut pieces').click();
+    const sent = uploads.length;
+    await button('Cut out from the profile picture of Pat Doe').click();
+    await cutter.locator('img').evaluate(image => image.decode());
+    await shot('person');
+    await page.mouse.click(...await inPhoto(0.5, 0.4));
+    await button('Cut it out').click();
+    await pieces.filter({ hasText: 'Cut piece: Pat Doe' }).waitFor();
+    await ready();
+    assert.equal(uploads.length, sent + 1);
+    assert.equal(uploads.at(-1).itemId, 'person-recPat');
+    assert.match(cutouts.at(-1), /c_crop.*e_background_removal.*_person-recPat_/);
+    await button('Cut out from the profile picture of Pat Doe').scrollIntoViewIfNeeded();
+    await shot('people');
     const [file] = await Promise.all([page.waitForEvent('download'), button('Download').click()]);
     assert.match(file.suggestedFilename(), /-collage\.jpg$/);
     await button('Save').click();
     await waitFor('Saved to this plan.');
     assert.equal(saves.at(-1).plan, 'recOther');
+    assert.deepEqual(saves.at(-1).collage.doc.pieces.filter(piece => piece.itemId.startsWith('person-')).map(piece => piece.kind), ['cutout']);
     await button('Close').click();
     await editor.waitFor({ state: 'detached' });
 
@@ -308,7 +340,7 @@ async function run(browser, { name, options }) {
     // Not for guests of the plan.
     await page.evaluate(async () => {
         const { state } = await import('/state.js');
-        state.planAccess = { planId: 'recOther', userId: 'me', role: 'guest' };
+        state.planAccess = { planId: 'recOther', userId: 'recMe', role: 'guest' };
         await (await import('/components/collage/openCollage.js')).openPlanCollage();
     });
     assert.equal(await editor.count(), 0);

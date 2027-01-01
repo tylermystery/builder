@@ -3078,6 +3078,7 @@ html[data-theme="dark"].store-styled[data-store-frames="floating"] :is(#filter-c
 [data-theme="dark"] .collage-row[data-label]::before{color:var(--store-muted, #c2b9e1)}
 [data-theme="dark"] .collage-choice rect{fill:currentColor;stroke:var(--store-panel, #fff)}
 [data-theme="dark"] .collage-choice[aria-pressed="true"] rect{fill:#bba1fc}
+[data-theme="dark"] .collage-thumb-name{background:#171126b3;color:#fff}
 [data-theme="dark"] .collage-editor .collage-thumb.is-used{border-color:#8b6ee1;box-shadow:0 0 0 2px #5835a3}
 [data-theme="dark"] .collage-thumb.is-used::before{background:#5835a3;color:#fff}
 [data-theme="dark"] .collage-colour input{border:1px solid var(--store-line, #5a4f6f);background:var(--store-panel, #1b1d22)}
