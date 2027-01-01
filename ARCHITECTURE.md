@@ -83,6 +83,10 @@ The application is built on a modular architecture to ensure maintainability and
 ## Startup
 `index.html` sets `html.app-booting` before anything paints, so only the header and loading skeleton show. `finishBoot()` in `main.js` removes it once the deferred stylesheet has applied and the first view has rendered; a 30-second timer and the `main.js` error handler are fallbacks. When you add or remove a static import, update the `modulepreload` list in `index.html` (`tests/startup.test.mjs` reports any difference).
 
+The page must not move while it loads (`tests/steady-home.browser.cjs`). The header is fixed from the first paint: the first script in `<body>` adds `workspace-ready`, and another after `</header>` measures the header until `utils/workspace.js` takes over. Anything whose height depends on a web font or late data needs its space reserved in `index.html` or `css/workspace.css`.
+
+`renderRecords` (`ui.js`) resolves to `false` when a newer render replaced it. Callers then leave `isLoadingMore` and the counters alone, because otherwise "load more" cancels the newer render and the catalog stops half-filled.
+
 ## UI Modules
 - **ui.js:** The central "hub" for the user interface, importing and re-exporting functions from component modules. It also contains general-purpose UI functions.
 - **components/card.js:** Responsible for creating and rendering all card-based elements.
@@ -126,7 +130,7 @@ The application is built on a modular architecture to ensure maintainability and
 - **utils/airtableCache.js:** Caching layer for Airtable data to reduce API calls.
 - **utils/planStateSync.js:** Plan state synchronization between client and Airtable, including plan-level reaction summary data (`planReactionEmoji`, `planReactionScore`, `planTotalReactions`, `planReactedItemCount`).
 - **utils/realtimeUpdates.js:** Real-time update handling for collaborative features.
-- **utils/imageOptimizer.js:** Cloudinary image optimization utilities.
+- **utils/imageOptimizer.js:** Cloudinary image optimization utilities. `previewImageUrl` gives the tiny still shown until a card's picture loads, and is what portrait or landscape is measured from. Never use an original for either: Airtable ones are several megabytes, and `f_auto` sends whole animations and videos.
 - **utils/imageResizer.js:** Client-side image resizing.
 - **utils/calendarExport.js:** Calendar export (iCal) functionality.
 

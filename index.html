@@ -546,6 +546,8 @@ body.modal-open {
     padding: 0 4px 0 16px;
     transition: border-color 0.2s, box-shadow 0.2s;
     width: 100%;
+    min-height: 46px; /* the same height before and after the web font arrives */
+    box-sizing: border-box;
 }
 
 #header-search-wrapper:focus-within {
@@ -1073,6 +1075,7 @@ body.modal-open {
 
     #header-search-wrapper {
         border-radius: 20px;
+        min-height: 42px;
     }
 
     #header-search-wrapper #name-filter {
@@ -5648,6 +5651,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/home-directory.css">
     </head>
 <body>
+    <script>document.body.classList.add('workspace-ready'); // the final layout, from the first paint</script>
     <div id="event-cover" role="status" aria-label="Opening the event">
         <script>if (window.__eventCoverKnown) document.currentScript.parentNode.classList.add('is-coloured');</script>
         <div class="event-cover-card"><p class="event-cover-name"></p><p class="event-cover-date"></p><i></i><i></i><p class="event-cover-wait">Still opening the event…</p></div>
@@ -5961,9 +5965,20 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
             <div id="marquee-text"></div>
         </div>
     </header>
+    <script>
+    // The header is fixed from the first paint, so the page starts below it instead of moving there
+    // later. utils/workspace.js keeps these up to date.
+    (function() {
+        var bar = document.getElementById('brand-bar'), barHeight = bar ? bar.offsetHeight : 0;
+        var height = document.getElementById('main-header').getBoundingClientRect().height, style = document.documentElement.style;
+        style.setProperty('--workspace-controls-height', height + 'px');
+        style.setProperty('--brand-bar-offset', barHeight + 'px');
+        style.setProperty('--workspace-header-height', height + barHeight + 'px');
+    })();
+    </script>
     <div id="catalog-workspace">
     
-    <div id="loading-message" style="text-align: center; padding: 40px;">Loading...</div>
+    <div id="loading-message" style="text-align: center; padding: 40px; line-height: 22px;">Loading...</div>
     <div id="boot-skeleton" aria-hidden="true">
         <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>
         <div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-content"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text short"></div></div></div>

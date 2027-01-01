@@ -9,6 +9,8 @@ body.workspace-ready #catalog-workspace {
     margin-left: var(--detail-left-inset, 0px);
     margin-right: var(--detail-right-inset, 0px);
     min-width: 0;
+    min-height: 100vh; /* keeps the footer out of sight while the catalog fills in */
+    box-sizing: border-box;
     container: catalog-space / inline-size;
 }
 body.workspace-ready #wtf-plans-panel,
@@ -159,6 +161,8 @@ body.ucp-fullscreen-active #chat-widget-container { visibility: hidden; }
     body.workspace-ready #header-center { order: 3; flex-basis: 100%; }
     body.workspace-ready #header-right { margin-left: auto; }
     body.workspace-ready #header-left { flex: 1; }
+    /* Room for a title on two lines, so the page doesn't move when the store's name arrives. */
+    html:not([data-home-store]) body.workspace-ready:not(.plan-guest.presentation-active) #header-left { min-height: 55px; }
     #presentation-header.plan-context-bar #presentation-header-right { margin-left: 0; justify-content: flex-start; }
 }
 /* Mobile filters: a drop-down sheet beneath the fixed header instead of a block

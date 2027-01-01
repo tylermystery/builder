@@ -119,13 +119,16 @@ function hasMoreCatalogRecords() {
     return state.ui.recordsCurrentlyDisplayed < state.records.filtered.length;
 }
 
-// True when the bottom sentinel is within ~300px of the viewport, i.e. the
-// current batch did not fill the screen and more should be loaded.
+// How far below the screen the next batch starts loading: far enough that it is in
+// place before someone scrolling reaches the button and footer and sees them jump.
+const CATALOG_LOAD_AHEAD = 1000;
+
+// True when the bottom sentinel is within that distance of the viewport.
 function isCatalogSentinelNear() {
     const sentinel = document.getElementById('catalog-sentinel');
     if (!sentinel) return false;
     const rect = sentinel.getBoundingClientRect();
-    return rect.top <= window.innerHeight + 300;
+    return rect.top <= window.innerHeight + CATALOG_LOAD_AHEAD;
 }
 
 // Keep the visible "Load more" fallback button in sync with pagination state.
@@ -173,7 +176,8 @@ function loadMoreRecords(imageCache) {
 
     state.ui.isLoadingMore = true;
     updateLoadMoreUI();
-    ui.renderRecords(recordsToLoad, imageCache, true).then(() => {
+    ui.renderRecords(recordsToLoad, imageCache, true).then(finished => {
+        if (finished === false) return;
         state.ui.recordsCurrentlyDisplayed = end;
         state.ui.isLoadingMore = false;
         updateLoadMoreUI();
@@ -209,7 +213,7 @@ function setupCatalogPagination(imageCache) {
             if (entries.some(e => e.isIntersecting)) {
                 loadMoreRecords(catalogImageCache);
             }
-        }, { rootMargin: '300px 0px' });
+        }, { rootMargin: `${CATALOG_LOAD_AHEAD}px 0px` });
         observer.observe(sentinel);
     }
 
