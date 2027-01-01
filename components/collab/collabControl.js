@@ -15,7 +15,7 @@ import { state, getRecordById, getAggregateReactions } from '../../state.js';
 import { planText } from '../../utils/planWording.js';
 import * as api from '../../api.js';
 import { showToast } from '../../ui.js';
-import { isPlanReadOnly } from '../../utils/planAccess.js';
+import { hasPlan, isPlanReadOnly } from '../../utils/planAccess.js';
 import { COLLAB_REACTIONS, mergeReactionMaps, summarizeReactions } from '../../utils/collabSummary.js';
 import {
     toggleCommunityReactionForRecord, addCommunityCommentForRecord, communityUserMapForRecord,
@@ -282,7 +282,7 @@ function inPlan(id) {
 }
 
 function planWritable(id) {
-    return inPlan(id) && !!state.session?.id && !isPlanReadOnly() && !!me().id;
+    return inPlan(id) && hasPlan() && !isPlanReadOnly() && !!me().id;
 }
 
 registerCollabKind('item', {
@@ -353,7 +353,7 @@ registerCollabKind('item', {
     comment: async (id, scope, text) => {
         if (scope === 'plan') {
             const user = me();
-            const result = await api.postChatMessage(state.session.id, user.id, user.name, text, id);
+            const result = await api.postChatMessage(await api.ensurePlan(), user.id, user.name, text, id);
             if (result) window.dispatchEvent(new CustomEvent('plan-chat-activity'));
             return !!result;
         }

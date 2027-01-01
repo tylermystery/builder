@@ -25,7 +25,7 @@ import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
-import { blockIfCannotManagePlan, isPlanGuest } from '../utils/planAccess.js';
+import { blockIfCannotManagePlan, hasPlan, isPlanGuest } from '../utils/planAccess.js';
 import { forgetCurrentPlan } from '../utils/currentPlan.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { balanceText } from '../utils/planPackageTotals.mjs';
@@ -598,6 +598,16 @@ export function initializeShareMenu() {
     });
 
     // Toggle dropdown on button click
+    // Everything in the menu needs a saved plan, so choosing from it saves a draft first.
+    shareMenuDropdown.addEventListener('click', async e => {
+        const option = e.target.closest('button, a');
+        if (state.session.id || !option) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (await api.ensurePlan()) option.click();
+        else ui.showToast(planText('The {plan} could not be saved. Please try again.'), 4000, 'error');
+    }, true);
+
     shareMenuBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const isVisible = shareMenuDropdown.style.display === 'block';
@@ -1062,8 +1072,7 @@ async function updateShareMenuState() {
 
     if (!shareMenuBtn) return;
 
-    // Show the share button only if we have an active session
-    if (!state.session.id) {
+    if (!hasPlan()) {
         shareMenuBtn.style.display = 'none';
         return;
     }
@@ -1100,13 +1109,13 @@ async function updateShareMenuState() {
     if (publishSectionLabel) publishSectionLabel.style.display = 'block';
 
     try {
-        const session = await api.fetchSessionById(state.session.id);
+        const session = state.session.id ? await api.fetchSessionById(state.session.id) : { id: null, fields: {} };
         if (!session) return;
 
         // Check if this session is linked to a published event
         const linkedItemId = session.fields.LinkedItem ? session.fields.LinkedItem[0] : null;
         // Check if this session is linked to a published package
-        const linkedPackageId = state.records.all.find(record => record.fields?.['Item Type'] === 'Package' && record.fields.Status !== 'Unavailable' && record.fields.LinkedSession?.[0] === session.id)?.id;
+        const linkedPackageId = !!session.id && state.records.all.find(record => record.fields?.['Item Type'] === 'Package' && record.fields.Status !== 'Unavailable' && record.fields.LinkedSession?.[0] === session.id)?.id;
 
         // Handle event publish/update buttons
         if (linkedItemId) {
@@ -1810,7 +1819,7 @@ async function updateInviteControls() {
     let inviteSection = document.getElementById('invite-collaborator-section');
     
     // If we have a session but no invite section, create it
-    if (state.session.id && !inviteSection) {
+    if (hasPlan() && !inviteSection) {
         inviteSection = document.createElement('div');
         inviteSection.id = 'invite-collaborator-section';
         inviteSection.style.cssText = 'margin: 15px 0; padding: 15px; background-color: var(--store-panel-2, var(--dk-b-f0f8ff, #f0f8ff)); border-radius: 5px; border: 1px solid var(--store-line, var(--dk-l-cce5ff, #cce5ff));';
@@ -1839,7 +1848,7 @@ async function updateInviteControls() {
         btn.onmouseout = () => btn.style.backgroundColor = "var(--store-primary, #007bff)";
         
         btn.addEventListener('click', handleInvite);
-    } else if (!state.session.id && inviteSection) {
+    } else if (!hasPlan() && inviteSection) {
         // If no session (e.g. logged out/cleared?), remove it
         inviteSection.remove();
     }

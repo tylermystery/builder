@@ -243,7 +243,7 @@ export function handleVoiceCommandUndo() {
  */
 export async function handleVoiceCommandExecution({ type, payload, rawText, description }) {
     const currentUser = getCurrentUser();
-    const sessionId = state.session?.id;
+    const sessionId = type === 'LOG_TASK' ? await api.ensurePlan() : state.session?.id;
 
     console.warn('[VoiceCmd] Executing command:', { type, payload, rawText });
 

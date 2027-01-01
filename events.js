@@ -277,6 +277,12 @@ export function triggerSave() {
     refreshAtmosphere('triggerSave');
 
     clearTimeout(saveTimeout);
+    // A draft stays unsaved until there is something in it to keep.
+    if (!state.session.id && !api.planHasContent()) {
+        state.ui.saveState = 'SAVED';
+        updateSaveShareButton();
+        return;
+    }
     state.ui.saveState = 'MODIFIED';
     updateSaveShareButton();
     saveTimeout = setTimeout(async () => {
@@ -287,7 +293,7 @@ export function triggerSave() {
             state.ui.saveState = 'SAVED';
             updateSaveShareButton();
         }
-    }, isPlanGuest() ? 300 : 1500); // a guest's change isn't kept, so they are told soon
+    }, isPlanGuest() ? 300 : !state.session.id && state.cart.items.size + state.cart.lockedItems.size ? 100 : 1500); // a plan starts with its first item at once; a guest's change isn't kept, so they are told soon
 }
 
 // Reflect a single RSVP selection across a Yes / Maybe / No button group without
@@ -2794,7 +2800,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         }
         
         else if (saveShareBtn) {
-            if (!state.session.id) {
+            if (!await api.ensurePlan()) {
                 ui.showToast(planText('Please save the {plan} before sharing it.'));
                 return;
             }
@@ -3284,13 +3290,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             syncPlanState('catalog', 'itemAdded', { recordId, itemName: record.fields?.Name || 'Item' });
 
             // Post plan event to session history
-            const sessionId = state.session.id;
-            if (sessionId && sessionId.startsWith('rec')) {
-                api.postPlanEvent(sessionId, api.PLAN_EVENT_TYPES.ITEM_ADDED, {
+            {
+                api.ensurePlan().then(sessionId => sessionId && api.postPlanEvent(sessionId, api.PLAN_EVENT_TYPES.ITEM_ADDED, {
                     itemName: record.fields?.Name || 'Item',
                     itemId: recordId,
                     quantity: itemInfo.quantity || 1
-                }).then(eventRecord => {
+                })).then(eventRecord => {
                     if (eventRecord) {
                         addPlanEventToHistory(eventRecord);
                     }

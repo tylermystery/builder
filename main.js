@@ -38,6 +38,8 @@ import { loadWtfDirectory, storeStatus, isWtfPublisher } from './utils/wtfPlatfo
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOptimizer.js';
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { isCrawler } from './utils/crawler.js';
+import { hasPlan } from './utils/planAccess.js';
+import { retryPendingRsvps } from './utils/pendingRsvps.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
 import { openFullPageOnArrival } from './utils/arrival.mjs';
 import { loadPhotoChoices } from './utils/itemPhotos.mjs';
@@ -446,6 +448,14 @@ function waitForDeferredCss(maxWait = 500) {
 }
 
 function syncUiWithUrl(event) {
+    // Pages visited before the plan was saved don't name it; going back to one keeps it.
+    if (event?.type === 'popstate' && state.session.id && !window.location.pathname.startsWith('/item/')) {
+        const here = new URL(window.location.href);
+        if (!here.searchParams.has('session')) {
+            here.searchParams.set('session', state.session.id);
+            history.replaceState(history.state, '', here.toString());
+        }
+    }
     const params = new URLSearchParams(window.location.search);
     console.log('[SYNC-URL DEBUG] syncUiWithUrl called. URL params:', Object.fromEntries(params.entries()));
     console.log('[SYNC-URL DEBUG] state.records.all.length:', state.records.all.length, 'state.cart.lockedItems.size:', state.cart.lockedItems.size);
@@ -795,27 +805,6 @@ document.addEventListener('presentationViewHidden', () => {
         if (catalogBackgroundStarted) backgroundEngine.requestRender();
     }, 0);
 });
-
-// Adding an item saves, and so creates, the plan by itself. Chats, comments and reactions
-// need the plan to exist first, so reaching for one of those creates it.
-function startPlanOnFirstUse() {
-    const start = () => {
-        if (state.session.id) return stop();
-        if (api.isAirtableOnline()) api.saveSessionToAirtable();
-    };
-    const engaged = event => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest('[class*="reaction"], [class*="collab"], [class*="comment"], [class*="rsvp"]') ||
-            (event.type === 'focusin' && target?.matches('textarea') && target.closest('#detail-modal-overlay'))) start();
-    };
-    const panel = event => { if (event.detail?.surface === 'right') start(); };
-    const stop = () => {
-        document.removeEventListener('workspace-panel-opening', panel);
-        for (const type of ['click', 'focusin']) document.removeEventListener(type, engaged, true);
-    };
-    document.addEventListener('workspace-panel-opening', panel);
-    for (const type of ['click', 'focusin']) document.addEventListener(type, engaged, true);
-}
 
 async function initialize() {
     console.log('[INIT DEBUG] ========== APP INITIALIZATION STARTED ==========');
@@ -1375,19 +1364,13 @@ async function initialize() {
                 log('Main', 'Direct item URL detected — skipping auto-session creation to keep share URL clean.');
             } else if (isCrawler()) {
                 log('Main', 'Crawler detected — skipping auto-session creation so crawling leaves no blank plans.');
-            } else if (homeStoreId()) {
-                log('Main', 'Brand website — the plan is created on first use, so looking around leaves no blank plans.');
-                startPlanOnFirstUse();
-            } else if (new URLSearchParams(window.location.search).has('openItem')) {
-                log('Main', 'Item link — the plan is created on first use, because saving one now would replace the address before the item opens.');
-                startPlanOnFirstUse();
             } else if (isStylePreview()) {
                 log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
-            } else if (api.isAirtableOnline()) {
-                log('Main', 'No session ID found, creating new session for guest chat...');
-                await api.saveSessionToAirtable();
             } else {
-                log('Main', 'No session ID found, but Airtable is offline — skipping session creation.');
+                // Looking around leaves nothing behind: the plan is saved with the first thing worth keeping.
+                log('Main', 'No session ID found — starting with an unsaved draft plan.');
+                state.session.draft = true;
+                void retryPendingRsvps(); // otherwise sent once a plan is open
             }
         }
 
@@ -1570,9 +1553,9 @@ async function initialize() {
         if (sessionId && state.session.id !== sessionId) {
               log('Main', `Session ID ${sessionId} detected, loading session data now.`);
               await api.loadSessionFromAirtable(sessionId);
-        } else if (state.session.id) {
-             log('Main', `Session ${state.session.id} already loaded or initiated.`);
-             if (typeof initializeSessionChat === 'function') {
+        } else if (hasPlan()) {
+             log('Main', `Session ${state.session.id || '(draft)'} already loaded or initiated.`);
+             if (state.session.id && typeof initializeSessionChat === 'function') {
                  initializeSessionChat();
              }
 
@@ -1592,7 +1575,7 @@ async function initialize() {
                  log('Main', 'In presentation view - skipping catalog UI updates during init');
              }
         } else {
-             log('Main', 'No active session ID found (this should not happen after the guest-session fix).');
+             log('Main', 'No plan is open (an item link, a style preview or a crawler).');
         }
 
 

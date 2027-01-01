@@ -3,6 +3,7 @@
 // Single main thread timeline with nested item comments and sub-threads on replies
 // Features: chronological timeline, inline reactions, task modal, message editing
 
+import { planText } from '../utils/planWording.js';
 import { TASK_WORDS } from '../utils/statusWords.js';
 import { state, setState, getRecordById } from '../state.js';
 import { log } from '../utils/debug.js';
@@ -702,7 +703,7 @@ async function loadPanelData({ draw = renderContent } = {}) {
     if (!sessionId) {
         ucpMessages = [];
         messagesSessionId = null;
-        showEmptyState('No active session');
+        showEmptyState(planText('No messages in this {plan} yet'));
         return;
     }
 
@@ -1841,7 +1842,7 @@ function renderHistoryTab(container) {
 
     const sessionId = state.session?.id;
     if (!sessionId) {
-        showEmptyState('No active plan');
+        showEmptyState(planText('Nothing has happened in this {plan} yet'));
         return;
     }
     const token = localStorage.getItem('jwt');
@@ -2579,7 +2580,7 @@ async function addTypedTask() {
     autoSizeComposer(input);
     let saved = null;
     try {
-        if (!state.session?.id) await api.saveSessionToAirtable();
+        await api.ensurePlan();
         await ensureGuestNameConfirmed({ action: 'add tasks' });
         const planId = state.session?.id;
         const orders = (state.tasks.byProject.get(planId) || []).map(other => other.fields?.Order ?? 0);
@@ -2625,8 +2626,7 @@ async function handleMessageSubmit(e) {
     const message = input?.value?.trim();
     if (!message && !pendingUcpImage) return;
 
-    // On a brand's website the plan starts with the visitor's first action.
-    if (!state.session?.id) await api.saveSessionToAirtable();
+    await api.ensurePlan(); // a message is worth keeping, so it saves a draft
     await ensureGuestNameConfirmed({ action: 'send message' });
 
     const currentUser = getCurrentUser();

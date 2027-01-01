@@ -1780,6 +1780,7 @@ function displayDebugMessage(message) {
 // --- END NEW DEBUG FUNCTION ---
 
 export async function initializeSessionChat() {
+    if (!state.session.id) return; // an unsaved draft has no one else in it, and no messages yet
     // Reset session history items for new session
     sessionHistoryItems = [];
 
@@ -1837,7 +1838,7 @@ export async function initializeSessionChat() {
     if (!state.session.userProfiles.has(currentUser.id)) {
         state.session.userProfiles.set(currentUser.id, currentUser.name);
     }
-    const sessionId = state.session.id || 'default-session';
+    const sessionId = state.session.id;
 
     const chatUserNameInput = document.getElementById('chat-user-name');
     if (chatUserNameInput) {
@@ -2204,10 +2205,12 @@ export async function initializeSessionChat() {
 }
 
 export async function sendMessage(message, recordId = null) {
-    if (!sessionChatChannel || !currentUser) return;
+    // The channel of a plan that has only just been saved is still connecting; the message is stored either way.
+    if (!await api.ensurePlan()) throw new Error('The plan could not be saved.');
+    currentUser = getSimpleUserIdentity();
 
     requestNotificationPermissionIfNeeded();
-    const sessionId = state.session.id || 'default-session';
+    const sessionId = state.session.id;
     const timestamp = new Date().toISOString();
 
     // Get component affiliation (from parameter, selector, or null for plan-wide)
@@ -2246,7 +2249,7 @@ export async function sendMessage(message, recordId = null) {
                     parentWrapper.querySelector('.chat-message')?.appendChild(threadIndicator);
                 }
             }
-            sessionChatChannel.trigger('client-new-reply', {
+            sessionChatChannel?.trigger('client-new-reply', {
                 parentMessageId: replyingToMessage.id,
                 content: message,
                 senderId: currentUser.id,
@@ -2322,7 +2325,7 @@ export async function sendMessage(message, recordId = null) {
             }
         }
 
-        sessionChatChannel.trigger('client-new-message', {
+        sessionChatChannel?.trigger('client-new-message', {
             content: message,
             senderId: currentUser.id,
             senderName: currentUser.name,

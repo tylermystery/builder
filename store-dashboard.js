@@ -5,6 +5,7 @@ import { mountMarketingPosts } from './components/marketingPosts.js';
 import { mountChallengeIdeas } from './components/challengeIdeas.js';
 import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
+import { mountBlankPlans } from './components/blankPlans.js';
 import { mountCatalogBackup } from './components/catalogBackup.js';
 import { authHeader } from './utils/signedIn.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
@@ -217,6 +218,7 @@ async function initializeDashboard() {
         mountStoreOrganizer(document.querySelector('[data-store-organizer]'), { storeId: store.id });
 
         void mountCatalogBackup(document.querySelector('[data-catalog-backup]'), { storeId: store.id });
+        void mountBlankPlans(document.getElementById('blank-plans-section'));
 
         setupAdminTools();
         const paymentSection = document.getElementById('direct-payment-section');

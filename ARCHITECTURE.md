@@ -87,6 +87,12 @@ The page must not move while it loads (`tests/steady-home.browser.cjs`). The hea
 
 `renderRecords` (`ui.js`) resolves to `false` when a newer render replaced it. Callers then leave `isLoadingMore` and the counters alone, because otherwise "load more" cancels the newer render and the catalog stops half-filled.
 
+## Plans start as drafts
+Opening a store never saves a plan (`tests/no-blank-plans.browser.cjs`). The visitor works on an unsaved draft: `state.session.draft` is true and `state.session.id` is empty. `triggerSave` saves it once `planHasContent()` (`api.js`) finds something a person put there. An action that is worth a plan in itself, such as a message, a comment or sharing, calls `await ensurePlan()` and uses the id it returns. Opening a panel or a menu must not.
+- To decide whether to show something, use `hasPlan()` (`utils/planAccess.js`), which includes the draft. Use `state.session.id` only where a stored plan is really needed.
+- Don't connect to live chat without an id.
+- **/api/blank-plans:** lets WTF publishers find and delete empty plans from the store dashboard (`components/blankPlans.js`). `isBlankPlan` keeps a plan with any field it doesn't know, so new plan data is safe by default. Deleting works only on the live site, checks each plan again, and first keeps a copy in the `deleted-blank-plans` Netlify Blobs store.
+
 ## UI Modules
 - **ui.js:** The central "hub" for the user interface, importing and re-exporting functions from component modules. It also contains general-purpose UI functions.
 - **components/card.js:** Responsible for creating and rendering all card-based elements.

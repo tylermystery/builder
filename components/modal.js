@@ -29,7 +29,7 @@ import { triggerSave, updateAllCardAvailabilityIcons, handleUmwAddition } from '
 import { setPlanSchedule, applyScheduleToItems } from '../utils/planSchedule.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
-import { blockIfCannotEditPlan, cannotEditPlan } from '../utils/planAccess.js';
+import { blockIfCannotEditPlan, cannotEditPlan, hasPlan } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { updateProgress } from './backgroundEngine.js';
@@ -2257,8 +2257,7 @@ function getScopeSentiment(recordId, scope) {
 // True when the modal is open inside a plan / presentation (so a plan-item
 // sentiment exists to show).
 function modalIsInPlanContext() {
-    const hasSession = state.session.id && state.session.id.startsWith('rec');
-    return hasSession || document.body.classList.contains('presentation-active');
+    return hasPlan() || document.body.classList.contains('presentation-active');
 }
 
 /**
@@ -3466,7 +3465,7 @@ async function submitModalRSBComment(recordId, section) {
 
     let currentUser;
     try { currentUser = getCurrentUser(); } catch (_) { return; }
-    if (!state.session.id || !currentUser) return;
+    if (!currentUser || !await api.ensurePlan()) return;
 
     if (modalRSBReplyingTo) {
         content = `@${modalRSBReplyingTo.author}: ${content}`;
@@ -3528,7 +3527,7 @@ async function initModalComments(recordId) {
     if (!discussionBtn) return;
 
     // Show discussion button for all contexts (both within plans and on standalone/social item views)
-    const hasSession = state.session.id && state.session.id.startsWith('rec');
+    const hasSession = hasPlan();
     const isPresentationActive = document.body.classList.contains('presentation-active');
 
     discussionBtn.style.display = 'inline-flex';

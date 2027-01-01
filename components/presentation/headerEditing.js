@@ -43,9 +43,12 @@ export function editButton(id) {
 
 export const isEditing = id => open.has(id);
 
+/** A draft that has been saved since is still the same plan. */
+const isSamePlan = planId => planId === state.session.id || (!planId && state.session.startedHere === state.session.id);
+
 /** Another plan was opened, or this person may no longer edit it: what was being typed has nowhere to go. */
 export function stopEditingIfClosed() {
-    for (const [id, editor] of open) if (editor.planId !== state.session.id || cannotEditPlan()) open.delete(id);
+    for (const [id, editor] of open) if (!isSamePlan(editor.planId) || cannotEditPlan()) open.delete(id);
     const offer = document.querySelector('.event-publish-offer');
     if (offer && (offer.dataset.plan !== state.session.id || cannotEditPlan())) offer.remove();
 }
@@ -80,7 +83,7 @@ function openEditor(id, place, form, { read, value, apply }) {
 
     form.addEventListener('submit', event => {
         event.preventDefault();
-        if (planId !== state.session.id || blockIfCannotEditPlan('edit the details')) return redraw();
+        if (!isSamePlan(planId) || blockIfCannotEditPlan('edit the details')) return redraw();
         if (!form.reportValidity()) return;
         const changed = isChanged();
         if (changed && read() !== base) {
