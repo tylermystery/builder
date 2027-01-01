@@ -5650,6 +5650,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/quote-arranger.css">
     <link rel="stylesheet" href="/css/collage.css">
     <link rel="stylesheet" href="/css/chat-tools.css">
+    <link rel="stylesheet" href="/css/my-calendar.css">
     <link rel="stylesheet" href="/css/home-directory.css">
     </head>
 <body>
@@ -5761,6 +5762,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <div id="wtf-plans-panel" role="region" aria-label="Plans navigation" class="wtf-plans-panel" style="display: none;">
         <div class="wtf-plans-panel-header">
             <h3>🎯 WTF Plans</h3>
+            <button type="button" class="wtf-plans-calendar-btn" data-open-calendar title="Your tasks, event dates and RSVPs"><span aria-hidden="true">📅</span> Calendar</button>
             <button id="wtf-plans-panel-close" class="wtf-plans-panel-close-btn" aria-label="Close plans panel">&times;</button>
         </div>
         <div class="wtf-plans-browse-catalog-bar">
@@ -5898,7 +5900,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <span class="menu-item-icon">📂</span> Browse by Categories
                         </button>
                         <button id="calendar-view-btn" class="hamburger-dropdown-item">
-                            <span class="menu-item-icon">📅</span> Calendar View
+                            <span class="menu-item-icon">📅</span> My Calendar
                         </button>
 
                         <!-- WTF Section -->
@@ -6063,6 +6065,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             </button>
                             <button id="plan-see-sessions-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128203;</span> <span data-plan-text="My {Plans}">My Plans</span>
+                            </button>
+                            <button type="button" id="plan-calendar-btn" class="hamburger-dropdown-item" data-open-calendar>
+                                <span class="menu-item-icon" aria-hidden="true">&#128197;</span> My Calendar
                             </button>
                             <hr class="hamburger-dropdown-divider">
                             <button type="button" id="plan-account-btn" class="hamburger-dropdown-item">
@@ -7606,18 +7611,6 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <button id="mobile-view-plan-btn" aria-controls="right-sidebar" aria-expanded="false" data-plan-text="View {Plan}">View Plan</button>
     </div>
 
-<div id="calendar-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="calendar-modal-title">
-        <div class="modal-content calendar-modal-content">
-            <button id="calendar-close-btn" class="modal-close-btn" aria-label="Close calendar">×</button>
-            <div class="beta-banner calendar-header" id="calendar-modal-title">The Events Calendar is a Beta feature. We'd love your feedback!</div>
-            <div id="calendar-view-controls">
-                <button id="calendar-view-month" class="calendar-view-btn active" data-view="month">📅 Month</button>
-                <button id="calendar-view-week" class="calendar-view-btn" data-view="week">📆 Week</button>
-                <button id="calendar-view-list" class="calendar-view-btn" data-view="list">📋 List</button>
-            </div>
-            <div id="calendar-content"></div>
-        </div>
-    </div>
     
     <div id="receipt-modal-overlay" class="modal-overlay">
         <div class="receipt-modal-content">

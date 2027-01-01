@@ -460,18 +460,9 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .flatpickr-day.available-full{background-color:#243529 !important;color:#99daa0 !important}
 [data-theme="dark"] .flatpickr-day.available-partial{background-color:#2d250a !important;color:#d6b364 !important}
 [data-theme="dark"] .flatpickr-day.unavailable{background-color:#432d30 !important;color:#feb5b4 !important;text-decoration:line-through}
-[data-theme="dark"] #calendar-view-controls{border-bottom:1px solid var(--store-line, #43464b)}
-[data-theme="dark"] .calendar-view-btn{border:2px solid var(--store-primary-ink, #007bff);background-color:var(--store-panel, #1b1d22);color:var(--store-primary-ink, #77afff)}
-[data-theme="dark"] .calendar-view-btn:hover{background-color:var(--store-panel-2, #212830)}
-[data-theme="dark"] .calendar-view-btn.active{background-color:var(--store-primary, #007bff);color:white}
-[data-theme="dark"] .calendar-title{color:var(--store-ink, #d6d9df)}
 [data-theme="dark"] .cal-nav-btn{background-color:var(--store-primary, #007bff);color:white;border:none}
 [data-theme="dark"] .cal-nav-btn:hover{background-color:var(--store-primary-strong, #0056b3)}
 [data-theme="dark"] .weekday{color:var(--store-muted, #abb5bd)}
-[data-theme="dark"] .calendar-day{border:1px solid var(--store-line, #43464b);background-color:var(--store-panel, #1b1d22)}
-[data-theme="dark"] .calendar-day.empty{background-color:var(--store-panel-2, #1f2226)}
-[data-theme="dark"] .calendar-day.today{background-color:#2d250a;border-color:#664e14}
-[data-theme="dark"] .calendar-day.has-events{background-color:var(--store-panel-2, #212830)}
 [data-theme="dark"] .day-number{color:var(--store-ink, #d6d9df)}
 [data-theme="dark"] .event-badge{background-color:var(--store-primary, #007bff);color:white}
 [data-theme="dark"] .event-badge:hover{background-color:var(--store-primary-strong, #0056b3)}
@@ -3162,6 +3153,71 @@ html[data-theme="dark"].store-styled[data-store-frames="floating"] :is(#filter-c
 [data-theme="dark"] .private-person.is-unread small{color:inherit}
 [data-theme="dark"] .private-count{background:#5835a3;color:#fff}
 [data-theme="dark"] .private-back{border:0;background:none;color:#c4b7ff}
+[data-theme="dark"] .wtf-plans-calendar-btn{border:1px solid var(--store-line, #574d6a);background:var(--store-panel, #1b1d22);color:var(--store-ink, #dbd4fe)}
+[data-theme="dark"] .wtf-plans-calendar-btn:hover{border-color:#8056cf}
+[data-theme="dark"] .my-calendar{border:1px solid var(--store-line, #524464);background:var(--store-panel, #1b1d22);color:var(--store-ink, #dbd4fe);box-shadow:0 24px 80px rgba(33, 24, 61, 0.35)}
+[data-theme="dark"] .my-calendar::backdrop,[data-theme="dark"] .mycal-sheet::backdrop{background:rgba(36, 25, 66, 0.5)}
+[data-theme="dark"] .my-calendar :is(button, a, input, summary):focus-visible,[data-theme="dark"] .mycal-sheet :is(button, a, input):focus-visible{outline:2px solid #8b6ee1;outline-offset:2px}
+[data-theme="dark"] .mycal-head{border-bottom:1px solid var(--store-line, #464050)}
+[data-theme="dark"] .mycal-head h2{color:inherit}
+[data-theme="dark"] .mycal-btn,[data-theme="dark"] .mycal-main-btn{border:1px solid var(--store-line, #574d6a);background:var(--store-panel, #1b1d22);color:var(--store-ink, #dbd4fe);text-decoration:none}
+[data-theme="dark"] .mycal-btn:hover,[data-theme="dark"] .mycal-round:hover{border-color:#8056cf}
+[data-theme="dark"] .mycal-main-btn{border-color:transparent;background:linear-gradient(135deg, #7c5cd6, #5835a3);color:#fff}
+[data-theme="dark"] .mycal-round{border:1px solid var(--store-line, #574d6a);background:var(--store-panel, #1b1d22);color:inherit}
+[data-theme="dark"] .mycal-x{border:0;background:none;color:inherit}
+[data-theme="dark"] .mycal-link-btn{border:0;background:none;color:var(--store-ink, #c4b7ff);text-decoration:underline}
+[data-theme="dark"] .mycal-views{background:var(--store-panel-2, #2a2730)}
+[data-theme="dark"] .mycal-views button{border:0;background:none;color:inherit}
+[data-theme="dark"] .mycal-views button[aria-pressed="true"]{background:#5835a3;color:#fff}
+[data-theme="dark"] .mycal-side{border-right:1px solid var(--store-line, #464050)}
+[data-theme="dark"] .mycal-trays{border-top:1px solid var(--store-line, #464050);border-right:1px solid var(--store-line, #464050)}
+[data-theme="dark"] .mycal-main{outline:0}
+[data-theme="dark"] .mycal-side fieldset{border:0}
+[data-theme="dark"] .mycal-side legend,[data-theme="dark"] .mycal-tray h3{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .mycal-switch small{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .mycal-c0{--mycal:#7c5cd6;--mycal-p:#30215a;--mycal-t:#b3a2fe;--mycal-l:#7c5cd6;--mycal-s:#7c5cd6}
+[data-theme="dark"] .mycal-c1{--mycal:#d9487d;--mycal-p:#530f2a;--mycal-t:#ee87a6;--mycal-l:#d9487d;--mycal-s:#d9487d}
+[data-theme="dark"] .mycal-c2{--mycal:#1f8f6b;--mycal-p:#013727;--mycal-t:#62c7a0;--mycal-l:#1f8f6b;--mycal-s:#1f8f6b}
+[data-theme="dark"] .mycal-c3{--mycal:#c77700;--mycal-p:#462400;--mycal-t:#e09646;--mycal-l:#c77700;--mycal-s:#c77700}
+[data-theme="dark"] .mycal-c4{--mycal:#2477c9;--mycal-p:#072e55;--mycal-t:#79b7fd;--mycal-l:#2477c9;--mycal-s:#2477c9}
+[data-theme="dark"] .mycal-c5{--mycal:#a8488f;--mycal-p:#471a3c;--mycal-t:#ea92d0;--mycal-l:#a8488f;--mycal-s:#a8488f}
+[data-theme="dark"] .mycal-c6{--mycal:#66801a;--mycal-p:#273304;--mycal-t:#a3c061;--mycal-l:#66801a;--mycal-s:#66801a}
+[data-theme="dark"] .mycal-c7{--mycal:#bf4a2b;--mycal-p:#50190a;--mycal-t:#f99378;--mycal-l:#bf4a2b;--mycal-s:#bf4a2b}
+[data-theme="dark"] .mycal-dot,[data-theme="dark"] .mycal-dots i{background:var(--mycal)}
+[data-theme="dark"] .mycal-weekdays span{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .mycal-grid{border:1px solid var(--store-line, #4b4457);background:var(--store-line, #393342)}
+[data-theme="dark"] .mycal-day{background:var(--store-panel, #1b1d22)}
+[data-theme="dark"] .mycal-day.is-other{background:var(--store-panel-2, #212328)}
+[data-theme="dark"] .mycal-day.is-picked{box-shadow:inset 0 0 0 2px #8056cf}
+[data-theme="dark"] .mycal-num{border:0;background:none;color:inherit}
+[data-theme="dark"] .is-other .mycal-num{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .is-today > .mycal-num > span:first-child{background:#5835a3;color:#fff}
+[data-theme="dark"] .mycal-chip{border:0;border-left:3px solid var(--mycal-l);background:var(--store-panel-2, #29262e);color:inherit}
+[data-theme="dark"] :is(.mycal-chip, .mycal-entry).is-done :is(.mycal-chip-name, b){color:var(--store-muted, #bfb7d2);text-decoration:line-through}
+[data-theme="dark"] .mycal-chip.is-late .mycal-chip-name,[data-theme="dark"] .mycal-entry.is-late b{color:#fe9c8e}
+[data-theme="dark"] .mycal-more{border:0;background:none;color:inherit;text-decoration:underline}
+[data-theme="dark"] [data-drop].is-over{background:rgba(128, 86, 207, 0.18);box-shadow:inset 0 0 0 2px #8056cf}
+[data-theme="dark"] .mycal-agenda h3,[data-theme="dark"] .mycal-list-day{color:inherit}
+[data-theme="dark"] .mycal-entry{border:1px solid var(--store-line, #474250);border-left:4px solid var(--mycal-l);background:var(--store-panel, #1b1d22);color:inherit}
+[data-theme="dark"] .mycal-entry-text small{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .mycal-high{border:1px solid #b3261e;color:#fe9c8e}
+[data-theme="dark"] .mycal-quiet,[data-theme="dark"] .mycal-empty{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .mycal-tip{background:var(--store-panel-2, #26232b)}
+[data-theme="dark"] .mycal-week-day{background:var(--store-panel-2, #212328)}
+[data-theme="dark"] .mycal-week-day h3{color:inherit}
+[data-theme="dark"] .mycal-week-day.is-today h3{background:#5835a3;color:#fff}
+[data-theme="dark"] .mycal-note-bar{background:#2b2140;color:#fff}
+[data-theme="dark"] .mycal-note-bar button{border:0;background:none;color:#d6c4ff}
+[data-theme="dark"] .mycal-sheet{border:1px solid var(--store-line, #524464);background:var(--store-panel, #1b1d22);color:var(--store-ink, #dbd4fe);box-shadow:0 20px 60px rgba(33, 24, 61, 0.4)}
+[data-theme="dark"] .mycal-sheet-head h3{color:inherit}
+[data-theme="dark"] .mycal-sheet .mycal-note,[data-theme="dark"] .mycal-kind,[data-theme="dark"] .mycal-read{color:var(--store-muted, #bfb7d2)}
+[data-theme="dark"] .mycal-date input{border:1px solid #a995ce;background:var(--store-panel, #1b1d22);color:inherit}
+@media (max-width: 800px){
+[data-theme="dark"] .my-calendar{border:0}
+[data-theme="dark"] .mycal-filter-btn[aria-expanded="true"]{background:#5835a3;color:#fff}
+[data-theme="dark"] .mycal-side{border-right:0;border-bottom:1px solid var(--store-line, #464050)}
+[data-theme="dark"] .mycal-trays{border:0}
+}
 [data-theme="dark"] #home-directory details{background:#1b1d22eb;color:#ced2d8}
 [data-theme="dark"] #home-directory summary:focus-visible,[data-theme="dark"] #home-directory a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 [data-theme="dark"] #home-directory a{color:inherit}

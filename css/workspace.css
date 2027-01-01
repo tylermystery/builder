@@ -646,7 +646,6 @@ body #quick-pay-modal-overlay.active,
 body #quick-plan-modal-overlay.active,
 body #user-modal-overlay.active,
 body #shop-switcher-overlay.active,
-body #calendar-modal-overlay.active,
 body #receipt-modal-overlay.active {
     z-index: 2400;
 }
