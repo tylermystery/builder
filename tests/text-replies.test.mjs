@@ -272,6 +272,10 @@ test('people who get texts are left out of the daily digest', async context => {
     assert.equal((await run(async () => { throw new Error('down'); })).length, 2, 'if that is unknown, everyone is emailed');
 });
 
+test('the public pages and the Twilio wording name the same organization', () => {
+    for (const file of ['text-updates.html', 'terms-of-service.html', 'privacy-policy.html', 'TEXTING_SETUP.md']) assert.match(fs.readFileSync(file, 'utf8'), /run by UMW Community Collaborative, a 501\(c\)\(7\) non-profit also known as Union Machine Works/, file);
+});
+
 test('the sign-up page shows the consent wording we keep, unticked', () => {
     const page = fs.readFileSync('text-updates.html', 'utf8');
     assert.ok(page.includes(`<label for="consent">${CONSENT}</label>`));
