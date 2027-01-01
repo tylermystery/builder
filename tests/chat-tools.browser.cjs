@@ -290,6 +290,12 @@ async function run(browser, { name, options }) {
     await chip('In a week').click();
     assert.ok(await sheet.boundingBox().then(b => b.x >= 0 && b.x + b.width <= options.viewport.width + 1));
     await shot('sheet-several');
+    // With a plan open the page's own footer is hidden, but never the sheet's, which holds Save.
+    await page.evaluate(() => document.body.classList.add('presentation-active'));
+    assert.equal(await go.isVisible(), true, 'Save shows while a plan is open');
+    assert.equal(await page.locator('#home-directory').isVisible(), false);
+    await shot('sheet-plan-open');
+    await page.evaluate(() => document.body.classList.remove('presentation-active'));
     // Save stays in view and can be clicked on a short screen, and above a keyboard.
     const goInView = async height => {
         const spot = await go.boundingBox();
