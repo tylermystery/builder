@@ -35,7 +35,7 @@ export function createTextRepliesHandler({ records = textRecords, load = airtabl
         const save = change => records.change(personKey(userId), before => before ? { ...before, ...change(before) } : undefined);
         const text = Body.trim();
         if (STOP.test(text)) { await save(() => ({ on: false, stopped: true, waiting: null })); return ''; }
-        if (START.test(text) || (person.stopped && /^yes[.!]*$/i.test(text))) { await save(() => ({ on: true, stopped: false })); return ''; }
+        if (START.test(text) || (person.stopped && /^yes[.!]*$/i.test(text))) { await save(before => ({ on: Boolean(before.adultAt), stopped: false })); return ''; }
         if (HELP.test(text)) return '';
 
         const chats = recentChats(person, now()).sort((a, b) => a.number - b.number);

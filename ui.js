@@ -3,6 +3,7 @@ console.log('[MODULE DEBUG] ui.js module starting to load...', performance.now()
 import { orderByStatusGroup } from './utils/storeStatusState.js';
 import { state } from './state.js';
 import { isFinishedEvent } from './utils/eventEnd.mjs';
+import { ageHidden, ageText } from './utils/ageCheck.js';
 import { CONSTANTS } from './config.js';
 import { log } from './utils/debug.js';
 import { applyPlanWording } from './utils/planWording.js';
@@ -260,7 +261,7 @@ function getChildItemsForGrouping(groupingRecord, allRecords) {
     const results = allRecords.filter(r => {
         const itemType = r.fields['Item Type'];
         if (itemType !== 'Bookable Item' && itemType !== 'Event' && itemType !== 'Package') return false;
-        if (!childItemMatchesStatusFilter(r, statusFilter) || isFinishedEvent(r)) return false;
+        if (!childItemMatchesStatusFilter(r, statusFilter) || isFinishedEvent(r) || ageHidden(r)) return false;
         if (isLocalManualItem(r) && (r.planSourceId || !r.fields.Stores?.includes(state.ui.activeShopId))) return false;
         // Every store has its own "Events" row, so another store's events stay out of it.
         const elsewhere = itemType === 'Event' && !r.fields.Stores?.includes(state.ui.activeShopId);
@@ -297,7 +298,7 @@ function openCategory(name, imageCache) {
 async function createNestedCollectionTile(nestedGrouping, allRecords, imageCache) {
     const fields = nestedGrouping.fields;
     const collectionName = fields.Name || 'Untitled Collection';
-    const description = fields.Description || '';
+    const description = ageText(fields.Description || '');
 
     // Get child items for this nested grouping to create the collage
     const childItems = getChildItemsForGrouping(nestedGrouping, allRecords);
@@ -397,7 +398,7 @@ async function createGroupingCarouselSection(groupingRecord, childItems, allReco
 
     const fields = groupingRecord.fields;
     const groupingName = fields.Name || 'Untitled Collection';
-    const description = fields.Description || '';
+    const description = ageText(fields.Description || '');
 
     // Create header
     const header = document.createElement('div');

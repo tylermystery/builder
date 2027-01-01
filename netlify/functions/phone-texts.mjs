@@ -1,11 +1,14 @@
 // /api/phone-texts: signing up for chats by text (text-updates.html). Signed in only.
 //
 //   GET                              { phone, on, stopped, approved }; only the number's last digits
-//   POST { action: 'start', phone, consent: true }   text a code to it
+//   POST { action: 'start', phone, birthDate: { year, month, day }, consent: true }   text a code to it
 //   POST { action: 'confirm', code }                 it is theirs: texts are on
-//   POST { action: 'on', consent: true } | 'off' | 'remove'
+//   POST { action: 'on', birthDate, consent: true } | 'off' | 'remove'
+//
+// Texts are for people who are 21 or older. The date of birth is checked and not kept.
 import roster from './utils/plan-email-invites.mjs';
-import { CONSENT, WELCOME, cleanPhone, numberKey, personKey, sendText, textRecords, textsReady, twilio } from './utils/phone-texts.mjs';
+import { isOldEnough, readBirthDate } from '../../utils/ageGate.mjs';
+import { CONSENT, WELCOME, cleanPhone, getsTexts, numberKey, personKey, sendText, textRecords, textsReady, twilio } from './utils/phone-texts.mjs';
 
 const VERIFY = 'https://verify.twilio.com/v2/Services';
 const HOUR = 3600000;
@@ -42,9 +45,18 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
         if (over) fail(429, 'Too many codes were asked for. Try again in an hour.');
     }
 
-    const show = async person => ({ phone: person?.phone ? `(•••)\u00a0•••-${person.phone.slice(-4)}` : null, on: Boolean(person?.on), stopped: Boolean(person?.stopped), approved: Boolean(await ready({ records })) });
+    const show = async person => ({ phone: person?.phone ? `(•••)\u00a0•••-${person.phone.slice(-4)}` : null, on: getsTexts(person), stopped: Boolean(person?.stopped), approved: Boolean(await ready({ records })) });
 
-    async function start(actor, { phone, consent }) {
+    /** When they showed they are 21. Checked before anything is texted. */
+    function checkAge(birthDate) {
+        const date = readBirthDate(birthDate || {}, new Date(now()));
+        if (!date) fail(400, 'Enter your full date of birth.');
+        if (!isOldEnough(date, new Date(now()))) fail(403, 'You need to be 21 or older to get texts.');
+        return new Date(now()).toISOString();
+    }
+
+    async function start(actor, { phone, birthDate, consent }) {
+        const adultAt = checkAge(birthDate);
         if (consent !== true) fail(400, 'Tick the box to agree to texts first.');
         const number = cleanPhone(phone);
         if (!number) fail(400, 'Enter a US or Canadian mobile number with its area code.');
@@ -56,13 +68,13 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
             console.error('phone-texts: code not sent, Twilio code', sent.data.code);
             fail(sent.status === 429 ? 429 : 400, REASONS[sent.data.code] || 'The code couldn’t be sent. Please try again.');
         }
-        await records.change(`pending/${actor.id}`, () => ({ phone: number, at: now(), consent: { at: new Date(now()).toISOString(), text: CONSENT } }));
+        await records.change(`pending/${actor.id}`, () => ({ phone: number, at: now(), adultAt, consent: { at: new Date(now()).toISOString(), text: CONSENT } }));
         return { sent: true };
     }
 
     async function confirm(actor, { code }) {
         const pending = await records.read(`pending/${actor.id}`);
-        if (!pending || now() - pending.at > HOUR) fail(400, 'That code has expired. Ask for a new one.');
+        if (!pending?.adultAt || now() - pending.at > HOUR) fail(400, 'That code has expired. Ask for a new one.');
         if (!/^\d{6}$/.test(String(code || '').trim())) fail(400, 'Enter the 6 digits from the text.');
         const checked = await call(`${VERIFY}/${await verifyService()}/VerificationCheck`, { To: pending.phone, Code: String(code).trim() });
         if (checked.data.status !== 'approved') fail(400, REASONS[checked.data.code] || (checked.status === 404 ? 'That code has expired. Ask for a new one.' : 'That isn’t the code we sent. Check it and try again.'));
@@ -73,14 +85,14 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
         await records.change(numberKey(pending.phone), () => ({ userId: actor.id }));
         if (old && old !== pending.phone) await records.remove(numberKey(old));
         const service = await ready({ records });
-        const person = await records.change(personKey(actor.id), was => ({ ...was, phone: pending.phone, on: true, verifiedAt: new Date(now()).toISOString(), consent: pending.consent, welcomed: Boolean(service),
+        const person = await records.change(personKey(actor.id), was => ({ ...was, phone: pending.phone, on: true, verifiedAt: new Date(now()).toISOString(), adultAt: pending.adultAt, consent: pending.consent, welcomed: Boolean(service),
             stopped: old === pending.phone && Boolean(was?.stopped), chats: old === pending.phone ? was?.chats || [] : [] }));
         await records.remove(`pending/${actor.id}`);
         if (service) await sendText(actor.id, pending.phone, WELCOME, { service, records, call });
         return show(await records.read(personKey(actor.id)) || person);
     }
 
-    async function change(actor, { action, consent }) {
+    async function change(actor, { action, birthDate, consent }) {
         const before = await records.read(personKey(actor.id));
         if (!before?.phone) fail(400, 'Add your number first.');
         if (action === 'remove') {
@@ -88,11 +100,13 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
             await records.remove(personKey(actor.id));
             return show(null);
         }
+        let adultAt;
         if (action === 'on') {
+            adultAt = checkAge(birthDate);
             if (consent !== true) fail(400, 'Tick the box to agree to texts first.');
             if (before.stopped) fail(409, 'You stopped our texts by replying STOP. Text START to the same number to get them again.');
         }
-        return show(await records.change(personKey(actor.id), person => ({ ...person, on: action === 'on', ...(action === 'on' && { consent: { at: new Date(now()).toISOString(), text: CONSENT } }) })));
+        return show(await records.change(personKey(actor.id), person => ({ ...person, on: action === 'on', ...(action === 'on' && { adultAt, consent: { at: new Date(now()).toISOString(), text: CONSENT } }) })));
     }
 
     return async function phoneTexts(request) {

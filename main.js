@@ -63,6 +63,7 @@ void loadPhotoChoices(); // before the first photos are asked for
 void loadItemDisplay(); // before the first prices are shown
 
 window.applyFiltersAndSort = applyFiltersAndSort;
+window.addEventListener('age:passed', () => applyFiltersAndSort(imageCache)); // 21+ listings can show now
 window.showReceiptModal = showReceiptModal;
 
 // Exposed for modules that must nudge the host page without importing it
@@ -644,11 +645,11 @@ function syncUiWithUrl(event) {
                     // Give a bit more time for CSS to settle before showing modal
                     await new Promise(resolve => setTimeout(resolve, 100));
                 }
-                await ui.showDetailModal(recordToOpen);
+                const opened = await ui.showDetailModal(recordToOpen) !== false;
 
                 // Shared Rapid Pay / Chip In deep link: restore the sharer's
                 // selections + quantity, then open the matching checkout flow.
-                if (checkoutAction === 'rapidpay' || checkoutAction === 'chipin') {
+                if (opened && (checkoutAction === 'rapidpay' || checkoutAction === 'chipin')) {
                     try {
                         await ui.applyCheckoutDeepLink({
                             action: checkoutAction,

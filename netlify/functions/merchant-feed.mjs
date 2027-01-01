@@ -2,6 +2,7 @@
 import { escapeHtml as escapeXml } from './business-pages.mjs';
 import { SITE_URL, availableItems, isPlaceholderName, itemSlug, itemTags, plainText } from './utils/public-index.mjs';
 import { pacificDay } from '../../utils/eventEnd.mjs';
+import { hideAlcohol, isAlcoholItem } from '../../utils/ageGate.mjs';
 import { priceNumber } from '../../utils/itemPrice.mjs';
 import { photoKey } from '../../utils/itemPhotos.mjs';
 import { readPhotoChoices } from './item-photos.mjs';
@@ -13,9 +14,9 @@ const LOOKUPS_AT_ONCE = 20;
 
 const list = value => (Array.isArray(value) ? value : String(value || '').split(',')).map(entry => String(entry).trim()).filter(Boolean);
 
-/** Google requires a name and a price above zero, and an event that is over can't be bought. */
+/** Google requires a name, a price above zero and a page anyone can see, and an event that is over can't be bought. */
 export function isForSale({ fields = {} }, today = pacificDay()) {
-    return typeof fields.Name === 'string' && Boolean(fields.Name.trim()) && !isPlaceholderName(fields.Name)
+    return !isAlcoholItem({ fields }) && typeof fields.Name === 'string' && Boolean(fields.Name.trim()) && !isPlaceholderName(fields.Name)
         && priceNumber(fields.Price) > 0 && !NOT_FOR_SALE.includes(fields['Item Type'])
         && !(fields.Date && String(fields.Date).slice(0, 10) < today);
 }
@@ -54,7 +55,7 @@ export function renderFeed(items) {
         return `    <item>
       <g:id>${escapeXml(id)}</g:id>
       <g:title>${escapeXml(fields.Name.trim().slice(0, 150))}</g:title>
-      <g:description>${escapeXml(plainText(fields.Description, 4900) || fields.Name.trim())}</g:description>
+      <g:description>${escapeXml(hideAlcohol(plainText(fields.Description, 4900)) || fields.Name.trim())}</g:description>
       <g:link>${escapeXml(`${SITE_URL}/item/${itemSlug(fields.Name, id, tags)}`)}</g:link>
       <g:image_link>${escapeXml(photo)}</g:image_link>
       <g:availability>in_stock</g:availability>

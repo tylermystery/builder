@@ -44,6 +44,10 @@ async function run(browser, name, { width = 360, dark = false, signedIn = true, 
             }),
             run(browser, 'sign-up', { reply: body => body.action === 'start' ? { sent: true } : body.action === 'confirm' ? body.code === '123456' ? on : { status: 400, error: 'That isn’t the code we sent.' } : { ...on, on: body.action === 'on' } }, async ({ page, calls, shot }) => {
                 await page.getByLabel('Mobile number').fill('(206) 555-0123');
+                const born = async year => { await page.getByLabel('Month').fill('4'); await page.getByLabel('Day', { exact: true }).fill('23'); await page.getByLabel('Year').fill(year); };
+                await page.getByRole('button', { name: 'Text me a code' }).click();
+                await page.getByText('Enter your full date of birth').waitFor();
+                await born('1990');
                 await page.getByRole('button', { name: 'Text me a code' }).click();
                 await page.getByText('Tick the box to agree to texts first.').waitFor();
                 assert.equal(calls.length, 1, 'nothing is sent without consent');
@@ -67,6 +71,16 @@ async function run(browser, name, { width = 360, dark = false, signedIn = true, 
                 await page.getByRole('button', { name: 'Turn texts on' }).click();
                 await page.getByText('Texts are on for').waitFor();
                 assert.deepEqual(calls.slice(1).map(body => body.action), ['start', 'confirm', 'confirm', 'off', 'on']);
+            }),
+            run(browser, 'too-young', { reply: () => ({}) }, async ({ page, calls }) => {
+                await page.getByLabel('Mobile number').fill('(206) 555-0123');
+                await page.getByRole('checkbox').check();
+                for (const year of [String(new Date().getFullYear() - 20), '1990']) { // a second, older date changes nothing
+                    await page.getByLabel('Month').fill('1'); await page.getByLabel('Day', { exact: true }).fill('31'); await page.getByLabel('Year').fill(year);
+                    await page.getByRole('button', { name: 'Text me a code' }).click();
+                    await page.getByText('You need to be 21 or older to get texts.').waitFor();
+                }
+                assert.deepEqual(calls, [null]);
             }),
             run(browser, 'dark', { dark: true, state: { ...on, on: false, stopped: true, approved: true } }, async ({ page, shot }) => {
                 await page.getByText('You replied STOP.').waitFor();

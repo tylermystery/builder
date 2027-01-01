@@ -17,6 +17,7 @@ Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 'twil
 const ana = 'recAna11111111111', gus = 'recGus11111111111', zed = 'recZed11111111111';
 const planA = 'recPlanA111111111', planB = 'recPlanB111111111', rootA = 'recRootA111111111', rootB = 'recRootB111111111', replyA = 'recReplyA11111111';
 const phone = '+12065550123', url = 'https://site.test/api/text-replies';
+const adult = { year: '1990', month: '4', day: '23' };
 const store = () => sharedRecords('phone-texts', memoryBlobs());
 const quiet = context => { for (const method of ['log', 'warn', 'error']) context.mock.method(console, method, () => {}); };
 
@@ -47,7 +48,7 @@ function signup(records, twilio, clock = { now: Date.now() }) {
         return { status: response.status, ...await response.json() };
     };
 }
-const join = async (ask, user, number = phone) => { await ask(user, { action: 'start', phone: number, consent: true }); return ask(user, { action: 'confirm', code: '123456' }); };
+const join = async (ask, user, number = phone) => { await ask(user, { action: 'start', phone: number, birthDate: adult, consent: true }); return ask(user, { action: 'confirm', code: '123456' }); };
 
 test('only US and Canadian numbers are taken, however they are written', () => {
     for (const ok of ['(206) 555-0123', '206.555.0123', '+1 206 555 0123', '1-206-555-0123']) assert.equal(cleanPhone(ok), phone);
@@ -58,10 +59,10 @@ test('a number is texted only after consent and its own code', async context => 
     quiet(context);
     const records = store(), twilio = twilioWorld(), ask = signup(records, twilio);
     assert.equal((await ask(null)).status, 401);
-    assert.equal((await ask(ana, { action: 'start', phone })).status, 400);
-    assert.equal((await ask(ana, { action: 'start', phone: '12', consent: true })).status, 400);
+    assert.equal((await ask(ana, { action: 'start', phone, birthDate: adult })).status, 400);
+    assert.equal((await ask(ana, { action: 'start', phone: '12', birthDate: adult, consent: true })).status, 400);
     assert.deepEqual(twilio.codes, []);
-    assert.equal((await ask(ana, { action: 'start', phone: '(206) 555-0123', consent: true })).status, 200);
+    assert.equal((await ask(ana, { action: 'start', phone: '(206) 555-0123', birthDate: adult, consent: true })).status, 200);
     assert.deepEqual([twilio.codes, twilio.made.length], [[phone], 1]);
     assert.equal((await ask(ana, { action: 'confirm', code: '000000' })).status, 400);
     assert.equal((await textedPeople([ana], { records, ready: async () => 'MG1' })).size, 0);
@@ -71,8 +72,29 @@ test('a number is texted only after consent and its own code', async context => 
     const saved = await records.read(personKey(ana));
     assert.equal(saved.consent.text, CONSENT);
     assert.ok(saved.consent.at);
-    await ask(ana, { action: 'start', phone: '2065550199', consent: true });
+    await ask(ana, { action: 'start', phone: '2065550199', birthDate: adult, consent: true });
     assert.equal(twilio.made.length, 1, 'one service sends every code');
+});
+
+test('texts are only for people who show they are 21, and the date is not kept', async context => {
+    quiet(context);
+    const clock = { now: Date.parse('2027-01-01T22:00:00Z') }, records = store(), twilio = twilioWorld(), ask = signup(records, twilio, clock);
+    const start = birthDate => ask(ana, { action: 'start', phone, birthDate, consent: true });
+    assert.equal((await start()).status, 400);
+    assert.equal((await start({ year: 1990, month: 2, day: 30 })).status, 400);
+    assert.equal((await start({ year: 2006, month: 1, day: 2 })).status, 403, '21 tomorrow');
+    assert.deepEqual(twilio.codes, []);
+    assert.equal((await start({ year: 2006, month: 1, day: 1 })).status, 200, '21 today');
+    await ask(ana, { action: 'confirm', code: '123456' });
+    const saved = await records.read(personKey(ana));
+    assert.ok(saved.adultAt);
+    assert.doesNotMatch(JSON.stringify(saved), /birth|2006/);
+    await ask(ana, { action: 'off' });
+    assert.equal((await ask(ana, { action: 'on', consent: true })).status, 400);
+    // Someone who signed up before there was an age check gets no texts until they pass it.
+    await records.change(personKey(ana), ({ adultAt, ...rest }) => ({ ...rest, on: true }));
+    assert.equal((await textedPeople([ana], { records, ready: async () => 'MG1' })).size, 0);
+    assert.equal((await ask(ana)).on, false);
 });
 
 test('codes are limited, and a number belongs to whoever proved it last', async context => {
@@ -82,13 +104,13 @@ test('codes are limited, and a number belongs to whoever proved it last', async 
     await join(ask, gus);
     assert.deepEqual([(await ask(ana)).phone, (await ask(gus)).on], [null, true]);
     assert.equal((await records.read(numberKey(phone))).userId, gus);
-    for (let i = 0; i < 3; i++) assert.equal((await ask(zed, { action: 'start', phone, consent: true })).status, 200);
-    assert.equal((await ask(zed, { action: 'start', phone, consent: true })).status, 429);
+    for (let i = 0; i < 3; i++) assert.equal((await ask(zed, { action: 'start', phone, birthDate: adult, consent: true })).status, 200);
+    assert.equal((await ask(zed, { action: 'start', phone, birthDate: adult, consent: true })).status, 429);
     clock.now += 3600001;
-    assert.equal((await ask(zed, { action: 'start', phone, consent: true })).status, 200);
+    assert.equal((await ask(zed, { action: 'start', phone, birthDate: adult, consent: true })).status, 200);
     assert.equal((await ask(gus, { action: 'off' })).on, false);
-    assert.equal((await ask(gus, { action: 'on' })).status, 400, 'turning texts on again needs consent again');
-    assert.equal((await ask(gus, { action: 'on', consent: true })).on, true);
+    assert.equal((await ask(gus, { action: 'on', birthDate: adult })).status, 400, 'turning texts on again needs consent again');
+    assert.equal((await ask(gus, { action: 'on', birthDate: adult, consent: true })).on, true);
     assert.equal((await ask(gus, { action: 'remove' })).phone, null);
     assert.equal(await records.read(numberKey(phone)), null);
 });

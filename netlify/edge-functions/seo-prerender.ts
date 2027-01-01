@@ -1,5 +1,6 @@
 import type { Context, Config } from "@netlify/edge-functions";
 import { WTFUN, brandDescription, shareBrand, shareCardUrl } from "../../utils/shareBrand.mjs";
+import { hideAlcohol, isAlcoholItem } from "../../utils/ageGate.mjs";
 import { richTextToPlain } from "../../utils/richText.mjs";
 
 const SITE_NAME = "WTFun";
@@ -117,8 +118,8 @@ function generateStructuredData(item: PreviewItem, canonicalUrl: string, image: 
 }
 
 // Events saved before anyone named them have nothing to show in search results.
-function isPlaceholder(item: PreviewItem): boolean {
-  return /^untitled\b/i.test(item.name.trim());
+function isPlaceholder(item: PreviewItem & { ageGated?: boolean }): boolean {
+  return Boolean(item.ageGated) || /^untitled\b/i.test(item.name.trim());
 }
 
 // The item in plain HTML, for crawlers that do not run the app's JavaScript.
@@ -135,6 +136,14 @@ function generateSummary(item: PreviewItem, brand: Brand): string {
         ${item.categories.length ? `<p>Categories: ${escapeHtml(item.categories.join(", "))}</p>` : ""}
         <p>${links}</p>
     </noscript>`;
+}
+
+// A 21+ listing says nothing about itself until the app has asked for a date of birth.
+function withAgeGate(item: PreviewItem): PreviewItem & { ageGated?: boolean } {
+  const fields = { Name: item.name, Description: item.description, "Item Type": item.itemType };
+  if (!isAlcoholItem({ fields })) return { ...item, description: hideAlcohol(item.description) as string };
+  return { ...item, ageGated: true, name: "21+ listing", description: "This listing is for guests 21 and over. Enter your date of birth to see it.",
+    price: 0, imageUrl: null, categories: [], startDate: null, itemType: "Product" };
 }
 
 function generateMetaTags(item: PreviewItem, canonicalUrl: string, brand: Brand): string {
@@ -262,14 +271,15 @@ export default async function handler(req: Request, context: Context): Promise<R
   }
 
   const brand = shareBrand(item.storeIds, item.categories);
+  const shown = withAgeGate(item);
   const canonicalUrl = canonicalUrlFor(requestUrl, itemId, brand);
   const html = removeConflictingMetadata(await response.text());
   const modifiedHtml = html.replace(
     /<head([^>]*)>/i,
-    (_match, attributes) => `<head${attributes}>\n${generateMetaTags(item, canonicalUrl, brand)}`,
+    (_match, attributes) => `<head${attributes}>\n${generateMetaTags(shown, canonicalUrl, brand)}`,
   ).replace(
     /<noscript id="page-summary">.*?<\/noscript>/s,
-    () => generateSummary(item, brand),
+    () => generateSummary(shown, brand),
   ).replace(
     // The full directory belongs to the homepage; item pages keep the link to it.
     /<!-- home-directory:start -->.*?<!-- home-directory:end -->/s,

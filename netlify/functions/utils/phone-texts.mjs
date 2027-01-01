@@ -2,6 +2,7 @@
 //
 // Kept in Blobs (`phone-texts`), which every release shares, and never in Airtable:
 //   person/<user>     number, consent, on or off, and the chats texted lately with the number each has
+//                     and that they gave a date of birth that makes them 21 (not the date itself)
 //   number/<hash>     whose number it is
 //   tries/<hash|user> when codes were sent, to limit them
 //   ready, verify     what Twilio said about the campaign, and the service that sends codes
@@ -27,6 +28,8 @@ const RECENT_MS = 48 * 60 * 60 * 1000;
 const MOST_A_DAY = 40;
 const MOST_TEXT = 320;
 
+/** On, and 21: carriers allow our texts only with a date of birth check, because shops here offer alcohol services. */
+export const getsTexts = person => Boolean(person?.on && person.phone && person.adultAt);
 export const personKey = userId => `person/${userId}`;
 export const numberKey = phone => `number/${createHash('sha256').update(phone).digest('hex')}`;
 export const site = () => (process.env.SITE_URL || process.env.URL || 'https://whatthefun.wtf').replace(/\/+$/, '');
@@ -75,7 +78,7 @@ export async function textsReady({ records = textRecords, call = twilio, now = D
 /** Which of these people get chats as texts rather than emails. Nobody, while texts can't be sent. */
 export async function textedPeople(userIds, { records = textRecords, ready = textsReady } = {}) {
     const people = await Promise.all(userIds.map(async id => [id, await records.read(personKey(id))]));
-    const on = people.filter(([, person]) => person?.on && person.phone).map(([id]) => id);
+    const on = people.filter(([, person]) => getsTexts(person)).map(([id]) => id);
     return new Set(on.length && await ready({ records }) ? on : []);
 }
 
@@ -95,7 +98,7 @@ export async function textAboutChat(userId, { chat, planId, planName, messageId,
     let plan = null;
     await records.change(personKey(userId), person => {
         plan = null;
-        if (!person?.on || !person.phone || person.told?.includes(messageId)) return undefined;
+        if (!getsTexts(person) || person.told?.includes(messageId)) return undefined;
         const day = new Date(now).toISOString().slice(0, 10);
         const count = person.sent?.day === day ? person.sent.count : 0;
         if (count >= MOST_A_DAY) return undefined;

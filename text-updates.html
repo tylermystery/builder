@@ -139,6 +139,9 @@
         .panel label { color: #374151; }
         .field-label { display: block; margin-bottom: 6px; font-weight: 600; }
         .field { width: 100%; padding: 12px 14px; border: 1px solid #6b7280; border-radius: 10px; background-color: #ffffff; color: #1a1a2e; font: inherit; font-size: 1.0625rem; }
+        .birth { margin: 20px 0 0; padding: 0; border: 0; }
+        .birth-row { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; font-size: 0.875rem; }
+        .birth-row .field { margin-top: 4px; }
         .consent { display: flex; gap: 12px; align-items: flex-start; margin: 18px 0; line-height: 1.55; font-size: 0.9375rem; }
         .consent input { flex: none; width: 22px; height: 22px; margin-top: 1px; accent-color: #4f5fd0; }
         .small { font-size: 0.875rem; margin-bottom: 0; margin-top: 14px; }
@@ -159,7 +162,7 @@
         <a href="/" class="back-link">&larr; Back to WTFun</a>
 
         <h1>Get chats by text</h1>
-        <p class="lead">WTFun can text you when someone writes in one of your plans. Text back, and your answer is posted in the chat.</p>
+        <p class="lead">For guests 21 and over. WTFun can text you when someone writes in one of your plans. Text back, and your answer is posted in the chat.</p>
 
         <section class="panel" aria-label="Sign up for texts">
             <form id="phone-form" novalidate>
@@ -168,6 +171,15 @@
                     <input class="field" id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(555) 555-0123" aria-describedby="text-message">
                     <p class="small">US and Canadian numbers only. We text you a code to check that it’s yours.</p>
                 </div>
+                <fieldset id="birth-date" class="birth" aria-describedby="birth-note">
+                    <legend class="field-label">Date of birth</legend>
+                    <div class="birth-row">
+                        <label>Month <input class="field" name="month" type="text" inputmode="numeric" maxlength="2" placeholder="MM" autocomplete="bday-month"></label>
+                        <label>Day <input class="field" name="day" type="text" inputmode="numeric" maxlength="2" placeholder="DD" autocomplete="bday-day"></label>
+                        <label>Year <input class="field" name="year" type="text" inputmode="numeric" maxlength="4" placeholder="YYYY" autocomplete="bday-year"></label>
+                    </div>
+                    <p class="small" id="birth-note">Texts are for people 21 and over, because some shops on WTFun offer services for adults. We check the date and don’t keep it.</p>
+                </fieldset>
                 <div class="consent">
                     <input type="checkbox" id="consent">
                     <label for="consent">I agree to receive text messages from WTFun about chats in my plans: new messages and replies, sent as they happen. Message frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help.</label>
@@ -216,7 +228,10 @@ Reply to answer.</p>
         <div class="theme-picker-foot" data-theme-picker></div>
     </main>
     <script type="module">
+        import { ageRefused, checkAge } from '/utils/ageCheck.js';
+
         const $ = id => document.getElementById(id);
+        const birthDate = () => Object.fromEntries([...document.querySelectorAll('#birth-date input')].map(input => [input.name, input.value.trim()]));
         const forms = ['phone-form', 'code-form', 'status'];
         let current = null;
 
@@ -248,7 +263,7 @@ Reply to answer.</p>
             if (!state.phone) return show('phone-form');
             $('status-line').textContent = `Texts are ${state.on ? 'on' : 'off'} for ${state.phone}`;
             $('status-detail').textContent = state.stopped ? 'You replied STOP. Text START to the same number to get texts again.'
-                : !state.on ? 'You get chats by email, as set in your account. To get texts, agree below.'
+                : !state.on ? 'You get chats by email, as set in your account. To get texts, fill in the form below.'
                 : state.approved ? 'New chat messages come as texts instead of emails.'
                 : 'Texts start once the phone carriers approve our number. Until then, chats keep coming by email.';
             $('turn-off').hidden = !state.on;
@@ -270,10 +285,12 @@ Reply to answer.</p>
             event.preventDefault();
             if (!$('signin-link').hidden) return;
             if (!current?.phone && !$('phone').value.trim()) { say('Enter your mobile number.', true); $('phone').focus(); return; }
+            const wrongAge = checkAge(birthDate());
+            if (wrongAge) { say(ageRefused() ? 'You need to be 21 or older to get texts.' : wrongAge, true); document.querySelector('#birth-date input').focus(); return; }
             if (!$('consent').checked) { say('Tick the box to agree to texts first.', true); $('consent').focus(); return; }
             run(async () => {
-                if (current?.phone) { render(await call({ action: 'on', consent: true })); return 'Texts are on.'; }
-                await call({ action: 'start', phone: $('phone').value, consent: true });
+                if (current?.phone) { render(await call({ action: 'on', birthDate: birthDate(), consent: true })); return 'Texts are on.'; }
+                await call({ action: 'start', phone: $('phone').value, birthDate: birthDate(), consent: true });
                 $('code').value = '';
                 show('code-form');
                 $('code').focus();
