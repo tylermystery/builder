@@ -51,6 +51,11 @@ import { initPlanRole, loadPlanRole } from './utils/planRole.js';
 import { cameFromEmail } from './utils/rsvpLink.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
+// New accounts are asked once, after they first write in a plan, how often to email them.
+window.addEventListener('plan-participation', () => {
+    import('./components/emailUpdatesPrompt.js').then(({ askAboutEmailUpdates }) => askAboutEmailUpdates()).catch(() => { /* asked another time */ });
+});
+
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
 const imageCache = new Map();
 window.imageCache = imageCache;

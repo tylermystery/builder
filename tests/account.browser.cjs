@@ -168,7 +168,7 @@ const scenarios = {
     async 'never-chose'(browser, name) {
         const { page, modal, shot, done } = await open(browser, name, { viewport: DESKTOP, profile: { notificationFrequency: null }, passkey: true });
         assert.equal(await page.getByLabel('Email updates').inputValue(), '');
-        await modal.getByText('Off for now. Want to hear about chat and changes on your trips?').waitFor();
+        await modal.getByText('A daily summary for now. How often do you want to hear about your trips?').waitFor();
         await modal.getByText('On for this device').waitFor();
         await shot();
         await done();

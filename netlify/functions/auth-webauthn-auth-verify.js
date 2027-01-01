@@ -248,7 +248,7 @@ exports.handler = async (event) => {
                     name: userRecord.fields.Name,
                     email: userRecord.fields.Email,
                     phoneNumber: userRecord.fields.Phone || '',
-                    notificationFrequency: userRecord.fields.NotificationFrequency || 'None',
+                    notificationFrequency: userRecord.fields.NotificationFrequency || null,
                     likedItemIds: likedItemIds,
                     rsvpdItemIds: rsvpdItemIds,
                     associatedSessions: associatedSessions

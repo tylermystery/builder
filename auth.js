@@ -914,15 +914,15 @@ async function updatePhoto(run, doneText) {
     }
 }
 
-// `frequency` is null for someone who has never chosen: updates are off, and the
-// row asks them to pick.
+// `frequency` is null for someone who has never chosen: they get the daily summary,
+// and the row asks them to pick.
 function renderEmailUpdates(frequency) {
     const unset = frequency === null;
     profileNotificationsSelect.value = frequency || '';
     profileNotificationsSelect.disabled = false;
     document.getElementById('email-updates-row').classList.toggle('needs-choice', unset);
     document.getElementById('email-updates-hint').textContent = unset
-        ? planText('Off for now. Want to hear about chat and changes on your {plans}?')
+        ? planText('A daily summary for now. How often do you want to hear about your {plans}?')
         : planText('Chat and changes on your {plans}');
 }
 

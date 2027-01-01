@@ -65,8 +65,8 @@ async function userRecord(userId, init = {}) {
     return response.json();
 }
 
-// notificationFrequency is null for someone who has never chosen, so the account
-// window can ask them. The sign-in token carries the name, so a token with an
+// notificationFrequency is null for someone who has never chosen (they get the daily
+// digest), so the account window can ask them. The sign-in token carries the name, so a token with an
 // outdated name is replaced (its expiry stays the same).
 function profileResult(record, claims) {
     const name = record.fields?.Name || claims.name || '';
@@ -92,6 +92,10 @@ async function handleUpdatePrefs(claims, { name, frequency, phone }) {
         if (error.upstreamStatus !== 422 || frequency === undefined) throw error;
         return save({ typecast: true });
     });
+    if (frequency !== undefined) { // they chose, so the app needn't ask (email-updates.mjs)
+        await import('./email-updates.mjs').then(({ markAsked }) => markAsked(claims.userId))
+            .catch(error => console.warn('[Account] Saved, but may ask again:', error.message));
+    }
     return { message: 'Saved.', ...profileResult(record, claims) };
 }
 

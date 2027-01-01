@@ -89,6 +89,17 @@ async function loadReplies() {
   }
 }
 
+/** The line that lets someone change how often they are emailed. Without it the email still goes out. */
+async function loadFooter(baseUrl) {
+  try {
+    const { updatesFooter } = await import('./email-updates.mjs');
+    return user => updatesFooter(baseUrl, user.id, 'You get an email for each new chat message in your plans.');
+  } catch (error) {
+    console.error('Send-email-notification: sending without the settings link:', error.message);
+    return () => ({ html: '', text: '', headers: {} });
+  }
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
@@ -176,8 +187,10 @@ exports.handler = async (event) => {
     const snapshots = planSnapshot && { member: buildSnapshotEmailParts(planSnapshot),
       guest: guests.size ? buildSnapshotEmailParts(planSnapshot, { guest: true }) : null };
     const replies = recipients.length ? await loadReplies() : null;
+    const footerFor = await loadFooter(baseUrl);
     const notificationsToSend = recipients.map(user => {
       const snapshot = !snapshots ? { html: '', text: '' } : guests.has(user.id) ? snapshots.guest : snapshots.member;
+      const footer = footerFor(user);
       const replyTo = replies?.replyAddress(user.isStoreDefault ? 's' : 'm', { ...(user.id && { userId: user.id }), id: recordId });
       const templateData = {
         recipientName: user.fields.Name || 'there', senderName: SenderName, sessionName,
@@ -188,8 +201,9 @@ exports.handler = async (event) => {
         to: user.fields.Email, from: emailFrom,
         subject: template.subject(templateData),
         ...(replyTo ? { replyTo: { email: replyTo, name: 'Reply in the chat' } } : {}),
-        html: (replyTo ? `<p style="color: #888; font-size: 12px;">${replies.REPLY_MARKER}</p>` : '') + template.html(safeData) + snapshot.html,
-        text: `${replyTo ? `${replies.REPLY_MARKER}\n\n` : ''}Hi ${templateData.recipientName},\n${SenderName || 'Someone'} shared an update in ${sessionName}:\n${cleanContent}\n\n${snapshot.text}\n\nView plan: ${viewPlanUrl}`,
+        html: (replyTo ? `<p style="color: #888; font-size: 12px;">${replies.REPLY_MARKER}</p>` : '') + template.html(safeData) + snapshot.html + footer.html,
+        headers: footer.headers,
+        text: `${replyTo ? `${replies.REPLY_MARKER}\n\n` : ''}Hi ${templateData.recipientName},\n${SenderName || 'Someone'} shared an update in ${sessionName}:\n${cleanContent}\n\n${snapshot.text}\n\nView plan: ${viewPlanUrl}${footer.text}`,
         ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
       });
     });

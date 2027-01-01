@@ -1,5 +1,6 @@
 // The daily digest: every new chat message in someone's plans, numbered, so one email can answer
 // several of them (email-replies.mjs). When each person last got one is kept in Blobs.
+import { DIGEST_USERS, updatesFooter } from './email-updates.mjs';
 import { newDigestId, repliesReady, replyAddress, replyRecords, REPLY_MARKER } from './reply-address.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,7 +29,7 @@ async function list(table, formula, fields) {
 }
 
 /** The email. `address(messageId)` gives the reply address of one message, or null when replies are off. */
-export function buildDigestEmail({ plans, replyTo, address, baseUrl }) {
+export function buildDigestEmail({ plans, replyTo, address, baseUrl, footer = { html: '', text: '', headers: {} } }) {
     const total = plans.reduce((sum, plan) => sum + plan.total, 0);
     let number = 0;
     const texts = [];
@@ -61,7 +62,8 @@ export function buildDigestEmail({ plans, replyTo, address, baseUrl }) {
     return {
         subject: `Daily Digest: ${many(total, 'new update')} in your plans`,
         ...(replyTo && { replyTo: { email: replyTo, name: 'Reply in the chat' } }),
-        text: [replyTo && `${REPLY_MARKER}\n`, how && `${how}\n`, ...texts].filter(line => line !== null && line !== false && line !== undefined).join('\n'),
+        headers: footer.headers,
+        text: [replyTo && `${REPLY_MARKER}\n`, how && `${how}\n`, ...texts].filter(line => line !== null && line !== false && line !== undefined).join('\n') + footer.text,
         html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #f5f5f5;">
             ${replyTo ? `<p style="color: #888; font-size: 12px; margin: 0 0 12px;">${REPLY_MARKER}</p>` : ''}
             <div style="text-align: center; margin-bottom: 20px;">
@@ -70,13 +72,13 @@ export function buildDigestEmail({ plans, replyTo, address, baseUrl }) {
                 ${how ? `<p style="color: #495057; font-size: 13px; margin: 8px 0 0;">${how}</p>` : ''}
             </div>
             ${sections}
-            <p style="text-align: center; color: #999; font-size: 12px; margin-top: 24px;">You're receiving this because your notification preference is set to Daily Digest.<br>Update your preferences in your account settings.</p>
+            ${footer.html}
         </div>`
     };
 }
 
 export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, now = Date.now() }) {
-    const users = (await list('Users', "{NotificationFrequency}='Digest'", ['Name', 'Email'])).filter(user => user.fields.Email);
+    const users = (await list('Users', DIGEST_USERS, ['Name', 'Email', 'NotificationFrequency'])).filter(user => user.fields.Email);
     if (!users.length) return { users: 0, sent: 0, failed: 0 };
     const since = new Map(await Promise.all(users.map(async user => {
         const last = Date.parse((await records.read(`digest-sent/${user.id}`))?.at);
@@ -127,7 +129,9 @@ export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuest
             const id = newDigestId();
             const replyTo = canReply ? replyAddress('d', { userId: user.id, id }, now) : null;
             if (replyTo) await records.change(`digest/${id}`, () => ({ userId: user.id, at: new Date(now).toISOString(), messages: mine.flatMap(plan => plan.messages.map(message => message.id)) }));
-            await send({ to: user.fields.Email, ...buildDigestEmail({ plans: mine, replyTo, baseUrl, address: messageId => replyAddress('m', { userId: user.id, id: messageId }, now) }) });
+            await send({ to: user.fields.Email, ...buildDigestEmail({ plans: mine, replyTo, baseUrl,
+                footer: updatesFooter(baseUrl, user.id, user.fields.NotificationFrequency ? 'You chose a daily summary of the chats in your plans.' : 'We now send a daily summary when there are new chats in your plans.'),
+                address: messageId => replyAddress('m', { userId: user.id, id: messageId }, now) }) });
             await records.change(`digest-sent/${user.id}`, () => ({ at: new Date(now).toISOString() }));
             sent++;
         } catch (error) {

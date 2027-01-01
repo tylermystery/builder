@@ -7,6 +7,7 @@ import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
 import { readReplyAddress, repliesReady, replyAddress, newDigestId, REPLY_MARKER } from '../netlify/functions/utils/reply-address.mjs';
 import { numberedAnswers, replyText } from '../netlify/functions/utils/reply-text.mjs';
 import { sendDailyDigests } from '../netlify/functions/utils/daily-digest.mjs';
+import { readUpdatesToken } from '../netlify/functions/utils/email-updates.mjs';
 import { sharedRecords } from '../netlify/functions/utils/shared-record.mjs';
 import { guestCanSeeMessage } from '../netlify/functions/utils/plan-guests.mjs';
 import { memoryBlobs } from './helpers/memory-blobs.mjs';
@@ -225,7 +226,7 @@ test('the digest lists everything new, keeps private chats from guests, and is s
         const { pathname, searchParams } = new URL(url);
         formulas.push(searchParams.get('filterByFormula'));
         assert.equal(searchParams.getAll('fields[]').includes('LastDigestSentAt'), false);
-        return Response.json({ records: pathname.endsWith('/Users') ? [{ id: ana, fields: { Email: 'ana@mail.test' } }, { id: gus, fields: { Email: 'gus@mail.test' } }]
+        return Response.json({ records: pathname.endsWith('/Users') ? [{ id: ana, fields: { Email: 'ana@mail.test' } }, { id: gus, fields: { Email: 'gus@mail.test', NotificationFrequency: 'Digest' } }]
             : pathname.endsWith('/Messages') ? all : [{ id: planId, fields: { Name: 'Picnic', Collaborators: [ana, gus] } }] });
     });
     const records = sharedRecords('email-replies', memoryBlobs());
@@ -241,6 +242,10 @@ test('the digest lists everything new, keeps private chats from guests, and is s
     const address = readReplyAddress(toHer.replyTo.email, now);
     assert.deepEqual([address.kind, address.userId, (await records.read(`digest/${address.id}`)).messages], ['d', ana, [secret, second]]);
     assert.equal(readReplyAddress(toHer.html.match(/mailto:([^?]+)/)[1], now).id, secret);
+    assert.ok(formulas.some(formula => formula.includes("{NotificationFrequency}=''")), 'people who never chose get it');
+    assert.match(toHer.text, /We now send a daily summary/);
+    assert.match(toHim.text, /You chose a daily summary/);
+    assert.equal(readUpdatesToken(new URL(toHer.headers['List-Unsubscribe'].slice(1, -1)).searchParams.get('t')), ana);
     assert.ok(formulas.some(formula => formula.includes('CREATED_TIME()')));
     await run(now + 60000);
     assert.equal(sent.length, 2, 'nothing new since');
