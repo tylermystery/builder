@@ -133,7 +133,7 @@ const publishes = (store, userId) => ids(store?.fields?.PublishPermission).inclu
 
 // Publishers of the item's store may edit it. An event also follows the plan it came
 // from (`planIds`): it may be listed in other stores, or in none.
-async function canPublish(userId, item, planIds = []) {
+export async function canPublish(userId, item, planIds = []) {
     let storeIds = ids(item?.fields?.Stores);
     if (!storeIds.length || planIds.length) {
         const plans = await Promise.all([...new Set([...ids(item?.fields?.LinkedSession), ...planIds])].map(readSession));

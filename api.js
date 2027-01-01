@@ -1830,69 +1830,26 @@ export async function addItemToSession(sessionId, itemId, itemInfo = {}) {
 }
 
 // --- Server-side backup helpers (Netlify Blobs) ---
-let _serverBackupCache = null; // In-memory cache to avoid duplicate fetches within same page load
+let _serverBackup = null; // One request serves both the items and the stores
 
 /**
- * Trigger a server-side backup of Airtable data to Netlify Blobs.
- * Called after successful Airtable fetches (fire-and-forget, non-blocking).
- */
-function _triggerServerBackup() {
-    // Fire-and-forget — don't await, don't block the UI
-    fetch('/api/airtable-backup', { method: 'POST' })
-        .then(res => {
-            if (res.ok) {
-                console.log('[BACKUP] ✅ Server-side Airtable backup triggered successfully');
-            } else {
-                console.warn('[BACKUP] Server backup trigger returned:', res.status);
-            }
-        })
-        .catch(err => {
-            console.warn('[BACKUP] Failed to trigger server backup (non-critical):', err.message);
-        });
-}
-
-/**
- * Fetch backed-up catalog data from the server-side Netlify Blobs backup.
- * Used as a last resort when both Airtable and localStorage cache are unavailable.
+ * The catalog as it was last backed up (netlify/functions/catalog-backup.mjs), or null.
+ * Used as a last resort when both Airtable and the localStorage cache are unavailable.
  * @returns {Promise<{items: Array, stores: Array, backupTimestamp: number, backupAge: number} | null>}
  */
-async function _fetchFromServerBackup() {
-    // Return cached result if we already fetched this page load
-    if (_serverBackupCache) {
-        console.log('[BACKUP] Returning in-memory cached backup data');
-        return _serverBackupCache;
-    }
-
-    try {
-        console.log('[BACKUP] Fetching from /api/airtable-backup...');
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-        const response = await fetch('/api/airtable-backup', {
-            signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-            // Try to read the error body for diagnostic info
-            let errorDetail = '';
-            try {
-                const errorBody = await response.json();
-                errorDetail = JSON.stringify(errorBody);
-            } catch (_) {
-                try { errorDetail = await response.text(); } catch (_2) { /* ignore */ }
-            }
-            console.warn(`[BACKUP] Server backup returned: ${response.status} ${response.statusText}`, errorDetail ? `| Detail: ${errorDetail}` : '');
+function _fetchFromServerBackup() {
+    _serverBackup ||= (async () => {
+        try {
+            const response = await fetch('/api/catalog-backup', { signal: AbortSignal.timeout(10000) });
+            if (!response.ok) throw new Error(`answered ${response.status}`);
+            return await response.json();
+        } catch (error) {
+            console.warn('[BACKUP] The server backup is unavailable:', error.message);
+            _serverBackup = null; // Asked again when the app retries
             return null;
         }
-
-        const data = await response.json();
-        _serverBackupCache = data;
-        console.log(`[BACKUP] Retrieved server backup: ${data.items?.length || 0} items, ${data.stores?.length || 0} stores, age: ${data.backupAge ? Math.round(data.backupAge / 60000) + 'm' : 'unknown'}`);
-        return data;
-    } catch (err) {
-        console.warn('[BACKUP] Failed to fetch server backup:', err.message);
-        return null;
-    }
+    })();
+    return _serverBackup;
 }
 // --- End server-side backup helpers ---
 
@@ -2021,9 +1978,6 @@ export async function fetchAllRecords() {
         // Cache successfully fetched records for offline fallback
         setAirtableStatus(true);
         cacheItems(filteredRecords);
-
-        // Trigger server-side backup in the background (fire-and-forget)
-        _triggerServerBackup();
 
         return filteredRecords;
     } catch (error) {
@@ -4886,13 +4840,13 @@ export async function setEventCoverImage(eventId, imageUrl) {
 
     const response = await fetch('/.netlify/functions/event-cover-image', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt') || ''}` },
         body: JSON.stringify({ eventId, imageUrl })
     });
 
     if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Failed to save event main photo: ${errorText}`);
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || 'The photo could not be saved. Try again shortly.');
     }
 
     // Keep the in-memory map in sync so a subsequent hydrate reflects the change.

@@ -1069,6 +1069,7 @@ async function initialize() {
         if (!api.isAirtableOnline()) {
             const banner = document.getElementById('airtable-offline-banner');
             if (banner) banner.style.display = '';
+            ui.showToast('Showing a saved copy of the catalog. Some details may be out of date.', 8000, 'info');
             const cacheInfo = api.getCacheInfo();
             console.log('[INIT DEBUG] ⚠️ Running in OFFLINE MODE with cached data:', cacheInfo);
             const loadingMsg = document.getElementById('loading-message');

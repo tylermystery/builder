@@ -246,11 +246,6 @@
   to = "/.netlify/functions/airtable"
   status = 200
 
-[[redirects]]
-  from = "/api/airtable-backup"
-  to = "/.netlify/functions/airtable-backup"
-  status = 200
-
 # --- SEO & Google Merchant Center ---
 [[redirects]]
   from = "/sitemap.xml"
