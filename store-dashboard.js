@@ -9,6 +9,7 @@ import { mountBlankPlans } from './components/blankPlans.js';
 import { mountCatalogAttention } from './components/catalogAttention.js';
 import { mountCatalogBackup } from './components/catalogBackup.js';
 import { authHeader } from './utils/signedIn.js';
+import { mountStorePublishers } from './components/storePublishers.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
 
 const PROFILE_ENDPOINT = '/api/profile-item';
@@ -216,6 +217,7 @@ async function initializeDashboard() {
             },
         });
 
+        void mountStorePublishers(document.querySelector('[data-store-publishers]'), { storeId: store.id });
         void mountCatalogAttention(document.querySelector('[data-catalog-attention]'), { storeId: store.id });
         mountStoreOrganizer(document.querySelector('[data-store-organizer]'), { storeId: store.id });
 

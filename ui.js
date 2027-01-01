@@ -1104,6 +1104,42 @@ function shopLink(record) {
     return link;
 }
 
+// Publishers changed from the shop list apply here right away, without a reload.
+function keepPublishers(storeId, ids) {
+    const store = state.stores.all.find(record => record.id === storeId);
+    if (store && Array.isArray(ids)) store.fields.PublishPermission = ids;
+}
+
+// Opens and closes the list of a shop's publishers under its row.
+function publishersButton(record, wrap) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shop-status-btn';
+    btn.textContent = 'Publishers';
+    btn.setAttribute('aria-label', `Publishers of ${record.fields.Name}`);
+    btn.setAttribute('aria-expanded', 'false');
+    let panel = null;
+    btn.addEventListener('click', async () => {
+        if (panel) {
+            panel.remove();
+            panel = null;
+            btn.setAttribute('aria-expanded', 'false');
+            return;
+        }
+        const opened = panel = document.createElement('div');
+        opened.className = 'shop-list-publishers';
+        wrap.after(opened);
+        btn.setAttribute('aria-expanded', 'true');
+        try {
+            const { mountStorePublishers } = await import('./components/storePublishers.js');
+            await mountStorePublishers(opened, { storeId: record.id, onChange: ids => keepPublishers(record.id, ids) });
+        } catch {
+            opened.textContent = 'Publishers could not be loaded. Try again.';
+        }
+    });
+    return btn;
+}
+
 // Lists every active shop, as before. WTF publishers also get archive / restore
 // / remove controls and see draft, archived and removed shops in their own
 // sections. Removal is a soft hide: the shop's data is kept.
@@ -1144,10 +1180,19 @@ function renderShopList(listContainer) {
         wrap.appendChild(link);
         const actions = document.createElement('div');
         actions.className = 'shop-list-row-actions';
+        actions.appendChild(publishersButton(record, wrap));
         buttons.forEach(b => actions.appendChild(b));
         wrap.appendChild(actions);
         return wrap;
     };
+
+    if (publisher) {
+        const requests = document.createElement('section');
+        listContainer.appendChild(requests);
+        import('./components/storePublishers.js')
+            .then(({ mountAccessRequests }) => mountAccessRequests(requests, { onChange: keepPublishers }))
+            .catch(() => { /* the shop list works without them */ });
+    }
 
     storeRecords.filter(record => storeStatus(record.id) === 'active').forEach(record => {
         listContainer.appendChild(row(record, [
@@ -1193,7 +1238,7 @@ function publisherSection() {
     heading.textContent = 'Platform publishers';
     const intro = document.createElement('p');
     intro.className = 'shop-list-note';
-    intro.textContent = 'They can archive, remove and restore any shop, and add or remove publishers.';
+    intro.textContent = 'They can archive, remove and restore any shop, choose each shop’s publishers, and add or remove platform publishers.';
     const list = document.createElement('div');
     list.textContent = 'Loading…';
     section.append(heading, intro, list);
