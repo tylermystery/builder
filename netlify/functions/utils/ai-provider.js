@@ -53,7 +53,8 @@ const TEXT_PROVIDERS = {
     anthropic: {
         name: 'Anthropic Claude',
         model: 'claude-haiku-4-5-20251001',
-        available: () => !!ANTHROPIC_API_KEY,
+        // Modern functions are given a Netlify AI Gateway key under this name, which this direct call can't use.
+        available: () => !!ANTHROPIC_API_KEY && !process.env.ANTHROPIC_BASE_URL,
     },
 };
 

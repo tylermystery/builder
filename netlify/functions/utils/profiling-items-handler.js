@@ -1,12 +1,10 @@
-// FILE: netlify/functions/airtable.js
 // PURPOSE: This function now securely fetches the item list for the admin profiler.
 
-const fetch = require('node-fetch');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
 
 const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD';
 
-exports.handler = async (event) => {
+exports.handler = async (event, { canChange }) => {
     if (event.httpMethod !== 'GET') {
         return { statusCode: 405, body: 'Method Not Allowed' };
     }
@@ -16,8 +14,8 @@ exports.handler = async (event) => {
         let allRecords = [];
         let offset = null;
         
-        // We only fetch Name and the new AI_Profile field
-        const fieldsQuery = `fields%5B%5D=Name&fields%5B%5D=AI_Profile`;
+        // Stores decides whose items these are.
+        const fieldsQuery = `fields%5B%5D=Name&fields%5B%5D=AI_Profile&fields%5B%5D=Stores`;
         const baseUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}?${fieldsQuery}`;
 
         do {
@@ -43,7 +41,7 @@ exports.handler = async (event) => {
         
         return {
             statusCode: 200,
-            body: JSON.stringify(allRecords)
+            body: JSON.stringify(allRecords.filter(canChange))
         };
 
     } catch (error) {

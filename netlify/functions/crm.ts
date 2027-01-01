@@ -58,7 +58,7 @@ async function fetchAllAirtableRecords(table: string, params = new URLSearchPara
 
 async function legacySessions(storeId: string) {
   const params = new URLSearchParams({
-    filterByFormula: `FIND('${storeId.replace(/'/g, "\\'")}',ARRAYJOIN({Stores}))`,
+    filterByFormula: `FIND('${storeId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}',ARRAYJOIN({Stores}))`,
   });
   try {
     return await fetchAllAirtableRecords("Sessions", params);

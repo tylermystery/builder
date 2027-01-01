@@ -1,6 +1,7 @@
 // FILE: netlify/functions/auth-webauthn-auth-options.js
 // Generates WebAuthn authentication options for logging in with a passkey
 
+const { formulaText } = require('./utils/formula-text');
 const fetch = require('node-fetch');
 const crypto = require('crypto');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
@@ -30,7 +31,7 @@ exports.handler = async (event) => {
 
         if (email) {
             // Find user by email
-            const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=({Email}='${email}')`;
+            const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=${encodeURIComponent(`({Email}='${formulaText(email)}')`)}`;
             const userRes = await fetch(findUserUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
             const userData = await userRes.json();
 

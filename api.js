@@ -6736,7 +6736,7 @@ export async function generateTopOptions(record) {
     log('API', `Generating top options for item: ${itemData.name}`);
 
     try {
-        const response = await fetch('/.netlify/functions/generate-top-options', {
+        const response = await fetch('/api/ai/generate-top-options', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6747,6 +6747,7 @@ export async function generateTopOptions(record) {
         if (!response.ok) {
             const errorText = await response.text();
             console.error('Error from generate-top-options function:', errorText);
+            if (response.status === 429) return { success: false, error: 'AI service is busy. Please try again in a moment.', retryable: true };
             throw new Error(`Failed to generate options: ${errorText}`);
         }
 
@@ -6783,7 +6784,7 @@ export async function generateConceptSolutions(record) {
     log('API', `Generating solutions for concept: ${conceptData.name}`);
 
     try {
-        const response = await fetch('/.netlify/functions/generate-concept-solutions', {
+        const response = await fetch('/api/ai/generate-concept-solutions', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6794,6 +6795,7 @@ export async function generateConceptSolutions(record) {
         if (!response.ok) {
             const errorText = await response.text();
             console.error('Error from generate-concept-solutions function:', errorText);
+            if (response.status === 429) return { success: false, error: 'AI service is busy. Please try again in a moment.', retryable: true };
             throw new Error(`Failed to generate solutions: ${errorText}`);
         }
 
@@ -6829,7 +6831,7 @@ export async function digSolutionDetails(solutionRecord) {
     log('API', `Digging for details on solution: ${solutionData.name}`);
 
     try {
-        const response = await fetchWithClientRetry('/.netlify/functions/dig-solution-details', {
+        const response = await fetchWithClientRetry('/api/ai/dig-solution-details', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6879,7 +6881,7 @@ export async function categorizeItem(itemRecord) {
     log('API', `Categorizing item: ${itemData.name}`);
 
     try {
-        const response = await fetchWithClientRetry('/.netlify/functions/categorize-item', {
+        const response = await fetchWithClientRetry('/api/ai/categorize-item', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'

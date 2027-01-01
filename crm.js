@@ -326,7 +326,7 @@ async function handleOmniSearch(query) {
     if (!results.item) {
         omniSearchResults.innerHTML += `<p style="color: var(--dk-t-3498db, #3498db); text-align: center;">No item match found. Calling external parser for "${query}"...</p>`;
         try {
-            const parseResponse = await fetch('/api/process-weblink', {
+            const parseResponse = await fetch('/api/ai/process-weblink', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ query: query })
@@ -518,7 +518,7 @@ async function initializeDashboard() {
                 // Call the AI processing function directly
                 const response = await fetch('/.netlify/functions/process-image-ai', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: crmAuthHeaders({ 'Content-Type': 'application/json' }),
                     body: JSON.stringify({ publicId: publicId })
                 });
                 const data = await response.json();

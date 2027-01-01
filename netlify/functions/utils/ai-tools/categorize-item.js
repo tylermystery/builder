@@ -5,7 +5,7 @@
  * Uses multi-provider AI with automatic fallback (Gemini → OpenAI → Anthropic)
  */
 
-const { generateText, parseJsonResponse } = require('./utils/ai-provider');
+const { generateText, parseJsonResponse } = require('../ai-provider');
 
 // Base categories - items must belong to at least one
 const BASE_CATEGORIES = ['Activities', 'Food & Drink', 'Venues', 'Extras'];

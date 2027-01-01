@@ -29,21 +29,6 @@ async function createInviteToken(store, { sessionId, email, role, invitedBy, inv
     return { token, expiresAt };
 }
 
-async function generateInviteToken(store, rawBody) {
-    try {
-        const { sessionId, email, role, invitedBy, inviterName, sessionName } = JSON.parse(rawBody);
-        if (!sessionId || !email) {
-            return result(400, { error: 'sessionId and email are required.' });
-        }
-        const { token, expiresAt } = await createInviteToken(store, { sessionId, email, role, invitedBy, inviterName, sessionName });
-        console.log(`[generate-invite-token] Token created for ${email} on session ${sessionId}, expires ${expiresAt}`);
-        return result(200, { token });
-    } catch (error) {
-        console.error('[generate-invite-token] Error:', error);
-        return result(500, { error: error.message });
-    }
-}
-
 async function validateInviteToken(store, rawBody) {
     try {
         const { token } = JSON.parse(rawBody);
@@ -82,4 +67,4 @@ async function validateInviteToken(store, rawBody) {
     }
 }
 
-module.exports = { INVITE_STORE_NAME, createInviteToken, generateInviteToken, validateInviteToken };
+module.exports = { INVITE_STORE_NAME, createInviteToken, validateInviteToken };

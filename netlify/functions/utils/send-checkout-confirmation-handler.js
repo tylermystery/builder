@@ -1,4 +1,3 @@
-// FILE: netlify/functions/send-checkout-confirmation.js
 // Sends the checkout confirmation, one group email to the purchaser and the store,
 // WITHOUT requiring a payment. Used by:
 //   1. the "Save plan for later" button in the checkout modal (unpaid:true), and
@@ -10,10 +9,11 @@
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const crypto = require('crypto');
-const { buildGroupConfirmationEmail, buildGuestSignInEmail, loadCheckoutEmailDetails } = require('./utils/checkout-emails');
-const { orderNotificationEmail, validEmail } = require('./utils/email-config');
+const { buildGroupConfirmationEmail, buildGuestSignInEmail, loadCheckoutEmailDetails } = require('./checkout-emails');
+const { orderNotificationEmail, validEmail } = require('./email-config');
 
-const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./utils/plan-snapshot-email');
+const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./plan-snapshot-email');
+const { loadPlanGuests } = require('./plan-guests-loader');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -61,6 +61,13 @@ async function getStoreRecord(storeId) {
   return res.json();
 }
 
+async function isPlanGuest(event, session) {
+  const { default: { getActor } } = await import('./plan-email-invites.mjs');
+  const { readPlanRole } = await loadPlanGuests(event);
+  const actor = getActor({ headers: new Headers(event.headers || {}) });
+  return await readPlanRole(actor, session) === 'guest';
+}
+
 exports.handler = async (event) => {
   console.log('[send-checkout-confirmation] Invoked.', {
     method: event.httpMethod,
@@ -87,11 +94,11 @@ exports.handler = async (event) => {
   }
 
   const { sessionId, customerEmail, customerName, amountDue = 0, unpaid = true, signInChannelId = null } = body;
-  console.log('[send-checkout-confirmation] Payload:', { sessionId, customerEmail, customerName, amountDue, unpaid, hasSignInChannel: !!signInChannelId });
+  console.log('[send-checkout-confirmation] Payload:', { sessionId, amountDue, unpaid, hasSignInChannel: !!signInChannelId });
 
-  if (!sessionId || !customerEmail) {
-    console.warn('[send-checkout-confirmation] Missing sessionId or customerEmail — aborting.');
-    return { statusCode: 400, body: JSON.stringify({ error: 'sessionId and customerEmail are required.' }) };
+  if (!/^rec\w+$/.test(sessionId) || !validEmail(customerEmail)) {
+    console.warn('[send-checkout-confirmation] Missing or invalid sessionId or customerEmail — aborting.');
+    return { statusCode: 400, body: JSON.stringify({ error: 'A plan and a valid email address are required.' }) };
   }
 
   try {
@@ -123,7 +130,9 @@ exports.handler = async (event) => {
       date: new Date().toISOString(),
     };
     const emailDetails = await loadCheckoutEmailDetails(session);
-    const snapshot = unpaid ? buildSnapshotEmailParts(await loadPlanSnapshot(session, emailDetails)) : null;
+    // The email goes to whatever address was typed in, so it says no more than this visitor can see.
+    const guest = unpaid && await isPlanGuest(event, session);
+    const snapshot = unpaid ? buildSnapshotEmailParts(await loadPlanSnapshot(session, emailDetails), { guest }) : null;
     if (snapshot) emailDetails.snapshotHtml = snapshot.html;
 
     // One group email to the purchaser and the store.

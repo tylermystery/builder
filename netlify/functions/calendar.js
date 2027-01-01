@@ -1,4 +1,4 @@
-const fetch = require('node-fetch');
+const { publicFetch } = require('./utils/public-fetch');
 require('temporal-polyfill/global');
 const { RRuleTemporal } = require('rrule-temporal');
 
@@ -17,7 +17,7 @@ exports.handler = async function (event) {
     console.log(`[CAL] Fetching: ${url}`);
 
     try {
-        const response = await fetch(url);
+        const response = await publicFetch(url);
         if (response.status >= 400 && response.status < 500 && response.status !== 429) {
             return unreadable('That calendar is private or doesn’t exist. Make it public in its sharing settings, or use its secret iCal address.');
         }

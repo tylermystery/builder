@@ -22,7 +22,6 @@ export const PAGES = {
     'crm-login': { html: 'crm-login.html' },
     dashboard: { html: 'dashboard.html' },
     'diagnostic-likes': { html: 'diagnostic-likes.html' },
-    eventHub: { html: 'eventHub.html' },
     group: { html: 'group.html' },
     groups: { html: 'groups.html' },
     invitee: { html: 'invitee.html' },

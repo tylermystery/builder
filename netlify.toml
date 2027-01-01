@@ -15,6 +15,9 @@
 [functions."associate-session"]
   node_bundler = "esbuild"
 
+[functions."agora-token"]
+  node_bundler = "esbuild"
+
 [functions."pusher-auth"]
   node_bundler = "esbuild"
 
@@ -55,9 +58,6 @@
 
 # Invite-token functions share a CommonJS helper with send-invite.
 [functions."validate-invite-token"]
-  node_bundler = "esbuild"
-
-[functions."generate-invite-token"]
   node_bundler = "esbuild"
 
 # Scheduled function: Daily Digest emails at 9 AM UTC
@@ -182,11 +182,6 @@
   status = 200
   
 [[redirects]]
-  from = "/api/get-event-by-slug"
-  to = "/.netlify/functions/get-event-by-slug"
-  status = 200
-
-[[redirects]]
   from = "/api/auth-social"
   to = "/.netlify/functions/auth-social"
   status = 200
@@ -207,23 +202,8 @@
   status = 200
 
 [[redirects]]
-  from = "/api/process-weblink"
-  to = "/.netlify/functions/process-weblink"
-  status = 200
-
-[[redirects]]
   from = "/api/process-image-ai"
   to = "/.netlify/functions/process-image-ai"
-  status = 200
-
-[[redirects]]
-  from = "/api/trigger-ai-bulk"
-  to = "/.netlify/functions/trigger-ai-bulk"
-  status = 200
-
-[[redirects]]
-  from = "/api/generate-products"
-  to = "/.netlify/functions/generate-products"
   status = 200
 
 [[redirects]]

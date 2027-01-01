@@ -3,7 +3,7 @@
 // Uses multi-provider AI with automatic fallback (Gemini → OpenAI → Anthropic)
 
 const { AIRTABLE_PAT, BASE_ID } = process.env;
-const { generateText, parseJsonResponse } = require('./utils/ai-provider');
+const { generateText, parseJsonResponse } = require('./ai-provider');
 
 const ITEMS_TABLE = 'tblUA4uuS8IYlhKpD'; // Main catalog table
 const RANKINGS_FIELD = 'Rankings'; // The field to update
@@ -57,7 +57,7 @@ Item Description: "${itemDescription || 'No description provided.'}"`;
     return parseJsonResponse(aiResult.text);
 }
 
-exports.handler = async (event) => {
+exports.handler = async (event, { canChange }) => {
     console.log(`[Debug] /api/profile-item handler invoked. Method: ${event.httpMethod}`);
     if (event.httpMethod !== 'POST') {
         return { statusCode: 405, body: JSON.stringify({ error: 'Method Not Allowed' }) };
@@ -65,14 +65,14 @@ exports.handler = async (event) => {
 
     try {
         const { recordId } = JSON.parse(event.body);
-        if (!recordId) {
+        if (!/^rec[A-Za-z0-9]{14}$/.test(recordId)) {
             return { statusCode: 400, body: JSON.stringify({ error: 'Missing recordId' }) };
         }
 
         console.log(`[Debug] Processing profile for record: ${recordId}`);
 
         // 1. Fetch the Item's Name and Description
-        const fetchUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}/${recordId}?fields[]=${NAME_FIELD}&fields[]=${DESCRIPTION_FIELD}`;
+        const fetchUrl = `https://api.airtable.com/v0/${BASE_ID}/${ITEMS_TABLE}/${recordId}?fields[]=${NAME_FIELD}&fields[]=${DESCRIPTION_FIELD}&fields[]=Stores`;
         console.log(`[Debug] Fetching item details from: ${fetchUrl}`);
         const itemResponse = await fetch(fetchUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
 
@@ -82,6 +82,9 @@ exports.handler = async (event) => {
         }
 
         const itemRecord = await itemResponse.json();
+        if (!canChange(itemRecord)) {
+            return { statusCode: 403, body: JSON.stringify({ error: 'Only this item’s publishers can profile it.' }) };
+        }
         const itemName = itemRecord.fields[NAME_FIELD];
         const itemDescription = itemRecord.fields[DESCRIPTION_FIELD];
 

@@ -5,7 +5,7 @@
  * Uses multi-provider AI with automatic fallback (Gemini → OpenAI → Anthropic)
  */
 
-const { generateText, parseJsonResponse } = require('./utils/ai-provider');
+const { generateText, parseJsonResponse } = require('../ai-provider');
 
 /**
  * Refine an item using AI based on a highlighted text snippet and full context

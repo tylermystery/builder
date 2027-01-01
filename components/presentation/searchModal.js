@@ -12,6 +12,7 @@ import { state, setState, getRecordById, invalidateRecordsIndex } from '../../st
 import * as api from '../../api.js';
 import { getModalZIndex } from '../../config.js';
 import { updateUrl, getRecordPrice, parseOptions, flattenOptionGroups } from '../../utils.js';
+import { authHeader } from '../../utils/signedIn.js';
 import { log } from '../../utils/debug.js';
 import { showDetailModal } from '../modal.js';
 import { updateEventPlanSection, updateIdeasCarousel } from '../sidebar.js';
@@ -367,7 +368,7 @@ async function performPresentationSearch(searchTerm) {
 
     // Fetch AI results asynchronously — insert results before manual add section when ready
     try {
-        const response = await fetch('/.netlify/functions/process-weblink', {
+        const response = await fetch('/api/ai/process-weblink', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ query: searchTerm }),
@@ -1048,7 +1049,8 @@ async function createPresentationResultCard(record, isAI = false) {
     const genAlreadyAttempted = window._aiImageGenerationAttempted.has(record.id);
     const genInProgress = window._aiImageGenerationInProgress.has(record.id);
 
-    if (isAIDiscoveryItem && hasOnlyPlaceholderImage && hasNoCustomImagesForGen && !genAlreadyAttempted && !genInProgress) {
+    // Making an image needs an account; visitors keep the placeholder.
+    if (state.session.user?.isAuthenticated && isAIDiscoveryItem && hasOnlyPlaceholderImage && hasNoCustomImagesForGen && !genAlreadyAttempted && !genInProgress) {
         console.log('[AI IMAGE AUTO-GEN PRES] Queuing background AI image generation for:', record.fields?.Name);
         console.log('[AI IMAGE AUTO-GEN PRES] Conditions met:', {
             isAIDiscoveryItem,
@@ -1079,9 +1081,9 @@ async function createPresentationResultCard(record, isAI = false) {
                 console.log('[AI IMAGE AUTO-GEN PRES] Payload:', JSON.stringify(genPayload));
                 const _fetchStart = Date.now();
 
-                const aiResp = await fetch('/.netlify/functions/generate-ai-image', {
+                const aiResp = await fetch('/api/generate-ai-image', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...authHeader() },
                     body: JSON.stringify(genPayload)
                 });
                 const _fetchElapsed = Date.now() - _fetchStart;

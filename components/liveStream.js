@@ -5,6 +5,7 @@
 import { state, setState } from '../state.js';
 import { AGORA_SDK_URL, LIVE_STREAM_CONFIG } from '../config.js';
 import { log } from '../utils/debug.js';
+import { authHeader } from '../utils/signedIn.js';
 
 // --- Module State ---
 let agoraClient = null;
@@ -94,12 +95,11 @@ async function fetchToken(channelName, uid = 0, role = 'host') {
     try {
         const response = await fetch('/.netlify/functions/agora-token', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify({
                 channelName,
                 uid,
                 role,
-                userId: state.session.user?.id || null,
             }),
         });
 

@@ -1,6 +1,7 @@
 // FILE: netlify/functions/auth-webauthn-auth-verify.js
 // Verifies WebAuthn authentication and logs in the user
 
+const { formulaText } = require('./utils/formula-text');
 const fetch = require('node-fetch');
 const { verifyAssertion } = require('./utils/webauthn');
 const jwt = require('jsonwebtoken');
@@ -33,7 +34,7 @@ exports.handler = async (event) => {
         const expectedRpId = new URL(origin).hostname;
 
         // Find the passkey by credential ID
-        const findPasskeyUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(PASSKEYS_TABLE)}?filterByFormula=({CredentialId}='${credential.rawId}')`;
+        const findPasskeyUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(PASSKEYS_TABLE)}?filterByFormula=${encodeURIComponent(`({CredentialId}='${formulaText(credential.rawId)}')`)}`;
         const passkeyRes = await fetch(findPasskeyUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
         const passkeyData = await passkeyRes.json();
 

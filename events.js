@@ -9,6 +9,7 @@ import * as api from './api.js';
 import { workDone } from './utils/workDone.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
+import { authHeader } from './utils/signedIn.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
 import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, HQ_MIN_QUANTITY, preloadStripe, getShopUrlParam, getTimeUnitMinutes, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
@@ -937,11 +938,11 @@ async function sendCheckoutConfirmation({ customerEmail, customerName, amountDue
         return { ok: false, reason: 'no-session-id' };
     }
     const payload = { sessionId: state.session.id, customerEmail, customerName, amountDue, unpaid, signInChannelId };
-    console.log('[CHECKOUT-EMAIL] POST /.netlify/functions/send-checkout-confirmation', payload);
+    console.log('[CHECKOUT-EMAIL] POST /api/send-checkout-confirmation', payload);
     try {
-        const res = await fetch('/.netlify/functions/send-checkout-confirmation', {
+        const res = await fetch('/api/send-checkout-confirmation', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
@@ -1205,7 +1206,7 @@ async function handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches 
         log('Events', 'Starting Hybrid AI search for:', searchTerm);
 
         // Call the AI function
-        const response = await fetch('/.netlify/functions/process-weblink', {
+        const response = await fetch('/api/ai/process-weblink', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ query: searchTerm }),

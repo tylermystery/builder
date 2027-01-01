@@ -20,6 +20,7 @@ import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStore
 import { getCurrentUser } from '../chat.js';
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
 import { log } from '../utils/debug.js';
+import { authHeader } from '../utils/signedIn.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
@@ -4343,14 +4344,18 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             aiStatus.textContent = 'Add an item name before generating an image.';
             return;
         }
+        if (!state.session.user?.isAuthenticated) {
+            aiStatus.textContent = 'Sign in to generate AI images.';
+            return;
+        }
         photosContainer._aiGenerating = true;
         aiGenerateBtn.disabled = true;
         aiGenerateBtn.textContent = 'Generating…';
         aiStatus.textContent = 'Generating an AI image. This can take up to a minute.';
         try {
-            const response = await fetch('/.netlify/functions/generate-ai-image', {
+            const response = await fetch('/api/generate-ai-image', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...authHeader() },
                 body: JSON.stringify({
                     name: currentName,
                     description: descContainer.querySelector('.item-edit-desc-input').value.trim(),
@@ -4365,6 +4370,8 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             });
             const result = await response.json().catch(() => ({}));
             if (!response.ok || !result.success || !result.imageUrl) {
+                if (response.status === 401) throw new Error('AI image generation needs you to sign in again.');
+                if (response.status === 429 && !result.error) throw new Error('AI image generation is limited to a few at a time. Try again in a few minutes.');
                 throw new Error(result.quotaExhausted
                     ? 'AI image generation is over its usage limit right now. Try again later.'
                     : 'The AI image could not be generated. Try again.');
@@ -7180,7 +7187,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         _customImages: record.fields?._customImages
     });
 
-    if (needsAutoGen && hasOnlyPlaceholder && hasNoCustomImages && !alreadyAttempted && !inProgress) {
+    // Making an image needs an account; visitors keep the placeholder.
+    if (state.session.user?.isAuthenticated && needsAutoGen && hasOnlyPlaceholder && hasNoCustomImages && !alreadyAttempted && !inProgress) {
         console.log('[AI IMAGE AUTO-GEN] TRIGGERING auto AI image generation for:', record.fields?.Name);
 
         // Mark as in-progress to prevent duplicate attempts
@@ -7212,9 +7220,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Append to modalMainImage (will overlay on top of placeholder)
         modalMainImage.appendChild(aiImageLoadingIndicator);
 
-        fetch('/.netlify/functions/generate-ai-image', {
+        fetch('/api/generate-ai-image', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(aiGenRequestPayload)
         }).then(async (aiImageResponse) => {
             console.log('[AI IMAGE AUTO-GEN] Response status:', aiImageResponse.status);

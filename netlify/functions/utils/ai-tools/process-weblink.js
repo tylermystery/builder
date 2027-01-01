@@ -2,7 +2,7 @@
 // Hybrid Search AI Processor - Handles both specific items and broad category queries
 // Uses multi-provider AI with automatic fallback (Gemini → OpenAI → Anthropic)
 
-const { generateText, parseJsonResponse } = require('./utils/ai-provider');
+const { generateText, parseJsonResponse } = require('../ai-provider');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {

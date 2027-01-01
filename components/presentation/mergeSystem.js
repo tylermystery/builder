@@ -1394,7 +1394,7 @@ async function fetchMergeEstimationMulti(items) {
 // Helper to fetch a single estimation (legacy 2-item format, kept for backwards compat)
 async function fetchEstimation(item1, item2, mergeType) {
     try {
-        const response = await fetch('/.netlify/functions/estimate-merge', {
+        const response = await fetch('/api/ai/estimate-merge', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ item1, item2, mergeType })
@@ -1411,7 +1411,7 @@ async function fetchEstimation(item1, item2, mergeType) {
 // Helper to fetch estimation for multiple items (2+)
 async function fetchEstimationMulti(items, mergeType) {
     try {
-        const response = await fetch('/.netlify/functions/estimate-merge', {
+        const response = await fetch('/api/ai/estimate-merge', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ items, mergeType })

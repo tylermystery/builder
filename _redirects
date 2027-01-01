@@ -57,15 +57,11 @@ https://www.tylersmysterytours.com/api/send-payment-receipt /.netlify/functions/
 https://www.tylersmysterytours.com/api/record-direct-payment /.netlify/functions/record-direct-payment 200
 https://www.tylersmysterytours.com/api/pusher-auth /.netlify/functions/pusher-auth 200
 https://www.tylersmysterytours.com/api/process-email /.netlify/functions/process-email 200
-https://www.tylersmysterytours.com/api/get-event-by-slug /.netlify/functions/get-event-by-slug 200
 https://www.tylersmysterytours.com/api/auth-social /.netlify/functions/auth-social 200
 https://www.tylersmysterytours.com/api/send-chat-to-admin /.netlify/functions/send-chat-to-admin 200
 https://www.tylersmysterytours.com/api/send-invite /.netlify/functions/send-invite 200
 https://www.tylersmysterytours.com/api/validate-invite-token /.netlify/functions/validate-invite-token 200
-https://www.tylersmysterytours.com/api/process-weblink /.netlify/functions/process-weblink 200
 https://www.tylersmysterytours.com/api/process-image-ai /.netlify/functions/process-image-ai 200
-https://www.tylersmysterytours.com/api/trigger-ai-bulk /.netlify/functions/trigger-ai-bulk 200
-https://www.tylersmysterytours.com/api/generate-products /.netlify/functions/generate-products 200
 https://www.tylersmysterytours.com/api/profile-item /.netlify/functions/profile-item 200
 https://www.tylersmysterytours.com/api/toggle-like /.netlify/functions/toggle-like 200
 https://www.tylersmysterytours.com/api/get-store-data-by-owner-id /.netlify/functions/get-store-data-by-owner-id 200

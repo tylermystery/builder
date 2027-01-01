@@ -1,9 +1,9 @@
-// netlify/functions/process-image-ai.js
 // AI-powered image analysis and tagging
 // Uses multi-provider AI vision with automatic fallback (Gemini → OpenAI → Anthropic)
 
 const { AIRTABLE_PAT, BASE_ID, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
-const { analyzeImage, parseJsonResponse } = require('./utils/ai-provider');
+const { analyzeImage, parseJsonResponse } = require('./ai-provider');
+const { formulaText } = require('./formula-text');
 
 const Airtable = {
     IMAGE_GALLERY_TABLE: 'Image_Gallery',
@@ -19,7 +19,7 @@ async function getCloudinarySecureUrl(publicId) {
         throw new Error("Server configuration error: Missing Cloudinary credentials.");
     }
     const auth = 'Basic ' + Buffer.from(CLOUDINARY_API_KEY + ':' + CLOUDINARY_API_SECRET).toString('base64');
-    const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image/upload/${publicId}`;
+    const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image/upload/${String(publicId).split('/').map(encodeURIComponent).join('/')}`;
     const response = await fetch(url, { headers: { 'Authorization': auth } });
     if (!response.ok) {
         const errorBody = await response.text();
@@ -88,9 +88,9 @@ exports.handler = async (event) => {
         const isBestOf = aiData.qualityScore >= 9;
 
         // 3. Find existing Item Record
-        const escapedItemName = aiData.catalogItemName.replace(/'/g, "\\'");
+        const escapedItemName = formulaText(aiData.catalogItemName);
         console.log(`[Debug] Searching for item named: "${escapedItemName}"`);
-        const findItemUrl = `https://api.airtable.com/v0/${BASE_ID}/${Airtable.ITEMS_TABLE}?filterByFormula=({Name}='${escapedItemName}')&maxRecords=1`;
+        const findItemUrl = `https://api.airtable.com/v0/${BASE_ID}/${Airtable.ITEMS_TABLE}?filterByFormula=${encodeURIComponent(`({Name}='${escapedItemName}')`)}&maxRecords=1`;
         const itemRes = await fetch(findItemUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
         if (!itemRes.ok) {
              const errorBody = await itemRes.json();

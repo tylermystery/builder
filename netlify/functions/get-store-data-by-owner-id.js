@@ -1,6 +1,7 @@
 // In: netlify/functions/get-store-data-by-owner-id.js
 // Action: REPLACE THE ENTIRE FILE with this code.
 
+const { formulaText } = require('./utils/formula-text');
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
@@ -80,8 +81,7 @@ exports.handler = async (event) => {
 
     try {
         // 1. Find the Store record using the OwnerDashboardID.
-        // Escape single quotes so IDs containing them don't break the formula.
-        const safeId = String(id).replace(/'/g, "\\'");
+        const safeId = formulaText(id);
         const storeFormula = `({OwnerDashboardID} = '${safeId}')`;
         const storeUrl = `https://api.airtable.com/v0/${BASE_ID}/${STORES_TABLE}?filterByFormula=${encodeURIComponent(storeFormula)}`;
         

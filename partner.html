@@ -1143,7 +1143,7 @@
             statusBox.textContent = `Analyzing ${url} for activities, photos, and group offerings...`;
 
             try {
-                const res = await fetch('/api/process-weblink', {
+                const res = await fetch('/api/ai/process-weblink', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ query: url })

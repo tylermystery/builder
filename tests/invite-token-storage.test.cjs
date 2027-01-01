@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const { generateInviteToken, validateInviteToken } = require('../netlify/functions/utils/invite-tokens');
+const { createInviteToken, validateInviteToken } = require('../netlify/functions/utils/invite-tokens');
 
 function memoryStore(records) {
   return {
@@ -20,9 +20,7 @@ const quiet = fn => async (...args) => {
 test('invite links preserve data on creation and acceptance, and reject reuse', quiet(async () => {
   const records = new Map();
   const store = memoryStore(records);
-  const result = await generateInviteToken(store, JSON.stringify({ sessionId: 'recPlan', email: 'invitee@example.test', role: 'viewer', inviterName: 'Owner' }));
-  assert.equal(result.statusCode, 200);
-  const { token } = result.body;
+  const { token } = await createInviteToken(store, { sessionId: 'recPlan', email: 'invitee@example.test', role: 'viewer', inviterName: 'Owner' });
   assert.match(token, /^[a-f0-9]{64}$/);
   const accepted = await validateInviteToken(store, JSON.stringify({ token }));
   assert.equal(accepted.statusCode, 200);
@@ -41,7 +39,7 @@ test('expired invitations remain rejected', quiet(async () => {
 }));
 
 test('invite functions use the current format (as .js, so npm modules get packaged) with a strongly consistent token store', () => {
-  for (const name of ['send-invite', 'validate-invite-token', 'generate-invite-token']) {
+  for (const name of ['send-invite', 'validate-invite-token']) {
     const source = fs.readFileSync(`netlify/functions/${name}.js`, 'utf8');
     assert.match(source, /export default async/);
     assert.match(source, /getStore\(\{ name: 'invite-tokens', consistency: 'strong' \}\)/);

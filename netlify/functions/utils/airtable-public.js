@@ -7,7 +7,7 @@
 // lets someone open that plan, so these lists must not travel with an item or store.
 const HIDDEN_ITEM_FIELDS = new Set([
     'Liked By Users', 'ReviewQueue', 'ItemMessages', 'Messages', 'Sessions', 'Tasks',
-    'SessionRecordID (from Session Record ID)'
+    'SessionRecordID (from Session Record ID)', 'Internal vendor notes'
 ]);
 const HIDDEN_STORE_FIELDS = new Set(['Sessions', 'Users', 'Users copy', 'ContactEmail']);
 

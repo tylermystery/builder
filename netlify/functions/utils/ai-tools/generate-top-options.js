@@ -4,7 +4,7 @@
  * Uses multi-provider AI with automatic fallback (Gemini → OpenAI → Anthropic)
  */
 
-const { generateText } = require('./utils/ai-provider');
+const { generateText } = require('../ai-provider');
 
 /**
  * Generate top recommended options for an item using AI

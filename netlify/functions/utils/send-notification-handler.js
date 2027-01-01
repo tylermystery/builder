@@ -1,8 +1,7 @@
-// REPLACE THE ENTIRE CONTENTS OF: netlify/functions/send-notification.js
-
 const fetch = require('node-fetch');
 const twilio = require('twilio');
-const { loadPlanGuests } = require('./utils/plan-guests-loader');
+const { loadPlanGuests } = require('./plan-guests-loader');
+const { isNewMessage } = require('./new-message');
 const { 
   AIRTABLE_PAT, 
   BASE_ID, 
@@ -20,7 +19,7 @@ exports.handler = async (event) => {
 
   try {
     const { recordId } = JSON.parse(event.body);
-    if (!recordId) {
+    if (!/^rec\w+$/.test(recordId)) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Message Record ID is required.' }) };
     }
 
@@ -32,10 +31,11 @@ exports.handler = async (event) => {
     const messageResponse = await fetch(messageUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
     if (!messageResponse.ok) throw new Error('Failed to fetch message from Airtable.');
     const message = await messageResponse.json();
+    if (!isNewMessage(message)) return { statusCode: 200, body: JSON.stringify({ message: 'Only new messages are sent.' }) };
     const { Content, SenderName, SessionID, SenderID } = message.fields;
     const sessionId = SessionID[0];
 
-    console.log(`[INFO] Message fetched. Content: "${Content}", SenderID: ${SenderID}, SessionID: ${sessionId}`);
+    console.log(`[INFO] Message fetched. SenderID: ${SenderID}, SessionID: ${sessionId}`);
 
     // 2. Fetch the session to find the collaborators
     const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/Sessions/${sessionId}`;
@@ -82,7 +82,6 @@ exports.handler = async (event) => {
 
     const notificationsToSend = usersToNotify.map(user => {
         const smsBody = `${SenderName}: "${Content}"\n\nView plan: ${SITE_URL}/?session=${sessionId}`;
-        console.log(`[ACTION] Preparing to send SMS to ${user.fields.PhoneNumber}`);
         return twilioClient.messages.create({
           body: smsBody,
           from: TWILIO_PHONE_NUMBER,
