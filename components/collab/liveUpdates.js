@@ -257,6 +257,8 @@ export function bindLiveUpdates(channel) {
     channels.add(channel);
     channel.bind(LIVE_EVENT, receive);
     channel.bind(GUEST_REFRESH_EVENT, () => { if (isPlanGuest()) requestCatchUp(300 + Math.random() * 700, REFRESH_GAP_MS); });
+    // The server saved something itself: a reply sent by email (email-replies.mjs).
+    channel.bind('plan-refresh', () => { if (channel.name === `presence-session-${planId()}`) requestCatchUp(300 + Math.random() * 700, REFRESH_GAP_MS); });
     let connected = false;
     channel.bind('pusher:subscription_succeeded', () => {
         const again = connected;

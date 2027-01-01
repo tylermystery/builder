@@ -168,6 +168,7 @@ function handler(filename, f, sent, overrides = {}, { sendMail, recordSentInvite
       if (isInvite && name === './invite-tokens') return require('../netlify/functions/utils/invite-tokens');
       if (name === 'twilio') return () => ({ messages: { create: async text => { texts.push(text); } } });
       if (name === local('new-message')) return require('../netlify/functions/utils/new-message');
+      if (name === local('message-text')) return require('../netlify/functions/utils/message-text');
       if (name === local('plan-guests-loader')) return { loadPlanGuests: async () => ({ ...await import('../netlify/functions/utils/plan-guests.mjs'),
         readGuestIds: async () => guests, readSharedIds: async () => new Set(shared), readPlanRole: async () => role }) };
       if (name === 'crypto') return require('node:crypto');
@@ -485,4 +486,51 @@ test('a guest invitation says when, where and what it costs, and asks for one th
   assert.match(paid, /Get tickets: https/);
   assert.doesNotMatch(paid, /rsvp=yes/);
   assert.doesNotMatch(buildGuestInviteEmail({ plan: plan({}), senderName: 'Ana', link, answers }).text, /rsvp=/);
+});
+
+/** A chat: Recipient asked, a third person is on the plan, and Actor has just answered. */
+function withChat(f, { starter = 'recRecipient', extra = [] } = {}) {
+  const normal = f.fetcher;
+  const chat = (id, fields) => ({ id, createdTime: new Date().toISOString(), fields: { Content: id, SessionID: ['recPlan'], SenderName: 'Owner', ...fields } });
+  const messages = [chat('recRoot', { SenderID: starter }), chat('recReply', { SenderID: 'recActor', ParentMessageID: 'recRoot', Content: 'Yes\n<b>6pm</b>' }), ...extra.map(([id, fields]) => chat(id, fields))];
+  f.fetcher = async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith('/Messages')) return response({ records: messages.filter(m => searchParams.get('filterByFormula').includes(`'${m.fields.ParentMessageID}'`)) });
+    if (pathname.includes('/Messages/')) return response(messages.find(m => m.id === pathname.split('/').at(-1)));
+    const result = await normal(url, init);
+    if (!pathname.endsWith('/Users')) return result;
+    const { records } = await result.json();
+    return response({ records: [...records, { id: 'recThird', fields: { Email: 'third@example.test', NotificationFrequency: 'Real-Time' } }] });
+  };
+  return f;
+}
+
+test('a reply is emailed to the people in that chat, not to everyone on the plan, and without the plan summary', async () => {
+  let sent = [];
+  await handler('send-email-notification', withChat(fixture()), sent)({ recordId: 'recReply', reply: true });
+  assert.deepEqual(sent.map(m => m.to), ['recipient@example.test']);
+  assert.match(sent[0].subject, /^New reply/);
+  assert.match(sent[0].html, /Yes<br>&lt;b&gt;6pm/);
+  assert.doesNotMatch(sent[0].html, /Book equipment/);
+  assert.equal(sent[0].replyTo, undefined); // replies by email are not set up here
+  // Someone who answered further down is in the chat too.
+  sent = [];
+  await handler('send-email-notification', withChat(fixture(), { extra: [['recOther', { SenderID: 'recThird', ParentMessageID: 'recRoot' }]] }), sent)({ recordId: 'recReply', reply: true });
+  assert.deepEqual(sent.map(m => m.to).sort(), ['recipient@example.test', 'third@example.test']);
+  // The store's default chat email hears it when its team is in the chat.
+  sent = [];
+  await handler('send-email-notification', withChat(fixture(), { extra: [['recTeam', { SenderID: 'store-team-recStore', ParentMessageID: 'recRoot' }]] }), sent, {}, { defaultChatEmail: 'team@store.test' })({ recordId: 'recReply', reply: true });
+  assert.deepEqual(sent.map(m => m.to), ['recipient@example.test', 'team@store.test']);
+  // Callers that don't say it is a reply (comments on items) still reach everyone, as before.
+  sent = [];
+  await handler('send-email-notification', withChat(fixture()), sent)({ recordId: 'recReply' });
+  assert.deepEqual(sent.map(m => m.to), ['recipient@example.test', 'third@example.test']);
+});
+
+test('chat emails say what was written, not how the app stores it', () => {
+  const { messageText } = require('../netlify/functions/utils/message-text');
+  assert.equal(messageText('[PLAN_COMMENT:item:manual-1] [CHAT_TASK:recTask] Bring [two] chairs'), 'Bring [two] chairs');
+  assert.equal(messageText('[IDEA] Kayaks'), 'Kayaks');
+  assert.equal(messageText('Look[ATTACHMENTS:[{"url":"https://x.test/[1].png"},{"url":"b"}]]'), 'Look\n📎 2 attachments');
+  assert.equal(messageText('[ATTACHMENTS:broken'), '[ATTACHMENTS:broken');
 });
