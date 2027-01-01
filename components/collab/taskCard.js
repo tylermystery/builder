@@ -11,6 +11,7 @@ import { getTaskCollaboratorLabels } from '../../utils/taskCollaborators.js';
 import { TASK_PRIORITIES, taskPriority } from '../../utils/taskPriority.js';
 import { broadcastTaskUpdated } from '../../utils/realtimeUpdates.js';
 import { TASK_WORDS } from '../../utils/statusWords.js';
+import { parentTaskId, subTaskProgress, subTasksByParent } from '../../utils/chatOrganize.mjs';
 import { openStatusMenu, returnStatusFocus, wireStatusControl } from './statusMenu.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -45,6 +46,15 @@ function dueParts(task) {
     };
 }
 
+// Worked out once for each list of tasks: saving a task makes a new list.
+const subTaskLists = new WeakMap();
+function subTasksOf(taskId) {
+    const tasks = state.tasks.byProject.get(state.session?.id);
+    if (!tasks) return [];
+    if (!subTaskLists.has(tasks)) subTaskLists.set(tasks, subTasksByParent(tasks));
+    return subTaskLists.get(tasks).get(taskId) || [];
+}
+
 function lineHTML(taskId) {
     const task = taskById(taskId);
     if (!task) return `<button type="button" class="task-line-name" title="${planHtml('This task isn’t available in this {plan}')}">☑ <span>Task</span></button>`;
@@ -61,8 +71,12 @@ function lineHTML(taskId) {
         ? `<button type="button" class="task-priority is-${priority?.id || 'none'}${busy ? ' is-saving' : ''}" data-task-priority-id="${esc(taskId)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(changePriority)}" title="${esc(changePriority)}">${priority ? `${priority.label}<span class="plan-status-caret" aria-hidden="true">▾</span>` : '<span aria-hidden="true">⚑</span>'}</button>`
         : priority ? `<span class="task-priority is-${priority.id}" title="Priority: ${priority.label}">${priority.label}</span>` : '';
     const due = dueParts(task);
+    const progress = subTaskProgress(subTasksOf(taskId));
+    const parent = taskById(parentTaskId(task));
     const people = getTaskCollaboratorLabels(state.session.id, taskId);
     return `<button type="button" class="task-line-name" aria-label="Open task: ${esc(name)}" title="${esc(name)}">☑ <span>${esc(name)}</span></button>${pill}${priorityPill}`
+        + (progress ? `<span class="task-line-progress${progress.done === progress.total ? ' is-all' : ''}" title="Sub-tasks done"><span class="task-line-meter" aria-hidden="true"><span style="width:${Math.round(progress.done / progress.total * 100)}%"></span></span>${progress.done} of ${progress.total} done</span>` : '')
+        + (parent ? `<span class="task-line-parent">↳ Part of ${esc(parent.fields?.Name || 'another task')}</span>` : '')
         + (due ? `<span class="task-line-due${due.overdue ? ' is-overdue' : ''}">${due.overdue ? 'Overdue' : 'Due'} ${due.text}</span>` : '')
         + (people.length ? `<span class="task-line-people">${people.map(esc).join(', ')}</span>` : '');
 }

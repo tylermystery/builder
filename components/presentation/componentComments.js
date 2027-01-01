@@ -592,7 +592,7 @@ async function submitComponentComment(componentId) {
         return;
     }
 
-    const sessionId = state.session.id;
+    const sessionId = await api.ensurePlan();
     const currentUser = getCurrentUser();
     console.log('[ComponentComment DEBUG] sessionId:', sessionId);
     console.log('[ComponentComment DEBUG] currentUser:', currentUser ? { id: currentUser.id, name: currentUser.name } : null);

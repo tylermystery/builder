@@ -1,5 +1,6 @@
 // FILE: netlify/functions/auth-verify.js (REPLACE ENTIRE FILE)
 
+const { formulaText } = require('./utils/formula-text');
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
 const { AIRTABLE_PAT, BASE_ID, JWT_SECRET } = process.env;
@@ -29,7 +30,7 @@ exports.handler = async (event) => {
         }
 
         // 1. Verify Magic Link Token
-        const findTokenUrl = `https://api.airtable.com/v0/${BASE_ID}/Magic%20Links?filterByFormula=AND({Token}='${token}')`;
+        const findTokenUrl = `https://api.airtable.com/v0/${BASE_ID}/Magic%20Links?filterByFormula=${encodeURIComponent(`AND({Token}='${formulaText(token)}')`)}`;
         const tokenRes = await fetch(findTokenUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
         const tokenData = await tokenRes.json();
         if (!tokenData.records || tokenData.records.length === 0) {
@@ -48,7 +49,7 @@ exports.handler = async (event) => {
         await fetch(`https://api.airtable.com/v0/${BASE_ID}/Magic%20Links/${magicLinkRecord.id}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
 
         // 2. Find or Create User
-        const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=({${EMAIL_FIELD}}='${Email}')`;
+        const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=${encodeURIComponent(`({${EMAIL_FIELD}}='${formulaText(Email)}')`)}`;
         const userRes = await fetch(findUserUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
         let userData = await userRes.json();
         let userRecord;

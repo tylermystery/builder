@@ -3,6 +3,7 @@
 
 console.log('[MODULE DEBUG] main.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { openPlanCollage } from './components/collage/openCollage.js';
 import { storeEnabledFilters } from './utils/storeSettingsFields.mjs';
 import { refreshStatusFilterOptions } from './utils/storeStatusState.js';
 import { state, setState, getSavedManualFavorite } from './state.js';
@@ -38,9 +39,12 @@ import { loadWtfDirectory, storeStatus, isWtfPublisher } from './utils/wtfPlatfo
 import { applyCloudinaryTransform, getBaseCloudinaryUrl } from './utils/imageOptimizer.js';
 import { loadTempIterations, loadTempReactions } from './components/refinementHandler.js';
 import { isCrawler } from './utils/crawler.js';
+import { hasPlan } from './utils/planAccess.js';
+import { retryPendingRsvps } from './utils/pendingRsvps.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
 import { openFullPageOnArrival } from './utils/arrival.mjs';
 import { loadPhotoChoices } from './utils/itemPhotos.mjs';
+import { loadItemDisplay } from './utils/itemDisplay.mjs';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initPlanRole, loadPlanRole } from './utils/planRole.js';
@@ -51,6 +55,7 @@ console.log('[MODULE DEBUG] main.js all imports resolved successfully.', perform
 const imageCache = new Map();
 window.imageCache = imageCache;
 void loadPhotoChoices(); // before the first photos are asked for
+void loadItemDisplay(); // before the first prices are shown
 
 window.applyFiltersAndSort = applyFiltersAndSort;
 window.showReceiptModal = showReceiptModal;
@@ -446,6 +451,14 @@ function waitForDeferredCss(maxWait = 500) {
 }
 
 function syncUiWithUrl(event) {
+    // Pages visited before the plan was saved don't name it; going back to one keeps it.
+    if (event?.type === 'popstate' && state.session.id && !window.location.pathname.startsWith('/item/')) {
+        const here = new URL(window.location.href);
+        if (!here.searchParams.has('session')) {
+            here.searchParams.set('session', state.session.id);
+            history.replaceState(history.state, '', here.toString());
+        }
+    }
     const params = new URLSearchParams(window.location.search);
     console.log('[SYNC-URL DEBUG] syncUiWithUrl called. URL params:', Object.fromEntries(params.entries()));
     console.log('[SYNC-URL DEBUG] state.records.all.length:', state.records.all.length, 'state.cart.lockedItems.size:', state.cart.lockedItems.size);
@@ -510,17 +523,12 @@ function syncUiWithUrl(event) {
     const isDirectModalAccess = !!openItemId && !document.querySelector('#detail-modal-overlay.active');
 
     // Close any open overlays first
-    console.log('[SYNC-URL DEBUG] Closing open overlays (hideDetailModal, hideItineraryModal, hidePresentationView)...');
+    console.log('[SYNC-URL DEBUG] Closing open overlays (hideDetailModal, hidePresentationView)...');
     try {
         ui.hideDetailModal();
         console.log('[SYNC-URL DEBUG] hideDetailModal completed.');
     } catch (e) {
         console.error('[SYNC-URL DEBUG] hideDetailModal FAILED:', e.message, e.stack);
-    }
-    try {
-        ui.hideItineraryModal();
-    } catch (e) {
-        console.error('[SYNC-URL DEBUG] hideItineraryModal FAILED:', e.message, e.stack);
     }
     try {
         ui.hidePresentationView();
@@ -595,7 +603,7 @@ function syncUiWithUrl(event) {
 
             ui.showPresentationView('ideas');
         } else if (view === 'itinerary') {
-            ui.showItineraryModal();
+            void openPlanCollage();
         } else if (view === 'account-phone') {
             // Direct link to account popup with phone sign-in section expanded (for Twilio verification)
             showUserModal({ section: 'phone' });
@@ -796,27 +804,6 @@ document.addEventListener('presentationViewHidden', () => {
     }, 0);
 });
 
-// Adding an item saves, and so creates, the plan by itself. Chats, comments and reactions
-// need the plan to exist first, so reaching for one of those creates it.
-function startPlanOnFirstUse() {
-    const start = () => {
-        if (state.session.id) return stop();
-        if (api.isAirtableOnline()) api.saveSessionToAirtable();
-    };
-    const engaged = event => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest('[class*="reaction"], [class*="collab"], [class*="comment"], [class*="rsvp"]') ||
-            (event.type === 'focusin' && target?.matches('textarea') && target.closest('#detail-modal-overlay'))) start();
-    };
-    const panel = event => { if (event.detail?.surface === 'right') start(); };
-    const stop = () => {
-        document.removeEventListener('workspace-panel-opening', panel);
-        for (const type of ['click', 'focusin']) document.removeEventListener(type, engaged, true);
-    };
-    document.addEventListener('workspace-panel-opening', panel);
-    for (const type of ['click', 'focusin']) document.addEventListener(type, engaged, true);
-}
-
 async function initialize() {
     console.log('[INIT DEBUG] ========== APP INITIALIZATION STARTED ==========');
     console.log('[INIT DEBUG] URL:', window.location.href);
@@ -981,7 +968,7 @@ async function initialize() {
         for (let initAttempt = 0; initAttempt <= maxInitRetries; initAttempt++) {
             try {
                 const fetchStart = performance.now();
-                void api.fetchEventCoverImages(); // Memoized: starts now, awaited after the records arrive
+                void api.fetchEventPhotos(); // Memoized: starts now, awaited after the records arrive
                 [stores, records] = await Promise.all([api.fetchAllStores(), api.fetchAllRecords()]);
                 const fetchEnd = performance.now();
                 console.log(`[INIT DEBUG] Data fetched in ${(fetchEnd - fetchStart).toFixed(0)}ms: ${stores.length} stores, ${records.length} records`);
@@ -1033,29 +1020,17 @@ async function initialize() {
             }
         });
 
-        // Overlay saved Visual Scene Builder photos onto published events so the
-        // scene a planner built becomes the event's main image everywhere it renders
-        // (catalog cards, detail modal, RSVP lists). fetchImagesForRecord treats
-        // _customImages as the highest-priority source. Best-effort: a failure here
-        // must never block the catalog from loading.
+        // Put events' own photos on them, so they show everywhere the event does (cards,
+        // item window, full page, RSVP lists). Never stops the catalog from loading.
         try {
-            const eventCovers = await api.fetchEventCoverImages();
-            if (eventCovers && Object.keys(eventCovers).length > 0) {
-                let applied = 0;
-                records.forEach(record => {
-                    if (record.fields?.['Item Type'] !== 'Event') return;
-                    const coverUrl = eventCovers[record.id];
-                    // Don't clobber an event that already carries custom images.
-                    const hasCustom = Array.isArray(record.fields._customImages) && record.fields._customImages.length > 0;
-                    if (coverUrl && !hasCustom) {
-                        record.fields._customImages = [{ url: coverUrl, isSceneImage: true }];
-                        applied++;
-                    }
-                });
-                log('Main', `Applied scene main photos to ${applied} published event(s).`);
-            }
-        } catch (coverErr) {
-            console.warn('[INIT DEBUG] Could not apply event scene photos:', coverErr);
+            const eventPhotos = await api.fetchEventPhotos();
+            records.forEach(record => {
+                if (record.fields?.['Item Type'] !== 'Event' || !eventPhotos[record.id]?.length) return;
+                // Don't clobber an event that already carries custom images.
+                if (!record.fields._customImages?.length) api.showEventPhotos(record, eventPhotos[record.id]);
+            });
+        } catch (error) {
+            console.warn('[INIT DEBUG] Could not apply event photos:', error);
         }
 
         setState({
@@ -1069,6 +1044,7 @@ async function initialize() {
         if (!api.isAirtableOnline()) {
             const banner = document.getElementById('airtable-offline-banner');
             if (banner) banner.style.display = '';
+            ui.showToast('Showing a saved copy of the catalog. Some details may be out of date.', 8000, 'info');
             const cacheInfo = api.getCacheInfo();
             console.log('[INIT DEBUG] ⚠️ Running in OFFLINE MODE with cached data:', cacheInfo);
             const loadingMsg = document.getElementById('loading-message');
@@ -1374,16 +1350,13 @@ async function initialize() {
                 log('Main', 'Direct item URL detected — skipping auto-session creation to keep share URL clean.');
             } else if (isCrawler()) {
                 log('Main', 'Crawler detected — skipping auto-session creation so crawling leaves no blank plans.');
-            } else if (homeStoreId()) {
-                log('Main', 'Brand website — the plan is created on first use, so looking around leaves no blank plans.');
-                startPlanOnFirstUse();
             } else if (isStylePreview()) {
                 log('Main', 'Style preview — skipping auto-session creation so looking at styles leaves no blank plans.');
-            } else if (api.isAirtableOnline()) {
-                log('Main', 'No session ID found, creating new session for guest chat...');
-                await api.saveSessionToAirtable();
             } else {
-                log('Main', 'No session ID found, but Airtable is offline — skipping session creation.');
+                // Looking around leaves nothing behind: the plan is saved with the first thing worth keeping.
+                log('Main', 'No session ID found — starting with an unsaved draft plan.');
+                state.session.draft = true;
+                void retryPendingRsvps(); // otherwise sent once a plan is open
             }
         }
 
@@ -1566,9 +1539,9 @@ async function initialize() {
         if (sessionId && state.session.id !== sessionId) {
               log('Main', `Session ID ${sessionId} detected, loading session data now.`);
               await api.loadSessionFromAirtable(sessionId);
-        } else if (state.session.id) {
-             log('Main', `Session ${state.session.id} already loaded or initiated.`);
-             if (typeof initializeSessionChat === 'function') {
+        } else if (hasPlan()) {
+             log('Main', `Session ${state.session.id || '(draft)'} already loaded or initiated.`);
+             if (state.session.id && typeof initializeSessionChat === 'function') {
                  initializeSessionChat();
              }
 
@@ -1588,7 +1561,7 @@ async function initialize() {
                  log('Main', 'In presentation view - skipping catalog UI updates during init');
              }
         } else {
-             log('Main', 'No active session ID found (this should not happen after the guest-session fix).');
+             log('Main', 'No plan is open (an item link, a style preview or a crawler).');
         }
 
 

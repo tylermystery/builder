@@ -104,7 +104,7 @@ async function run(browser, { name, options }) {
     // ----- The panel starts on All, and lists its views in this order.
     await chat('recChatBoat').waitFor();
     assert.equal(await view.inputValue(), 'all');
-    assert.deepEqual((await view.locator('option:not([hidden])').allTextContents()).map(text => text.replace(/[^A-Za-z]/g, '')), ['All', 'Tasks', 'Open', 'History']);
+    assert.deepEqual((await view.locator('option:not([hidden])').allTextContents()).map(text => text.replace(/[^A-Za-z]/g, '')), ['All', 'Tasks', 'Open', 'History', 'Private']);
     const header = page.locator('#unified-chat-panel .ucp-header').first();
     assert.ok(await header.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'the header fits');
     await shot('header-all');
@@ -243,7 +243,7 @@ async function run(browser, { name, options }) {
     await page.locator('#task-name').fill('Rent a van');
     await page.locator('#task-priority').selectOption('high');
     assert.ok((await page.locator('#task-status option').allTextContents()).every(text => !/Archived/.test(text)));
-    await page.getByLabel('Organize').selectOption('recItemA');
+    await page.getByLabel('Organize', { exact: true }).selectOption('recItemA');
     await win.locator('button[type="submit"]').click();
     await win.waitFor({ state: 'detached' });
     const made1 = calls.find(call => call.fields?.Name === 'Rent a van');
@@ -252,7 +252,7 @@ async function run(browser, { name, options }) {
 
     await create(null);
     await page.locator('#task-name').fill('Task for elsewhere');
-    await page.getByLabel('Organize').selectOption('move-to-plan');
+    await page.getByLabel('Organize', { exact: true }).selectOption('move-to-plan');
     const destination = page.locator('#task-create-destination');
     await page.waitForFunction(() => !document.querySelector('#task-create-destination').disabled);
     assert.deepEqual(await groups(destination), order);
@@ -270,7 +270,7 @@ async function run(browser, { name, options }) {
     // Making it a catalog item saves the task, then carries on in the saved task's window.
     await create(null);
     await page.locator('#task-name').fill('Sunrise yoga');
-    await page.getByLabel('Organize').selectOption('make-catalog-item');
+    await page.getByLabel('Organize', { exact: true }).selectOption('make-catalog-item');
     assert.equal(await page.locator('#task-create-catalog').isVisible(), true);
     await win.locator('button[type="submit"]').click();
     await page.locator('#task-catalog-name').waitFor();

@@ -15,6 +15,24 @@ const SUPPORTED_IMAGE_FORMATS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.avi
 const UNSUPPORTED_FORMATS = ['.heic', '.heif', '.mov', '.mp4', '.avi', '.webm', '.raw', '.tiff', '.tif', '.bmp'];
 
 /**
+ * A tiny still (a kilobyte or so) in the picture's own shape: shown blurred until the
+ * real one loads, and enough to tell portrait from landscape. '' when none can be made.
+ * @param {string} url
+ */
+export function previewImageUrl(url) {
+  if (url?.includes('res.cloudinary.com') && url.includes('/upload/')) {
+    const base = getBaseCloudinaryUrl(url);
+    // f_auto would send a whole animation or video.
+    const format = /\/video\/upload\/|\.gif(\?|$)/i.test(base) ? 'f_jpg' : 'f_auto';
+    return base.replace('/upload/', `/upload/c_limit,w_64,h_64,q_auto:low,${format}/`);
+  }
+  if (url?.includes('airtableusercontent.com')) {
+    return optimizeImageUrl(url, { width: 64, height: 64, fit: 'contain', format: 'jpg', quality: 60, useDPR: false });
+  }
+  return '';
+}
+
+/**
  * Check if the image format is supported by Netlify Image CDN
  * @param {string} url - The image URL to check
  * @returns {boolean} True if format is supported

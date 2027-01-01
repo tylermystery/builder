@@ -9,12 +9,13 @@ import * as api from './api.js';
 import { workDone } from './utils/workDone.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
+import { authHeader } from './utils/signedIn.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
 import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, HQ_MIN_QUANTITY, preloadStripe, getShopUrlParam, getTimeUnitMinutes, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
 import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
-import { showItineraryModal, setupItineraryEventListeners } from './components/itinerary.js';
+import { openPlanCollage } from './components/collage/openCollage.js';
 import { updateMobileBarAvailability } from './ui.js';
 import { showUserModal, startEmailSignIn, generateAuthChannelId, listenForEmailSignIn } from './auth.js';
 import { addEnergy, updateProgress, refreshAtmosphere } from './components/backgroundEngine.js';
@@ -118,13 +119,16 @@ function hasMoreCatalogRecords() {
     return state.ui.recordsCurrentlyDisplayed < state.records.filtered.length;
 }
 
-// True when the bottom sentinel is within ~300px of the viewport, i.e. the
-// current batch did not fill the screen and more should be loaded.
+// How far below the screen the next batch starts loading: far enough that it is in
+// place before someone scrolling reaches the button and footer and sees them jump.
+const CATALOG_LOAD_AHEAD = 1000;
+
+// True when the bottom sentinel is within that distance of the viewport.
 function isCatalogSentinelNear() {
     const sentinel = document.getElementById('catalog-sentinel');
     if (!sentinel) return false;
     const rect = sentinel.getBoundingClientRect();
-    return rect.top <= window.innerHeight + 300;
+    return rect.top <= window.innerHeight + CATALOG_LOAD_AHEAD;
 }
 
 // Keep the visible "Load more" fallback button in sync with pagination state.
@@ -172,7 +176,8 @@ function loadMoreRecords(imageCache) {
 
     state.ui.isLoadingMore = true;
     updateLoadMoreUI();
-    ui.renderRecords(recordsToLoad, imageCache, true).then(() => {
+    ui.renderRecords(recordsToLoad, imageCache, true).then(finished => {
+        if (finished === false) return;
         state.ui.recordsCurrentlyDisplayed = end;
         state.ui.isLoadingMore = false;
         updateLoadMoreUI();
@@ -208,7 +213,7 @@ function setupCatalogPagination(imageCache) {
             if (entries.some(e => e.isIntersecting)) {
                 loadMoreRecords(catalogImageCache);
             }
-        }, { rootMargin: '300px 0px' });
+        }, { rootMargin: `${CATALOG_LOAD_AHEAD}px 0px` });
         observer.observe(sentinel);
     }
 
@@ -272,6 +277,12 @@ export function triggerSave() {
     refreshAtmosphere('triggerSave');
 
     clearTimeout(saveTimeout);
+    // A draft stays unsaved until there is something in it to keep.
+    if (!state.session.id && !api.planHasContent()) {
+        state.ui.saveState = 'SAVED';
+        updateSaveShareButton();
+        return;
+    }
     state.ui.saveState = 'MODIFIED';
     updateSaveShareButton();
     saveTimeout = setTimeout(async () => {
@@ -282,7 +293,7 @@ export function triggerSave() {
             state.ui.saveState = 'SAVED';
             updateSaveShareButton();
         }
-    }, isPlanGuest() ? 300 : 1500); // a guest's change isn't kept, so they are told soon
+    }, isPlanGuest() ? 300 : !state.session.id && state.cart.items.size + state.cart.lockedItems.size ? 100 : 1500); // a plan starts with its first item at once; a guest's change isn't kept, so they are told soon
 }
 
 // Reflect a single RSVP selection across a Yes / Maybe / No button group without
@@ -937,11 +948,11 @@ async function sendCheckoutConfirmation({ customerEmail, customerName, amountDue
         return { ok: false, reason: 'no-session-id' };
     }
     const payload = { sessionId: state.session.id, customerEmail, customerName, amountDue, unpaid, signInChannelId };
-    console.log('[CHECKOUT-EMAIL] POST /.netlify/functions/send-checkout-confirmation', payload);
+    console.log('[CHECKOUT-EMAIL] POST /api/send-checkout-confirmation', payload);
     try {
-        const res = await fetch('/.netlify/functions/send-checkout-confirmation', {
+        const res = await fetch('/api/send-checkout-confirmation', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
@@ -1205,7 +1216,7 @@ async function handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches 
         log('Events', 'Starting Hybrid AI search for:', searchTerm);
 
         // Call the AI function
-        const response = await fetch('/.netlify/functions/process-weblink', {
+        const response = await fetch('/api/ai/process-weblink', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ query: searchTerm }),
@@ -2789,7 +2800,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         }
         
         else if (saveShareBtn) {
-            if (!state.session.id) {
+            if (!await api.ensurePlan()) {
                 ui.showToast(planText('Please save the {plan} before sharing it.'));
                 return;
             }
@@ -3279,13 +3290,12 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
             syncPlanState('catalog', 'itemAdded', { recordId, itemName: record.fields?.Name || 'Item' });
 
             // Post plan event to session history
-            const sessionId = state.session.id;
-            if (sessionId && sessionId.startsWith('rec')) {
-                api.postPlanEvent(sessionId, api.PLAN_EVENT_TYPES.ITEM_ADDED, {
+            {
+                api.ensurePlan().then(sessionId => sessionId && api.postPlanEvent(sessionId, api.PLAN_EVENT_TYPES.ITEM_ADDED, {
                     itemName: record.fields?.Name || 'Item',
                     itemId: recordId,
                     quantity: itemInfo.quantity || 1
-                }).then(eventRecord => {
+                })).then(eventRecord => {
                     if (eventRecord) {
                         addPlanEventToHistory(eventRecord);
                     }
@@ -3810,10 +3820,7 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
         });
     }
 
-    safeAddEventListener('itinerary-btn', 'click', () => {
-        log('Events', 'Itinerary button clicked, showing modal.');
-        showItineraryModal();
-    });
+    safeAddEventListener('itinerary-btn', 'click', () => void openPlanCollage());
     
     ui.setupPresentationEventListeners();
     safeAddEventListener('payment-form', 'submit', handlePaymentFormSubmit);
@@ -3828,8 +3835,6 @@ export function initializeEventListeners(imageCache, flatpickr, shopSettings) {
     if (p2pOptionsContainer) {
         p2pOptionsContainer.addEventListener('click', handleP2PCheckoutClick, true);
     }
-
-    setupItineraryEventListeners();
 
     // Phase 5: Initialize project selector for "Add to Project" functionality
     initializeProjectSelector();

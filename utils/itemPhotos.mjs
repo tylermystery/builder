@@ -6,6 +6,7 @@
 //   hidden  keys of the ones not shown
 //   base    keys in the order shown before the first arranging. Plans save their cover as a
 //           position in that order, so it says which photo they meant.
+//   added   addresses of photos made for the item, such as collages, which are in no library
 // A photo added to the library later isn't in `order` and shows at the end.
 
 /** Photos an item shows before anyone arranges them. */
@@ -49,6 +50,24 @@ export function orderPhotos(photos, choice, uploads = []) {
     const rank = photo => place.get(photoKey(photo)) ?? (uploaded.has(photoKey(photo)) ? -1 : Infinity);
     return uniquePhotos(photos).map((photo, index) => ({ photo, index, rank: rank(photo) }))
         .sort((a, b) => (a.rank === b.rank ? a.index - b.index : a.rank - b.rank)).map(({ photo }) => photo);
+}
+
+/**
+ * The choice that also has a new photo: first when it is to be the main one, in the place of the photo
+ * it `replaces`, or otherwise last. `uploads`, `photos` and `shown` are what the item has now.
+ */
+export function choiceWithPhoto(url, { choice, uploads, photos, shown, main = false, replaces = '' }) {
+    const key = photoKey(url), old = replaces && replaces !== url ? photoKey(replaces) : '';
+    const own = new Set(uploads.map(photoKey));
+    const all = orderPhotos(photos, choice, uploads).map(photoKey).filter(entry => entry !== key);
+    const unplaced = all.filter(entry => !own.has(entry) && entry !== old);
+    // Without a choice yet, what shows now stays, in the order it shows.
+    const hidden = new Set(choice ? choice.hidden : unplaced.slice(own.size ? 0 : SHOWN_BY_DEFAULT));
+    const place = main ? 0 : all.includes(old) ? all.indexOf(old) : all.length;
+    const order = [...all.slice(0, place), key, ...all.slice(place)].filter(entry => entry !== old);
+    const address = new Map([...photos, url].map(photo => [photoKey(photo), photo]));
+    return { order, hidden: order.filter(entry => entry !== key && hidden.has(entry)), base: choice?.base || shown.map(photoKey),
+        lead: address.get(order.find(entry => entry === key || !hidden.has(entry))), added: [...new Set([...(choice?.added || []).filter(photo => photoKey(photo) !== old), originalPhoto(url)])] };
 }
 
 /** The photos to show. */

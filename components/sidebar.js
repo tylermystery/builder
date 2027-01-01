@@ -1,5 +1,6 @@
 // REPLACE THE ENTIRE CONTENTS of components/sidebar.js
 
+import { openPlanCollage } from './collage/openCollage.js';
 import { syncControls } from '../utils/celebrationSettings.js';
 import { planCoverPosition } from '../utils/itemPhotos.mjs';
 import { state, getRecordById, invalidateRecordsIndex } from '../state.js';
@@ -20,13 +21,12 @@ import { showDuplicatePlanDialog } from './duplicatePlanDialog.js';
 import { updatePresentationHeaderTotal } from './presentation/headerSummary.js';
 import { syncPlanState, registerSyncCallback, updateMobileSummaryBar } from '../utils/planStateSync.js';
 import { applyCloudinaryTransform, hasCloudinaryTransformations } from '../utils/imageOptimizer.js';
-import { publishedEventData } from '../utils/publishedEvent.js';
 import { stampPlanVariation, applyPlanVariation } from './publicCatalog.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { createPendingInviteChip, getPlanInviteRoster, refreshPlanInviteRoster, sendPlanInvite } from '../utils/planInviteRoster.js';
 import { applyItemDraftPaper, getKnownItemMaturity } from './itemDraftPaper.js';
 import { isInStoreCatalog } from '../utils/itemMaturity.mjs';
-import { blockIfCannotManagePlan, isPlanGuest } from '../utils/planAccess.js';
+import { blockIfCannotManagePlan, cannotEditPlan, hasPlan, isPlanGuest } from '../utils/planAccess.js';
 import { forgetCurrentPlan } from '../utils/currentPlan.js';
 import { openPlanDiscounts } from '../utils/planPackageDiscounts.js';
 import { balanceText } from '../utils/planPackageTotals.mjs';
@@ -555,6 +555,11 @@ export function initializeShareMenu() {
         void showLinkPlanDialog([id], trigger);
     });
 
+    document.getElementById('plan-collage-btn')?.addEventListener('click', () => {
+        shareMenuDropdown.style.display = 'none';
+        void openPlanCollage();
+    });
+
     document.getElementById('plan-duplicate-btn')?.addEventListener('click', () => {
         const { id } = state.session;
         if (!id || !state.session.user.isAuthenticated) return;
@@ -599,6 +604,16 @@ export function initializeShareMenu() {
     });
 
     // Toggle dropdown on button click
+    // Everything in the menu needs a saved plan, so choosing from it saves a draft first.
+    shareMenuDropdown.addEventListener('click', async e => {
+        const option = e.target.closest('button, a');
+        if (state.session.id || !option) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (await api.ensurePlan()) option.click();
+        else ui.showToast(planText('The {plan} could not be saved. Please try again.'), 4000, 'error');
+    }, true);
+
     shareMenuBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const isVisible = shareMenuDropdown.style.display === 'block';
@@ -1063,8 +1078,7 @@ async function updateShareMenuState() {
 
     if (!shareMenuBtn) return;
 
-    // Show the share button only if we have an active session
-    if (!state.session.id) {
+    if (!hasPlan()) {
         shareMenuBtn.style.display = 'none';
         return;
     }
@@ -1101,13 +1115,13 @@ async function updateShareMenuState() {
     if (publishSectionLabel) publishSectionLabel.style.display = 'block';
 
     try {
-        const session = await api.fetchSessionById(state.session.id);
+        const session = state.session.id ? await api.fetchSessionById(state.session.id) : { id: null, fields: {} };
         if (!session) return;
 
         // Check if this session is linked to a published event
         const linkedItemId = session.fields.LinkedItem ? session.fields.LinkedItem[0] : null;
         // Check if this session is linked to a published package
-        const linkedPackageId = state.records.all.find(record => record.fields?.['Item Type'] === 'Package' && record.fields.Status !== 'Unavailable' && record.fields.LinkedSession?.[0] === session.id)?.id;
+        const linkedPackageId = !!session.id && state.records.all.find(record => record.fields?.['Item Type'] === 'Package' && record.fields.Status !== 'Unavailable' && record.fields.LinkedSession?.[0] === session.id)?.id;
 
         // Handle event publish/update buttons
         if (linkedItemId) {
@@ -1119,6 +1133,7 @@ async function updateShareMenuState() {
                 // Update RSVP stats in dropdown if event is published
                 const linkedItem = getRecordById(linkedItemId);
                 if (linkedItem) {
+                    showListingStores(shareUpdatePublishedBtn, linkedItem);
                     updateShareMenuRsvpStats(linkedItem);
                 }
             }
@@ -1150,6 +1165,13 @@ async function updateShareMenuState() {
     } catch (error) {
         console.error('Error updating share menu state:', error);
     }
+}
+
+/** Says under the menu option which stores list the event, or that none do. */
+function showListingStores(button, listing) {
+    const note = button.querySelector('.menu-item-note');
+    const names = (listing.fields.Stores || []).map(id => state.stores.all.find(store => store.id === id)?.fields.Name).filter(Boolean);
+    if (note) note.textContent = !names.length ? 'Not in any store yet' : names.length > 2 ? `In ${names.length} stores` : `In ${names.join(' and ')}`;
 }
 
 /**
@@ -1207,55 +1229,21 @@ async function updateSessionPublishingControls() {
     await updateShareMenuState();
 }
 
-/**
- * Handles publishing or updating a session as a public event
- */
+/** Opens the dialog that publishes the plan as an event and chooses the stores that list it. */
 async function handlePublishEvent() {
     if (!state.session.id) {
-        alert('No active session to publish');
+        ui.showToast(planText('Save the {plan} before publishing it.'), 3500, 'error');
         return;
     }
-
     try {
-        const eventData = publishedEventData();
-        log('Sidebar', `Publishing session ${state.session.id} as event with data:`, eventData);
-
-        // Disable the button to prevent double-clicks
-        const publishBtn = document.getElementById('publish-event-btn');
-        const updateBtn = document.getElementById('update-published-event-btn');
-        if (publishBtn) {
-            publishBtn.disabled = true;
-            publishBtn.textContent = 'Publishing...';
-        }
-        if (updateBtn) {
-            updateBtn.disabled = true;
-            updateBtn.textContent = 'Updating...';
-        }
-
-        // Call the API to publish/update
-        const result = await api.publishSessionAsEvent(state.session.id, eventData);
-
-        log('Sidebar', 'Event published/updated successfully:', result);
-        alert('Published successfully! It will now appear in the catalog.');
-
-        // Reload to show updated RSVP stats
+        const { showPublishEventDialog } = await import('./publishEventDialog.js');
+        if (!await showPublishEventDialog()) return;
+        // The presentation view draws the catalog again when it closes.
+        if (!document.body.classList.contains('presentation-active')) await window.applyFiltersAndSort?.(window.imageCache);
         await updateSessionPublishingControls();
-
     } catch (error) {
         console.error('Error publishing event:', error);
-        alert(`Failed to publish: ${error.message}`);
-
-        // Re-enable the button
-        const publishBtn = document.getElementById('publish-event-btn');
-        const updateBtn = document.getElementById('update-published-event-btn');
-        if (publishBtn) {
-            publishBtn.disabled = false;
-            publishBtn.textContent = '🌐 Publish Publicly';
-        }
-        if (updateBtn) {
-            updateBtn.disabled = false;
-            updateBtn.textContent = planText('🔄 Update Published {Plan}');
-        }
+        ui.showToast('The publish window could not be opened. Please try again.', 5000, 'error');
     }
 }
 
@@ -1397,6 +1385,8 @@ function updatePlanManageMenu() {
             : 'Hide this {plan} from everyone\'s lists (you can restore it later)');
     }
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
+    const collageBtn = document.getElementById('plan-collage-btn');
+    if (collageBtn) collageBtn.style.display = hasPlan() && !cannotEditPlan() ? '' : 'none';
     if (linkPackageBtn) linkPackageBtn.style.display = signedIn && !isPlanGuest() ? '' : 'none';
     // Owners and editors can duplicate; the server checks again.
     const duplicateBtn = document.getElementById('plan-duplicate-btn');
@@ -1837,7 +1827,7 @@ async function updateInviteControls() {
     let inviteSection = document.getElementById('invite-collaborator-section');
     
     // If we have a session but no invite section, create it
-    if (state.session.id && !inviteSection) {
+    if (hasPlan() && !inviteSection) {
         inviteSection = document.createElement('div');
         inviteSection.id = 'invite-collaborator-section';
         inviteSection.style.cssText = 'margin: 15px 0; padding: 15px; background-color: var(--store-panel-2, var(--dk-b-f0f8ff, #f0f8ff)); border-radius: 5px; border: 1px solid var(--store-line, var(--dk-l-cce5ff, #cce5ff));';
@@ -1866,7 +1856,7 @@ async function updateInviteControls() {
         btn.onmouseout = () => btn.style.backgroundColor = "var(--store-primary, #007bff)";
         
         btn.addEventListener('click', handleInvite);
-    } else if (!state.session.id && inviteSection) {
+    } else if (!hasPlan() && inviteSection) {
         // If no session (e.g. logged out/cleared?), remove it
         inviteSection.remove();
     }

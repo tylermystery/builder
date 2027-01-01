@@ -17,10 +17,11 @@ import { CONSTANTS } from '../config.js';
 import { resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { isStatusAvailableInStore } from '../utils/storeStatusState.js';
+import { itemDisplay, priceSpan } from '../utils/itemDisplay.mjs';
 import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { categoryBranchKeys, getBrowsingCategories, getStoreNesting, taxonomyKey } from '../utils/storeTaxonomy.mjs';
-import { applyCloudinaryFitTransform, getImageOrientationClass } from '../utils/imageOptimizer.js';
+import { applyCloudinaryFitTransform, getImageOrientationClass, previewImageUrl } from '../utils/imageOptimizer.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint } from '../utils/promotions-client.js';
 
 // Build the bits of card UI a live promotion adds: a corner badge and a
@@ -153,27 +154,6 @@ function generateSrcSet(url, baseWidth = 600) {
         const optimized = getOptimizedImageUrl(url, width);
         return `${optimized} ${descriptor}`;
     }).join(', ');
-}
-
-// Generate low-quality placeholder for blur-up effect
-function getLowQualityPlaceholder(url) {
-    if (!url || !url.includes('cloudinary')) return url;
-
-    const uploadIndex = url.indexOf('/upload/');
-    if (uploadIndex === -1) return url;
-
-    // Check if transformations already exist after /upload/
-    const afterUpload = url.slice(uploadIndex + 8);
-    const hasExistingTransformations = /^[a-z]_[^/]+/.test(afterUpload);
-
-    if (hasExistingTransformations) {
-        // URL already has transformations - prepend blur transformations before existing ones
-        const transformations = 'c_fill,w_50,q_30,f_auto,e_blur:300';
-        return url.slice(0, uploadIndex + 8) + transformations + '/' + url.slice(uploadIndex + 8);
-    }
-
-    const transformations = 'c_fill,w_50,q_30,f_auto,e_blur:300';
-    return url.slice(0, uploadIndex + 8) + transformations + '/' + url.slice(uploadIndex + 8);
 }
 
 // --- THIS IS THE FIX ---
@@ -407,7 +387,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     if (imageUrlToLoad?.includes('cloudinary')) {
         imageUrlToLoad = applyCloudinaryFitTransform(imageUrlToLoad, 'w_900,h_900,c_fit,f_auto,q_auto');
     }
-    const imageOrientationClass = await getImageOrientationClass(imageUrlToLoad);
+    const imageOrientationClass = await getImageOrientationClass(previewImageUrl(imageUrlToLoad) || imageUrlToLoad);
     console.debug('[ImageFit DEBUG] Card image prepared', {
         recordId: record.id,
         name: fields.Name,
@@ -438,11 +418,11 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         if (collageImages.length > 0) {
             const optimizedImages = collageImages.slice(0, 4).map(url => getOptimizedImageUrl(url, 300));
             imageContainerHTML += optimizedImages.map(url => {
-                const placeholder = getLowQualityPlaceholder(url);
+                const placeholder = previewImageUrl(url);
                 return `<div class="collage-image lazy-load" style="background-image: url('${placeholder}')" data-bg-image="${url}"></div>`;
             }).join('');
         } else {
-            const placeholder = getLowQualityPlaceholder(imageUrlToLoad);
+            const placeholder = previewImageUrl(imageUrlToLoad);
             imageContainerHTML += `<div class="collage-image lazy-load" style="background-image: url('${placeholder}')" data-bg-image="${imageUrlToLoad}"></div>`;
         }
         imageContainerHTML += `<button class="heart-icon" data-record-id="${record.id}" aria-label="Like this item" tabindex="0"></button>`;
@@ -506,7 +486,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             }
         }
 
-        const placeholder = getLowQualityPlaceholder(imageUrlToLoad);
+        const placeholder = previewImageUrl(imageUrlToLoad);
 
         eventCard.innerHTML = `
             <div class="event-card-image-container lazy-load ${imageOrientationClass}" style="background-image: url('${placeholder}')" data-bg-image="${imageUrlToLoad}">
@@ -573,11 +553,11 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
         if (collageImages.length > 0) {
             const optimizedImages = collageImages.slice(0, 4).map(url => getOptimizedImageUrl(url, 300));
             imageContainerHTML += optimizedImages.map(url => {
-                const placeholder = getLowQualityPlaceholder(url);
+                const placeholder = previewImageUrl(url);
                 return `<div class="collage-image lazy-load" style="background-image: url('${placeholder}')" data-bg-image="${url}"></div>`;
             }).join('');
         } else {
-            const placeholder = getLowQualityPlaceholder(imageUrlToLoad);
+            const placeholder = previewImageUrl(imageUrlToLoad);
             imageContainerHTML += `<div class="collage-image lazy-load" style="background-image: url('${placeholder}')" data-bg-image="${imageUrlToLoad}"></div>`;
         }
         imageContainerHTML += `<div class="package-badge">📦 Package</div>`;
@@ -746,13 +726,13 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     // Show a price range ($X – $Y) when the item's options can yield more than one
     // price; otherwise fall back to the single price exactly as before. Option
     // selection happens in the detail modal, so catalog cards always show the
-    // full range while the modal continues to reflect the specific selection.
+    // full range (or "From $X", where the item or its store chose that) while the modal continues to reflect the specific selection.
     const priceRange = getRecordPriceRange(record);
     const hasPriceRange = !!(priceRange && priceRange.min !== priceRange.max);
     let priceHTML;
     if (hasPriceRange) {
-        const minText = priceRange.min === 0 ? 'Free' : `$${priceRange.min.toFixed(2)}`;
-        priceHTML = `${minText} – $${priceRange.max.toFixed(2)} ${pricingTypeHTML}`;
+        const { price: priceMode } = itemDisplay(record, state.stores.all, state.ui.activeShopId);
+        priceHTML = `${priceSpan(priceRange, priceMode, amount => `$${amount.toFixed(2)}`)} ${pricingTypeHTML}`;
     } else {
         priceHTML = displayPrice === 0 ? 'Free' : `$${displayPrice.toFixed(2)} ${pricingTypeHTML}`;
     }
@@ -772,7 +752,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     const actionsHTML = hasPriceRange
         ? `<button class="card-action-btn see-options-btn">See options</button>`
         : `${quantitySelectorHTML}${addToPlanBtnHTML}`;
-    const placeholder = getLowQualityPlaceholder(imageUrlToLoad);
+    const placeholder = previewImageUrl(imageUrlToLoad);
 
     // Build image source indicator for AI items
     let imageSourceIndicator = '';

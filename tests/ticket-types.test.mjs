@@ -35,8 +35,8 @@ test('one kind reads as before; several have names, and only those with a price 
     const page = tickets => ({ join: 'ticket', tickets });
     assert.deepEqual(ticketTypes(page({ general: { price: 50 } })), [{ id: 'general', name: '', note: '', price: 50, limit: null, expect: null }]);
     assert.deepEqual(ticketTypes(page(kinds)).map(({ name, price, limit }) => [name, price, limit]), [['General', 50, null], ['VIP', 120, 2], ['Child', 20, null], ['No price yet', null, null]]);
-    assert.deepEqual(ticketPrice(page(kinds)), { price: 20, from: true });
-    assert.deepEqual(ticketPrice(page({ general: { price: 50 } })), { price: 50, from: false });
+    assert.deepEqual(ticketPrice(page(kinds)), { price: 20, max: 120, from: true });
+    assert.deepEqual(ticketPrice(page({ general: { price: 50 } })), { price: 50, max: 50, from: false });
     assert.equal(ticketsOnSale(page({ general: { onSale: true }, tvip: { price: 5 } })), true);
     assert.equal(ticketsOnSale(page({ general: { onSale: true } })), false);
     const copy = planDataForGuest({ guestPage: { ...page(kinds), style: 'coastline', items: {} } });

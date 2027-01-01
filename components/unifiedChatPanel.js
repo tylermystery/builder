@@ -3,6 +3,7 @@
 // Single main thread timeline with nested item comments and sub-threads on replies
 // Features: chronological timeline, inline reactions, task modal, message editing
 
+import { planText } from '../utils/planWording.js';
 import { TASK_WORDS } from '../utils/statusWords.js';
 import { state, setState, getRecordById } from '../state.js';
 import { log } from '../utils/debug.js';
@@ -22,20 +23,26 @@ import { messageReplies } from './collab/conversationList.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
 import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, getPlanMessages, initOpenConversations } from '../utils/openConversations.js';
-import { cannotEditPlan, isPlanReadOnly } from '../utils/planAccess.js';
-import { audienceNote, guestSharingAction, guestVisibilityBadge } from './collab/guestSharing.js';
+import { cannotEditPlan, isPlanGuest, isPlanReadOnly, knownPlanAccess } from '../utils/planAccess.js';
+import { audienceNote, guestSharingAction, guestVisibilityBadge, isVisibleToGuests } from './collab/guestSharing.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { renderPublicReactions, renderAggregatedCommunityFeed } from './publicCatalog.js';
 import { getChatLastRead, setChatPanelOpen } from './chatUnread.js';
 import { resizeImageForUpload } from '../utils/imageResizer.js';
 import { profileIconHTML } from '../utils/profilePhotos.js';
+import { nestedTasks, parentTaskId, taskNameFor } from '../utils/chatOrganize.mjs';
+import { createPickButton, initChatSelection, isSelecting, markPicked, offerUndo, startSelecting, stopSelecting } from './chat/chatSelection.js';
+import { canWritePrivately, getPlanPrivateMessages, getPrivateConversations, loadPrivateMessages, sendPrivateMessage } from '../utils/directMessages.js';
+import { getDisplayRoster } from './presentation/peopleList.js';
+import { isGuestMember, setSharedWithGuests } from '../utils/planRole.js';
 
 // ===== MODULE STATE =====
 let pendingUcpImage = null;
 let getCurrentUserFn = null;
 let sendChatMessageFn = null; // Setter-injected from chat.js to avoid circular dep
 let panelOpen = false;
-let currentFilter = 'all'; // 'all' (the plan chat) | 'tasks' | 'history'. ('global' is retired.)
+let currentFilter = 'all'; // 'all' (the plan chat) | 'tasks' | 'history' | 'private'. ('global' is retired.)
+let privatePerson = null; // Private: who the open conversation is with, or null for the list
 let chatView = 'all'; // Chat tab: 'all' including resolved/done, or 'open' threads only
 let itemCollabScope = null; // scoped to an item: where reactions/comments go ('plan' | 'community')
 let sourceFilter = 'all';   // scoped to an item: 'all' | 'plan' | 'community' comments
@@ -120,19 +127,19 @@ const QUICK_REACTIONS = COLLAB_REACTIONS;
 // While the panel is open the address bar carries what it shows, so the URL can be shared and
 // Back/Forward reopen or close the panel. Opening and closing add a history step; changing
 // what is shown only rewrites the current one.
-//   chat=<view>        all | tasks | open | history
+//   chat=<view>        all | tasks | open | history | private (never with whom)
 //   done=show|hide     when that isn't the view's usual setting
 //   changes=<type>     history: one type of change
 //   chatItem=<id>      only what is about this item
 const CHAT_URL_PARAM = 'chat';
 const CHAT_URL_PARAMS = [CHAT_URL_PARAM, 'done', 'changes', 'chatItem'];
-const CHAT_URL_VIEWS = ['all', 'tasks', 'open', 'history'];
+const CHAT_URL_VIEWS = ['all', 'tasks', 'open', 'history', 'private'];
 
 function panelUrlParams() {
     const view = currentViewChip();
     const params = { [CHAT_URL_PARAM]: view };
     if (view === 'history') { if (historyFilter) params.changes = historyFilter; }
-    else if (doneShown[view] !== DONE_SHOWN_DEFAULTS[view]) params.done = doneShown[view] ? 'show' : 'hide';
+    else if (view !== 'private' && doneShown[view] !== DONE_SHOWN_DEFAULTS[view]) params.done = doneShown[view] ? 'show' : 'hide';
     const itemId = linkedScope ? linkedScope.itemId : selectedItemId;
     if (itemId) params.chatItem = itemId;
     return params;
@@ -154,11 +161,11 @@ function writeChatUrl(mode = 'push') {
 
 function applyPanelUrl(params) {
     const view = params.get(CHAT_URL_PARAM);
-    if (view === 'tasks' || view === 'history') currentFilter = view;
+    if (['tasks', 'history', 'private'].includes(view)) currentFilter = view;
     else { currentFilter = 'all'; chatView = view; }
     if (view === 'all') sourceFilter = 'all';
     if (view === 'history') historyFilter = HISTORY_FILTERS[params.get('changes')] ? params.get('changes') : '';
-    else doneShown[view] = { show: true, hide: false }[params.get('done')] ?? DONE_SHOWN_DEFAULTS[view];
+    else if (view !== 'private') doneShown[view] = { show: true, hide: false }[params.get('done')] ?? DONE_SHOWN_DEFAULTS[view];
     linkedScope = { sessionId: params.get('session') || state.session?.id || null, itemId: params.get('chatItem') || null };
     validateItemScope();
     populateAttachSelect();
@@ -200,7 +207,7 @@ async function copyViewLink(button) {
     }
     const view = currentViewChip();
     const item = selectedItemId ? ` for ${getRecordById(selectedItemId)?.fields?.Name || packageNameForKey(selectedItemId) || 'this item'}` : '';
-    showToast(`Link copied. It opens ${{ all: 'all conversations', tasks: 'the tasks', open: 'the open chats', history: 'the history' }[view]}${item}.${view === 'history' ? ' Only collaborators can see history.' : ''}`, 3000);
+    showToast(`Link copied. It opens ${{ all: 'all conversations', tasks: 'the tasks', open: 'the open chats', history: 'the history', private: 'the private messages of whoever opens it' }[view]}${item}.${view === 'history' ? ' Only collaborators can see history.' : ''}`, 3000);
     button.classList.add('is-copied');
     clearTimeout(button._resetTimer);
     button._resetTimer = setTimeout(() => button.classList.remove('is-copied'), 2000);
@@ -250,7 +257,7 @@ export function getUCPWorkspacePreferences() {
 export async function restoreUCPWorkspacePreferences(preferences) {
     initializeUnifiedChatPanel();
     if (!preferences) return showUnifiedChatPanel({ history: 'replace' });
-    currentFilter = ['all', 'tasks', 'history'].includes(preferences.filter) ? preferences.filter : 'all';
+    currentFilter = ['all', 'tasks', 'history', 'private'].includes(preferences.filter) ? preferences.filter : 'all';
     doneShown = { ...DONE_SHOWN_DEFAULTS, ...preferences.doneShown };
     historyFilter = preferences.historyFilter || '';
     chatView = preferences.chatView === 'open' ? 'open' : 'all';
@@ -306,6 +313,8 @@ export function initializeUnifiedChatPanel() {
     setupTaskCreationListener();
     document.getElementById('ucp-done-toggle')?.addEventListener('click', () => setDoneShown(!doneShown[currentViewChip()]));
     setupHistoryFilter();
+    setupOrganizing();
+    window.addEventListener('private-messages-changed', followPrivateMessages);
     document.getElementById('ucp-copy-link-btn')?.addEventListener('click', event => copyViewLink(event.currentTarget));
     setupFullscreenToggle();
     setupFocusBar();
@@ -441,6 +450,7 @@ export async function showUnifiedChatPanel(options = {}) {
     populateAttachSelect();
     populateFocusSelect();
     updateFocusBarUI();
+    loadPrivateMessages().catch(() => {}); // the plan's own chats don't wait for these
     await Promise.all([loadPanelData(), loadTaskData(true)]);
     updateOnlineCount();
 }
@@ -458,6 +468,7 @@ export function hideUnifiedChatPanel(options = {}) {
     }
     document.body.classList.remove('ucp-panel-open');
     document.body.classList.remove('ucp-panel-active');
+    stopSelecting();
     panelOpen = false;
     setChatPanelOpen(false);
     writeChatUrl(historyMode);
@@ -603,7 +614,8 @@ function updateViewControls() {
     if (select) { select.hidden = view !== 'history'; select.value = historyFilter; }
     const toggle = document.getElementById('ucp-done-toggle');
     if (!toggle) return;
-    toggle.hidden = view === 'history';
+    toggle.hidden = view === 'history' || view === 'private';
+    document.getElementById('ucp-attach-bar')?.toggleAttribute('hidden', view === 'private');
     if (toggle.hidden) return;
     const shown = doneShown[view];
     toggle.classList.toggle('is-hiding', !shown);
@@ -702,7 +714,8 @@ async function loadPanelData({ draw = renderContent } = {}) {
     if (!sessionId) {
         ucpMessages = [];
         messagesSessionId = null;
-        showEmptyState('No active session');
+        if (currentFilter === 'private') renderContent();
+        else showEmptyState(planText('No messages in this {plan} yet'));
         return;
     }
 
@@ -740,7 +753,7 @@ async function loadPanelData({ draw = renderContent } = {}) {
     } catch (error) {
         log('UCP', 'Error loading panel data:', error);
         isLoading = false;
-        if (currentFilter === 'tasks') renderContent();
+        if (currentFilter === 'tasks' || currentFilter === 'private') renderContent();
         else showEmptyState('Error loading conversations');
     }
 }
@@ -920,7 +933,7 @@ function followConversationTasks() {
 // The header's views: All · Tasks · Open · History.
 function currentViewChip() {
     if (currentFilter === 'tasks') return 'tasks';
-    if (currentFilter === 'history') return 'history';
+    if (currentFilter === 'history' || currentFilter === 'private') return currentFilter;
     return chatView === 'open' ? 'open' : 'all';
 }
 
@@ -1005,6 +1018,11 @@ function renderAround() {
 }
 
 function renderContent() {
+    drawContent();
+    markPicked();
+}
+
+function drawContent() {
     const container = document.getElementById('ucp-content');
     if (!container) return;
 
@@ -1028,6 +1046,12 @@ function renderContent() {
         return;
     }
     drawnView = currentFilter;
+
+    if (currentFilter === 'private') {
+        document.getElementById('ucp-input-area').style.display = privatePerson ? '' : 'none';
+        drawPrivate(container);
+        return;
+    }
 
     // Plan History view (read-only timeline of saved plan changes)
     if (currentFilter === 'history') {
@@ -1063,7 +1087,9 @@ function renderContent() {
     prependPanelTop(container, { done: hiddenDone, tasks: hidden.length - hiddenDone,
         hasNew: hidden.some(msg => isNewMessage(msg) || (msg.replies || []).some(isNewMessage)) });
     if (communityComments.length > 0 || (selectedItemId && sourceFilter !== 'all')) container.appendChild(buildSourceFilter());
-    items = [...items, ...community].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    const privately = sourceFilter === 'community' || chatView === 'open' ? [] : getPlanPrivateMessages(state.session?.id).filter(message => !selectedItemId || message.item === selectedItemId)
+        .map(message => ({ ...message, isPrivate: true, timestamp: message.at, replies: [] }));
+    items = [...items, ...community, ...privately].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
@@ -1091,13 +1117,13 @@ function renderContent() {
             container.appendChild(divider);
             lastDateLabel = dateLabel;
         }
-        if (!newDivider && !msg.isCommunity && isNewMessage(msg)) {
+        if (!newDivider && !msg.isCommunity && !msg.isPrivate && isNewMessage(msg)) {
             newDivider = document.createElement('div');
             newDivider.className = 'ucp-new-divider';
             newDivider.innerHTML = '<span>New</span>';
             container.appendChild(newDivider);
         }
-        container.appendChild(msg.isCommunity ? createCommunityEntry(msg) : createTimelineMessage(msg));
+        container.appendChild(msg.isPrivate ? createPrivateEntry(msg) : msg.isCommunity ? createCommunityEntry(msg) : createTimelineMessage(msg));
     });
 
     updateInputPlaceholder();
@@ -1132,21 +1158,22 @@ function getDateLabel(timestamp) {
 
 // In the Tasks view the box at the bottom adds tasks; everywhere else it sends messages.
 // What is half-written in one is kept for when the person comes back to it.
-let composerMode = 'message';
+let composerMode = 'message'; // 'message' | 'task' | 'private:<person>'
 const composerDrafts = { message: '', task: '' };
 
 function updateComposerMode(input) {
-    const mode = currentFilter === 'tasks' ? 'task' : 'message';
+    const mode = currentFilter === 'tasks' ? 'task' : currentFilter === 'private' && privatePerson ? `private:${privatePerson}` : 'message';
     if (mode === 'task') document.getElementById('ucp-input-area').style.display = cannotEditPlan() ? 'none' : '';
     if (mode === composerMode) return;
     composerDrafts[composerMode] = input.value;
     composerMode = mode;
-    input.value = composerDrafts[mode];
+    input.value = composerDrafts[mode] || '';
     const adding = mode === 'task';
+    document.getElementById('ucp-input-area').classList.toggle('is-private', mode.startsWith('private:'));
     document.getElementById('ucp-input-area').classList.toggle('is-adding-task', adding);
     input.setAttribute('aria-label', adding ? 'New task' : 'Message');
     const send = document.querySelector('#ucp-message-form .ucp-send-btn');
-    if (send) { send.title = adding ? 'Add task' : 'Send'; send.setAttribute('aria-label', send.title); }
+    if (send) { const label = adding ? 'Add task' : 'Send'; send.title = mode.startsWith('private:') ? label : `${label} (hold for more)`; send.setAttribute('aria-label', label); }
     autoSizeComposer(input);
 }
 
@@ -1156,6 +1183,11 @@ function updateInputPlaceholder() {
     updateComposerMode(input);
     if (composerMode === 'task') {
         input.placeholder = selectedItemId ? `Add a task for ${getRecordById(selectedItemId)?.fields?.Name || 'this item'}...` : 'Add a task...';
+        return;
+    }
+
+    if (composerMode.startsWith('private:')) {
+        input.placeholder = `Write to ${personName(privatePerson)} only...`;
         return;
     }
 
@@ -1362,6 +1394,7 @@ function createTimelineMessage(message) {
     if (isResolved) classes += ' ucp-msg-resolved';
     el.className = classes;
     el.dataset.messageId = message.id;
+    makePickable(el, message, linkedTask, linkedTaskId);
     if (selectedItemId) {
         const scopeMark = document.createElement('span');
         scopeMark.className = 'ucp-msg-scope-mark';
@@ -1551,6 +1584,10 @@ function createActionsRow(message, isOwn) {
     const hasLinkedTask = !!linkedTaskId;
     const menuItems = [];
     if (isOwn) menuItems.push({ label: '✏️ Edit', run: () => startEditMessage(message) });
+    if (!message.parentMessageId && !cannotEditPlan()) menuItems.push(
+        { label: '▲ Organize…', run: () => organizeEntries([entryForMessage(message)], { trigger: actions.querySelector('.ucp-more-btn') }) },
+        { label: '✓ Select', run: () => startSelecting([message.id]) });
+    if (!isOwn && privatePeople().some(person => person.id === message.senderId)) menuItems.push({ label: '🔒 Reply privately', run: () => openPrivateConversation(message.senderId) });
     const sharing = message.parentMessageId ? null : guestSharingAction('message', message.id);
     if (sharing) menuItems.push(sharing);
     if (hasLinkedTask || !cannotEditPlan()) menuItems.push({
@@ -1841,7 +1878,7 @@ function renderHistoryTab(container) {
 
     const sessionId = state.session?.id;
     if (!sessionId) {
-        showEmptyState('No active plan');
+        showEmptyState(planText('Nothing has happened in this {plan} yet'));
         return;
     }
     const token = localStorage.getItem('jwt');
@@ -1999,10 +2036,13 @@ function renderTasksTab(container) {
         { key: 'archived', label: 'Archive', color: '#64748b' }
     ];
 
+    // Sub-tasks are shown in their parent's card.
+    const nested = nestedTasks(projectTasks);
+    const inside = new Set([...nested.values()].flat().map(task => task.id));
     const grouped = {};
     STATUS_ORDER.forEach(s => { grouped[s.key] = []; });
 
-    projectTasks.forEach(task => {
+    projectTasks.filter(task => !inside.has(task.id)).forEach(task => {
         const status = task.fields?.Status || 'pending';
         if (grouped[status]) {
             grouped[status].push(task);
@@ -2012,7 +2052,7 @@ function renderTasksTab(container) {
     });
 
     // Sort each group by priority, then Order, then createdTime
-    Object.values(grouped).forEach(arr => {
+    [...Object.values(grouped), ...nested.values()].forEach(arr => {
         arr.sort((a, b) => {
             const byPriority = priorityRank(a) - priorityRank(b);
             if (byPriority) return byPriority;
@@ -2026,8 +2066,9 @@ function renderTasksTab(container) {
     // Create summary header
     const summaryEl = document.createElement('div');
     summaryEl.className = 'ucp-tasks-summary';
-    const totalActive = grouped['in_progress'].length + grouped['pending'].length + grouped['blocked'].length;
-    const totalCompleted = grouped['completed'].length;
+    const withStatus = (...statuses) => projectTasks.filter(task => statuses.includes(task.fields?.Status || 'pending')).length;
+    const totalCompleted = withStatus('completed');
+    const totalActive = projectTasks.length - totalCompleted - withStatus('archived');
     summaryEl.innerHTML = `
         <div class="ucp-tasks-summary-stats">
             <span class="ucp-tasks-stat"><strong>${totalActive + totalCompleted}</strong> total</span>
@@ -2039,7 +2080,7 @@ function renderTasksTab(container) {
 
     // Render each status group
     const doneKeys = ['completed', 'archived'];
-    const hidden = doneShown.tasks ? 0 : doneKeys.reduce((sum, key) => sum + grouped[key].length, 0);
+    const hidden = doneShown.tasks ? 0 : withStatus(...doneKeys);
     if (hidden && !totalActive) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
@@ -2066,7 +2107,7 @@ function renderTasksTab(container) {
         groupEl.appendChild(headerEl);
 
         tasks.forEach(task => {
-            groupEl.appendChild(createTaskTabCard(task, statusDef));
+            groupEl.appendChild(createTaskTabCard(task, statusDef, { nested, statuses: STATUS_ORDER }));
         });
 
         container.appendChild(groupEl);
@@ -2079,9 +2120,10 @@ function renderTasksTab(container) {
  * What they wrote is in the task's discussion.
  * @param {Object} task - The task record
  * @param {Object} statusDef - Status definition {key, label, color}
+ * @param {Object} lists - { nested: Map of task id to the sub-tasks in its card, statuses: every status definition }
  * @returns {HTMLElement}
  */
-function createTaskTabCard(task, statusDef) {
+function createTaskTabCard(task, statusDef, { nested, statuses }) {
     const fields = task.fields || {};
     const name = fields.Name || 'Untitled Task';
     const { root } = getTaskThread(task);
@@ -2090,6 +2132,7 @@ function createTaskTabCard(task, statusDef) {
     const card = document.createElement('div');
     card.className = `ucp-task-card${statusDef.key === 'completed' ? ' ucp-task-card-completed' : ''}`;
     card.dataset.taskId = task.id;
+    card.dataset.pick = `task:${task.id}`;
     card.innerHTML = `<div class="ucp-task-card-status-bar" style="background:${statusDef.color}"></div><div class="ucp-task-card-body"></div>`;
     const body = card.lastElementChild;
     const summary = collabSupHTML('task', task.id, name);
@@ -2114,8 +2157,17 @@ function createTaskTabCard(task, statusDef) {
         body.insertAdjacentHTML('beforeend', `<div class="ucp-task-card-meta"><span class="ucp-task-card-item" title="Linked item: ${escapeHtml(itemName)}">📎 ${escapeHtml(itemName)}</span></div>`);
     }
 
+    const subTasks = (nested.get(task.id) || []).filter(child => doneShown.tasks || !isTaskDone(child));
+    if (subTasks.length) {
+        const list = document.createElement('div');
+        list.className = 'ucp-subtasks';
+        list.append(...subTasks.map(child => createTaskTabCard(child, statuses.find(({ key }) => key === child.fields?.Status) || statuses[1], { nested, statuses })));
+        body.appendChild(list);
+    }
+    if (!cannotEditPlan()) body.appendChild(createPickButton(`task:${task.id}`, name));
+
     card.addEventListener('click', (e) => {
-        if (!e.target.closest('button, a')) openTask(task.id);
+        if (e.target.closest('.ucp-task-card') === card && !e.target.closest('button, a')) openTask(task.id);
     });
     return card;
 }
@@ -2295,6 +2347,7 @@ function createReplyMessage(reply) {
             editBtn.addEventListener('click', () => startEditMessage(reply));
             actions.appendChild(editBtn);
         }
+        if (!cannotEditPlan()) actions.appendChild(createMoreButton(actions, [{ label: '↥ Make it its own chat', run: () => takeOutOfChat(reply) }]));
 
         el.appendChild(actions);
     }
@@ -2579,7 +2632,7 @@ async function addTypedTask() {
     autoSizeComposer(input);
     let saved = null;
     try {
-        if (!state.session?.id) await api.saveSessionToAirtable();
+        await api.ensurePlan();
         await ensureGuestNameConfirmed({ action: 'add tasks' });
         const planId = state.session?.id;
         const orders = (state.tasks.byProject.get(planId) || []).map(other => other.fields?.Order ?? 0);
@@ -2594,11 +2647,7 @@ async function addTypedTask() {
         return;
     }
     broadcastTaskCreated(saved);
-    if (!panelOpen || currentFilter !== 'tasks') return;
-    const card = document.querySelector(`#ucp-content .ucp-task-card[data-task-id="${CSS.escape(saved.id)}"]`);
-    card?.scrollIntoView({ block: 'nearest' });
-    card?.classList.add('is-revealed');
-    setTimeout(() => card?.classList.remove('is-revealed'), 1600);
+    revealTask(saved.id);
 }
 
 /** The full task window, starting from what has been typed. That stays in the box until the task is created. */
@@ -2617,16 +2666,43 @@ function openTypedTask() {
     showTaskModal({ fields: { Name, Description, ...(LinkedItem && { LinkedItem: [LinkedItem] }) } }, state.session?.id);
 }
 
+/** Send the chosen photo to our library and put the box back to normal. Returns its address, or null without one. */
+async function uploadPendingImage(sessionId, itemId) {
+    let url = null;
+    if (pendingUcpImage?.dataUrl) {
+        try {
+            showToast('Uploading photo...', 2000);
+            const uploadRes = await fetch('/.netlify/functions/cloudinary-upload', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ imageData: pendingUcpImage.dataUrl, sessionId, itemId: itemId || 'discussion' })
+            });
+            if (uploadRes.ok) {
+                const uploadData = await uploadRes.json();
+                url = uploadData.secure_url || uploadData.url;
+            }
+        } catch (uploadErr) {
+            console.warn('[UCP] Photo upload failed:', uploadErr);
+        }
+    }
+    pendingUcpImage = null;
+    const previewContainer = document.getElementById('ucp-image-preview-container');
+    if (previewContainer) previewContainer.style.display = 'none';
+    const imageFileInput = document.getElementById('ucp-image-file-input');
+    if (imageFileInput) imageFileInput.value = '';
+    return url;
+}
+
 async function handleMessageSubmit(e) {
     e.preventDefault();
     if (composerMode === 'task') return addTypedTask();
+    if (composerMode.startsWith('private:')) return sendTypedPrivately();
 
     const input = document.getElementById('ucp-message-input');
     const message = input?.value?.trim();
     if (!message && !pendingUcpImage) return;
 
-    // On a brand's website the plan starts with the visitor's first action.
-    if (!state.session?.id) await api.saveSessionToAirtable();
+    await api.ensurePlan(); // a message is worth keeping, so it saves a draft
     await ensureGuestNameConfirmed({ action: 'send message' });
 
     const currentUser = getCurrentUser();
@@ -2643,34 +2719,7 @@ async function handleMessageSubmit(e) {
     shouldScrollToBottom = true;
 
     try {
-        let uploadedImageUrl = null;
-        if (pendingUcpImage?.dataUrl) {
-            try {
-                showToast('Uploading photo...', 2000);
-                const uploadRes = await fetch('/.netlify/functions/cloudinary-upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        imageData: pendingUcpImage.dataUrl,
-                        sessionId: sessionId,
-                        itemId: selectedItemId || 'discussion'
-                    })
-                });
-                if (uploadRes.ok) {
-                    const uploadData = await uploadRes.json();
-                    uploadedImageUrl = uploadData.secure_url || uploadData.url;
-                }
-            } catch (uploadErr) {
-                console.warn('[UCP] Photo upload failed:', uploadErr);
-            }
-        }
-
-        // Reset image preview state
-        pendingUcpImage = null;
-        const previewContainer = document.getElementById('ucp-image-preview-container');
-        if (previewContainer) previewContainer.style.display = 'none';
-        const imageFileInput = document.getElementById('ucp-image-file-input');
-        if (imageFileInput) imageFileInput.value = '';
+        const uploadedImageUrl = await uploadPendingImage(sessionId, selectedItemId);
 
         let finalMessage = message || '';
         if (uploadedImageUrl) {
@@ -2706,6 +2755,358 @@ async function handleMessageSubmit(e) {
         log('UCP', 'Error sending message:', error);
         showToast('Failed to send message', 3000);
     }
+}
+
+// ===== ORGANIZE: one sheet for where, task, who, and who sees it =====
+
+const ORGANIZE_USES_KEY = 'wtfOrganizeUses'; // the ▲ button stops glimmering once someone knows it
+const ORGANIZE_KNOWN = 3;
+const SEND_HOLD_MS = 450;
+// Made for a message that then couldn't be sent, for when it is tried again.
+let madeItem = null;
+let madePhoto = null;
+
+function setupOrganizing() {
+    const button = document.getElementById('ucp-organize-btn');
+    const send = document.querySelector('#ucp-message-form .ucp-send-btn');
+    button?.addEventListener('click', () => openOrganizeFromBox(button));
+    const uses = () => { try { return Number(localStorage.getItem(ORGANIZE_USES_KEY)) || 0; } catch { return 0; } };
+    button?.parentElement.classList.toggle('is-glimmering', uses() < ORGANIZE_KNOWN);
+
+    // Holding Send opens the same sheet. Letting go then must not send as well.
+    let timer = null, held = false;
+    const drop = () => { clearTimeout(timer); timer = null; send.classList.remove('is-held'); };
+    send?.addEventListener('pointerdown', event => {
+        held = false;
+        if (event.button || composerMode.startsWith('private:')) return;
+        send.classList.add('is-held');
+        timer = setTimeout(() => { drop(); held = true; ignoreThisPress(); try { navigator.vibrate?.(15); } catch { /* not supported */ } openOrganizeFromBox(send); }, SEND_HOLD_MS);
+    });
+    for (const name of ['pointerup', 'pointerleave', 'pointercancel']) send?.addEventListener(name, drop);
+    send?.addEventListener('click', event => { if (held) { held = false; event.preventDefault(); } });
+    // On a phone the sheet opens under the finger, with its own Send right there.
+    function ignoreThisPress() {
+        const ignore = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+        const ends = ['pointerup', 'pointercancel', 'touchend', 'touchcancel'];
+        const over = () => { ends.forEach(name => window.removeEventListener(name, over, true)); setTimeout(() => window.removeEventListener('click', ignore, true), 350); };
+        window.addEventListener('click', ignore, true);
+        ends.forEach(name => window.addEventListener(name, over, true));
+    }
+    send?.addEventListener('contextmenu', event => event.preventDefault());
+
+    initChatSelection({
+        list: document.getElementById('ucp-content'),
+        mayPick: () => !cannotEditPlan() && !!state.session?.id && ['all', 'tasks'].includes(currentFilter),
+        entryFor, actions: selectionActions
+    });
+}
+
+function countOrganizeUse() {
+    try {
+        const uses = (Number(localStorage.getItem(ORGANIZE_USES_KEY)) || 0) + 1;
+        localStorage.setItem(ORGANIZE_USES_KEY, String(uses));
+        if (uses >= ORGANIZE_KNOWN) document.querySelector('.ucp-send-stack')?.classList.remove('is-glimmering');
+    } catch { /* it goes on glimmering */ }
+}
+
+/** The sheet for what is being written. What was typed comes back to the box when it is closed. */
+async function openOrganizeFromBox(trigger) {
+    const input = document.getElementById('ucp-message-input');
+    const adding = composerMode === 'task';
+    let sheet;
+    try { sheet = await import('./chat/organizeSheet.js'); } catch { showToast('That didn’t open. Check your connection and try again.', 3000, 'error'); return; }
+    if (composerMode.startsWith('private:')) return;
+    const focusItem = state.stream?.isActive ? state.stream.focusItemId : null;
+    sheet.openOrganizeSheet({
+        text: input.value, hasPhoto: !!pendingUcpImage && !adding, itemId: selectedItemId || focusItem || null, trigger, asTask: adding,
+        replyTo: replyingTo && !adding ? replyingTo : null, canEdit: !cannotEditPlan(), people: adding ? [] : privatePeople(), hasGuests: !adding && !!knownPlanAccess()?.guests?.length,
+        onCancel: text => { input.value = [text, madePhoto].filter(Boolean).join('\n'); madePhoto = null; autoSizeComposer(input); },
+        apply: async choices => { await sendOrganized(choices, { adding }); countOrganizeUse(); }
+    });
+}
+
+/** Send what was written, the way it was organized. Throws with a message while nothing has been sent. */
+async function sendOrganized(choices, { adding }) {
+    if (!await api.ensurePlan()) throw new Error(planText('The {plan} could not be saved. Please try again.'));
+    await ensureGuestNameConfirmed({ action: 'send message' });
+    const currentUser = getCurrentUser();
+    const sessionId = state.session.id;
+    if (!currentUser) throw new Error('Please sign in to send messages.');
+    const { addPlanItem, makeTask } = await import('./chat/organizeActions.js');
+    const elsewhere = choices.planId && choices.planId !== sessionId ? choices.planId : null;
+    const planId = elsewhere || sessionId;
+    let { itemId } = choices;
+    if (choices.where === 'new') {
+        if (madeItem?.name !== choices.itemName || !planIncludesItem(madeItem.id)) madeItem = { name: choices.itemName, id: addPlanItem(choices.itemName) };
+        itemId = madeItem.id;
+    }
+    const done = text => {
+        madeItem = madePhoto = null;
+        const input = document.getElementById('ucp-message-input');
+        input.value = '';
+        composerDrafts[adding ? 'task' : 'message'] = '';
+        autoSizeComposer(input);
+        cancelReply();
+        showToast(text, 3000);
+    };
+    const taskParts = { name: taskNameFor(choices.text), itemId, fields: choices.fields, people: choices.people };
+    const [, ...rest] = choices.text.split('\n');
+    const place = elsewhere ? ` in ${choices.placeName}` : itemId ? ` for ${getRecordById(itemId)?.fields?.Name || choices.placeName}` : '';
+
+    // In the Tasks view it is only a task, as when one is typed there.
+    if (adding && choices.makeTasks) {
+        const { task, unassigned } = await makeTask(planId, { ...taskParts, description: rest.join('\n').trim() || (taskParts.name.endsWith('...') ? choices.text : '') });
+        done(unassigned ? 'Task added, but nobody could be given it. Open it to try again.' : `Task added${place}.`);
+        if (!elsewhere) revealTask(task.id);
+        return;
+    }
+
+    madePhoto ||= await uploadPendingImage(sessionId, itemId);
+    const text = [choices.text, madePhoto].filter(Boolean).join('\n');
+    if (!text) throw new Error('The photo couldn’t be uploaded. Please add it again.');
+    if (choices.audience === 'private') {
+        await sendPrivateMessage(choices.personId, text, { planId: sessionId, itemId: selectedItemId });
+        shouldScrollToBottom = true;
+        done(`Sent to ${choices.personName} only.`);
+        if (currentFilter === 'all') renderContent();
+        return;
+    }
+    shouldScrollToBottom = true;
+    const messageId = choices.reply && replyingTo ? await api.postReplyMessage(replyingTo.id, sessionId, null, currentUser.id, currentUser.name, text)
+        : sendChatMessageFn && !elsewhere ? await sendChatMessageFn(text, itemId)
+            : await api.postChatMessage(planId, currentUser.id, currentUser.name, text, itemId);
+    if (!messageId) throw new Error('The message couldn’t be sent. Please try again.');
+
+    // It is sent: from here on, problems are told and nothing is sent again.
+    const problems = [];
+    if (choices.audience === 'guests') await setSharedWithGuests([messageId], true).catch(() => problems.push('it couldn’t be shared with guests'));
+    if (choices.makeTasks) {
+        await makeTask(planId, { ...taskParts, description: text.includes('\n') || text.length > 100 ? text : '', messageId: elsewhere ? null : messageId })
+            .then(({ unassigned }) => { if (unassigned) problems.push('nobody could be given the task'); }, () => problems.push('the task couldn’t be made'));
+    }
+    done(problems.length ? `Sent, but ${problems.join(', and ')}.` : `Sent${choices.makeTasks ? ' as a task' : ''}${place}.`);
+    await loadPanelData();
+}
+
+/** Bring a task that was just added into view. */
+function revealTask(id) {
+    if (!panelOpen || currentFilter !== 'tasks') return;
+    const card = document.querySelector(`#ucp-content .ucp-task-card[data-task-id="${CSS.escape(id)}"]`);
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.classList.add('is-revealed');
+    setTimeout(() => card?.classList.remove('is-revealed'), 1600);
+}
+
+// ===== SEVERAL AT ONCE (components/chat/chatSelection.js) =====
+
+/** A chat can be picked once it is known whether it is a task. Its replies are picked with it. */
+function makePickable(el, message, linkedTask, linkedTaskId) {
+    if (message.isDeleted || message.parentMessageId || cannotEditPlan() || (linkedTaskId && !linkedTask && !getProjectTaskLoadState(state.session.id).loaded)) return;
+    const { key, name } = entryForMessage(message);
+    el.dataset.pick = key;
+    el.appendChild(createPickButton(key, name));
+}
+
+function entryForMessage(message) {
+    const task = taskOfMessage(message);
+    if (task) return entryForTask(task, message);
+    return {
+        key: message.id, kind: 'chat', name: taskNameFor(message.content).replace(/^https?:\/\/\S+$/, 'Photo or link') || 'Message', text: message.content, senderName: message.senderName,
+        messageId: message.id, taskId: null, task: null, itemId: message.componentId || null, done: isThreadDone(message),
+        guests: isVisibleToGuests('message', message.id), shared: !!(message.componentId && findSharedComment(message.componentId, message.id))
+    };
+}
+
+function entryForTask(task, message = null) {
+    if (!message) {
+        const { root } = getTaskThread(task);
+        message = root && !isTaskRoot(root.fields?.Content || '') ? lookupMessage(root.id) : null;
+    }
+    return {
+        key: `task:${task.id}`, kind: 'task', name: task.fields?.Name || 'Untitled task', text: message?.content || task.fields?.Name || '', senderName: message?.senderName || '',
+        messageId: message && !message.parentMessageId ? message.id : null, taskId: task.id, task, itemId: task.fields?.LinkedItem?.[0] || message?.componentId || null,
+        parentTaskId: parentTaskId(task), done: isTaskDone(task), guests: isVisibleToGuests('task', task.id), shared: false
+    };
+}
+
+function entryFor(key) {
+    if (key.startsWith('task:')) {
+        const task = getTaskInProject(key.slice(5), state.session?.id);
+        return task ? entryForTask(task) : null;
+    }
+    const message = messagesSessionId === state.session?.id ? ucpMessages.find(({ id }) => id === key) : null;
+    return message && !message.isDeleted ? entryForMessage(message) : null;
+}
+
+const howMany = entries => {
+    const tasks = entries.filter(entry => entry.kind === 'task').length, chats = entries.length - tasks;
+    return [chats && `${chats} ${chats === 1 ? 'chat' : 'chats'}`, tasks && `${tasks} ${tasks === 1 ? 'task' : 'tasks'}`].filter(Boolean).join(' and ');
+};
+
+function selectionActions(entries) {
+    const none = !entries.length;
+    const allDone = !none && entries.every(entry => entry.done);
+    return [
+        { id: 'organize', icon: '▲', label: 'Organize', disabled: none, run: (list, trigger) => organizeEntries(list, { trigger }) },
+        { id: 'assign', icon: '👤', label: 'Assign', disabled: none, run: (list, trigger) => organizeEntries(list, { trigger, focus: 'who' }) },
+        { id: 'done', icon: allDone ? '↺' : '✓', label: allDone ? 'Reopen' : 'Done', disabled: none, run: list => finishEntries(list, !allDone) },
+        { id: 'merge', icon: '⤵', label: 'Merge', disabled: entries.length < 2, title: entries.length < 2 ? 'Select two or more to merge them' : '', run: (list, trigger) => mergeEntries(list, trigger) },
+        ...(entries.some(entry => entry.parentTaskId) ? [{ id: 'separate', icon: '↥', label: 'Separate', title: 'Take these out of the task they are under', run: separateEntries }] : []),
+        { id: 'copy', icon: '⧉', label: 'Copy', disabled: none, run: copyEntries }
+    ];
+}
+
+async function organizeEntries(entries, { trigger, focus = null } = {}) {
+    if (!entries.length) return;
+    const { openOrganizeSheet } = await import('./chat/organizeSheet.js');
+    openOrganizeSheet({
+        entries, trigger, focus, canEdit: !cannotEditPlan(),
+        addMore: entries.length === 1 && !isSelecting() ? () => startSelecting(entries.map(entry => entry.key)) : undefined,
+        apply: async (choices, progress) => {
+            const { organize } = await import('./chat/organizeActions.js');
+            const { done, failed, unassigned } = await organize(entries, choices, progress);
+            if (!done.length && failed.length) throw failed[0].error;
+            stopSelecting();
+            countOrganizeUse();
+            void loadPanelData({ draw: renderAround });
+            const where = choices.where === 'plan' || ((choices.where === 'item' || choices.where === 'new') && choices.placeName) ? ` in ${choices.placeName}` : '';
+            if (failed.length) showToast(`${howMany(done)} organized. ${howMany(failed.map(({ entry }) => entry))} couldn’t be: ${failed[0].error.message}`, 6000, 'warning');
+            else showToast(unassigned ? 'Saved, but some people couldn’t be given their task. Please try again.' : `${howMany(done)} saved${where}.`, 3000, unassigned ? 'warning' : 'success');
+        }
+    });
+}
+
+async function finishEntries(entries, done) {
+    const { setDone } = await import('./chat/organizeActions.js');
+    const { changed, failed, undo } = await setDone(entries, done, getCurrentUser());
+    stopSelecting();
+    renderAround();
+    if (failed) showToast(`${failed === 1 ? 'One' : failed} couldn’t be saved. Please try again.`, 4000, 'error');
+    if (changed) offerUndo(done ? `${changed} marked done.` : `${changed} opened again.`, undo);
+}
+
+async function mergeEntries(entries, trigger) {
+    const { openMergeSheet } = await import('./chat/mergeSheet.js');
+    openMergeSheet({
+        entries, trigger, parentOf: id => parentTaskId(getTaskInProject(id, state.session.id)),
+        apply: async (plan, progress) => {
+            const { merge } = await import('./chat/organizeActions.js');
+            const { merged, failed, undo } = await merge(entries, plan, getCurrentUser(), progress);
+            if (!merged) { await undo(); throw new Error('Nothing could be merged. Please try again.'); }
+            stopSelecting();
+            await loadPanelData({ draw: renderAround });
+            const tops = new Set(plan.steps.map(step => step.parent));
+            offerUndo(`Merged ${merged} under ${tops.size === 1 ? `“${entries.find(entry => tops.has(entry.key)).name.slice(0, 40)}”` : `${tops.size} others`}.${failed ? ` ${failed} couldn’t be.` : ''}`, undo);
+        }
+    });
+}
+
+async function separateEntries(entries) {
+    const { separate } = await import('./chat/organizeActions.js');
+    const { changed, failed, undo } = await separate(entries);
+    stopSelecting();
+    renderAround();
+    if (failed) showToast('Some couldn’t be separated. Please try again.', 4000, 'error');
+    if (changed) offerUndo(changed === 1 ? 'It’s its own task now.' : 'These are their own tasks now.', undo);
+}
+
+async function takeOutOfChat(reply) {
+    try {
+        await api.setChatParent(reply.id, null);
+        showToast('It’s its own chat now.', 2000);
+    } catch { showToast('That couldn’t be saved. Please try again.', 3500, 'error'); }
+}
+
+async function copyEntries(entries) {
+    const text = entries.map(entry => (entry.senderName ? `${entry.senderName}: ${entry.text}` : entry.text)).join('\n');
+    try { await navigator.clipboard.writeText(text); } catch { showToast('That couldn’t be copied here.', 3000, 'error'); return; }
+    stopSelecting();
+    showToast('Copied.', 1500);
+}
+
+// ===== PRIVATE MESSAGES (utils/directMessages.js, components/chat/privateMessages.js) =====
+
+/** Who can be written to from this plan: for hosts everyone with an account on it, for guests its hosts. */
+function privatePeople() {
+    if (!canWritePrivately() || !state.session?.id) return [];
+    const me = state.session.user.id;
+    return [...getDisplayRoster().profiles].filter(([id]) => /^rec/.test(id) && id !== me && (!isPlanGuest() || !isGuestMember(id))).map(([id, name]) => ({ id, name: name || 'Collaborator' }));
+}
+
+const personName = id => getPrivateConversations().find(conversation => conversation.id === id)?.name || privatePeople().find(person => person.id === id)?.name || 'this person';
+
+/** Open the private conversation with someone. */
+export async function openPrivateConversation(personId) {
+    initializeUnifiedChatPanel();
+    stopSelecting();
+    currentFilter = 'private';
+    privatePerson = personId;
+    shouldScrollToBottom = true;
+    if (panelOpen) { renderContent(); writeChatUrl('replace'); } else await showUnifiedChatPanel();
+}
+
+async function drawPrivate(container, { fresh = false } = {}) {
+    const atBottom = shouldScrollToBottom || container.scrollHeight - container.scrollTop - container.clientHeight < 40;
+    const personId = privatePerson;
+    const scrollTop = container.scrollTop;
+    const view = await import('./chat/privateMessages.js').catch(() => null);
+    if (currentFilter !== 'private' || privatePerson !== personId) return;
+    if (!view) { showEmptyState('Private messages didn’t load. Check your connection and try again.'); return; }
+    if (!canWritePrivately()) { showEmptyState('Sign in to read your private messages.'); return; }
+    view.drawPrivateView(container, {
+        personId, people: privatePeople(), format: formatMessageContent, fresh, redraw: () => { if (currentFilter === 'private' && privatePerson === personId) void drawPrivate(container); },
+        openPerson: id => { privatePerson = id; shouldScrollToBottom = true; container.scrollTop = 0; renderContent(); if (id && matchMedia('(hover: hover)').matches) document.getElementById('ucp-message-input')?.focus(); }
+    });
+    shouldScrollToBottom = false;
+    container.scrollTo({ top: personId && atBottom ? container.scrollHeight : scrollTop, behavior: 'instant' });
+}
+
+function followPrivateMessages(event) {
+    syncViewSelect();
+    const container = document.getElementById('ucp-content');
+    if (!panelOpen || !container || (currentFilter === 'private' && event?.detail?.countOnly && privatePerson)) return;
+    if (currentFilter !== 'private') { if (currentFilter === 'all' && !event?.detail?.nothingNew && !event?.detail?.countOnly) renderAround(); return; }
+    if (isListInUse(container)) { setTimeout(followPrivateMessages, 1000); return; }
+    void drawPrivate(container, { fresh: true });
+}
+
+async function sendTypedPrivately() {
+    const input = document.getElementById('ucp-message-input');
+    const typed = input.value;
+    const personId = privatePerson;
+    if (!typed.trim() && !pendingUcpImage) return;
+    input.value = '';
+    autoSizeComposer(input);
+    try {
+        const planId = state.session?.id && privatePeople().some(({ id }) => id === personId) ? state.session.id : null;
+        const photo = pendingUcpImage ? await uploadPendingImage(planId || 'private', 'discussion') : null;
+        const text = [typed.trim(), photo].filter(Boolean).join('\n');
+        if (!text) throw new Error('The photo couldn’t be uploaded. Please add it again.');
+        const message = await sendPrivateMessage(personId, text, { planId });
+        shouldScrollToBottom = true;
+        (await import('./chat/privateMessages.js')).addSentMessage(personId, message);
+        if (currentFilter === 'private' && privatePerson === personId) void drawPrivate(document.getElementById('ucp-content'));
+    } catch (error) {
+        // What was written is never lost: it goes back in the box, or waits for the next time this conversation is open.
+        if (composerMode !== `private:${personId}`) composerDrafts[`private:${personId}`] ||= typed;
+        else if (!input.value) { input.value = typed; autoSizeComposer(input); }
+        showToast(error.message, 4500, 'error');
+    }
+}
+
+/** A private message written from this plan, in its place among the plan's chats. Only the two people get it. */
+function createPrivateEntry(message) {
+    const own = message.from === state.session.user.id;
+    const el = document.createElement('div');
+    el.className = `ucp-msg ucp-msg-private${own ? ' ucp-msg-own' : ''}`;
+    el.dataset.privateId = message.id;
+    el.innerHTML = `
+        <div class="private-badge">🔒 Only you and ${escapeHtml(message.withName || 'them')}</div>
+        <div class="ucp-msg-header">${profileIconHTML(message.from, message.fromName, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(message.fromName || 'Someone')}</span><span class="ucp-msg-time">${formatTime(message.at)}</span></div>
+        <div class="ucp-msg-body">${message.deleted ? '<em class="ucp-deleted-text">This message was taken back</em>' : formatMessageContent(message.text)}${message.edited ? ' <span class="ucp-edited-tag">(edited)</span>' : ''}</div>
+        <div class="ucp-actions"><button type="button" class="ucp-action-btn">🔒 ${own ? 'Open conversation' : 'Reply privately'}</button></div>`;
+    el.querySelector('.ucp-actions button').addEventListener('click', () => openPrivateConversation(message.with));
+    return el;
 }
 
 // ===== TASK CREATION (opens task GUI modal) =====
@@ -3426,6 +3827,7 @@ function setupChatMenuActions() {
 }
 
 function setPanelView(value) {
+    stopSelecting();
     if (value === 'toggle-community') {
         if (selectedItemId && currentFilter === 'all') sourceFilter = sourceFilter === 'plan' ? 'all' : 'plan';
         renderContent();
@@ -3433,7 +3835,8 @@ function setPanelView(value) {
     }
     if (value === 'all') sourceFilter = 'all';
     if (value === 'open' || value === 'all') { currentFilter = 'all'; chatView = value; }
-    else currentFilter = value === 'tasks' ? 'tasks' : 'history';
+    else currentFilter = ['tasks', 'private'].includes(value) ? value : 'history';
+    if (value === 'private') privatePerson = null;
     if (value === 'tasks') loadTaskData(true);
     shouldScrollToBottom = true;
     renderContent();
@@ -3452,11 +3855,13 @@ function syncViewSelect() {
     // What the view lists, once it is known.
     const open = messagesSessionId && messagesSessionId === state.session?.id
         ? ucpMessages.filter(m => messageMatchesScope(m) && isThreadOpen(m)).length : counts.chats;
+    const unread = getPrivateConversations().reduce((sum, conversation) => sum + conversation.unread, 0);
     const labels = {
         open: `Open${open ? ` (${open})` : ''}`,
         tasks: `Tasks${counts.tasks ? ` (${counts.tasks})` : ''}`,
         all: 'All',
         history: 'History',
+        private: `🔒 Private${unread ? ` (${unread})` : ''}`,
         'filtered-all': sourceFilter === 'plan' ? 'All · this plan' : 'All · community',
         'toggle-community': sourceFilter === 'plan' ? 'Show community' : 'Hide community'
     };
@@ -3465,6 +3870,7 @@ function syncViewSelect() {
     for (const opt of select.options) {
         opt.textContent = labels[opt.value] || opt.textContent;
         if (opt.value === 'toggle-community') opt.hidden = !selectedItemId || currentFilter !== 'all';
+        if (opt.value === 'private') opt.hidden = !canWritePrivately() && view !== 'private';
     }
     select.value = isFilteredAll ? 'filtered-all' : view;
 }

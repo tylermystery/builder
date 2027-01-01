@@ -816,9 +816,16 @@ function updatePresentationPresenceAvatarBar(members) {
 // Main Chat Initialization
 // ---------------------------------------------------------------------------
 
+let waitsForPlan = false;
+document.addEventListener('sessionReady', () => {
+    if (waitsForPlan && document.body.classList.contains('presentation-active')) void initializePresentationChat();
+});
+
 export async function initializePresentationChat() {
     const currentUser = getCurrentUser();
-    const sessionId = state.session.id || 'default-session';
+    const sessionId = state.session.id;
+    waitsForPlan = !sessionId;
+    if (waitsForPlan) return; // an unsaved draft has no one else in it, and no messages yet
 
     // Set up user name input
     if (presentationUserNameInput) {

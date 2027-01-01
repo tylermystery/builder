@@ -8,6 +8,7 @@
 
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { requestUser } from './utils/wtf-directory.mjs';
 
 const require = createRequire(import.meta.url);
 const { generateImage } = require('./utils/ai-provider.js');
@@ -334,9 +335,12 @@ async function handler(event) {
     }
 }
 
-// Modern (v2) entry point. Adapts the Request to the event shape the handler expects,
-// keeping the same /.netlify/functions/generate-ai-image URL and JSON responses.
+// Adapts the Request to the event shape the handler expects. Images cost far more than text, so
+// making one needs an account, and each visitor has a limit.
 export default async (request) => {
+    if (request.method === 'POST' && !requestUser(request)) {
+        return Response.json({ error: 'Sign in to generate AI images.', signInRequired: true }, { status: 401 });
+    }
     const event = {
         httpMethod: request.method,
         body: request.method === 'POST' ? await request.text() : null,
@@ -345,3 +349,5 @@ export default async (request) => {
     const result = await handler(event);
     return new Response(result.body, { status: result.statusCode, headers: result.headers });
 };
+
+export const config = { path: '/api/generate-ai-image', rateLimit: { windowLimit: 40, windowSize: 180, aggregateBy: ['ip', 'domain'] } };

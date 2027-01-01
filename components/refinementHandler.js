@@ -12,6 +12,7 @@
 // Naming (Decision 6): AI suggests variationName, user can override
 
 import { state, getAggregateReactions } from '../state.js';
+import { authHeader } from '../utils/signedIn.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 
 // Re-export getAggregateReactions for consumers that import it from this module
@@ -180,7 +181,7 @@ async function handleRefineClick(e) {
     tooltipBtn.disabled = true;
 
     try {
-        const response = await fetch('/api/refine-item', {
+        const response = await fetch('/api/ai/refine-item', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -509,9 +510,9 @@ export async function generateVersionImage(recordId, iterationIndex) {
         console.log('[RefinementHandler] Request payload:', JSON.stringify(payload));
 
         const _start = Date.now();
-        const response = await fetch('/.netlify/functions/generate-ai-image', {
+        const response = await fetch('/api/generate-ai-image', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(payload)
         });
         const _elapsed = Date.now() - _start;

@@ -7,6 +7,7 @@ import inviteModule from './utils/send-invite-core.js';
 import roster from './utils/plan-email-invites.mjs';
 import { journalSentInvite } from './plan-write.mjs';
 import { buildGuestInviteEmail } from './utils/guest-invite-email.mjs';
+import { planPriceDisplay } from './item-display.mjs';
 import { openPool, readPlan, readPlanRole } from './utils/plan-guests.mjs';
 import { answerUrls } from './utils/rsvp-links.mjs';
 import { planRsvps } from './utils/shared-plan-rsvps.mjs';
@@ -14,10 +15,11 @@ import { planRsvps } from './utils/shared-plan-rsvps.mjs';
 /** The button says "RSVP" when there is something to answer: RSVPs are on, or the plan is a published event. */
 async function guestEmail({ email, ...details }) {
     const { plan } = details;
+    const priceDisplay = await planPriceDisplay(plan);
     const rsvpsOpen = plan.fields?.LinkedItem?.length > 0 || await planRsvps({ getPool: openPool }).read(plan.id).then(record => Boolean(record.open), () => false);
     let answers = null;
     try { answers = answerUrls(new URL(details.link).origin, plan.id, email); } catch { /* they answer on the page */ }
-    return buildGuestInviteEmail({ ...details, rsvpsOpen, answers });
+    return buildGuestInviteEmail({ ...details, rsvpsOpen, answers, priceDisplay });
 }
 
 const json = (statusCode, body) => new Response(JSON.stringify(body), {

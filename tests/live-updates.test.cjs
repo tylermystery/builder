@@ -128,6 +128,8 @@ test('what arrives is only used if it looks right', () => {
     assert.equal(clean({ type: 'reactions', id: '"]<b>', reactions: {} }), null);
     assert.deepEqual(clean({ type: 'message-fields', id: 'recA', fields: { Content: 'x', SenderID: 'other', IsDeleted: 'yes' } }).fields, { Content: 'x' });
     assert.equal(clean({ type: 'message-fields', id: 'recA', fields: { constructor: 1 } }), null);
+    assert.deepEqual(clean({ type: 'message-fields', id: 'recA', fields: { ParentMessageID: null } }).fields, { ParentMessageID: null });
+    assert.equal(clean({ type: 'message-fields', id: 'recA', fields: { ParentMessageID: { a: 1 } } }), null);
     assert.equal(clean({ type: 'message', record: msg('recA', { SenderID: 'system' }) }), null, 'plan events only come from storage');
     assert.equal(clean({ type: 'message', record: msg('recA', { SessionID: ['recPlanB'] }) }), null);
     assert.equal(clean({ type: 'task', task: task('recT', { ProjectId: ['recPlanB'] }) }), null);

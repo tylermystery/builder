@@ -138,6 +138,37 @@ test('item options and events need a publisher of the right store', async () => 
     assert.equal((await send(`${ITEMS_TABLE}/${item}`, { method: 'DELETE', user: me })).status, 405);
 });
 
+test('an event is listed only in stores its publisher publishes for', async () => {
+    const third = 'recStore333333333';
+    const publishers = { [store]: [me], [otherStore]: [me], [third]: [other] };
+    const planRecord = { id: plan, fields: { Stores: [store, third], LinkedItem: [item] } };
+    let listed = [store, third];
+    answer = ({ path, method, fields }) => {
+        if (path.startsWith('Stores')) return { records: Object.entries(publishers).map(([id, PublishPermission]) => ({ id, fields: { PublishPermission } })) };
+        if (path.startsWith('Sessions')) return planRecord;
+        return { id: item, fields: method === 'GET' ? { Stores: listed } : fields };
+    };
+    const event = { Name: 'Picnic', 'Item Type': 'Event', Status: 'Available', LinkedSession: [plan] };
+    const publish = (more, { user = me, update = false } = {}) => send(update ? `${ITEMS_TABLE}/${item}` : ITEMS_TABLE,
+        { method: update ? 'PATCH' : 'POST', user, body: { fields: { ...event, ...more } } }, { readAccess: async () => ({ plan: planRecord, editor: true }) });
+
+    assert.equal((await publish({ Stores: [store, otherStore], Categories: 'Socials' })).status, 200);
+    assert.deepEqual([calls.at(-1).fields.Stores, calls.at(-1).fields.Categories], [[store, otherStore], 'Socials']);
+    assert.equal((await publish({})).status, 200);
+    assert.deepEqual([calls.at(-1).fields.Stores, calls.at(-1).fields.Categories], [[store], 'Events'], 'starts in the plan’s own store');
+    assert.equal((await publish({ Stores: [store, third] })).status, 403);
+    for (const Stores of ['x', ['x'], [store, store], null]) assert.equal((await publish({ Stores })).status, 400);
+
+    assert.equal((await publish({ Stores: [third, otherStore] }, { update: true })).status, 200, 'moves between own stores, leaves the other');
+    assert.equal((await publish({ Stores: [store] }, { update: true })).status, 403, 'cannot remove it from someone else’s store');
+    assert.equal((await publish({}, { update: true })).status, 200);
+    assert.equal(Object.hasOwn(calls.at(-1).fields, 'Stores'), false, 'an ordinary update leaves its stores alone');
+    listed = [third];
+    assert.equal((await publish({}, { update: true })).status, 200, 'still editable by the plan’s store');
+    listed = [];
+    assert.equal((await publish({ Stores: [store] }, { update: true })).status, 200, 'an older event can be listed');
+});
+
 test('a rejected server key is never reported as the visitor’s sign-in problem', async () => {
     answer = () => Response.json({ error: { type: 'AUTHENTICATION_REQUIRED' } }, { status: 401 });
     assert.equal((await send('Stores')).status, 502);

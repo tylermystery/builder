@@ -5,6 +5,10 @@ import { mountMarketingPosts } from './components/marketingPosts.js';
 import { mountChallengeIdeas } from './components/challengeIdeas.js';
 import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
+import { mountBlankPlans } from './components/blankPlans.js';
+import { mountCatalogAttention } from './components/catalogAttention.js';
+import { mountCatalogBackup } from './components/catalogBackup.js';
+import { authHeader } from './utils/signedIn.js';
 import { mountStoreOrganizer } from './components/storeOrganizer.js';
 
 const PROFILE_ENDPOINT = '/api/profile-item';
@@ -13,10 +17,11 @@ const GET_ITEMS_ENDPOINT = '/api/get-items-for-profiling';
 async function fetchItemsForProfiling() {
     console.log(`Fetching all items for profiling via ${GET_ITEMS_ENDPOINT}...`);
     try {
-        const response = await fetch(GET_ITEMS_ENDPOINT);
+        const response = await fetch(GET_ITEMS_ENDPOINT, { headers: authHeader() });
         if (!response.ok) {
             const errorText = await response.text();
             console.error(`Error fetching items from proxy:`, errorText);
+            if (response.status === 401 || response.status === 403) throw new Error('Sign in on the site as a publisher of this store, then run this again.');
             throw new Error(`Failed to fetch items. Status: ${response.status}`);
         }
         const allRecords = await response.json();
@@ -70,7 +75,7 @@ function setupAdminTools() {
                 try {
                     const response = await fetch(PROFILE_ENDPOINT, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', ...authHeader() },
                         body: JSON.stringify({ recordId: item.id })
                     });
 
@@ -211,7 +216,11 @@ async function initializeDashboard() {
             },
         });
 
+        void mountCatalogAttention(document.querySelector('[data-catalog-attention]'), { storeId: store.id });
         mountStoreOrganizer(document.querySelector('[data-store-organizer]'), { storeId: store.id });
+
+        void mountCatalogBackup(document.querySelector('[data-catalog-backup]'), { storeId: store.id });
+        void mountBlankPlans(document.getElementById('blank-plans-section'));
 
         setupAdminTools();
         const paymentSection = document.getElementById('direct-payment-section');

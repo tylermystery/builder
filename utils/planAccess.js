@@ -42,6 +42,12 @@ export function isPlanReadOnly() {
     return false;
 }
 
+/**
+ * Whether there is a plan to work on: a saved one, or the unsaved draft that a visitor starts with.
+ * The draft is saved by the first thing worth keeping (planHasContent and ensurePlan in api.js).
+ */
+export const hasPlan = () => !!(state.session?.id || state.session?.draft);
+
 /** Whether the plan's items, details and tasks are off limits to the current visitor. */
 export function cannotEditPlan() {
     return isPlanReadOnly() || isPlanGuest();

@@ -2,7 +2,8 @@
 // Nothing about how the event is made: no items, prices, notes or totals. Those are the hosts' own, and
 // some are hidden from guests on purpose (utils/guestPageData.mjs).
 import rsvpEmail from './rsvp-email.js';
-import { guestRoleOf, isTicketed, pricedTickets, ticketsOnSale } from '../../../utils/guestPageData.mjs';
+import { guestRoleOf, isTicketed, ticketPrice, ticketsOnSale } from '../../../utils/guestPageData.mjs';
+import { ticketLabel } from '../../../utils/eventPage.mjs';
 import { planPage } from './event-ticket-orders.mjs';
 import { planEventData } from './plan-event.mjs';
 import { answerButtons, colourOf, shell } from './ticket-email.mjs';
@@ -12,17 +13,16 @@ const DESCRIPTION_MOST = 400;
 const oneLine = text => String(text).replace(/[\r\n]+/g, ' ');
 
 /** @param items the plan's items as loadPlanSnapshot gives them; only the one marked as the location is used
+ * @param priceDisplay 'range' or 'from': how several ticket prices read (utils/itemDisplay.mjs)
  * @param answers { yes, maybe, no }: links that answer without signing in (rsvp-links.mjs), or null */
-export function buildGuestInviteEmail({ plan, items = [], senderName, link, rsvpsOpen = false, answers = null }) {
+export function buildGuestInviteEmail({ plan, items = [], senderName, link, rsvpsOpen = false, answers = null, priceDisplay = 'range' }) {
     const event = planEventData(plan, new URL(link).origin);
     const page = planPage(plan);
     const venue = items.find(item => item.status === 'Included' && guestRoleOf(page, item.id) === 'location');
     const where = event.location || (venue ? [venue.name, venue.place].filter(Boolean).join(', ') : '');
     const when = event.date ? `${formatDisplayDate(event.date)}${event.time ? ` at ${event.time}` : ''}` : 'Date to be decided';
     const onSale = ticketsOnSale(page);
-    const prices = pricedTickets(page).map(type => type.price);
-    const dollars = value => `$${value.toFixed(2).replace(/\.00$/, '')}`;
-    const cost = onSale ? `${new Set(prices).size > 1 ? 'From ' : ''}${dollars(Math.min(...prices))} per person` : '';
+    const cost = onSale ? `${ticketLabel(ticketPrice(page), priceDisplay)} per person` : '';
     const about = event.description.length > DESCRIPTION_MOST ? `${event.description.slice(0, DESCRIPTION_MOST).trimEnd()}…` : event.description;
     // A ticketed event has no yes: that is having a ticket.
     const choices = !answers || !rsvpsOpen || (isTicketed(page) && !onSale) ? [] : [...(onSale ? [] : [['Yes', answers.yes]]), ['Maybe', answers.maybe], [onSale ? 'Can’t go' : 'No', answers.no]];

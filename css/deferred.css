@@ -118,73 +118,14 @@
 }
 
 /* --- NEW CALENDAR STYLES --- */
-.calendar-modal-content {
-    max-width: 1200px;
-    width: 90vw;
-    height: 90vh;
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden;
-}
 
-.calendar-header {
-    width: 100%;
-    margin: 0;
-    border-radius: 0;
-    flex-shrink: 0;
-}
 
-#calendar-view-controls {
-    display: flex;
-    gap: 10px;
-    padding: 15px 20px;
-    border-bottom: 1px solid var(--store-line, #dee2e6);
-    flex-shrink: 0;
-}
 
-.calendar-view-btn {
-    padding: 10px 20px;
-    border: 2px solid var(--store-primary, #007bff);
-    background-color: var(--store-panel, white);
-    color: var(--store-primary, #007bff);
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 1em;
-    font-weight: 500;
-    transition: all 0.3s;
-}
 
-.calendar-view-btn:hover {
-    background-color: var(--store-panel-2, #e7f3ff);
-}
 
-.calendar-view-btn.active {
-    background-color: var(--store-primary, #007bff);
-    color: white;
-}
 
-#calendar-content {
-    flex: 1;
-    min-height: 0;
-    padding: 20px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-}
 
-.calendar-header-controls {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 20px;
-    flex-shrink: 0;
-}
 
-.calendar-title {
-    font-size: 1.8em;
-    margin: 0;
-    color: var(--store-ink, #212529);
-}
 
 .cal-nav-btn {
     background-color: var(--store-primary, #007bff);
@@ -206,20 +147,7 @@
     transform: scale(1.1);
 }
 
-.calendar-grid {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-}
 
-.calendar-weekdays {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 2px;
-    margin-bottom: 5px;
-    flex-shrink: 0;
-}
 
 .weekday {
     text-align: center;
@@ -229,37 +157,10 @@
     font-size: 1.1em;
 }
 
-.calendar-days {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    grid-template-rows: repeat(6, 1fr);
-    gap: 2px;
-    flex: 1;
-    min-height: 0;
-}
 
-.calendar-day {
-    border: 1px solid var(--store-line, #dee2e6);
-    padding: 8px;
-    background-color: var(--store-panel, white);
-    min-height: 80px;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-}
 
-.calendar-day.empty {
-    background-color: var(--store-panel-2, #f8f9fa);
-}
 
-.calendar-day.today {
-    background-color: #fff3cd;
-    border-color: #ffc107;
-}
 
-.calendar-day.has-events {
-    background-color: var(--store-panel-2, #e7f3ff);
-}
 
 .day-number {
     font-weight: bold;
@@ -857,6 +758,8 @@
     color: #806f56;
     font-size: 0.72em;
 }
+.similar-offerings-edit-btn + .similar-offerings-edit-btn { margin-left: 8px; }
+
 .similar-offerings-edit-btn {
     margin-top: 8px;
     padding: 5px 9px;
@@ -2553,20 +2456,6 @@
 .tip-row input {
     width: 100px;
     text-align: right;
-}
-.itinerary-content {
-    max-width: 1000px;
-}
-.itinerary-container {
-    display: flex;
-    gap: 20px;
-}
-.itinerary-column {
-    flex: 1;
-    padding: 10px;
-    background-color: var(--store-panel-2, #f8f9fa);
-    border-radius: 8px;
-    min-height: 200px;
 }
 .itinerary-list {
     list-style-type: none;
@@ -6821,19 +6710,8 @@ hr.total-divider {
         height: 50px;
     }
 
-    #calendar-body {
-        padding: 10px;
-    }
     
-    #calendar-view-controls {
-        flex-wrap: wrap;
-        padding: 10px;
-    }
     
-    .calendar-view-btn {
-        flex: 1;
-        min-width: 140px;
-    }
 
     .flatpickr-day.has-event {
         min-height: 35px;
@@ -6947,20 +6825,8 @@ hr.total-divider {
     text-align: right;
 }
 
-.itinerary-content {
-    display: flex;
-    flex-direction: column;
-}
 
-.itinerary-container {
-    flex-grow: 1;
-    min-height: 0;
-}
 
-.itinerary-column {
-    display: flex;
-    flex-direction: column;
-}
 
 .itinerary-list {
     overflow-y: auto;
@@ -8213,288 +8079,6 @@ hr.total-divider {
 }
 
 /* --- ADD TO END of style.css --- */
-
-/* Scene Builder Layout */
-.scene-builder-container {
-    display: flex;
-    flex-grow: 1;
-    gap: 20px;
-    padding: 20px;
-    min-height: 0; /* Fix for flex-grow */
-    position: relative; /* <-- ADD THIS LINE */
-}
-
-#scene-builder-canvas {
-    flex-grow: 1;
-    background-color: var(--store-panel-2, #e9ecef);
-    border-radius: 8px;
-    position: relative; /* This is crucial */
-    overflow: hidden;
-    background-size: cover;
-    background-position: center;
-    border: 1px solid var(--store-line, #dee2e6);
-}
-#scene-builder-palette {
-    width: 300px;
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-}
-#scene-background-picker, #scene-item-palette {
-    background-color: var(--store-panel-2, #f8f9fa);
-    border-radius: 8px;
-    padding: 15px;
-    border: 1px solid var(--store-line, #dee2e6);
-    display: flex;
-    flex-direction: column;
-}
-#scene-background-picker h4, #scene-item-palette h4 {
-    margin: 0 0 5px 0;
-    border-bottom: 1px solid var(--store-line, #dee2e6);
-    padding-bottom: 5px;
-}
-#scene-item-palette .palette-items, .background-thumbnails {
-    flex-grow: 1;
-    max-height: 300px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-.palette-items p.description,
-.background-thumbnails p.description {
-    font-size: 0.9em;
-    color: var(--store-muted, #6c757d);
-    margin: 0;
-}
-
-/* Scene Builder Items */
-.palette-item, .background-thumb {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px;
-    background-color: var(--store-panel, #fff);
-    border-radius: 5px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    cursor: grab;
-}
-.background-thumb {
-    cursor: pointer;
-}
-.palette-item img, .background-thumb img {
-    width: 50px;
-    height: 50px;
-    object-fit: cover;
-    border-radius: 4px;
-}
-.palette-item span, .background-thumb span {
-    font-size: 0.9em;
-    font-weight: 500;
-}
-.palette-item:active {
-    cursor: grabbing;
-}
-.background-thumb:hover {
-    background-color: var(--store-panel-2, #e7f3ff);
-}
-
-/* The AI-Generated "Cutout" */
-.scene-cutout {
-    position: absolute; /* This is crucial */
-    cursor: move;
-    width: 150px; /* Default cutout size */
-    height: auto;
-    transition: transform 0.1s ease;
-    z-index: 10;
-    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
-}
-.scene-cutout:hover {
-    transform: scale(1.05);
-    filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
-}
-.scene-cutout.is-dragging {
-    opacity: 0.7;
-    transform: scale(1.05);
-}
-
-/* --- ADD TO END of style.css --- */
-
-/* Styles for palette items */
-.palette-item.idea {
-    opacity: 0.7; /* Greys out the "idea" items */
-}
-.palette-item.idea:hover {
-    opacity: 1;
-}
-.palette-item.locked {
-    border-left: 4px solid #28a745; /* Green bar for "locked" items */
-    padding-left: 10px;
-}
-
-/* Styles for cutout picker thumbnails */
-#cutout-picker-thumbnails .thumbnail-img {
-    width: 100px;
-    height: 80px;
-    border: 3px solid var(--store-line, #ddd);
-}
-#cutout-picker-thumbnails .thumbnail-img:hover {
-    border-color: var(--store-primary, #007bff);
-}
-
-/* --- ADD TO END of style.css --- */
-
-/* New status text overlay */
-#scene-status-text {
-    position: absolute;
-    bottom: 10px;
-    left: 10px;
-    background-color: rgba(0, 0, 0, 0.7);
-    color: white;
-    padding: 8px 12px;
-    border-radius: 6px;
-    font-size: 0.9em;
-    z-index: 50;
-    transition: opacity 0.3s ease;
-}
-
-/* New styles for the cutout picker */
-#cutout-picker-thumbnails .thumbnail-img {
-    cursor: pointer;
-    transition: border-color 0.2s;
-}
-#cutout-picker-thumbnails .thumbnail-img.selected {
-    border-color: var(--store-primary, #007bff);
-    box-shadow: 0 0 8px rgba(0,123,255,0.5);
-}
-#cutout-picker-submit-btn {
-    flex-shrink: 0;
-}
-
-/* --- ADD TO END of style.css --- */
-
-/* New context header for cutout picker */
-#cutout-picker-context {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--store-line, #eee);
-}
-#cutout-context-thumb {
-    width: 50px;
-    height: 50px;
-    background-size: cover;
-    background-position: center;
-    border-radius: 4px;
-    flex-shrink: 0;
-    border: 1px solid var(--store-line, #ddd);
-}
-
-/* --- ADD TO END of style.css --- */
-
-/* New wrapper for scene items to handle transforms */
-.scene-item-wrapper {
-    position: absolute;
-    cursor: move;
-    /* transform-origin is center by default, which is perfect */
-}
-
-/* Update cutout class to work inside the wrapper */
-.scene-item-wrapper .scene-cutout {
-    display: block;
-/* --- THIS IS THE CHANGE (150px -> 250px) --- */
-    width: 250px; /* Base width */
-    height: auto;
-    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
-    pointer-events: none;
-}
-
-/* Controls container, hidden by default */
-.scene-item-controls {
-    position: absolute;
-    top: -10px;    /* Position outside the top-right corner */
-    right: -10px;
-    display: none; /* Hide by default */
-    gap: 5px;
-    z-index: 100;
-}
-
-/* Show controls on wrapper hover */
-.scene-item-wrapper:hover .scene-item-controls {
-    display: flex;
-}
-
-/* Style for the handles */
-.scene-rotate-handle,
-.scene-resize-handle {
-    width: 20px;
-    height: 20px;
-    background-color: var(--store-primary, #007bff);
-    color: white;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    font-weight: bold;
-    border: 1px solid white;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-    user-select: none; /* Prevent text selection */
-}
-
-.scene-rotate-handle {
-    cursor: grab; /* 'grab' is a good visual cue for rotation */
-}
-.scene-resize-handle {
-    cursor: nwse-resize; /* Standard resize cursor */
-}
-
-.scene-flip-handle { /* <-- ADD THIS */
-    width: 20px;
-    height: 20px;
-    background-color: var(--store-primary, #007bff);
-    color: white;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    font-weight: bold;
-    border: 1px solid white;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-    user-select: none; /* Prevent text selection */
-}
-
-/* --- ADD THIS NEW RULE for the flip cursor --- */
-.scene-flip-handle {
-    cursor: pointer;
-}
-
-/* Update hover and dragging styles */
-.scene-item-wrapper:hover .scene-cutout {
-    filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
-}
-.scene-item-wrapper.is-dragging {
-    opacity: 0.7;
-}
-.scene-item-wrapper.is-dragging .scene-cutout {
-     filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
-}
-
-/* Remove old individual cutout styles */
-.scene-cutout {
-    position: static; /* No longer absolute */
-    cursor: default;  /* Wrapper handles cursor */
-}
-.scene-cutout:hover,
-.scene-cutout.is-dragging {
-    /* These are now controlled by the wrapper */
-    transform: none;
-    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
-    opacity: 1;
-}
 
 /* Event Detail Modal - RSVP Features */
 .event-info-section {

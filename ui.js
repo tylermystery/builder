@@ -2,20 +2,19 @@
 console.log('[MODULE DEBUG] ui.js module starting to load...', performance.now().toFixed(2) + 'ms');
 import { orderByStatusGroup } from './utils/storeStatusState.js';
 import { state } from './state.js';
+import { isFinishedEvent } from './utils/eventEnd.mjs';
 import { CONSTANTS } from './config.js';
 import { log } from './utils/debug.js';
 import { applyPlanWording } from './utils/planWording.js';
 import { forgetCurrentPlan } from './utils/currentPlan.js';
 import { createInteractiveCard, updateCardIcon } from './components/card.js';
-// --- THIS LINE IS MODIFIED (renderItineraryHeader and renderItinerary removed) ---
-import { setupItineraryEventListeners, showItineraryModal, hideItineraryModal } from './components/itinerary.js';
 import { getDayStatus, getCombinedPlanStatus, AVAILABILITY_STATUS, checkAvailability, buildGoalBucket } from './availability.js';
 import { updateAllCardAvailabilityIcons } from './events.js';
 import * as api from './api.js';
 import { showPresentationView, hidePresentationView, setupPresentationEventListeners } from './components/presentation.js';
 // The background is driven by components/planAtmosphere.js from plan facts, not by
 // rendering. ui.js deliberately imports nothing from the background engine.
-import { shouldUseNetlifyImageCDN, optimizeImageUrl, applyCloudinaryTransform, hasCloudinaryTransformations } from './utils/imageOptimizer.js';
+import { shouldUseNetlifyImageCDN, optimizeImageUrl, applyCloudinaryTransform, applyCloudinaryFitTransform, hasCloudinaryTransformations, previewImageUrl } from './utils/imageOptimizer.js';
 import { escapeHtml, storeSlug } from './utils.js';
 import { loadWtfDirectory, getWtfDirectory, isWtfPublisher, storeStatus, setStoreStatus, getWtfPublishers, changeWtfPublisher } from './utils/wtfPlatform.js';
 import { getCommunitySentimentScore } from './components/publicCatalog.js';
@@ -25,7 +24,6 @@ console.log('[MODULE DEBUG] ui.js imports resolved. Checking key imports...');
 console.log('[MODULE DEBUG] ui.js: createInteractiveCard:', typeof createInteractiveCard);
 console.log('[MODULE DEBUG] ui.js: showPresentationView:', typeof showPresentationView);
 console.log('[MODULE DEBUG] ui.js: hidePresentationView:', typeof hidePresentationView);
-console.log('[MODULE DEBUG] ui.js: showItineraryModal:', typeof showItineraryModal);
 
 
 // Re-export functions from component modules
@@ -33,8 +31,7 @@ export * from './components/card.js';
 export * from './components/modal.js';
 export { updateEventPlanSection, updateIdeasCarousel, updateTotalCost, displayReservedStatus, updateHeader as updateSidebarHeader, verifyNoDuplicateItems, initializeShareMenu, initializeSidebarSync } from './components/sidebar.js';
 export * from './utils.js';
-// --- THIS LINE IS MODIFIED (renderItineraryHeader and renderItinerary removed) ---
-export { setupItineraryEventListeners, showItineraryModal, hideItineraryModal, checkAvailability };
+export { checkAvailability };
 export { showPresentationView, hidePresentationView, setupPresentationEventListeners };
 export { updateFooter, initializeFooter } from './components/footer.js';
 // Phase 3a: Task Manager exports
@@ -44,15 +41,21 @@ console.log('[MODULE DEBUG] ui.js re-exports defined successfully.', performance
 
 
 // Optimized lazy loading with Netlify Image CDN, responsive images and modern format support
+// The space a lazy picture fills. A box only a few pixels tall hasn't been laid out yet
+// (its stylesheet is still arriving); asking for that size would return a sliver.
+function lazyImageSize(element) {
+    const { offsetWidth, offsetHeight } = element;
+    return { width: offsetWidth > 20 ? offsetWidth : 400, height: offsetHeight > 20 ? offsetHeight : 300 };
+}
+
 const lazyLoadObserver = new IntersectionObserver((entries, observer) => {
     entries.forEach(entry => {
         if (entry.isIntersecting) {
             const element = entry.target;
             if (element.dataset.bgImage) {
                 let imageUrl = element.dataset.bgImage;
-                const width = element.offsetWidth || 400;
-                const height = element.offsetHeight || 300;
-                const dpr = window.devicePixelRatio || 1;
+                const { width, height } = lazyImageSize(element);
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
                 const optimalWidth = Math.min(Math.ceil(width * dpr), 1200);
                 const optimalHeight = Math.min(Math.ceil(height * dpr), 900);
 
@@ -63,11 +66,14 @@ const lazyLoadObserver = new IntersectionObserver((entries, observer) => {
                         height: optimalHeight,
                         fit: 'cover',
                         format: 'webp',
-                        quality: 80
+                        quality: 80,
+                        useDPR: false // the size above already counts it
                     });
                 } else if (imageUrl.includes('cloudinary.com')) {
                     // Fallback: direct Cloudinary transformations
-                    imageUrl = imageUrl.replace('/upload/', `/upload/f_auto,q_auto,w_${optimalWidth}/`);
+                    imageUrl = imageUrl.includes('/video/upload/')
+                        ? applyCloudinaryFitTransform(imageUrl, `f_auto,q_auto,w_${optimalWidth}`) // a still
+                        : imageUrl.replace('/upload/', `/upload/f_auto,q_auto,w_${optimalWidth}/`);
                 }
 
                 // Create a new image to preload
@@ -87,9 +93,8 @@ const lazyLoadObserver = new IntersectionObserver((entries, observer) => {
             }
             if (element.dataset.src) {
                 let imageUrl = element.dataset.src;
-                const width = element.offsetWidth || 400;
-                const height = element.offsetHeight || 300;
-                const dpr = window.devicePixelRatio || 1;
+                const { width, height } = lazyImageSize(element);
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
                 const optimalWidth = Math.min(Math.ceil(width * dpr), 1200);
                 const optimalHeight = Math.min(Math.ceil(height * dpr), 900);
 
@@ -100,11 +105,14 @@ const lazyLoadObserver = new IntersectionObserver((entries, observer) => {
                         height: optimalHeight,
                         fit: 'cover',
                         format: 'webp',
-                        quality: 80
+                        quality: 80,
+                        useDPR: false // the size above already counts it
                     });
                 } else if (imageUrl.includes('cloudinary.com')) {
                     // Fallback: direct Cloudinary transformations
-                    imageUrl = imageUrl.replace('/upload/', `/upload/f_auto,q_auto,w_${optimalWidth}/`);
+                    imageUrl = imageUrl.includes('/video/upload/')
+                        ? applyCloudinaryFitTransform(imageUrl, `f_auto,q_auto,w_${optimalWidth}`) // a still
+                        : imageUrl.replace('/upload/', `/upload/f_auto,q_auto,w_${optimalWidth}/`);
                 }
 
                 const img = new Image();
@@ -252,9 +260,11 @@ function getChildItemsForGrouping(groupingRecord, allRecords) {
     const results = allRecords.filter(r => {
         const itemType = r.fields['Item Type'];
         if (itemType !== 'Bookable Item' && itemType !== 'Event' && itemType !== 'Package') return false;
-        if (!childItemMatchesStatusFilter(r, statusFilter)) return false;
+        if (!childItemMatchesStatusFilter(r, statusFilter) || isFinishedEvent(r)) return false;
         if (isLocalManualItem(r) && (r.planSourceId || !r.fields.Stores?.includes(state.ui.activeShopId))) return false;
-        return getBrowsingCategories(r).some(category => branch.has(taxonomyKey(category)));
+        // Every store has its own "Events" row, so another store's events stay out of it.
+        const elsewhere = itemType === 'Event' && !r.fields.Stores?.includes(state.ui.activeShopId);
+        return getBrowsingCategories(r).map(taxonomyKey).some(key => branch.has(key) && !(elsewhere && key === 'events'));
     });
 
     return results;
@@ -316,10 +326,7 @@ async function createNestedCollectionTile(nestedGrouping, allRecords, imageCache
 
         if (collageImages.length > 0) {
             collageImagesHTML = collageImages.map(({ itemId, url }) => {
-                // Use the safe transformation helper to avoid double-transforming
-                const placeholder = url.includes('cloudinary')
-                    ? applyCloudinaryTransform(url, 'c_fill,w_50,q_30,f_auto,e_blur:300')
-                    : url;
+                const placeholder = previewImageUrl(url);
                 const optimized = url.includes('cloudinary')
                     ? applyCloudinaryTransform(url, 'c_fill,w_300,q_auto,f_auto')
                     : url;
@@ -538,6 +545,8 @@ async function createGroupingCarouselSection(groupingRecord, childItems, allReco
 // render ever touches the container.
 let activeRenderToken = 0;
 
+// Resolves to false when a newer render replaced this one before it finished. Callers must then
+// leave the paging state alone: it belongs to the newer render.
 export async function renderRecords(recordsToRender, imageCache, append = false) {
     console.log('[CATALOG DEBUG] renderRecords called.', {
         recordCount: recordsToRender?.length,
@@ -726,7 +735,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
                 const chunk = itemsToAppend.slice(i, i + CHUNK_SIZE);
                 const cardPromises = chunk.map(record => createInteractiveCard(record, state.records.all, imageCache));
                 const cards = await Promise.all(cardPromises);
-                if (isStaleRender()) return; // a newer render took over while awaiting
+                if (isStaleRender()) return false; // a newer render took over while awaiting
 
                 cards.forEach(card => {
                     if (card) fragment.appendChild(card);
@@ -747,7 +756,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
                             setTimeout(resolve, 0);
                         }
                     });
-                    if (isStaleRender()) return;
+                    if (isStaleRender()) return false;
                 }
             }
         }
@@ -760,7 +769,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
             const chunk = recordsToRender.slice(i, i + CHUNK_SIZE);
             const cardPromises = chunk.map(record => createInteractiveCard(record, state.records.all, imageCache));
             const cards = await Promise.all(cardPromises);
-            if (isStaleRender()) return; // a newer render took over while awaiting
+            if (isStaleRender()) return false; // a newer render took over while awaiting
 
             cards.forEach(card => {
                 if (card) fragment.appendChild(card);
@@ -781,7 +790,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
                         setTimeout(resolve, 0);
                     }
                 });
-                if (isStaleRender()) return;
+                if (isStaleRender()) return false;
             }
         }
     } else {
@@ -824,7 +833,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
             childItems = orderByStatusGroup(childItems);
             if (childItems.length > 0) {
                 const carouselSection = await createGroupingCarouselSection(grouping, childItems, state.records.all, imageCache);
-                if (isStaleRender()) return; // a newer render took over while awaiting
+                if (isStaleRender()) return false; // a newer render took over while awaiting
                 catalogContainer.appendChild(carouselSection);
                 // NOTE: the background is interaction-driven. Rendering cards must NOT feed
                 // it — the previous addEnergy()/updateProgress() calls here fired once per
@@ -838,7 +847,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
                         setTimeout(resolve, 0);
                     }
                 });
-                if (isStaleRender()) return;
+                if (isStaleRender()) return false;
             }
         }
 
@@ -868,7 +877,7 @@ export async function renderRecords(recordsToRender, imageCache, append = false)
                 const chunk = ungroupedItems.slice(i, i + CHUNK_SIZE);
                 const cardPromises = chunk.map(record => createInteractiveCard(record, state.records.all, imageCache));
                 const cards = await Promise.all(cardPromises);
-                if (isStaleRender()) return; // a newer render took over while awaiting
+                if (isStaleRender()) return false; // a newer render took over while awaiting
 
                 cards.forEach(card => {
                     if (card) fragment.appendChild(card);

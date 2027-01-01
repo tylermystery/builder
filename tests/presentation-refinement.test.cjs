@@ -11,7 +11,7 @@ function loadModule(path, globals) {
         .replace(/^import .*;\n/gm, '')
         .replace(/^export /gm, '');
     const context = vm.createContext({ console: { log() {}, warn() {} },
-        COLLAB_REACTIONS: ['🚀', '🔥'], priorityRank: () => 0, EMOJI_REACTIONS: ['🚀', '🔥'], registerCollabKind() {}, registerTaskCollab() {}, isPlanGuest: () => false, cannotEditPlan: () => false, guestVisibilityBadge: () => null, guestSharingAction: () => null, audienceNote: () => '', window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} }, CustomEvent: class {}, getLinkedPlanBalance: () => ({ cents: 0, count: 0, known: true }), collabSupHTML: () => '', emojiUsersToMap: () => new Map(), ...globals });
+        COLLAB_REACTIONS: ['🚀', '🔥'], priorityRank: () => 0, EMOJI_REACTIONS: ['🚀', '🔥'], registerCollabKind() {}, registerTaskCollab() {}, stopSelecting() {}, isSelecting: () => false, initChatSelection() {}, nestedTasks: () => new Map(), taskNameFor: text => text, isVisibleToGuests: () => false, markPicked() {}, createPickButton: () => element(), canWritePrivately: () => false, getPrivateConversations: () => [], getPlanPrivateMessages: () => [], isPlanGuest: () => false, cannotEditPlan: () => false, guestVisibilityBadge: () => null, guestSharingAction: () => null, audienceNote: () => '', window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} }, CustomEvent: class {}, getLinkedPlanBalance: () => ({ cents: 0, count: 0, known: true }), collabSupHTML: () => '', emojiUsersToMap: () => new Map(), ...globals });
     vm.runInContext(source, context);
     return code => vm.runInContext(code, context);
 }

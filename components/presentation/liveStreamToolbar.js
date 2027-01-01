@@ -293,7 +293,7 @@ async function handleGoLiveClick() {
     }
 
     // Check for session/plan context
-    if (!state.session.id) {
+    if (!await api.ensurePlan()) {
         showToast('A plan is required to start a live stream');
         return;
     }

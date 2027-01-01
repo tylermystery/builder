@@ -33,7 +33,7 @@ export function priceLabel(price, pricingType) {
 /** One or two sentences about a brand's item, from its catalog description. */
 export function brandDescription(brand, { name, description, price, pricingType }) {
     let text = String(description ?? '')
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, ' ').replace(/[*_#>`~]+/g, ' ').replace(/\s+/g, ' ').trim()
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<(https?:\/\/[^\s<>]+)>/g, '$1').replace(/<[^>]*>/g, ' ').replace(/[*_#>`~]+/g, ' ').replace(/\s+/g, ' ').trim()
         .replace(/^\([^)]*\)\s*[-–—:]?\s*/, ''); // the catalog's opening "(social, challenging) -"
     if (!text || /^(under construction|pardon our dust)/i.test(text)) text = `${name} with ${brand.name}: ${brand.about}.`;
     // End on a whole sentence when there is one of a useful length.

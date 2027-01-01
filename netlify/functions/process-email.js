@@ -2,6 +2,7 @@
 // AI-powered email parsing for event booking information
 // Emails are private, so they only go to Gemini on a paid plan, or to the OpenAI backup (see utils/private-ai.mjs)
 
+const { formulaText } = require('./utils/formula-text');
 const { AIRTABLE_PAT, BASE_ID } = process.env;
 const crypto = require('crypto');
 
@@ -58,7 +59,7 @@ exports.handler = async (event) => {
     console.log('Step 2 SUCCESS. Parsed AI data.');
 
     console.log('Step 4: Searching for existing session in Airtable.');
-    const findUrl = `https://api.airtable.com/v0/${BASE_ID}/Sessions?filterByFormula=({ClientEmail}='${extractedData.clientEmail}')`;
+    const findUrl = `https://api.airtable.com/v0/${BASE_ID}/Sessions?filterByFormula=${encodeURIComponent(`({ClientEmail}='${formulaText(extractedData.clientEmail)}')`)}`;
     const findResponse = await fetch(findUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
     const existingSessions = await findResponse.json();
     console.log('Step 4 SUCCESS. Airtable search complete.');

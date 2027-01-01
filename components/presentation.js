@@ -887,11 +887,13 @@ export function setupPresentationEventListeners() {
 
     // Collaborators add/share button
     if (collaboratorsAddShareBtn) {
-        collaboratorsAddShareBtn.addEventListener('click', () => {
+        collaboratorsAddShareBtn.addEventListener('click', async () => {
             if (state.session.user.isAuthenticated) {
                 collaboratorsModule.showInviteModal();
             } else {
-                const shareURL = buildPlanShareUrl(window.location.origin, state.session.id, 'present');
+                const planId = await api.ensurePlan();
+                if (!planId) return;
+                const shareURL = buildPlanShareUrl(window.location.origin, planId, 'present');
 
                 navigator.clipboard.writeText(shareURL).then(() => {
                     const originalHTML = collaboratorsAddShareBtn.innerHTML;

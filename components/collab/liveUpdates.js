@@ -67,7 +67,8 @@ const MESSAGE_FIELDS = {
     Content: (v) => typeof v === 'string',
     IsEdited: (v) => typeof v === 'boolean',
     IsDeleted: (v) => typeof v === 'boolean',
-    'Item Link': (v) => v === null || (Array.isArray(v) && v.every(isId))
+    'Item Link': (v) => v === null || (Array.isArray(v) && v.every(isId)),
+    ParentMessageID: (v) => v === null || isId(v)
 };
 
 /** A change that is safe to apply to this plan, or null. */

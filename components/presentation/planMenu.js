@@ -14,7 +14,8 @@ import { state } from '../../state.js';
 import { buildPlanShareUrl } from '../../utils/planShareLinks.js';
 import { preparePlanOptionsMenu } from '../sidebar.js';
 import { planText } from '../../utils/planWording.js';
-import { isPlanGuest } from '../../utils/planAccess.js';
+import { ensurePlan } from '../../api.js';
+import { hasPlan, isPlanGuest } from '../../utils/planAccess.js';
 import { syncControls } from '../../utils/celebrationSettings.js';
 import { copyPlanLink, fillGuestMenu, runGuestOption } from './guestMenu.js';
 
@@ -102,7 +103,7 @@ function closeMenu({ focusButton = false } = {}) {
 }
 
 function openMenu(button) {
-    if (!menuEl || !state.session.id) return;
+    if (!menuEl || !hasPlan()) return;
     anchor = button;
     const publishing = preparePlanOptionsMenu();
     renderMenu();
@@ -116,8 +117,9 @@ function openMenu(button) {
     });
 }
 
-function runOption(sourceId) {
+async function runOption(sourceId) {
     closeMenu({ focusButton: ['plan-link-package-btn', 'plan-duplicate-btn'].includes(sourceId) });
+    if (!await ensurePlan()) return; // they all need a saved plan
     if (sourceId === 'share-copy-link-btn') {
         copyPlanLink();
         return;
@@ -142,7 +144,7 @@ function runOption(sourceId) {
 /** Show the ☰ button only when the plan panel's menu would be available. */
 function syncButtonVisibility() {
     if (!menuBtn) return;
-    const show = !!state.session.id && !!sourceMenu();
+    const show = hasPlan() && !!sourceMenu();
     menuBtn.hidden = !show;
     if (!show) closeMenu();
 }
@@ -189,8 +191,10 @@ export function init() {
         if (isOpen() && !menuEl.contains(e.target) && !anchor.contains(e.target)) closeMenu();
     });
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && isOpen()) closeMenu({ focusButton: true });
-    });
+        if (e.key !== 'Escape' || !isOpen()) return;
+        e.stopPropagation(); // closes the menu, not the event behind it
+        closeMenu({ focusButton: true });
+    }, true);
     window.addEventListener('resize', () => { if (isOpen()) positionMenu(); });
     window.addEventListener('scroll', e => { if (isOpen() && !menuEl.contains(e.target)) closeMenu(); }, true);
     window.addEventListener('plan-archived-changed', () => { if (isOpen()) renderMenu(); });

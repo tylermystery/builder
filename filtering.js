@@ -8,6 +8,7 @@ import * as api from './api.js';
 import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from './utils.js';
 import { calculateMissingCategories, buildGoalBucket, calculateRecommendationScore } from './availability.js';
 import { isStatusAvailableInStore, orderByStatusGroup } from './utils/storeStatusState.js';
+import { isFinishedEvent } from './utils/eventEnd.mjs';
 import { PUBLIC_IDEA_STATUS, isPublicIdeaRecord, getCommunitySentimentScore, getCollabScore } from './components/publicCatalog.js';
 
 // --- Performance: Cached record metadata to avoid re-parsing on every filter pass ---
@@ -228,7 +229,9 @@ function filterBySearchTerm(records, searchTerm) {
     if (!searchTerm) {
         return records;
     }
-    const lowerSearchTerm = String(searchTerm).toLowerCase();
+    // Phones type curly apostrophes and quotes, which rarely match the ones in an item's name.
+    const plainQuotes = text => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+    const lowerSearchTerm = plainQuotes(String(searchTerm).toLowerCase());
 
     const scoredRecords = [];
     records.forEach(record => {
@@ -240,18 +243,18 @@ function filterBySearchTerm(records, searchTerm) {
         const fields = record.fields;
 
         const optionNames = parseOptions(fields[CONSTANTS.FIELD_NAMES.OPTIONS]).map(opt => opt.name).join(' ').toLowerCase();
-        const allOtherText = [
+        const allOtherText = plainQuotes([
             fields[CONSTANTS.FIELD_NAMES.CATEGORIES] || '',
             fields[CONSTANTS.FIELD_NAMES.SUBCATEGORIES] || '',
             fields[CONSTANTS.FIELD_NAMES.MEDIA_TAGS] || '',
             fields[CONSTANTS.FIELD_NAMES.PARENT_ITEM] || '',
             fields['Location'] || '',
             optionNames
-        ].join(' ').toLowerCase();
+        ].join(' ').toLowerCase());
 
-        if (meta.nameLower.includes(lowerSearchTerm)) {
+        if (plainQuotes(meta.nameLower).includes(lowerSearchTerm)) {
             score = 3;
-        } else if (meta.descriptionLower.includes(lowerSearchTerm)) {
+        } else if (plainQuotes(meta.descriptionLower).includes(lowerSearchTerm)) {
             score = 2;
         } else if (allOtherText.includes(lowerSearchTerm)) {
             score = 1;
@@ -427,6 +430,9 @@ export async function applyFiltersAndSort(imageCache) {
     const goalBucket = buildGoalBucket(sortBy);
 
     let baseRecordsToFilter = getStoreCatalogRecords(state.ui.activeShopId, state.records.all);
+    // What the store lists. Finished events leave it, but stay in people's plans, likes and RSVPs,
+    // and on the Collab Ideas board, which shows what was delivered.
+    const listedRecords = statusFilter === PUBLIC_IDEA_STATUS ? baseRecordsToFilter : baseRecordsToFilter.filter(record => !isFinishedEvent(record));
 
     let recordsToDisplay;
 
@@ -564,7 +570,7 @@ export async function applyFiltersAndSort(imageCache) {
                 .filter(Boolean);
         } else {
             // Fallback to extracting categories from items if store doesn't have Items field
-            const categoryNames = [...new Set(baseRecordsToFilter.flatMap(getBrowsingCategories))].sort();
+            const categoryNames = [...new Set(listedRecords.flatMap(getBrowsingCategories))].sort();
             
             categoryRecords = categoryNames.map(categoryName => {
                 return {
@@ -583,7 +589,7 @@ export async function applyFiltersAndSort(imageCache) {
 
     } else if (view === 'packages') {
         // Show all Package type items for this store
-        recordsToDisplay = baseRecordsToFilter.filter(record => record.fields['Item Type'] === 'Package');
+        recordsToDisplay = listedRecords.filter(record => record.fields['Item Type'] === 'Package');
         // Apply status filter (only show Available packages by default)
         recordsToDisplay = filterByStatus(recordsToDisplay, statusFilter);
 
@@ -599,18 +605,18 @@ export async function applyFiltersAndSort(imageCache) {
              // Also include any Grouping-type records from the base store items
              // that aren't already in storeCategoryRecords
              const existingIds = new Set(storeCategoryRecords.map(r => r.id));
-             const additionalGroupings = baseRecordsToFilter.filter(
+             const additionalGroupings = listedRecords.filter(
                  r => r.fields['Item Type'] === 'Grouping' && !existingIds.has(r.id)
              );
              storeCategoryRecords = [...storeCategoryRecords, ...additionalGroupings];
 
              // Get all items that belong to this store (excluding Groupings from base filter)
-             const storeItems = baseRecordsToFilter.filter(r => r.fields['Item Type'] !== 'Grouping');
+             const storeItems = listedRecords.filter(r => r.fields['Item Type'] !== 'Grouping');
 
              // Combine: Groupings first, then other items
              recordsToDisplay = [...storeCategoryRecords, ...storeItems];
          } else {
-             recordsToDisplay = filterByCategoryAndSubcategory(baseRecordsToFilter, selectedCategory, activeSubcategories,
+             recordsToDisplay = filterByCategoryAndSubcategory(listedRecords, selectedCategory, activeSubcategories,
                  getStoreNesting(activeShop, state.records.all));
          }
 
@@ -761,7 +767,8 @@ export async function applyFiltersAndSort(imageCache) {
         // Block pagination while the initial batch renders so the sentinel
         // observer can't double-load before the counter is set.
         state.ui.isLoadingMore = true;
-        ui.renderRecords(initialRecords, imageCache, false).then(() => {
+        ui.renderRecords(initialRecords, imageCache, false).then(finished => {
+            if (finished === false) return;
             state.ui.recordsCurrentlyDisplayed = allGroupings.length + initialNonGroupings.length;
             state.ui.isLoadingMore = false;
             window.dispatchEvent(new CustomEvent('catalog:rendered'));
@@ -778,7 +785,8 @@ export async function applyFiltersAndSort(imageCache) {
             : state.records.filtered.slice(0, RECORDS_PER_LOAD);
 
         state.ui.isLoadingMore = true;
-        ui.renderRecords(initialRecords, imageCache, false).then(() => {
+        ui.renderRecords(initialRecords, imageCache, false).then(finished => {
+            if (finished === false) return;
             state.ui.recordsCurrentlyDisplayed = initialRecords.length;
             state.ui.isLoadingMore = false;
             window.dispatchEvent(new CustomEvent('catalog:rendered'));

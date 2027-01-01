@@ -1,8 +1,8 @@
-// PASTE THIS ENTIRE CODE INTO: netlify/functions/send-chat-to-admin.js
-
 const fetch = require('node-fetch');
 const sgMail = require('@sendgrid/mail');
 const { SENDER_EMAIL, buildFrom, fetchStoreEmailSettings } = require('./utils/email-config');
+const { escapeHtml } = require('./utils/checkout-emails');
+const { isNewMessage } = require('./utils/new-message');
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
 
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -14,7 +14,7 @@ exports.handler = async (event) => {
 
   try {
     const { recordId } = JSON.parse(event.body);
-    if (!recordId) {
+    if (!/^rec\w+$/.test(recordId)) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Message Record ID is required.' }) };
     }
 
@@ -23,6 +23,7 @@ exports.handler = async (event) => {
     const messageResponse = await fetch(messageUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
     if (!messageResponse.ok) throw new Error('Failed to fetch message from Airtable.');
     const message = await messageResponse.json();
+    if (!isNewMessage(message)) return { statusCode: 200, body: JSON.stringify({ message: 'Only new messages are sent.' }) };
     const { Content, SenderName, SessionID } = message.fields;
     const sessionId = SessionID[0];
 
@@ -54,10 +55,10 @@ exports.handler = async (event) => {
       from: emailFrom, // Must be a verified SendGrid sender
       subject: `[New Chat Message] In plan: "${sessionName}"`,
       html: `
-        <p>A new chat message was sent in the plan: <strong>${sessionName}</strong></p>
+        <p>A new chat message was sent in the plan: <strong>${escapeHtml(sessionName)}</strong></p>
         <ul>
-          <li><strong>Sender:</strong> ${SenderName}</li>
-          <li><strong>Message:</strong> "${Content}"</li>
+          <li><strong>Sender:</strong> ${escapeHtml(SenderName)}</li>
+          <li><strong>Message:</strong> "${escapeHtml(Content)}"</li>
         </ul>
         <p><a href="${viewPlanUrl}">Click here to view the plan and reply directly from the CRM.</a></p>
       `,

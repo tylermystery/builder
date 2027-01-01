@@ -16,7 +16,7 @@ import { log } from '../../utils/debug.js';
 import { profileIconHTML } from '../../utils/profilePhotos.js';
 import { triggerSave } from '../../events.js';
 import { updateCompletionStatus } from './completionStatus.js';
-import { cannotEditPlan, isPlanGuest } from '../../utils/planAccess.js';
+import { cannotEditPlan, hasPlan, isPlanGuest } from '../../utils/planAccess.js';
 import { rsvpsOpen } from '../../utils/planRsvps.js';
 import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
@@ -66,7 +66,7 @@ export function renderEventHeader() {
     // Each has its status button. Collaborators also get one for what isn't filled in yet, because it counts as TBD.
     // The pencil, or a click on the text, turns it into its editor right here (headerEditing.js).
     stopEditingIfClosed();
-    const canEdit = !cannotEditPlan() && !!state.session.id;
+    const canEdit = !cannotEditPlan() && hasPlan();
     const draw = (element, id, html, missing) => {
         if (!element || isEditing(id)) return;
         const shown = html || (canEdit ? missing : '');

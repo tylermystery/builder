@@ -152,7 +152,7 @@ export async function generatePlanFocus() {
         const currentTitle = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || '';
         const currentDescription = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS) || '';
 
-        const response = await fetch('/.netlify/functions/generate-plan-focus', {
+        const response = await fetch('/api/ai/generate-plan-focus', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

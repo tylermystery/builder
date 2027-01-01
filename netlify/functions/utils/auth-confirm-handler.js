@@ -1,6 +1,7 @@
 // FILE: netlify/functions/auth-confirm.js
 // Confirms magic link authentication and logs in the user via Pusher
 
+const { formulaText } = require('./formula-text');
 const fetch = require('node-fetch');
 const jwt = require('jsonwebtoken');
 const Pusher = require("pusher");
@@ -221,7 +222,7 @@ exports.handler = async (event) => {
 
         console.log('[auth-confirm] Processing magic link confirmation for token:', token.substring(0, 8) + '...');
 
-        const findTokenUrl = `https://api.airtable.com/v0/${BASE_ID}/Magic%20Links?filterByFormula=AND({Token}='${token}')`;
+        const findTokenUrl = `https://api.airtable.com/v0/${BASE_ID}/Magic%20Links?filterByFormula=${encodeURIComponent(`AND({Token}='${formulaText(token)}')`)}`;
         const tokenRes = await fetch(findTokenUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
 
         if (!tokenRes.ok) {
@@ -268,7 +269,7 @@ exports.handler = async (event) => {
             headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` }
         });
 
-        const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=AND({Email}='${Email}')`;
+        const findUserUrl = `https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}?filterByFormula=${encodeURIComponent(`AND({Email}='${formulaText(Email)}')`)}`;
         const userRes = await fetch(findUserUrl, { headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}` } });
         let userData = await userRes.json();
         let userRecord;

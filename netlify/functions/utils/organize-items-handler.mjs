@@ -38,8 +38,8 @@ const labelsOf = value => (Array.isArray(value) ? value : typeof value === 'stri
     .filter(label => typeof label === 'string').map(label => label.trim()).filter(Boolean);
 const publicId = key => (key.startsWith('public-') ? Number(key.slice(7)) : null);
 
-async function readItems(params) {
-    for (const field of ITEM_FIELDS) params.append('fields[]', field);
+export async function readItems(params, fields = ITEM_FIELDS) {
+    for (const field of fields) params.append('fields[]', field);
     const records = [];
     let pages = 0;
     let offset;
@@ -53,7 +53,7 @@ async function readItems(params) {
     return records;
 }
 
-const inStore = (record, storeId) => Array.isArray(record.fields?.Stores) && record.fields.Stores.includes(storeId);
+export const inStore = (record, storeId) => Array.isArray(record.fields?.Stores) && record.fields.Stores.includes(storeId);
 
 // What an item shows: its own labels, unless its current version sets them.
 function shownLabels(base, versionData) {
@@ -70,9 +70,10 @@ const publicLabels = data => ({
 });
 
 // The store's published items, and the rows holding versions of its Airtable items.
-async function storeRows(pool, storeId) {
+export async function storeRows(pool, storeId) {
     const { rows } = await pool.query(
-        `SELECT p.id, p.catalog_item_id, p.name, p.data, v.name AS version_name, v.data AS version_data
+        `SELECT p.id, p.catalog_item_id, p.name, p.price, p.image_url, p.data, v.name AS version_name,
+                v.price AS version_price, v.image_url AS version_image, v.data AS version_data
            FROM public_items p
            LEFT JOIN item_variations v ON v.id = p.current_variation_id AND v.public_item_id = p.id AND v.status = 'approved' AND v.hidden = false
           WHERE p.store_id = $1 AND p.hidden = false AND (p.catalog_item_id IS NOT NULL OR p.catalog_status = 'published')`,
@@ -82,10 +83,11 @@ async function storeRows(pool, storeId) {
 }
 
 // Previews and older releases show what the live site has published.
-async function liveRows(storeId, fetchPublished) {
+export async function liveRows(storeId, fetchPublished) {
     return (await fetchPublished(storeId)).map(item => {
         const current = item.variations.find(version => version.id === item.currentVariationId);
-        return { id: item.id, catalog_item_id: null, name: item.name, data: item.data, version_name: current?.name, version_data: current?.data };
+        return { id: item.id, catalog_item_id: null, name: item.name, price: item.price, image_url: item.imageUrl, data: item.data,
+            version_name: current?.name, version_price: current?.price, version_image: current?.imageUrl, version_data: current?.data };
     });
 }
 

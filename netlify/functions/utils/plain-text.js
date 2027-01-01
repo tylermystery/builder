@@ -4,6 +4,16 @@ const KEPT = /\uE000(\d+)\uE001/g;
 const PRIVATE = /[\uE000-\uE005]/g;
 const LIST_ITEM = /^\s*[-*]\s+/;
 
+const ADDRESS = /<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}/=])https?:\/\/(?:[^\s<>\uE000]|\uE000\d+\uE001)+/gu;
+
+function trimAddress(text) {
+  for (;;) {
+    const last = text.at(-1);
+    if (!/[.,;:!?'"*_)\]}’”…]/.test(last) || (last === ')' && text.split('(').length >= text.split(')').length)) return text;
+    text = text.slice(0, -1);
+  }
+}
+
 function plainLine(raw) {
   const kept = [];
   const keep = value => `\uE000${kept.push(value) - 1}\uE001`;
@@ -19,6 +29,12 @@ function plainLine(raw) {
       const url = restore(address);
       const words = restore(marks(label));
       return keep(words.replace(PRIVATE, '').replace(/\/$/, '') === url.replace(/\/$/, '') ? url : `${words} (${url})`);
+    })
+    .replace(ADDRESS, (found, marked) => {
+      const other = marked ? -1 : [...found.matchAll(KEPT)].find(([, i]) => kept[i].length > 1)?.index ?? -1;
+      const address = marked || trimAddress(other < 0 ? found : found.slice(0, other));
+      if (!/^https?:\/\/[^\s/?#]/.test(address)) return found;
+      return keep(restore(address)) + (marked ? '' : found.slice(address.length));
     });
   return restore(marks(text)).replace(PRIVATE, '');
 }

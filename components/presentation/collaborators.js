@@ -6,6 +6,7 @@
 
 import { state } from '../../state.js';
 import {
+    ensurePlan,
     saveSessionToAirtable,
     isCurrentPlanOwner,
     removeCollaboratorFromSession,
@@ -226,8 +227,10 @@ export function showInviteModal() {
 
         const copyBtn = document.getElementById('invite-copy-link-btn');
         if (copyBtn) {
-            copyBtn.addEventListener('click', () => {
-                const shareURL = buildPlanShareUrl(window.location.origin, state.session.id, 'present');
+            copyBtn.addEventListener('click', async () => {
+                const planId = await ensurePlan();
+                if (!planId) return;
+                const shareURL = buildPlanShareUrl(window.location.origin, planId, 'present');
 
                 navigator.clipboard.writeText(shareURL).then(() => {
                     copyBtn.textContent = 'Copied!';

@@ -18,8 +18,11 @@ import { describeDuration, formatPriceChange, priceBreakdown } from '../utils/pr
 import { fitDescription, moveAddToPlanIntoMenu, renderFooterPrice, renderKeyFacts, resetItemFooter, setDetailsSummary, showItemFooter, syncMoreMenu, updateRowSummaries } from './itemWindow.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
-import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
+import { itemDisplay, loadItemDisplay, priceSpan } from '../utils/itemDisplay.mjs';
+import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getRecordPriceRange, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
 import { log } from '../utils/debug.js';
+import { authHeader } from '../utils/signedIn.js';
+import { isFinishedEvent } from '../utils/eventEnd.mjs';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
@@ -28,7 +31,7 @@ import { triggerSave, updateAllCardAvailabilityIcons, handleUmwAddition } from '
 import { setPlanSchedule, applyScheduleToItems } from '../utils/planSchedule.js';
 import { createCalendarExportButtons, initializeCalendarExportListeners, resolvePlanVenueAddress } from '../utils/calendarExport.js';
 import { initializeDetailModalLayout } from '../utils/detailModalLayout.js';
-import { blockIfCannotEditPlan, cannotEditPlan } from '../utils/planAccess.js';
+import { blockIfCannotEditPlan, cannotEditPlan, hasPlan } from '../utils/planAccess.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
 import { canAddPlanItemInstance, createPlanItemInstanceDraft, isPlanItemInstanceId, remapOptionSelections, setCatalogOptions, setPlanOnlyOptions } from '../utils/planItemInstances.js';
 import { updateProgress } from './backgroundEngine.js';
@@ -53,6 +56,7 @@ import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIde
          renderItemVariations, isCatalogEditTarget, editSavesAsVersion, recordEditAsVariation,
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
+import { openItemCollage } from './collage/openCollage.js';
 import { canEditCatalogFromPage } from '../utils/catalogOrigin.mjs';
 import { SHOWN_BY_DEFAULT, orderPhotos, photoChoice, photoKey, planCoverPosition } from '../utils/itemPhotos.mjs';
 import { SHARE_BRANDS, WTFUN, brandDescription, shareBrand } from '../utils/shareBrand.mjs';
@@ -1562,8 +1566,8 @@ function setupDonationMeter(record, paymentOptions, itemState) {
     if (customInput) customInput.style.display = 'flex';
 }
 
-/** Upload a photo chosen in Edit Item (a data URL) and return its address. */
-async function uploadItemPhoto(imageData, itemId) {
+/** Upload a photo someone chose (a data URL) and return its address. */
+export async function uploadItemPhoto(imageData, itemId) {
     const response = await fetch('/.netlify/functions/cloudinary-upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1577,18 +1581,30 @@ async function uploadItemPhoto(imageData, itemId) {
 /* ---------- Full-screen view (components/fullView.js) ---------- */
 const wantsFullView = () => new URLSearchParams(window.location.search).get('full') === '1';
 let fullViewRecord = null;
+let fullViewPlan = null; // a published event's plan
+
+/** What an item with options costs across all of them, for the full page's headline; '' when it has one price. */
+function headlinePrice(record) {
+    if (['Event', 'Donation', 'Package', 'Grouping'].includes(record.fields['Item Type'])) return '';
+    const range = getRecordPriceRange(record);
+    if (!range || !(range.max > range.min)) return '';
+    const amounts = priceSpan(range, itemDisplay(record, state.stores.all, state.ui.activeShopId).price, amount => `$${amount.toFixed(2).replace(/\.00$/, '')}`);
+    const unit = /^per /i.test(record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || '') ? ` ${record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE].toLowerCase()}` : '';
+    return amounts + unit;
+}
 
 /** Show the open item as a full page when the address asks for it. Pass null for what can't be one. */
-function syncFullView(record) {
+function syncFullView(record, plan = null) {
     fullViewRecord = record;
+    fullViewPlan = plan;
     const on = Boolean(record) && wantsFullView();
     modalOverlay.classList.toggle('full-view', on);
     document.body.classList.toggle('item-full-view', on);
     if (!on && !document.querySelector('.fv-hero')) return Promise.resolve();
-    return import('./fullView.js').then(({ openFullView, closeFullView }) => {
+    return Promise.all([import('./fullView.js'), loadItemDisplay()]).then(([{ openFullView, closeFullView }]) => {
         if (!modalOverlay.classList.contains('full-view') || !fullViewRecord) return closeFullView();
         const shown = fullViewRecord;
-        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox });
+        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox, plan: fullViewPlan, headline: headlinePrice(shown) });
     }).catch(error => {
         console.warn('[Modal] The full-screen view could not be loaded:', error);
         modalOverlay.classList.remove('full-view');
@@ -1602,7 +1618,7 @@ function setFullView(on) {
     if (on) url.searchParams.set('full', '1');
     else url.searchParams.delete('full');
     history.replaceState(history.state, '', url);
-    void syncFullView(fullViewRecord).then(() => {
+    void syncFullView(fullViewRecord, fullViewPlan).then(() => {
         if (!wantsFullView()) fitDescription(); // it couldn't be measured while hidden
     });
     scrollDetailToTop();
@@ -2254,8 +2270,7 @@ function getScopeSentiment(recordId, scope) {
 // True when the modal is open inside a plan / presentation (so a plan-item
 // sentiment exists to show).
 function modalIsInPlanContext() {
-    const hasSession = state.session.id && state.session.id.startsWith('rec');
-    return hasSession || document.body.classList.contains('presentation-active');
+    return hasPlan() || document.body.classList.contains('presentation-active');
 }
 
 /**
@@ -3463,7 +3478,7 @@ async function submitModalRSBComment(recordId, section) {
 
     let currentUser;
     try { currentUser = getCurrentUser(); } catch (_) { return; }
-    if (!state.session.id || !currentUser) return;
+    if (!currentUser || !await api.ensurePlan()) return;
 
     if (modalRSBReplyingTo) {
         content = `@${modalRSBReplyingTo.author}: ${content}`;
@@ -3525,7 +3540,7 @@ async function initModalComments(recordId) {
     if (!discussionBtn) return;
 
     // Show discussion button for all contexts (both within plans and on standalone/social item views)
-    const hasSession = state.session.id && state.session.id.startsWith('rec');
+    const hasSession = hasPlan();
     const isPresentationActive = document.body.classList.contains('presentation-active');
 
     discussionBtn.style.display = 'inline-flex';
@@ -4341,14 +4356,18 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             aiStatus.textContent = 'Add an item name before generating an image.';
             return;
         }
+        if (!state.session.user?.isAuthenticated) {
+            aiStatus.textContent = 'Sign in to generate AI images.';
+            return;
+        }
         photosContainer._aiGenerating = true;
         aiGenerateBtn.disabled = true;
         aiGenerateBtn.textContent = 'Generating…';
         aiStatus.textContent = 'Generating an AI image. This can take up to a minute.';
         try {
-            const response = await fetch('/.netlify/functions/generate-ai-image', {
+            const response = await fetch('/api/generate-ai-image', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...authHeader() },
                 body: JSON.stringify({
                     name: currentName,
                     description: descContainer.querySelector('.item-edit-desc-input').value.trim(),
@@ -4363,6 +4382,8 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             });
             const result = await response.json().catch(() => ({}));
             if (!response.ok || !result.success || !result.imageUrl) {
+                if (response.status === 401) throw new Error('AI image generation needs you to sign in again.');
+                if (response.status === 429 && !result.error) throw new Error('AI image generation is limited to a few at a time. Try again in a few minutes.');
                 throw new Error(result.quotaExhausted
                     ? 'AI image generation is over its usage limit right now. Try again later.'
                     : 'The AI image could not be generated. Try again.');
@@ -6514,7 +6535,7 @@ function deriveSimilarOfferings(record, storeId) {
     const itemType = String(record.fields?.['Item Type'] || '').toLowerCase();
 
     return state.records.all
-        .filter((candidate) => isSimilarOfferingCandidate(candidate, record, storeId))
+        .filter((candidate) => isSimilarOfferingCandidate(candidate, record, storeId) && !isFinishedEvent(candidate))
         .map((candidate) => {
             const categories = getComparableValues(candidate, CONSTANTS.FIELD_NAMES.CATEGORIES);
             const subcategories = getComparableValues(candidate, CONSTANTS.FIELD_NAMES.SUBCATEGORIES);
@@ -6678,8 +6699,14 @@ async function renderSimilarOfferings(record) {
         return;
     }
 
+    section.style.display = 'none';
+    await loadItemDisplay();
+    if (modalOverlay.dataset.recordId !== record.id) return;
+    const { similar } = itemDisplay(record, state.stores.all, state.ui.activeShopId);
+    if (similar === 'off') return; // publishers can turn it back on in the page settings
+
     section.style.display = 'block';
-    setupModalAccordion('modal-similar-offerings', 'modal-similar-offerings-toggle', true);
+    setupModalAccordion('modal-similar-offerings', 'modal-similar-offerings-toggle', similar !== 'collapsed');
     const source = document.getElementById('modal-similar-offerings-source');
     if (!source) return;
     content.innerHTML = '<div class="similar-offerings-loading"><span></span><span></span></div>';
@@ -6712,6 +6739,12 @@ async function renderSimilarOfferings(record) {
                 });
             });
             content.appendChild(editButton);
+            const settingsButton = document.createElement('button');
+            settingsButton.type = 'button';
+            settingsButton.className = 'similar-offerings-edit-btn';
+            settingsButton.textContent = 'Show or hide';
+            settingsButton.addEventListener('click', () => openPageSettings(record));
+            content.appendChild(settingsButton);
         }
     };
     renderView(explicit.length > 0);
@@ -6928,7 +6961,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const itemType = record.fields['Item Type'];
     const usesMinimum = !['Grouping', 'Package', 'Event', 'Donation'].includes(itemType);
     renderKeyFacts(record.fields, usesMinimum ? getEffectiveMinQuantity(record) : 1);
-    syncFullView(!draft && usesMinimum ? record : null);
+    syncFullView(!draft && (usesMinimum || itemType === 'Event') ? record : null, linkedSession);
     if (itemType !== 'Grouping' && itemType !== 'Package') {
         document.getElementById('modal-actions-container').style.display = '';
         showItemFooter(true);
@@ -7178,7 +7211,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         _customImages: record.fields?._customImages
     });
 
-    if (needsAutoGen && hasOnlyPlaceholder && hasNoCustomImages && !alreadyAttempted && !inProgress) {
+    // Making an image needs an account; visitors keep the placeholder.
+    if (state.session.user?.isAuthenticated && needsAutoGen && hasOnlyPlaceholder && hasNoCustomImages && !alreadyAttempted && !inProgress) {
         console.log('[AI IMAGE AUTO-GEN] TRIGGERING auto AI image generation for:', record.fields?.Name);
 
         // Mark as in-progress to prevent duplicate attempts
@@ -7210,9 +7244,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Append to modalMainImage (will overlay on top of placeholder)
         modalMainImage.appendChild(aiImageLoadingIndicator);
 
-        fetch('/.netlify/functions/generate-ai-image', {
+        fetch('/api/generate-ai-image', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(aiGenRequestPayload)
         }).then(async (aiImageResponse) => {
             console.log('[AI IMAGE AUTO-GEN] Response status:', aiImageResponse.status);
@@ -9188,8 +9222,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // menu.
     const linkedStore = !record.planSourceId ? storeLinkedToRecord(record) : null;
     if (linkedStore) renderModalStoreLink(modalItemDescription, linkedStore);
-    buildModalHeaderMenu(modalHeaderActions, buildStoreMenuItems(record, linkedStore,
-        () => showDetailModal(record, startPhotoIndex, fromGroup, draft)));
+    buildModalHeaderMenu(modalHeaderActions, [...buildPageSettingsItem(record, draft), ...buildStoreMenuItems(record, linkedStore,
+        () => showDetailModal(record, startPhotoIndex, fromGroup, draft))]);
 
     modalOptionsContainer.innerHTML = '';
 
@@ -13203,6 +13237,38 @@ function renderModalStoreLink(descriptionEl, store) {
         row.appendChild(badge);
     }
     descriptionEl.after(row);
+}
+
+/** Where publishers set an event's photos and how an item shows its price and similar offerings, and make collages. */
+function buildPageSettingsItem(record, draft) {
+    if (draft || record.planSourceId || record.catalogReadOnly || !/^rec/.test(record.id) || !api.userHasPublishPermission()) return [];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'card-action-btn';
+    button.id = 'modal-page-settings-btn';
+    button.textContent = record.fields['Item Type'] === 'Event' ? '🖼️ Photos & page settings' : '⚙️ Page settings';
+    button.addEventListener('click', () => openPageSettings(record));
+    const collage = document.createElement('button');
+    collage.type = 'button';
+    collage.className = 'card-action-btn';
+    collage.id = 'modal-collage-btn';
+    collage.textContent = '🧩 Make a collage';
+    collage.addEventListener('click', async () => {
+        if (await openItemCollage(record)) await showChangedPage(record);
+    });
+    return [button, collage];
+}
+
+/** Draws the item's window again, if it is still open. */
+async function showChangedPage(record) {
+    if (modalOverlay.dataset.recordId !== record.id) return;
+    await syncFullView(null); // drawn again with what was chosen
+    await showDetailModal(getRecordById(record.id) || record);
+}
+
+async function openPageSettings(record) {
+    const { showPageSettingsDialog } = await import('./pageSettingsDialog.js');
+    if (await showPageSettingsDialog(record)) await showChangedPage(record);
 }
 
 function buildStoreMenuItems(record, linkedStore, rerender) {

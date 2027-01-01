@@ -44,10 +44,10 @@ export function ticketTypes(page) {
 export const pricedTickets = page => ticketTypes(page).filter(type => type.price);
 /** Guests can buy: the host started selling and there is a price. */
 export const ticketsOnSale = page => isTicketed(page) && generalTicket(page).onSale === true && pricedTickets(page).length > 0;
-/** What guests are told it costs: { price, from }, `from` when some kinds cost more. Null without a price. */
+/** What guests are told it costs: { price, max, from }, `from` when some kinds cost more than `price`. Null without a price. */
 export function ticketPrice(page) {
     const prices = pricedTickets(page).map(type => type.price);
-    return prices.length ? { price: Math.min(...prices), from: new Set(prices).size > 1 } : null;
+    return prices.length ? { price: Math.min(...prices), max: Math.max(...prices), from: new Set(prices).size > 1 } : null;
 }
 export const itemPricesHidden = page => isTicketed(page) && page.showItemPrices !== true;
 /** Guests have their own price, or can't see everything, so the plan's total isn't theirs to see. */

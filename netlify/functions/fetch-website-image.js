@@ -2,7 +2,7 @@
 // Scrapes websites for Open Graph images, meta images, and favicons
 // Returns the best available image URL for a given website
 
-const fetch = require('node-fetch');
+const { publicFetch } = require('./utils/public-fetch');
 
 /**
  * Extracts the best image from HTML content
@@ -93,7 +93,7 @@ async function validateImageUrl(imageUrl, timeout = 5000) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeout);
 
-        const response = await fetch(imageUrl, {
+        const response = await publicFetch(imageUrl, {
             method: 'HEAD',
             signal: controller.signal,
             headers: {
@@ -166,7 +166,7 @@ exports.handler = async (event) => {
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), 8000);
 
-                const response = await fetch(websiteUrl, {
+                const response = await publicFetch(websiteUrl, {
                     signal: controller.signal,
                     headers: {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
