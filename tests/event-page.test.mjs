@@ -39,7 +39,9 @@ test('tickets show their price only while on sale', () => {
     const page = onSale => plan({ guestPage: { join: 'ticket', tickets: { general: { price: 25, onSale } } } });
     assert.equal(ticketLabel(eventPlan('recEvent', page(true)).ticket), '$25');
     assert.equal(eventPlan('recEvent', page(false)).ticket, null);
-    assert.equal(ticketLabel({ price: 12.5, from: true }), 'From $12.50');
+    assert.equal(ticketLabel({ price: 12.5, max: 150 }), '$12.50 – $150');
+    assert.equal(ticketLabel({ price: 12.5, max: 150 }, 'from'), 'From $12.50');
+    assert.equal(ticketLabel({ price: 50, max: 50 }, 'from'), '$50');
 });
 
 test('the number going is said from ten people, counting parties', () => {

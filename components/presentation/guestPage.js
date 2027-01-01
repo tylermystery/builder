@@ -9,6 +9,7 @@ import { blockIfCannotEditPlan, cannotEditPlan } from '../../utils/planAccess.js
 import { getPlanLineTotal } from '../../utils/planPackageTotals.mjs';
 import { generalTicket, isTicketed, pricedTickets, ticketPrice, ticketsOnSale } from '../../utils/guestPageData.mjs';
 import { getGuestPage, guestRole, showGuestPriceRules } from '../../utils/guestPage.js';
+import { itemDisplay, priceSpan } from '../../utils/itemDisplay.mjs';
 import { guestBudget, isPerGuest } from '../../utils/guestBudget.mjs';
 import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { syncPlanStateImmediate } from '../../utils/planStateSync.js';
@@ -44,10 +45,14 @@ export function budgetLines() {
     return [...items, ...linked];
 }
 
-/** "$50 per person", or "From $20" when some kinds of ticket cost more. */
+/** "$50 per person", or "$20 – $50" ("From $20" where the event or its store chose that) when kinds of ticket differ. */
 export function priceWords(page = getGuestPage()) {
     const cost = ticketPrice(page);
-    return !cost ? '' : cost.from ? `From ${shortMoney(cost.price)}` : `${shortMoney(cost.price)} per person`;
+    if (!cost) return '';
+    if (!cost.from) return `${shortMoney(cost.price)} per person`;
+    const event = state.records.all.find(record => record.fields?.LinkedSession?.includes(state.session.id))
+        || { fields: { Stores: state.session.storeIds?.length ? state.session.storeIds : [state.session.storeId].filter(Boolean) } };
+    return priceSpan({ min: cost.price, max: cost.max }, itemDisplay(event, state.stores.all, state.ui.activeShopId).price, shortMoney);
 }
 
 /** What one ticket brings in on average, from how many of each kind the host expects; without that, the lowest price. */

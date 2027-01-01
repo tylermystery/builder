@@ -470,7 +470,7 @@ test('a guest invitation says when, where and what it costs, and asks for one th
   const items = [{ id: 'recA', status: 'Included', name: 'Rose garden', place: '1 Main St' }, { id: 'recB', status: 'Included', name: 'Security team', place: 'Back gate' }];
   const page = { join: 'ticket', items: { recA: 'location', recB: 'behind' }, tickets: { general: { price: 50, onSale: true }, vip: { name: 'VIP', price: 120.5 } } };
   const ticket = buildGuestInviteEmail({ plan: plan({ guestPage: page }), items, senderName: 'Ana', link });
-  assert.match(ticket.text, /When: Saturday, June 5, 2027 at 5:00 PM\nWhere: Rose garden, 1 Main St\nTickets: From \$50 per person/);
+  assert.match(ticket.text, /When: Saturday, June 5, 2027 at 5:00 PM\nWhere: Rose garden, 1 Main St\nTickets: \$50 – \$120\.50 per person/);
   assert.match(ticket.text, /Get tickets: https/);
   assert.doesNotMatch(ticket.text + ticket.html, /Security|Back gate/);
   assert.ok(ticket.html.includes('Garden &lt;party&gt;'));

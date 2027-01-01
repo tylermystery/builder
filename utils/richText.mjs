@@ -1,7 +1,8 @@
 // Light rich text: what descriptions are stored as, and the ways they are shown.
 //
 // Stored text is plain text with a few marks (**bold**, _italic_, [text](https://…), "- item"
-// lines), the same ones Airtable's rich text uses. No HTML is ever stored or trusted. The browser
+// lines), the same ones Airtable's rich text uses. A web address on its own is a link too; Airtable
+// stores one as <https://…>. No HTML is ever stored or trusted. The browser
 // draws it with renderRichText(), emails and calendars use richTextToPlain(), and the editor in the
 // event header reads its text back with elementToRichText(). No DOM globals, so servers can use it.
 
@@ -22,6 +23,17 @@ const PLAIN = {
     link: (label, url) => label.replace(PRIVATE, '').replace(/\/$/, '') === url.replace(/\/$/, '') ? url : `${label} (${url})`
 };
 
+const ADDRESS = /<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}/=])https?:\/\/(?:[^\s<>\uE000]|\uE000\d+\uE001)+/gu;
+
+/** Where a web address in a sentence ends: not with the sentence's own punctuation, or a bracket it didn't open. */
+export function trimAddress(text) {
+    for (;;) {
+        const last = text.at(-1);
+        if (!/[.,;:!?'"*_)\]}’”…]/.test(last) || (last === ')' && text.split('(').length >= text.split(')').length)) return text;
+        text = text.slice(0, -1);
+    }
+}
+
 function inline(raw, as) {
     const kept = [];
     const keep = value => `\uE000${kept.push(value) - 1}\uE001`;
@@ -34,7 +46,15 @@ function inline(raw, as) {
         .replace(/(^|[^_\p{L}\p{N}])_([^_\s](?:[^_\n]*[^_\s])?)_(?![_\p{L}\p{N}])/gu, '$1\uE004$2\uE005');
     const text = raw.replace(PRIVATE, '')
         .replace(/\\([\\*_[\]])/g, (_, c) => keep(c))
-        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => keep(as.link(restore(marks(label)), restore(url))));
+        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => keep(as.link(restore(marks(label)), restore(url))))
+        .replace(ADDRESS, (found, marked) => {
+            // Only escaped characters can be part of an address, not a link set aside above.
+            const other = marked ? -1 : [...found.matchAll(KEPT)].find(([, i]) => kept[i].length > 1)?.index ?? -1;
+            const address = marked || trimAddress(other < 0 ? found : found.slice(0, other));
+            if (!/^https?:\/\/[^\s/?#]/.test(address)) return found;
+            const url = restore(address);
+            return keep(as.link(as.text(url), url)) + (marked ? '' : found.slice(address.length));
+        });
     return restore(marks(text))
         .replace(/\uE002/g, as.bold[0]).replace(/\uE003/g, as.bold[1])
         .replace(/\uE004/g, as.italic[0]).replace(/\uE005/g, as.italic[1]);
@@ -45,11 +65,16 @@ const paragraphs = value => String(value ?? '').replace(/\r\n?/g, '\n').trim().s
 /** Stored text as HTML that is safe to insert. */
 export function renderRichText(value) {
     return paragraphs(value).map(block => {
-        const lines = block.split('\n');
-        if (lines.every(line => LIST_ITEM.test(line))) {
-            return `<ul>${lines.map(line => `<li>${inline(line.replace(LIST_ITEM, ''), HTML)}</li>`).join('')}</ul>`;
+        // A list can follow straight on from the line that introduces it.
+        const parts = [];
+        for (const line of block.split('\n')) {
+            const list = LIST_ITEM.test(line);
+            if (parts.at(-1)?.list !== list) parts.push({ list, lines: [] });
+            parts.at(-1).lines.push(line);
         }
-        return `<p>${inline(block, HTML).replace(/\n/g, '<br>')}</p>`;
+        return parts.map(({ list, lines }) => list
+            ? `<ul>${lines.map(line => `<li>${inline(line.replace(LIST_ITEM, ''), HTML)}</li>`).join('')}</ul>`
+            : `<p>${inline(lines.join('\n'), HTML).replace(/\n/g, '<br>')}</p>`).join('');
     }).join('');
 }
 

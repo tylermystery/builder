@@ -43,6 +43,7 @@ import { retryPendingRsvps } from './utils/pendingRsvps.js';
 import { appRoot, homeStoreId } from './utils/appRoot.js';
 import { openFullPageOnArrival } from './utils/arrival.mjs';
 import { loadPhotoChoices } from './utils/itemPhotos.mjs';
+import { loadItemDisplay } from './utils/itemDisplay.mjs';
 import { syncBrandBar } from './utils/brandBar.js';
 import { currentPlanId, rememberCurrentPlan } from './utils/currentPlan.js';
 import { initPlanRole, loadPlanRole } from './utils/planRole.js';
@@ -53,6 +54,7 @@ console.log('[MODULE DEBUG] main.js all imports resolved successfully.', perform
 const imageCache = new Map();
 window.imageCache = imageCache;
 void loadPhotoChoices(); // before the first photos are asked for
+void loadItemDisplay(); // before the first prices are shown
 
 window.applyFiltersAndSort = applyFiltersAndSort;
 window.showReceiptModal = showReceiptModal;
@@ -970,7 +972,7 @@ async function initialize() {
         for (let initAttempt = 0; initAttempt <= maxInitRetries; initAttempt++) {
             try {
                 const fetchStart = performance.now();
-                void api.fetchEventCoverImages(); // Memoized: starts now, awaited after the records arrive
+                void api.fetchEventPhotos(); // Memoized: starts now, awaited after the records arrive
                 [stores, records] = await Promise.all([api.fetchAllStores(), api.fetchAllRecords()]);
                 const fetchEnd = performance.now();
                 console.log(`[INIT DEBUG] Data fetched in ${(fetchEnd - fetchStart).toFixed(0)}ms: ${stores.length} stores, ${records.length} records`);
@@ -1022,29 +1024,17 @@ async function initialize() {
             }
         });
 
-        // Overlay saved Visual Scene Builder photos onto published events so the
-        // scene a planner built becomes the event's main image everywhere it renders
-        // (catalog cards, detail modal, RSVP lists). fetchImagesForRecord treats
-        // _customImages as the highest-priority source. Best-effort: a failure here
-        // must never block the catalog from loading.
+        // Put events' own photos on them, so they show everywhere the event does (cards,
+        // item window, full page, RSVP lists). Never stops the catalog from loading.
         try {
-            const eventCovers = await api.fetchEventCoverImages();
-            if (eventCovers && Object.keys(eventCovers).length > 0) {
-                let applied = 0;
-                records.forEach(record => {
-                    if (record.fields?.['Item Type'] !== 'Event') return;
-                    const coverUrl = eventCovers[record.id];
-                    // Don't clobber an event that already carries custom images.
-                    const hasCustom = Array.isArray(record.fields._customImages) && record.fields._customImages.length > 0;
-                    if (coverUrl && !hasCustom) {
-                        record.fields._customImages = [{ url: coverUrl, isSceneImage: true }];
-                        applied++;
-                    }
-                });
-                log('Main', `Applied scene main photos to ${applied} published event(s).`);
-            }
-        } catch (coverErr) {
-            console.warn('[INIT DEBUG] Could not apply event scene photos:', coverErr);
+            const eventPhotos = await api.fetchEventPhotos();
+            records.forEach(record => {
+                if (record.fields?.['Item Type'] !== 'Event' || !eventPhotos[record.id]?.length) return;
+                // Don't clobber an event that already carries custom images.
+                if (!record.fields._customImages?.length) api.showEventPhotos(record, eventPhotos[record.id]);
+            });
+        } catch (error) {
+            console.warn('[INIT DEBUG] Could not apply event photos:', error);
         }
 
         setState({

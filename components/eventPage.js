@@ -4,6 +4,7 @@ import * as api from '../api.js';
 import { state, getRecordById } from '../state.js';
 import { getEventScheduleParts, getShopUrlParam } from '../utils.js';
 import { buildPlanShareUrl } from '../utils/planShareLinks.js';
+import { itemDisplay } from '../utils/itemDisplay.mjs';
 import { eventDay, eventPlan, goingLabel, ticketLabel } from '../utils/eventPage.mjs';
 import { hasEnded } from '../utils/eventEnd.mjs';
 import { pageColours } from '../utils/storeStyle.mjs';
@@ -39,7 +40,7 @@ export function readEventPage(record, plan) {
         time: getEventScheduleParts(record).time,
         place: typeof place === 'string' ? place.trim() : '',
         ended: hasEnded(fields),
-        ticket: shown.ticket && plan ? { label: ticketLabel(shown.ticket), href: buildPlanShareUrl(location.origin, plan.id, 'present') } : null,
+        ticket: shown.ticket && plan ? { label: ticketLabel(shown.ticket, itemDisplay(record, state.stores.all, state.ui.activeShopId).price), href: buildPlanShareUrl(location.origin, plan.id, 'present') } : null,
         style: shown.style,
         confirmed: () => lineupItems(shown.confirmed, shown.saved),
         ideas: () => lineupItems(shown.ideas, shown.saved),

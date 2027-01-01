@@ -857,6 +857,8 @@
     color: #806f56;
     font-size: 0.72em;
 }
+.similar-offerings-edit-btn + .similar-offerings-edit-btn { margin-left: 8px; }
+
 .similar-offerings-edit-btn {
     margin-top: 8px;
     padding: 5px 9px;

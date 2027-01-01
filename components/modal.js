@@ -18,7 +18,8 @@ import { describeDuration, formatPriceChange, priceBreakdown } from '../utils/pr
 import { fitDescription, moveAddToPlanIntoMenu, renderFooterPrice, renderKeyFacts, resetItemFooter, setDetailsSummary, showItemFooter, syncMoreMenu, updateRowSummaries } from './itemWindow.js';
 import { CALENDAR_SOURCE_FIELD, applyCalendarChoice, getCalendarSource, getStoreCalendarUrl, normalizeCalendarUrl, resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { getCurrentUser } from '../chat.js';
-import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
+import { itemDisplay, loadItemDisplay, priceSpan } from '../utils/itemDisplay.mjs';
+import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getRecordPriceRange, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { authHeader } from '../utils/signedIn.js';
 import { isFinishedEvent } from '../utils/eventEnd.mjs';
@@ -1564,8 +1565,8 @@ function setupDonationMeter(record, paymentOptions, itemState) {
     if (customInput) customInput.style.display = 'flex';
 }
 
-/** Upload a photo chosen in Edit Item (a data URL) and return its address. */
-async function uploadItemPhoto(imageData, itemId) {
+/** Upload a photo someone chose (a data URL) and return its address. */
+export async function uploadItemPhoto(imageData, itemId) {
     const response = await fetch('/.netlify/functions/cloudinary-upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1581,6 +1582,16 @@ const wantsFullView = () => new URLSearchParams(window.location.search).get('ful
 let fullViewRecord = null;
 let fullViewPlan = null; // a published event's plan
 
+/** What an item with options costs across all of them, for the full page's headline; '' when it has one price. */
+function headlinePrice(record) {
+    if (['Event', 'Donation', 'Package', 'Grouping'].includes(record.fields['Item Type'])) return '';
+    const range = getRecordPriceRange(record);
+    if (!range || !(range.max > range.min)) return '';
+    const amounts = priceSpan(range, itemDisplay(record, state.stores.all, state.ui.activeShopId).price, amount => `$${amount.toFixed(2).replace(/\.00$/, '')}`);
+    const unit = /^per /i.test(record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || '') ? ` ${record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE].toLowerCase()}` : '';
+    return amounts + unit;
+}
+
 /** Show the open item as a full page when the address asks for it. Pass null for what can't be one. */
 function syncFullView(record, plan = null) {
     fullViewRecord = record;
@@ -1589,10 +1600,10 @@ function syncFullView(record, plan = null) {
     modalOverlay.classList.toggle('full-view', on);
     document.body.classList.toggle('item-full-view', on);
     if (!on && !document.querySelector('.fv-hero')) return Promise.resolve();
-    return import('./fullView.js').then(({ openFullView, closeFullView }) => {
+    return Promise.all([import('./fullView.js'), loadItemDisplay()]).then(([{ openFullView, closeFullView }]) => {
         if (!modalOverlay.classList.contains('full-view') || !fullViewRecord) return closeFullView();
         const shown = fullViewRecord;
-        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox, plan: fullViewPlan });
+        openFullView(shown, { brand: brandOf(shown), ask: () => openUCPGlobalForItem(shown.id), openPhoto: showImageLightbox, plan: fullViewPlan, headline: headlinePrice(shown) });
     }).catch(error => {
         console.warn('[Modal] The full-screen view could not be loaded:', error);
         modalOverlay.classList.remove('full-view');
@@ -6687,8 +6698,14 @@ async function renderSimilarOfferings(record) {
         return;
     }
 
+    section.style.display = 'none';
+    await loadItemDisplay();
+    if (modalOverlay.dataset.recordId !== record.id) return;
+    const { similar } = itemDisplay(record, state.stores.all, state.ui.activeShopId);
+    if (similar === 'off') return; // publishers can turn it back on in the page settings
+
     section.style.display = 'block';
-    setupModalAccordion('modal-similar-offerings', 'modal-similar-offerings-toggle', true);
+    setupModalAccordion('modal-similar-offerings', 'modal-similar-offerings-toggle', similar !== 'collapsed');
     const source = document.getElementById('modal-similar-offerings-source');
     if (!source) return;
     content.innerHTML = '<div class="similar-offerings-loading"><span></span><span></span></div>';
@@ -6721,6 +6738,12 @@ async function renderSimilarOfferings(record) {
                 });
             });
             content.appendChild(editButton);
+            const settingsButton = document.createElement('button');
+            settingsButton.type = 'button';
+            settingsButton.className = 'similar-offerings-edit-btn';
+            settingsButton.textContent = 'Show or hide';
+            settingsButton.addEventListener('click', () => openPageSettings(record));
+            content.appendChild(settingsButton);
         }
     };
     renderView(explicit.length > 0);
@@ -9198,8 +9221,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // menu.
     const linkedStore = !record.planSourceId ? storeLinkedToRecord(record) : null;
     if (linkedStore) renderModalStoreLink(modalItemDescription, linkedStore);
-    buildModalHeaderMenu(modalHeaderActions, buildStoreMenuItems(record, linkedStore,
-        () => showDetailModal(record, startPhotoIndex, fromGroup, draft)));
+    buildModalHeaderMenu(modalHeaderActions, [...buildPageSettingsItem(record, draft), ...buildStoreMenuItems(record, linkedStore,
+        () => showDetailModal(record, startPhotoIndex, fromGroup, draft))]);
 
     modalOptionsContainer.innerHTML = '';
 
@@ -13213,6 +13236,25 @@ function renderModalStoreLink(descriptionEl, store) {
         row.appendChild(badge);
     }
     descriptionEl.after(row);
+}
+
+/** Where publishers set an event's photos, and how an item shows its price and similar offerings. */
+function buildPageSettingsItem(record, draft) {
+    if (draft || record.planSourceId || record.catalogReadOnly || !/^rec/.test(record.id) || !api.userHasPublishPermission()) return [];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'card-action-btn';
+    button.id = 'modal-page-settings-btn';
+    button.textContent = record.fields['Item Type'] === 'Event' ? '🖼️ Photos & page settings' : '⚙️ Page settings';
+    button.addEventListener('click', () => openPageSettings(record));
+    return [button];
+}
+
+async function openPageSettings(record) {
+    const { showPageSettingsDialog } = await import('./pageSettingsDialog.js');
+    if (!await showPageSettingsDialog(record) || modalOverlay.dataset.recordId !== record.id) return;
+    await syncFullView(null); // drawn again with what was chosen
+    await showDetailModal(getRecordById(record.id) || record);
 }
 
 function buildStoreMenuItems(record, linkedStore, rerender) {

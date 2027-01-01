@@ -48,6 +48,7 @@ export async function showPublishEventDialog() {
             </fieldset>
             <p class="link-plan-status" role="status">Loading…</p>
             <div class="link-plan-actions">
+                <button type="button" data-photos hidden>Photos &amp; page settings</button>
                 <button type="button" data-close>Cancel</button>
                 <button type="submit" disabled>Publish</button>
             </div>
@@ -74,6 +75,11 @@ export async function showPublishEventDialog() {
     };
     const setBusy = value => { busy = value; fields.disabled = submit.disabled = cancel.disabled = value; };
 
+    const openPhotos = async record => {
+        const { showPageSettingsDialog } = await import('./pageSettingsDialog.js');
+        if (await showPageSettingsDialog(record)) result ||= record;
+    };
+    form.querySelector('[data-photos]').addEventListener('click', () => openPhotos(listing));
     cancel.addEventListener('click', () => dialog.close());
     dialog.addEventListener('keydown', event => { if (event.key === 'Escape') event.stopPropagation(); });
     dialog.addEventListener('cancel', event => { if (busy && fields.dataset.saving) event.preventDefault(); });
@@ -119,7 +125,10 @@ export async function showPublishEventDialog() {
         const close = element('button', 'Done');
         close.type = 'button';
         close.addEventListener('click', () => dialog.close());
-        actions.append(close);
+        const photos = element('button', 'Add photos');
+        photos.type = 'button';
+        photos.addEventListener('click', () => openPhotos(state.records.all.find(record => record.id === result.id) || result));
+        actions.append(photos, close);
         dialog.querySelector('h2').textContent = live ? 'Event updated' : 'Event published';
         form.replaceWith(done, actions);
         busy = false;
@@ -149,6 +158,7 @@ export async function showPublishEventDialog() {
         if (live) {
             dialog.querySelector('h2').textContent = 'Published event';
             submit.textContent = 'Update';
+            form.querySelector('[data-photos]').hidden = false;
         }
         setBusy(false);
         check();

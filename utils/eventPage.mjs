@@ -1,5 +1,6 @@
 // What a published event's full-screen page (components/fullView.js) says, worked out from the
 // event's own record and its plan. No DOM and no network, so the rules can be tested.
+import { priceSpan } from './itemDisplay.mjs';
 import { planDataForGuest, ticketPrice, ticketsOnSale } from './guestPageData.mjs';
 
 /** Below this many people, the page doesn't say how many are going. */
@@ -19,7 +20,7 @@ export function eventDay(value) {
 /**
  * The plan as every visitor may see it, whoever is looking: hosts get the same page as the
  * public, without what they hid from guests.
- * @returns {{ style, confirmed: string[], ideas: string[], saved: object, showPlace: boolean, ticket: { price, from }|null }}
+ * @returns {{ style, confirmed: string[], ideas: string[], saved: object, showPlace: boolean, ticket: { price, max, from }|null }}
  */
 export function eventPlan(eventId, plan) {
     let data = {};
@@ -49,8 +50,7 @@ export function goingLabel(ids, quantities = {}) {
     return count >= GOING_FROM ? `${count} going` : '';
 }
 
-export const ticketLabel = ticket => {
-    const { price } = ticket;
-    const amount = price.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(price) ? 0 : 2, maximumFractionDigits: 2 });
-    return `${ticket.from ? 'From ' : ''}$${amount}`;
-};
+const dollars = amount => `$${amount.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })}`;
+
+/** "$50 – $150", "From $50" when `mode` is 'from', or the one price. */
+export const ticketLabel = ({ price, max }, mode) => priceSpan({ min: price, max }, mode, dollars);

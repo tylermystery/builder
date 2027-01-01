@@ -122,6 +122,11 @@ export const STORE_FIELDS = [
         choiceLabels: { '': 'App default (Available)', 'Show All': 'Show all', 'Public Idea': 'Collab ideas' }, allowCustom: true },
     { key: 'catalog.availabilityStatuses', field: 'Store Details json', path: STATUS_CONFIG_PATH, section: 'catalog', label: 'Availability statuses', type: 'statusList',
         help: 'Every status your items use is listed. Choose which count as available and which appear in the shoppers’ Status filter, or add new ones.' },
+    // Each item can choose otherwise (utils/itemDisplay.mjs).
+    { key: 'catalog.priceDisplay', field: 'Store Details json', path: ['catalog', 'priceDisplay'], section: 'catalog', label: 'Items with several prices', type: 'select', choices: ['', 'from'],
+        choiceLabels: { '': 'Show the price range ($50 – $150)', from: 'Show the lowest price (From $50)' }, help: 'For items with options and events with several kinds of ticket. An item can be set differently from its ☰ menu, under “Page settings”.' },
+    { key: 'catalog.similarOfferings', field: 'Store Details json', path: ['catalog', 'similarOfferings'], section: 'catalog', label: 'Similar offerings', type: 'select', choices: ['', 'collapsed', 'off'],
+        choiceLabels: { '': 'On, expanded', collapsed: 'On, collapsed', off: 'Off' }, help: 'The suggestions at the end of an item. An item can be set differently from its ☰ menu, under “Page settings”.' },
     // Pillars and Categories are names, kept in Store Details json, so any category
     // or tag the store uses (or a new name) can be chosen. Until a store saves
     // them here, the older linked `Pillars` / `Categories` columns are read instead.

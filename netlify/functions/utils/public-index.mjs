@@ -27,6 +27,7 @@ export function plainText(value, max = 220) {
     if (typeof value !== 'string') return '';
     const text = value
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/<(https?:\/\/[^\s<>]+)>/g, '$1')
         .replace(/<[^>]*>/g, ' ')
         .replace(/[*_#>`~]+/g, ' ')
         .replace(/\s+/g, ' ')

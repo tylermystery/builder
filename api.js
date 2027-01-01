@@ -19,6 +19,7 @@ import { planWriteError, planWriteFetch as fetch } from './utils/planWriteFetch.
 import { CONSTANTS, CLOUDINARY_CLOUD_NAME } from './config.js';
 import { parseOptions, getShopUrlParam, getTempRsvps, setTempRsvps } from './utils.js';
 import { log } from './utils/debug.js';
+import { setDisplayChoice } from './utils/itemDisplay.mjs';
 import { arrangePhotos, loadPhotoChoices, photoChoice, setPhotoChoice, uniquePhotos } from './utils/itemPhotos.mjs';
 import { isVideoFile } from './utils/imageOptimizer.js';
 import { debugLog } from './utils/debug-panel.js';
@@ -4803,84 +4804,73 @@ export async function publishSessionAsEvent(sessionId, eventData, { listingId = 
 }
 
 // ============================================================
-// EVENT MAIN PHOTO (Visual Scene Builder)
+// EVENT PHOTOS
 // ------------------------------------------------------------
-// Published events have no native image field; their card/detail image is
-// resolved by fetchImagesForRecord(). To let a planner use the scene they built
-// in the Visual Scene Builder as the event's main photo, the rendered scene is
-// uploaded to Cloudinary and its URL is persisted (keyed by event id) via the
-// event-cover-image function. The saved URLs are overlaid onto event records at
-// startup as _customImages, which fetchImagesForRecord treats as highest priority.
+// Published events have no native image field; their photos are kept by event id by the
+// event-cover-image function: uploaded in "Photos & page settings", or a scene made in the
+// Visual Scene Builder. They are put on the event records as _customImages, which
+// fetchImagesForRecord treats as highest priority; the first is the main photo.
 // ============================================================
 
-// Memoized so the whole map is fetched once per page load.
-let _eventCoverImagesPromise = null;
+const EVENT_PHOTOS_URL = '/.netlify/functions/event-cover-image';
+let _eventPhotosPromise = null; // the whole map is fetched once per page load
 
-/**
- * Fetch the { eventId: imageUrl } map of saved scene main-photos.
- * Result is cached for the lifetime of the page.
- * @param {boolean} [forceRefresh=false] - Re-fetch instead of using the cache.
- * @returns {Promise<Object>} Map of event record id -> Cloudinary image URL.
- */
-export async function fetchEventCoverImages(forceRefresh = false) {
-    if (_eventCoverImagesPromise && !forceRefresh) {
-        return _eventCoverImagesPromise;
-    }
-
-    _eventCoverImagesPromise = (async () => {
+/** Every event's photos: { eventId: [url] }. Empty when they can't be loaded, so the catalog never waits on them. */
+export function fetchEventPhotos() {
+    _eventPhotosPromise ||= (async () => {
         try {
-            // Bound the request so a cold start can never stall catalog load.
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 4000);
-            const response = await fetch('/.netlify/functions/event-cover-image', {
-                method: 'GET',
-                signal: controller.signal
-            }).finally(() => clearTimeout(timeout));
-            if (!response.ok) {
-                log('API', `fetchEventCoverImages failed: ${response.status}`);
-                return {};
-            }
-            const data = await response.json();
-            return data.covers || {};
+            const response = await fetch(EVENT_PHOTOS_URL, { signal: AbortSignal.timeout(4000) });
+            return (response.ok && (await response.json()).photos) || {};
         } catch (error) {
-            console.error('Error fetching event cover images:', error);
+            console.error('Error fetching event photos:', error);
             return {};
         }
     })();
-
-    return _eventCoverImagesPromise;
+    return _eventPhotosPromise;
 }
 
-/**
- * Persist a scene image as the main photo for a published event.
- * @param {string} eventId - The event's Airtable record id.
- * @param {string} imageUrl - The uploaded Cloudinary image URL.
- * @returns {Promise<boolean>} True when the save succeeded.
- */
-export async function setEventCoverImage(eventId, imageUrl) {
-    if (!eventId || !imageUrl) {
-        throw new Error('eventId and imageUrl are required to set an event main photo');
-    }
+/** One event's photos as they are saved now. Throws when they can't be read, so nobody saves over them. */
+export async function readEventPhotos(eventId) {
+    const response = await fetch(EVENT_PHOTOS_URL, { cache: 'no-store' });
+    const data = response.ok ? await response.json() : null;
+    if (!data?.photos) throw new Error('The event’s photos could not be loaded.');
+    return data.photos[eventId] || [];
+}
 
-    const response = await fetch('/.netlify/functions/event-cover-image', {
+async function saveEventPhotos(body) {
+    const response = await fetch(EVENT_PHOTOS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt') || ''}` },
-        body: JSON.stringify({ eventId, imageUrl })
+        body: JSON.stringify(body)
     });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !Array.isArray(data?.photos)) throw new Error(data?.error || 'The photos could not be saved. Try again shortly.');
+    (await fetchEventPhotos())[body.eventId] = data.photos;
+    return data.photos;
+}
 
-    if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(data?.error || 'The photo could not be saved. Try again shortly.');
-    }
+/** Save all of an event's photos, in order. Resolves to what was saved. */
+export const setEventPhotos = (eventId, photos) => saveEventPhotos({ eventId, photos });
 
-    // Keep the in-memory map in sync so a subsequent hydrate reflects the change.
-    try {
-        const map = await fetchEventCoverImages();
-        map[eventId] = imageUrl;
-    } catch (_e) { /* non-fatal */ }
+/** Make a Scene Builder image an event's main photo. Resolves to all of its photos. */
+export const setEventCoverImage = (eventId, imageUrl) => saveEventPhotos({ eventId, imageUrl });
 
-    log('API', `Saved scene main photo for event ${eventId}`);
-    return true;
+/** Show an event's photos on its record. */
+export function showEventPhotos(record, photos) {
+    if (photos?.length) record.fields._customImages = photos.map(url => ({ url }));
+    else delete record.fields._customImages;
+}
+
+/** Save how an item shows its price and similar offerings; '' follows its store. */
+export async function saveItemDisplay(itemId, { price = '', similar = '' }) {
+    const response = await fetch('/api/item-display', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt') || ''}` },
+        body: JSON.stringify({ itemId, price, similar })
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.display) throw new Error(data?.error || 'These settings could not be saved. Try again shortly.');
+    setDisplayChoice(itemId, data.display);
 }
 
 /**

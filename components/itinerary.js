@@ -513,7 +513,7 @@ function addCutoutToScene(imageUrl, promptText) {
 // Rasterizes the composed scene (background + positioned cutouts) into a single
 // image, uploads it to Cloudinary, and saves it as the published event's main
 // photo. The saved photo then surfaces on the event's catalog card, detail modal
-// and RSVP lists for everyone (see api.setEventCoverImage / fetchEventCoverImages).
+// and RSVP lists for everyone (see api.setEventCoverImage / fetchEventPhotos).
 // ============================================================
 
 const SCENE_CAPTURE_SCALE = 2; // Render at 2x the on-screen size for a crisp photo.
@@ -725,12 +725,14 @@ async function handleSetEventPhoto() {
         const imageUrl = uploadResult.secure_url;
 
         // Persist it so the event shows this photo for everyone, on every load.
-        await api.setEventCoverImage(eventId, imageUrl);
+        const photos = await api.setEventCoverImage(eventId, imageUrl);
 
         // Reflect it immediately on the in-memory event record.
         const eventRecord = state.records.all.find(r => r.id === eventId);
         if (eventRecord) {
-            eventRecord.fields._customImages = [{ url: imageUrl, isSceneImage: true }];
+            api.showEventPhotos(eventRecord, photos);
+            window.imageCache?.delete(eventId);
+            window.itemImagesCache?.delete(eventId);
         }
 
         updateSceneStatus('✅ Saved as the event\'s main photo!');

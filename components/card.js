@@ -17,6 +17,7 @@ import { CONSTANTS } from '../config.js';
 import { resolveItemCalendarUrl } from '../utils/itemCalendar.js';
 import { availabilityStatusDisplay } from '../utils/catalogVersionData.mjs';
 import { isStatusAvailableInStore } from '../utils/storeStatusState.js';
+import { itemDisplay, priceSpan } from '../utils/itemDisplay.mjs';
 import { getRecordPrice, getRecordPriceRange, getTempLikes, getEffectiveMinQuantity, calculateDynamicPackagePrice, getPackageDefaultHeadcount, renderRichText, getEventScheduleParts, escapeHtml } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { categoryBranchKeys, getBrowsingCategories, getStoreNesting, taxonomyKey } from '../utils/storeTaxonomy.mjs';
@@ -725,13 +726,13 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     // Show a price range ($X – $Y) when the item's options can yield more than one
     // price; otherwise fall back to the single price exactly as before. Option
     // selection happens in the detail modal, so catalog cards always show the
-    // full range while the modal continues to reflect the specific selection.
+    // full range (or "From $X", where the item or its store chose that) while the modal continues to reflect the specific selection.
     const priceRange = getRecordPriceRange(record);
     const hasPriceRange = !!(priceRange && priceRange.min !== priceRange.max);
     let priceHTML;
     if (hasPriceRange) {
-        const minText = priceRange.min === 0 ? 'Free' : `$${priceRange.min.toFixed(2)}`;
-        priceHTML = `${minText} – $${priceRange.max.toFixed(2)} ${pricingTypeHTML}`;
+        const { price: priceMode } = itemDisplay(record, state.stores.all, state.ui.activeShopId);
+        priceHTML = `${priceSpan(priceRange, priceMode, amount => `$${amount.toFixed(2)}`)} ${pricingTypeHTML}`;
     } else {
         priceHTML = displayPrice === 0 ? 'Free' : `$${displayPrice.toFixed(2)} ${pricingTypeHTML}`;
     }

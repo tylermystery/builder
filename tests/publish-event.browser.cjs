@@ -110,6 +110,14 @@ async function changeStores(browser, options) {
     await openDialog();
     assert.ok(await dialog.getByRole('checkbox', { name: /Not Mine/ }).isDisabled(), 'someone else’s store');
     assert.equal(await dialog.getByLabel('Category').inputValue(), 'Socials');
+    // Its photos are a step away, and closing them comes back here.
+    await dialog.getByRole('button', { name: 'Photos & page settings' }).click();
+    const settings = page.locator('#page-settings-dialog');
+    await settings.waitFor();
+    await shot('photos');
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+    assert.ok(await dialog.isVisible());
     await dialog.getByRole('checkbox', { name: /Aardvark/ }).uncheck();
     await dialog.getByRole('checkbox', { name: /Beach Shop/ }).check();
     await dialog.getByRole('button', { name: 'Update' }).click();

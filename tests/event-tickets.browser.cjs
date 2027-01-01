@@ -132,7 +132,7 @@ async function kinds(browser, options) {
     await panel(page).getByRole('button', { name: 'Get tickets' }).waitFor();
     assert.match(await panel(page).innerText(), /General\s+\$50[\s\S]*VIP\s+\$120\s+Front row and a drink[\s\S]*Child\s+Sold out/);
     assert.equal(await page.locator('#presentation-header-total').isVisible(), false);
-    assert.equal(await page.locator('#event-ticket-bar span').textContent(), 'From $20');
+    assert.equal(await page.locator('#event-ticket-bar span').textContent(), '$20 – $120');
     await shot('kinds-panel');
     // Pressing a kind starts an order with one of it. Sold out isn't pressable.
     assert.equal(await panel(page).getByRole('button', { name: /Child/ }).count(), 0);

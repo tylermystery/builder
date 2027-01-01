@@ -260,6 +260,18 @@ button.linked-plan-status.is-tile::after { content: ''; position: absolute; inse
 .publish-event-dialog [data-stores] { max-height: 14rem; overflow-y: auto; }
 .publish-event-dialog .publish-choice { align-items: center; min-height: 2.2rem; }
 .publish-event-dialog .publish-choice input { width: 1.1rem; height: 1.1rem; margin: 0; }
+/* Page settings: an event's photos, and how an item shows its price and similar offerings */
+.page-settings-dialog { width: min(40rem, calc(100% - 2rem)); }
+.page-settings-dialog fieldset > label { margin-top: .5rem; }
+.page-settings-dialog [data-photos] { display: grid; gap: .6rem; padding-bottom: .4rem; border-radius: .6rem; }
+.page-settings-dialog [data-photos].is-target { outline: 2px dashed #5835a3; outline-offset: 4px; }
+.page-photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.page-photo-add { justify-self: start; padding: .6rem 1rem; border: 1px solid #5835a3; border-radius: .5rem; background: var(--store-panel, white); color: #5835a3; cursor: pointer; }
+.publish-package-dialog .page-photo-input:focus-visible + .page-photo-add { outline: 2px solid #5835a3; outline-offset: 2px; }
+.page-settings-dialog fieldset:disabled .page-photo-add { opacity: .55; cursor: not-allowed; }
+.page-photo-grid { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+.page-photo-grid .photo-cover-btn { opacity: 1; }
+.link-plan-actions [data-photos] { margin-right: auto; }
 .publish-event-done { display: grid; gap: .5rem; margin-bottom: 1rem; }
 .publish-event-done a { color: #5835a3; font-weight: 650; overflow-wrap: anywhere; }
 .publish-event-done a:focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }

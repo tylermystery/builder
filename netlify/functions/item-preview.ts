@@ -6,6 +6,7 @@ import { applyVersionData } from "../../utils/catalogVersionData.mjs";
 import { priceNumber } from "../../utils/itemPrice.mjs";
 import { photoKey } from "../../utils/itemPhotos.mjs";
 import { leadPhoto } from "./item-photos.mjs";
+import { eventMainPhoto } from "./event-cover-image.mjs";
 
 type PreviewItem = {
   id: string;
@@ -225,7 +226,8 @@ async function fetchAirtableItem(itemId: string): Promise<PreviewItem | null> {
     const image = socialImageUrl(version?.imageUrl) || await resolveImage(fields);
     return lead.hidden.has(photoKey(image)) ? DEFAULT_IMAGE : image;
   };
-  const imageUrl = socialImageUrl(lead.url) || await usual();
+  const own = fields["Item Type"] === "Event" ? await eventMainPhoto(row.id) : lead.url;
+  const imageUrl = socialImageUrl(own) || await usual();
   return {
     id: row.id,
     name: String(fields.Name || "WTFun item"),

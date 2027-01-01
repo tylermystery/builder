@@ -75,11 +75,41 @@ function section(title, className, ...children) {
     return el('section', { className: `fv-section ${className}` }, el('h3', { textContent: title }), ...children);
 }
 
+/** An event's photos side by side, whatever their shape: swipe, scroll or use the arrows. */
+function photoRow(gallery) {
+    gallery.classList.add('fv-row');
+    const arrow = (label, path, step) => {
+        const button = el('button', { type: 'button', className: 'fv-row-arrow', ariaLabel: label, onclick: () => {
+            // The next photo that starts beyond the edge, or the last one before it.
+            const starts = [...gallery.children].map(photo => photo.offsetLeft - gallery.offsetLeft);
+            const at = gallery.scrollLeft;
+            const to = step > 0 ? starts.find(start => start > at + 8) : starts.findLast(start => start < at - 8);
+            gallery.scrollTo({ left: to ?? (step > 0 ? gallery.scrollWidth : 0), behavior: scrollBehavior() });
+        } });
+        button.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+        return button;
+    };
+    const back = arrow('Previous photos', 'M15 5l-7 7 7 7', -1);
+    const next = arrow('More photos', 'M9 5l7 7-7 7', 1);
+    const arrows = el('div', { className: 'fv-row-arrows', hidden: true }, back, next);
+    const measure = () => {
+        const room = gallery.scrollWidth - gallery.clientWidth;
+        arrows.hidden = gallery.hidden || room < 4;
+        back.disabled = gallery.scrollLeft < 4;
+        next.disabled = gallery.scrollLeft > room - 4;
+    };
+    gallery.addEventListener('scroll', measure, { passive: true });
+    gallery.addEventListener('load', measure, true); // a photo's width is known once it loads
+    const sized = new ResizeObserver(measure);
+    sized.observe(gallery);
+    return { node: el('div', { role: 'group', ariaLabel: 'Photos', className: 'fv-photo-row' }, gallery, arrows), measure, stop: () => sized.disconnect() };
+}
+
 function scrollBehavior() {
     return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
-function mount(record, { brand, ask, openPhoto, plan }) {
+function mount(record, { brand, ask, openPhoto, plan, headline }) {
     const content = overlay().querySelector('.modal-content');
     const card = content.querySelector('.modal-sidebar-column');
     const event = record.fields['Item Type'] === 'Event' ? readEventPage(record, plan) : null;
@@ -134,7 +164,8 @@ function mount(record, { brand, ask, openPhoto, plan }) {
     const included = story && section('What’s included', 'fv-included',
         el('ul', {}, ...story.included.map(text => el('li', { textContent: text }))),
         el('p', { className: 'fv-terms' }, `${story.terms.join(' ')} `, el('a', { textContent: 'Booking policy', href: site(story.policy), ...away })));
-    const main = el('div', { className: 'fv-story' }, lead, event && lineup, gallery, allPhotos, clipToggle, quotes, included, faqs);
+    const carousel = event && photoRow(gallery);
+    const main = el('div', { className: 'fv-story' }, lead, event && lineup, carousel?.node || gallery, allPhotos, clipToggle, quotes, included, faqs);
 
     const closing = el('footer', { className: 'fv-closing' },
         el('p', { className: 'fv-closing-line', textContent: !event ? 'Want to talk it through first?' : event.ended ? 'You missed this one. Ask about the next.' : 'See you there?' }),
@@ -208,6 +239,7 @@ function mount(record, { brand, ask, openPhoto, plan }) {
         const fill = photos => {
             gallery.replaceChildren(...photos.map((url, index) => picture(url, `${name}, photo ${index + 2}`)));
             gallery.hidden = !photos.length;
+            carousel?.measure();
             clipToggle.hidden = !hero.querySelector('video') && !gallery.querySelector('video');
         };
         fill(rest);
@@ -236,7 +268,7 @@ function mount(record, { brand, ask, openPhoto, plan }) {
         title.classList.toggle('is-long', now.name.length > 24);
         traits.textContent = now.traits.join(' · ');
         traits.hidden = !now.traits.length;
-        facts.replaceChildren(...(event ? [event.ended ? 'This event has ended' : event.ticket ? event.ticket.label : now.price, going, ...now.facts] : [now.price, ...now.facts]).filter(Boolean).map(text => el('li', { textContent: text })));
+        facts.replaceChildren(...(event ? [event.ended ? 'This event has ended' : event.ticket ? event.ticket.label : now.price, going, ...now.facts] : [headline || now.price, ...now.facts]).filter(Boolean).map(text => el('li', { textContent: text })));
         barPrice.textContent = event ? [event.day?.short, event.ended ? 'Ended' : event.ticket?.label || now.price].filter(Boolean).join(' · ') : now.price;
         if (lead.innerHTML !== now.description) lead.innerHTML = now.description;
         if (now.photos.length || now.ready) void showPhotos(now.photos, now.name);
@@ -276,6 +308,7 @@ function mount(record, { brand, ask, openPhoto, plan }) {
             watcher.disconnect();
             inView.disconnect();
             clips.disconnect();
+            carousel?.stop();
             cancelAnimationFrame(queued);
             [hero, main, closing, bar].forEach(node => node.remove());
             tickets?.remove();
