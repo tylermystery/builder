@@ -5,23 +5,71 @@ People sign up at `/text-updates.html`. Codes to confirm a number work as soon a
 It uses `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_PHONE_NUMBER`. The Verify service that sends codes ("WTFun") is made the first time someone asks for one.
 
 1. **Campaign.** In Twilio, A2P 10DLC → Campaigns → edit and resubmit. Carriers block texts from US numbers without an approved campaign. Use the wording below.
-2. **Sender.** In Messaging → Services, open the campaign's messaging service and add our phone number to its Sender Pool.
+2. **Sender.** (Done 2027-01-01.) In Messaging → Services, open the campaign's messaging service and add our phone number to its Sender Pool.
 3. **Answers.** On the phone number, under Messaging, set "A message comes in" to Webhook, `https://whatthefun.wtf/api/text-replies`, HTTP POST. The messaging service must be set to defer to the sender's webhook. `SITE_URL` has to match that address, because Twilio's signature covers it.
 
 Leave Twilio's default STOP, START and HELP handling on. It answers those itself; the app only notes them.
 
 ## Campaign wording
 
-**Description:** WTFun is an event planning website where groups plan events together. We text signed-up users when someone posts a new chat message or reply in a plan they belong to. Users can reply by text to answer in that chat. Messages are transactional; we send no marketing.
+Resubmit only once `/text-updates.html` is live. The Twilio brand is registered to Tylers Mystery Tours LLC, which started WTFun and is handing it over, so the wording names both. If another company takes WTFun over, it needs its own brand and campaign in Twilio. Keep the samples in step with what `utils/phone-texts.mjs` and `text-replies.mjs` send.
 
-**How people opt in (message flow):** Users opt in on our public web page https://whatthefun.wtf/text-updates.html, which can be viewed without signing in. It is linked from "Get chats by text" in the account menu. The user signs in to their WTFun account, enters their mobile number, and ticks a consent checkbox that is unticked by default and reads: "I agree to receive text messages from WTFun about chats in my plans: new messages and replies, sent as they happen. Message frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help." The user then presses "Text me a code" and enters the 6-digit code to confirm the number is theirs. No texts about chats are sent without both steps. Consent is optional, is not needed to use WTFun, and covers text messages only. The page links to our Terms (https://whatthefun.wtf/terms-of-service.html) and Privacy Policy (https://whatthefun.wtf/privacy-policy.html). Mobile numbers and consent are not shared with third parties for marketing.
+**Description**
 
-**Opt-in message:** WTFun: You will now get texts about chats in your plans. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to stop.
+```
+WTFun (https://whatthefun.wtf) is an event planning website run by Tylers Mystery Tours LLC. Groups use it to plan events together. This campaign sends automated account notifications to registered WTFun users who have signed up for texts. A text is sent when there is a new chat message or reply in an event plan the user belongs to, so they do not miss decisions about their event. Users can reply to a text to post their answer in that plan's chat. We also send a sign-up confirmation and short replies about an answer, such as asking which chat it is for. We send no marketing or promotional messages.
+```
 
-**Samples:**
-1. WTFun: You will now get texts about chats in your plans. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to stop.
-2. WTFun [1] Beach weekend / Sam: Does 6pm work for dinner? / Reply to answer. https://whatthefun.wtf/?session=recAbC123
-3. WTFun [2] Team picnic / Alex: I booked the park for Saturday. / Reply "2: your answer"
-4. Which chat is that for? Reply with just the number: [1] Beach weekend - Sam: Does 6pm work for dinner? [2] Team picnic - Alex: I booked the park for Saturday.
+**How people opt in (message flow)**
 
-Contains links: yes. Contains phone numbers: no.
+```
+Users opt in on our public web page https://whatthefun.wtf/text-updates.html, which can be viewed without signing in. WTFun is run by Tylers Mystery Tours LLC. The page is the only way to opt in and is linked from "Get chats by text" in the account menu on https://whatthefun.wtf.
+
+Steps: 1) The user signs in to their WTFun account and opens the page. 2) They enter their mobile number. 3) They tick a consent checkbox, unticked by default, that reads: "I agree to receive text messages from WTFun about chats in my plans: new messages and replies, sent as they happen. Message frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help." 4) They press "Text me a code" and enter the 6-digit code to confirm the number is theirs. 5) They receive a confirmation text with help and opt-out instructions. No chat texts are sent unless the box is ticked and the number is confirmed.
+
+Consent is optional, is not required to use WTFun, and covers text messages only. The page links to our Terms (https://whatthefun.wtf/terms-of-service.html) and Privacy Policy (https://whatthefun.wtf/privacy-policy.html). Mobile numbers and consent are not shared with third parties for marketing. Users can turn texts off on the same page or by replying STOP.
+```
+
+**Privacy policy:** https://whatthefun.wtf/privacy-policy.html
+
+**Terms:** https://whatthefun.wtf/terms-of-service.html
+
+**Opt-in message**
+
+```
+WTFun: You will now get texts about chats in your plans. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to stop.
+```
+
+**Opt-in keywords:** none. People can't join by text.
+
+**Sample 1**
+
+```
+WTFun: You will now get texts about chats in your plans. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to stop.
+```
+
+**Sample 2**
+
+```
+WTFun [1] Beach weekend
+Sam: Does 6pm work for dinner?
+Reply to answer. https://whatthefun.wtf/?session=recAbC123
+```
+
+**Sample 3**
+
+```
+WTFun [2] Team picnic
+Alex: I booked the park for Saturday.
+Reply "2: your answer" https://whatthefun.wtf/?session=recDeF456
+```
+
+**Sample 4**
+
+```
+WTFun: Which chat is that for? Reply with just the number:
+[1] Beach weekend - Sam: Does 6pm work for dinner?
+[2] Team picnic - Alex: I booked the park for Saturday.
+```
+
+Embedded links: yes. Phone numbers: no. Direct lending: no. Age-gated content: no.

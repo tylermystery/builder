@@ -75,7 +75,7 @@ export function createTextRepliesHandler({ records = textRecords, load = airtabl
         return problems.join('\n');
     }
 
-    const ask = chats => `Which chat is that for? Reply with just the number:\n${chats.slice(-8).map(chat => `[${chat.number}] ${chat.about}`).join('\n')}`;
+    const ask = chats => `WTFun: Which chat is that for? Reply with just the number:\n${chats.slice(-8).map(chat => `[${chat.number}] ${chat.about}`).join('\n')}`;
 
     return async function textReplies(request, context) {
         if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
