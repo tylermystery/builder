@@ -8,6 +8,7 @@
 
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { refuseWithoutAiPermission } from './utils/privacy-choices.mjs';
 import { requestUser } from './utils/wtf-directory.mjs';
 
 const require = createRequire(import.meta.url);
@@ -69,7 +70,6 @@ function buildImagePrompt(itemData, { fullDetails = false, direction = '' } = {}
  * Upload base64 image to Cloudinary
  */
 async function uploadToCloudinary(base64Image, itemId, sessionId, format) {
-    console.log('[AI IMAGE] Uploading to Cloudinary...');
 
     const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
     const uploadTimestamp = Math.floor(Date.now() / 1000);
@@ -119,7 +119,6 @@ async function uploadToCloudinary(base64Image, itemId, sessionId, format) {
     }
 
     const data = await response.json();
-    console.log('[AI IMAGE] Cloudinary upload successful:', data.secure_url);
 
     return {
         url: data.secure_url,
@@ -131,11 +130,6 @@ async function uploadToCloudinary(base64Image, itemId, sessionId, format) {
 
 // Main Handler
 async function handler(event) {
-    const _startTime = Date.now();
-    console.log('[AI IMAGE FUNC] ====== generate-ai-image function called ======');
-    console.log('[AI IMAGE FUNC] HTTP Method:', event.httpMethod);
-    console.log('[AI IMAGE FUNC] Timestamp:', new Date().toISOString());
-    console.log('[AI IMAGE FUNC] Body length:', event.body?.length || 0, 'isBase64Encoded:', event.isBase64Encoded);
 
     // Handle CORS preflight
     if (event.httpMethod === 'OPTIONS') {
@@ -161,12 +155,6 @@ async function handler(event) {
         };
     }
 
-    // Debug: Log credential availability (NEVER log actual values)
-    console.log('[AI IMAGE FUNC] Credentials check:', {
-        CLOUDINARY_CLOUD_NAME: !!CLOUDINARY_CLOUD_NAME ? `set (${CLOUDINARY_CLOUD_NAME.length} chars)` : 'MISSING',
-        CLOUDINARY_API_KEY: !!CLOUDINARY_API_KEY ? `set (${CLOUDINARY_API_KEY.length} chars)` : 'MISSING',
-        CLOUDINARY_API_SECRET: !!CLOUDINARY_API_SECRET ? `set (${CLOUDINARY_API_SECRET.length} chars)` : 'MISSING',
-    });
 
     if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
         console.error('[AI IMAGE] Missing Cloudinary credentials');
@@ -189,7 +177,6 @@ async function handler(event) {
             }
             body = JSON.parse(rawBody);
         } catch (parseError) {
-            console.error('[AI IMAGE FUNC] JSON parse error:', parseError.message);
             return {
                 statusCode: 400,
                 headers: {
@@ -204,16 +191,6 @@ async function handler(event) {
         const direction = cleanPromptText(body.direction, 300);
         const fullDetails = source === 'edit-item';
 
-        console.log('[AI IMAGE FUNC] Parsed request body:', {
-            name: name || '(empty)',
-            description: description ? `${description.substring(0, 100)}...` : '(empty)',
-            category: category || '(empty)',
-            serviceType: serviceType || '(empty)',
-            tags: tags || '(empty)',
-            itemId: itemId || '(empty)',
-            sessionId: sessionId || '(empty)',
-            hasCustomPrompt: !!customPrompt,
-        });
 
         if (!name) {
             return {
@@ -226,35 +203,18 @@ async function handler(event) {
             };
         }
 
-        console.log('[AI IMAGE] Generating image for:', name);
 
         // Build the image generation prompt
         const prompt = customPrompt || buildImagePrompt({ name, description, category, serviceType, tags }, { fullDetails, direction });
-        console.log('[AI IMAGE FUNC] Generated prompt:', prompt.substring(0, 300));
-        console.log('[AI IMAGE FUNC] Prompt length:', prompt.length);
 
         // Generate the image using multi-provider AI (Imagen → gpt-image-1)
-        console.log('[AI IMAGE FUNC] Calling generateImage()...');
-        const _genStartTime = Date.now();
         const imageResult = await generateImage(prompt, {
             caller: 'generate-ai-image',
             maxRetries: 1,
         });
-        const _genElapsed = Date.now() - _genStartTime;
-        console.log('[AI IMAGE FUNC] generateImage() completed in', _genElapsed, 'ms');
-        console.log('[AI IMAGE FUNC] generateImage() result:', {
-            ok: imageResult.ok,
-            provider: imageResult.provider,
-            providerName: imageResult.providerName,
-            hasBase64: !!imageResult.base64,
-            base64Length: imageResult.base64?.length || 0,
-            format: imageResult.format,
-            error: imageResult.error || null,
-            quotaExhausted: imageResult.quotaExhausted || false,
-        });
 
         if (!imageResult.ok) {
-            console.error('[AI IMAGE] Image generation failed:', imageResult.error);
+            console.error('[AI IMAGE] No provider made the image.', { provider: imageResult.provider, overLimit: !!imageResult.quotaExhausted });
             const isQuota = imageResult.quotaExhausted || false;
             const statusCode = isQuota ? 429 : 500;
             return {
@@ -274,21 +234,10 @@ async function handler(event) {
             };
         }
 
-        console.log(`[AI IMAGE] Image generated via ${imageResult.providerName}`);
 
         // Upload to Cloudinary
-        console.log('[AI IMAGE FUNC] Uploading to Cloudinary...', {
-            base64Length: imageResult.base64?.length || 0,
-            itemId,
-            sessionId,
-        });
-        const _uploadStartTime = Date.now();
         const cloudinaryResult = await uploadToCloudinary(imageResult.base64, itemId, sessionId, imageResult.format);
-        const _uploadElapsed = Date.now() - _uploadStartTime;
-        console.log('[AI IMAGE FUNC] Cloudinary upload completed in', _uploadElapsed, 'ms');
 
-        const _totalElapsed = Date.now() - _startTime;
-        console.log('[AI IMAGE FUNC] ====== TOTAL TIME:', _totalElapsed, 'ms ======');
 
         return {
             statusCode: 200,
@@ -309,11 +258,7 @@ async function handler(event) {
         };
 
     } catch (error) {
-        const _totalElapsed = Date.now() - _startTime;
-        console.error('[AI IMAGE] Function error:', error.message);
-        console.error('[AI IMAGE] Stack:', error.stack);
-        console.error('[AI IMAGE] Error type:', error.constructor.name);
-        console.error('[AI IMAGE] Error occurred after', _totalElapsed, 'ms');
+        console.error('[AI IMAGE] Failed:', error.name);
 
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
@@ -341,6 +286,8 @@ export default async (request) => {
     if (request.method === 'POST' && !requestUser(request)) {
         return Response.json({ error: 'Sign in to generate AI images.', signInRequired: true }, { status: 401 });
     }
+    const refusal = request.method === 'POST' && await refuseWithoutAiPermission(request);
+    if (refusal) return refusal;
     const event = {
         httpMethod: request.method,
         body: request.method === 'POST' ? await request.text() : null,

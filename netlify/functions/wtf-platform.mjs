@@ -175,7 +175,7 @@ export function createWtfPlatformHandler({ getPool = () => getDatabase().pool, l
                     if (!requestUser(request)) return json(401, { error: 'Sign in to see this task’s catalog item.' });
                     const { rows } = await getPool().query(
                         `SELECT id, name, catalog_status, store_id FROM public_items
-                         WHERE origin_item_id = $1 AND hidden = false ORDER BY id DESC LIMIT 1`,
+                         WHERE origin_item_id = $1 AND hidden = false AND catalog_status <> 'private' ORDER BY id DESC LIMIT 1`,
                         [`task-${taskId}`],
                     );
                     const row = rows[0];

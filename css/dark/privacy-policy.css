@@ -15,6 +15,8 @@
 [data-theme="dark"] .important-notice{background-color:#2e2605;border:1px solid #f59e0b}
 [data-theme="dark"] .important-notice p{color:#fba67e}
 [data-theme="dark"] a{color:#8da5fd}
+[data-theme="dark"] .choice-btn{border:1px solid #667eea;background:#1b1d22;color:#b0bbfc}
+[data-theme="dark"] .choice-btn:focus-visible{outline:3px solid #667eea;outline-offset:2px}
 [data-theme="dark"] .footer-links{border-top:1px solid #404347}
 [data-theme="dark"] .footer-links a{color:#adb4c4;text-decoration:none}
 [data-theme="dark"] .footer-links a:hover{color:#8da5fd}

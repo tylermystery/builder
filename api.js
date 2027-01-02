@@ -1,6 +1,7 @@
 // FILE: api.js (REPLACE ENTIRE FILE)
 
 import { rsvpLinkFor } from './utils/rsvpLink.js';
+import { aiFetch } from './utils/aiPermission.js';
 import { normalizeCalendarUrl } from './utils/itemCalendar.js';
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { creditedAmount, paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
@@ -109,9 +110,9 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
  * @param {number} maxRetries - Maximum number of retries (default: 1)
  * @returns {Promise<Response>}
  */
-async function fetchWithClientRetry(url, options, maxRetries = 1) {
+async function fetchWithClientRetry(url, options, maxRetries = 1, send = fetch) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        const response = await fetch(url, options);
+        const response = await send(url, options);
         if (response.status === 429 && attempt < maxRetries) {
             // Check if server says quota is exhausted (don't retry)
             try {
@@ -1229,6 +1230,8 @@ function buildSessionData() {
                     fields: customRecord._planCopyFields || customRecord.fields,
                     _categorization: isLocalManualItem(customRecord) ? customRecord._categorization : undefined,
                     planSourceId: customRecord.planSourceId,
+                    // Who typed it in: only they can share it outside the plan.
+                    addedById: customRecord.addedById,
                     isAI: itemId.startsWith('ai-'),
                     isManual: itemId.startsWith('manual-') || customRecord.isManual === true,
                     isSolution: itemId.startsWith('solution-') || customRecord.isSolution === true,
@@ -6860,10 +6863,10 @@ export async function generateTopOptions(record) {
         pricingType: record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || ''
     };
 
-    log('API', `Generating top options for item: ${itemData.name}`);
+    log('API', `Generating top options for item`);
 
     try {
-        const response = await fetch('/api/ai/generate-top-options', {
+        const response = await aiFetch('/api/ai/generate-top-options', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6908,10 +6911,10 @@ export async function generateConceptSolutions(record) {
         budget: record.fields.Price || record.fields['Base Price'] || null
     };
 
-    log('API', `Generating solutions for concept: ${conceptData.name}`);
+    log('API', `Generating solutions for concept`);
 
     try {
-        const response = await fetch('/api/ai/generate-concept-solutions', {
+        const response = await aiFetch('/api/ai/generate-concept-solutions', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6955,7 +6958,7 @@ export async function digSolutionDetails(solutionRecord) {
         parentConcept: solutionRecord.parentConceptRecord?.fields?.Name || (solutionRecord.parentConceptId ? getRecordById(solutionRecord.parentConceptId)?.fields?.Name : '') || ''
     };
 
-    log('API', `Digging for details on solution: ${solutionData.name}`);
+    log('API', `Digging for details on solution`);
 
     try {
         const response = await fetchWithClientRetry('/api/ai/dig-solution-details', {
@@ -6964,7 +6967,7 @@ export async function digSolutionDetails(solutionRecord) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(solutionData)
-        });
+        }, 1, aiFetch);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -7005,7 +7008,7 @@ export async function categorizeItem(itemRecord) {
         category: itemRecord.fields.Categories || itemRecord.fields.Category || ''
     };
 
-    log('API', `Categorizing item: ${itemData.name}`);
+    log('API', `Categorizing item`);
 
     try {
         const response = await fetchWithClientRetry('/api/ai/categorize-item', {
@@ -7014,7 +7017,7 @@ export async function categorizeItem(itemRecord) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(itemData)
-        });
+        }, 1, aiFetch);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -7582,32 +7585,6 @@ export async function getPublicCatalog(storeId) {
     }
 }
 
-// Create a public item. `payload` mirrors the endpoint contract:
-// { storeId, source, name, description?, imageUrl?, price?, data?, originSessionId?, originItemId? }
-// Returns the created row, or null (logged-out, conflict, or error).
-export async function createPublicItem(payload) {
-    const headers = publicCatalogAuthHeaders();
-    if (!headers) return null;
-    try {
-        const response = await fetch(`${PUBLIC_CATALOG_BASE}/items`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload)
-        });
-        if (!response.ok) {
-            // A 500 here is most often the idempotent-backfill unique constraint
-            // firing because this (session,item) was already published — benign.
-            log('API', `createPublicItem non-OK status ${response.status}`);
-            return null;
-        }
-        const data = await response.json();
-        return data.item || null;
-    } catch (error) {
-        console.error('[API] createPublicItem error:', error);
-        return null;
-    }
-}
-
 // Attach an item's first auto-generated AI image to its public row, so the
 // published / shared copy shows it and nobody generates another one. The server
 // only fills a row that has no image yet; a row that already has one comes back
@@ -7816,6 +7793,23 @@ export async function suggestPublicItem(payload) {
     } catch (error) {
         console.error('[API] suggestPublicItem error:', error);
         return null;
+    }
+}
+
+// Make a shared idea private again. Author only; the server refuses once a store has
+// put it in its catalog. Returns { item } or { error }.
+export async function unsharePublicItem(publicItemId) {
+    const headers = publicCatalogAuthHeaders();
+    if (!headers) return { error: 'Login required' };
+    try {
+        const response = await fetch(`${PUBLIC_CATALOG_BASE}/unshare`, {
+            method: 'POST', headers, body: JSON.stringify({ publicItemId })
+        });
+        const data = await response.json().catch(() => ({}));
+        return response.ok && data.item ? { item: data.item } : { error: data.error || 'Could not make it private.' };
+    } catch (error) {
+        console.error('[API] unsharePublicItem error:', error);
+        return { error: 'Could not make it private.' };
     }
 }
 

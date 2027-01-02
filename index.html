@@ -5876,7 +5876,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <button type="submit" id="invite-send-btn" class="invite-send-btn">Send Invite</button>
                     <button type="button" id="invite-copy-link-btn" class="invite-copy-link-btn">Copy Link</button>
                 </div>
-                <p class="invite-link-note">Anyone who opens the copied link joins as a guest.</p>
+                <p class="invite-link-note" data-plan-text="Anyone who has the copied link can open this {plan}, as a guest.">Anyone who has the copied link can open this plan, as a guest.</p>
                 <div id="invite-status" class="invite-status" style="display: none;"></div>
             </form>
             <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); padding-top: 12px;">
@@ -7524,7 +7524,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </details>
                 END DORMANT FEATURE: Phone/SMS Authentication -->
 
-                <p class="signin-legal">By continuing, you agree to get emails about your account and projects from WTFun. You can change them any time under Notifications. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
+                <p class="signin-legal"><strong>What you write is used to run your <span data-plan-text="{plans}">plans</span>, and nothing else unless you say yes.</strong> By continuing, you agree to get emails about your account and projects from WTFun. You can change them any time under Notifications. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
             </div>
 
             <!-- My account: a short first page, and the others opened from it (showAccountPage in auth.js) -->
@@ -7551,6 +7551,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         </button>
                         <button type="button" class="account-setting" data-account-open="appearance">
                             <span class="account-setting-text">Appearance<small>Light, dark and background</small></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="account-setting" data-account-open="privacy">
+                            <span class="account-setting-text">Privacy<small>Who sees what, and what you allow</small></span>
                             <span class="account-chevron" aria-hidden="true">›</span>
                         </button>
                         <button type="button" class="account-setting" data-account-open="security">
@@ -7601,6 +7605,51 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     </div>
                 </div>
 
+                <!-- Switches: components/account/privacy.js. What it promises is also in privacy-policy.html. -->
+                <div data-account-page="privacy" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Privacy</h4>
+                    <div class="account-privacy">
+                        <p class="account-promise"><strong data-plan-text="What you write is used to run your {plans}. Nothing else, unless you say yes.">What you write is used to run your plans. Nothing else, unless you say yes.</strong> We don’t sell it, show ads or track you around the web.</p>
+
+                        <h5>What you allow</h5>
+                        <div class="account-rows">
+                            <label class="account-setting" for="privacy-ai">
+                                <span class="account-setting-text">AI help<small>When you use it, what you wrote goes to Google, OpenAI or Anthropic for an answer. They don’t use it to train their AI.</small></span>
+                                <input type="checkbox" role="switch" class="account-switch" id="privacy-ai">
+                            </label>
+                            <label class="account-setting" for="privacy-marketing">
+                                <span class="account-setting-text">Block all marketing email<small>Without this, only shops you said yes to can send it.</small></span>
+                                <input type="checkbox" role="switch" class="account-switch" id="privacy-marketing">
+                            </label>
+                            <div class="account-setting">
+                                <div class="account-setting-text">Sharing an idea<small data-plan-text="Ideas you add stay in your {plan}. To show one to the store, open it, then its menu, and choose “Share with the store”. You can take it back there too.">Ideas you add stay in your plan. To show one to the store, open it, then its menu, and choose “Share with the store”. You can take it back there too.</small></div>
+                            </div>
+                        </div>
+                        <p id="privacy-said" role="status"></p>
+
+                        <h5>Who can see what</h5>
+                        <dl>
+                            <dt data-plan-text="Your {plans}">Your plans</dt><dd>The people on each one, anyone who has its link, and the store it’s with.</dd>
+                            <dt>Chats and tasks</dt><dd data-plan-text="People who work on the {plan}, and the store, or our team when the store has no one answering chats. Guests don’t see private chats or tasks.">People who work on the plan, and the store, or our team when the store has no one answering chats. Guests don’t see private chats or tasks.</dd>
+                            <dt>Private messages</dt><dd>You and the person you write to.</dd>
+                            <dt>Community comments and reactions</dt><dd>Everyone, with your name.</dd>
+                        </dl>
+
+                        <h5>The rare exceptions</h5>
+                        <ul>
+                            <li>If you email a store that connected its inbox, AI helps that store sort its email, and the store may show a short quote without your name. Ask us and we’ll remove it.</li>
+                            <li>We hand over information when the law requires it.</li>
+                        </ul>
+
+                        <div class="account-rows">
+                            <a class="account-setting" href="mailto:support@whatthefun.wtf?subject=A%20copy%20of%20my%20data"><span class="account-setting-text">Ask for a copy of your data<small>Opens an email to support@whatthefun.wtf</small></span><span class="account-chevron" aria-hidden="true">›</span></a>
+                            <a class="account-setting" href="/privacy-policy.html" target="_blank" rel="noopener"><span class="account-setting-text">Full privacy policy</span><span class="account-chevron" aria-hidden="true">›</span></a>
+                            <button type="button" class="account-setting is-danger" data-account-open="delete"><span class="account-setting-text">Delete my account</span><span class="account-chevron" aria-hidden="true">›</span></button>
+                        </div>
+                    </div>
+                </div>
+
                 <div data-account-page="security" hidden>
                     <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
                     <h4 tabindex="-1">Sign-in &amp; security</h4>
@@ -7647,7 +7696,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     </div>
 
     <div class="footer-link">
-        <a href="/crm-login.html">Admin Dashboard</a>
+        <a href="/privacy-policy.html">Privacy</a><span class="footer-separator" aria-hidden="true">|</span><a href="/crm-login.html">Admin Dashboard</a>
         <span class="footer-separator" aria-hidden="true">|</span>
         <a href="/shops/" class="footer-platform">Explore WTFun</a>
     </div>
@@ -7745,6 +7794,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/filtering.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/debug.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/signedIn.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/aiPermission.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/arrival.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/earlyData.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/backgroundSway.mjs" fetchpriority="low">

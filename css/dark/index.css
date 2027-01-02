@@ -2293,6 +2293,13 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .account-setting-text label,[data-theme="dark"] .account-setting-text > span{color:inherit}
 [data-theme="dark"] .account-setting-text small{color:var(--store-muted, #b6b9bf)}
 [data-theme="dark"] .account-setting select{border:1px solid var(--store-line, #4b4e53);background:var(--store-panel, #1b1d22);color:var(--store-ink, #d7dbe1)}
+[data-theme="dark"] .account-switch{border:2px solid var(--store-muted, #6b7280);background:transparent}
+[data-theme="dark"] .account-switch::after{background:var(--store-muted, #6b7280)}
+[data-theme="dark"] .account-switch:checked{background:var(--store-primary, #007bff);border-color:var(--store-primary-ink, #007bff)}
+[data-theme="dark"] .account-switch:checked::after{background:#1b1d22}
+[data-theme="dark"] .account-privacy dd{color:var(--store-muted, #b3bac6)}
+[data-theme="dark"] :is(.manual-add-section, .presentation-manual-add-section) .privacy-note.privacy-note{color:inherit}
+[data-theme="dark"] .privacy-note{color:var(--store-muted, #b3bac6)}
 [data-theme="dark"] .account-chevron{color:var(--store-muted, #a8abb0)}
 [data-theme="dark"] .account-small-btn{border:1px solid var(--store-line, #4b4e53);background:var(--store-panel, #1b1d22);color:var(--store-ink, #d7dbe1)}
 [data-theme="dark"] .account-small-btn.is-primary{background:var(--store-primary, #007bff);border-color:var(--store-primary-ink, #007bff);color:#fff}

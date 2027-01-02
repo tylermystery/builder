@@ -11,7 +11,6 @@ const { generateText, parseJsonResponse } = require('../ai-provider');
  * Refine an item using AI based on a highlighted text snippet and full context
  */
 async function refineItemWithAI(refinementData) {
-    console.log(`[Debug] refineItemWithAI: Refining item: ${refinementData.title}`);
 
     const iterationNumber = (refinementData.iterationCount || 0) + 1;
 
@@ -69,7 +68,6 @@ Generate the refined version now:`;
         throw err;
     }
 
-    console.log(`[Debug] refineItemWithAI: Response from ${aiResult.providerName}`);
 
     const refinement = parseJsonResponse(aiResult.text);
 
@@ -92,13 +90,11 @@ Generate the refined version now:`;
         _aiProvider: aiResult.provider,
     };
 
-    console.log(`[Debug] refineItemWithAI: Parsed refinement — title: "${normalized.title}", realm: ${normalized.realm}, tags: [${normalized.tags.join(', ')}]`);
     return normalized;
 }
 
 // Main Handler
 exports.handler = async (event) => {
-    console.log(`[Debug] refine-item handler invoked. Method: ${event.httpMethod}`);
 
     // Handle CORS preflight
     if (event.httpMethod === 'OPTIONS') {
@@ -141,7 +137,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[Debug] Refining item: "${title}" with highlight: "${highlightedText.substring(0, 80)}..."`);
 
         const refinement = await refineItemWithAI({
             title, description, category, tags, realm,
@@ -162,7 +157,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[ERROR] refine-item handler failed:', error.message, error.stack);
+        console.error('[ERROR] refine-item handler failed:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

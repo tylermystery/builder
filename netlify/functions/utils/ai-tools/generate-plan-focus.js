@@ -10,7 +10,6 @@ const { generateText, parseJsonResponse } = require('../ai-provider');
  * Generate plan title and description from goal items using AI
  */
 async function generatePlanFocusWithAI(goalItems, currentTitle, currentDescription) {
-    console.log(`[Debug] generatePlanFocusWithAI: Generating focus from ${goalItems.length} goal items`);
 
     const goalItemsList = goalItems.map((item, i) => {
         let entry = `${i + 1}. Name: ${item.name}`;
@@ -61,10 +60,8 @@ IMPORTANT: Be creative but practical. The title should feel natural for an event
         throw err;
     }
 
-    console.log(`[Debug] generatePlanFocusWithAI: Response from ${aiResult.providerName}`);
 
     const result = parseJsonResponse(aiResult.text);
-    console.log(`[Debug] generatePlanFocusWithAI: Successfully parsed result:`, result);
     return result;
 }
 
@@ -102,7 +99,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[generate-plan-focus] Generating focus from ${goalItems.length} goal items`);
 
         const result = await generatePlanFocusWithAI(goalItems, currentTitle || null, currentDescription || null);
 
@@ -119,7 +115,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[generate-plan-focus] Error:', error);
+        console.error('[generate-plan-focus] Error:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

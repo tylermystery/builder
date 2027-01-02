@@ -26,6 +26,7 @@ const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwri
         await page.goto('http://localhost:8889/');
         await page.evaluate(async signedIn => {
             document.getElementById('loading-message').hidden = true;
+            localStorage.setItem('aiHelp', '{"guest":"yes"}'); // what this browser said to AI help
             if (signedIn) localStorage.setItem('jwt', 'fixture');
             await import('/chat.js');
             const { state, invalidateRecordsIndex } = await import('/state.js');

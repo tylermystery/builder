@@ -19,6 +19,7 @@ import {
   recordCrmAudit,
   requireCrmAccess,
 } from "./utils/crm-auth.js";
+import { mayGetMarketing } from "./utils/marketing-permission.mjs";
 import { decryptSecret } from "./utils/crm-crypto.js";
 import { airtableRequest } from "./utils/crm-airtable.js";
 import { sendCampaignTest } from "./utils/crm-campaign.js";
@@ -250,6 +251,9 @@ export default async (req: Request) => {
         "complained",
         "hard_bounced",
       ]);
+      // Without how and when they agreed, a yes can't be shown to be one.
+      if (payload.marketingPermission === "explicit_opt_in" && !String(payload.consentEvidence || "").trim())
+        return Response.json({ error: "Write down how and when they said yes." }, { status: 400 });
       const updates: Partial<typeof crmContacts.$inferInsert> = { updatedAt: new Date() };
       if (payload.displayName !== undefined) updates.displayName = String(payload.displayName || "") || null;
       if (payload.company !== undefined) updates.company = String(payload.company || "") || null;
@@ -569,11 +573,7 @@ export default async (req: Request) => {
       const suppressed = new Set(suppressions.map((item) => item.normalizedEmail));
       const eligibleBeforeCap = allContacts.filter((contact) => {
         if (requestedIds.length && !requestedIds.includes(contact.id)) return false;
-        return (
-          contact.relationshipState === "substantiated_relationship" &&
-          ["unconfirmed_relationship", "explicit_opt_in"].includes(contact.marketingPermission) &&
-          !suppressed.has(contact.normalizedEmail)
-        );
+        return mayGetMarketing(contact) && !suppressed.has(contact.normalizedEmail);
       });
       const recipientLimit = Math.max(
         1,
@@ -581,7 +581,7 @@ export default async (req: Request) => {
       );
       const eligible = eligibleBeforeCap.slice(0, recipientLimit);
       if (!eligible.length) {
-        return Response.json({ error: "No eligible contacts were selected" }, { status: 400 });
+        return Response.json({ error: "Nobody here has said yes to marketing email yet. Record it under Approved contacts first." }, { status: 400 });
       }
       await db.insert(crmCampaignRecipients).values(
         eligible.map((contact) => ({

@@ -57,6 +57,7 @@ async function run(browser, { name, options }) {
         document.getElementById('loading-message').hidden = true;
         document.querySelectorAll('link[as="style"]').forEach(l => { l.rel = 'stylesheet'; });
         localStorage.setItem('jwt', 'fixture');
+        localStorage.setItem('aiHelp', '{"guest":"yes"}'); // what this browser said to AI help
         await import('/chat.js'); // the app's own load order
         const { state, invalidateRecordsIndex } = await import('/state.js');
         Object.assign(state.session, { id: 'recPlanA', isOwned: true, user: { id: 'me', name: 'Me', isAuthenticated: true }, userProfiles: new Map([['me', { name: 'Me' }]]),

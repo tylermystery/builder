@@ -55,7 +55,7 @@ function getStoreWebsiteUrl(storeDetails) {
  */
 function generateFooterHTML(storeDetails) {
     if (!storeDetails || !storeDetails.businessInfo) {
-        return '<a href="/crm-login.html">Admin Dashboard</a><span class="footer-separator" aria-hidden="true">|</span><a href="/providers">Hosts &amp; services</a><span class="footer-separator" aria-hidden="true">|</span><a href="/delivery">Local delivery</a><span class="footer-separator" aria-hidden="true">|</span><a href="/shops/" class="footer-platform">Explore WTFun</a>';
+        return '<a href="/privacy-policy.html">Privacy</a><span class="footer-separator" aria-hidden="true">|</span><a href="/crm-login.html">Admin Dashboard</a><span class="footer-separator" aria-hidden="true">|</span><a href="/providers">Hosts &amp; services</a><span class="footer-separator" aria-hidden="true">|</span><a href="/delivery">Local delivery</a><span class="footer-separator" aria-hidden="true">|</span><a href="/shops/" class="footer-platform">Explore WTFun</a>';
     }
 
     const info = storeDetails.businessInfo;
@@ -115,6 +115,9 @@ function generateFooterHTML(storeDetails) {
         const termsUrl = policies.terms || info.termsOfService;
         footerItems.push(`<a href="${termsUrl}" target="_blank" rel="noopener noreferrer" class="footer-policy">Terms of Service</a>`);
     }
+
+    // How WTFun handles people's information, whatever the store has of its own
+    footerItems.push('<a href="/privacy-policy.html" class="footer-policy">Privacy on WTFun</a>');
 
     // Admin dashboard link (always present)
     footerItems.push('<a href="/crm-login.html" class="footer-admin">Admin</a>');

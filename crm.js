@@ -1,3 +1,4 @@
+import { aiFetch } from './utils/aiPermission.js';
 import { richTextToPlain } from './utils/richText.mjs';
 
 const escapeText = value => value.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -326,7 +327,7 @@ async function handleOmniSearch(query) {
     if (!results.item) {
         omniSearchResults.innerHTML += `<p style="color: var(--dk-t-3498db, #3498db); text-align: center;">No item match found. Calling external parser for "${query}"...</p>`;
         try {
-            const parseResponse = await fetch('/api/ai/process-weblink', {
+            const parseResponse = await aiFetch('/api/ai/process-weblink', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ query: query })

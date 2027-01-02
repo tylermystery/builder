@@ -73,15 +73,15 @@ export const publicItems = pgTable(
     data: jsonb("data"),
     hidden: boolean("hidden").notNull().default(false),
     // Where this row stands in relation to the STORE'S OWN CATALOG:
-    //   'none'      — a community idea (everything that existed before this
-    //                 column). Surfaced under the "Public Ideas" filter only.
+    //   'private'   — only its author sees it. Ideas stay this way until their
+    //                 author shares them.
+    //   'none'      — the container holding collab on a store's own item.
     //   'pending'   — suggested for the catalog, awaiting a publisher's review.
     //                 Visible to its author and the store's publishers only.
     //   'published' — promoted by a publisher; renders as an ordinary catalog
     //                 item for everyone browsing the store.
+    //   'recommended' — shared with everyone browsing the store's ideas.
     //   'rejected'  — reviewed and declined; visible to its author only.
-    // The 'none' default is what keeps every pre-existing row behaving exactly
-    // as it did before this column was added.
     catalogStatus: text("catalog_status").notNull().default("pending"),
     // Collab lifecycle after "In catalog": when the store plans to deliver it,
     // and when it was delivered. Collab stays open throughout and afterwards.

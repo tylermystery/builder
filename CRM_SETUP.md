@@ -35,7 +35,7 @@ Reading Gmail content can require Google OAuth verification and additional revie
 - `CRM_BUSINESS_ADDRESS`: Valid physical mailing address appended to every marketing message.
 - `SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY`: Public verification key from SendGrid’s signed Event Webhook settings.
 - `CRM_CAMPAIGN_RECIPIENT_LIMIT`: Defaults to `50` for the first rollout wave. Raise deliberately after reviewing delivery quality.
-- `CRM_RELATIONSHIP_DISCLOSURE`: Optional replacement for the default prior-relationship explanation appended to marketing messages.
+- `CRM_RELATIONSHIP_DISCLOSURE`: Optional replacement for the default line under marketing messages, which says the person agreed to get them. Campaigns go only to contacts whose yes is recorded (Approved contacts → “They said yes to marketing”).
 - `CRM_ALLOW_UNSIGNED_WEBHOOKS`: Never enable in production. It exists only for controlled local testing.
 
 Configure the SendGrid Event Webhook destination as `/api/crm/sendgrid-events` and enable signature verification. Subscribe to processed, delivered, deferred, bounce, dropped, spam report, unsubscribe, and group unsubscribe events.

@@ -339,6 +339,12 @@ export function showAccountPage(name, { focus = true } = {}) {
     box.scrollTop = 0;
     showAccountMessage('');
     if (name === 'profile') document.getElementById('edit-name-input').value = state.session.user.name || '';
+    if (name === 'privacy') {
+        import('./components/account/privacy.js').then(({ showPrivacyPage }) => showPrivacyPage()).catch(error => {
+            console.error('[Auth] Page not opened:', error);
+            showAccountMessage('Your choices didn’t load. Check your connection and try again.', 'error');
+        });
+    }
     if (name === 'delete' || name === 'requests') {
         import('./components/account/deletion.js').then(pages => pages[name === 'delete' ? 'showDeletePage' : 'showRequestsPage']()).catch(error => {
             console.error('[Auth] Page not opened:', error);

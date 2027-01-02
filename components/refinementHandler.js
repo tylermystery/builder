@@ -13,6 +13,7 @@
 
 import { state, getAggregateReactions } from '../state.js';
 import { authHeader } from '../utils/signedIn.js';
+import { AI_OFF, aiFetch } from '../utils/aiPermission.js';
 import { requestVitalityRecalc } from '../vitality/vitalityEngine.js';
 
 // Re-export getAggregateReactions for consumers that import it from this module
@@ -181,7 +182,7 @@ async function handleRefineClick(e) {
     tooltipBtn.disabled = true;
 
     try {
-        const response = await fetch('/api/ai/refine-item', {
+        const response = await aiFetch('/api/ai/refine-item', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -265,7 +266,7 @@ async function handleRefineClick(e) {
     } catch (err) {
         console.error('[RefinementHandler] Refinement failed:', err);
         // Show error briefly on tooltip
-        tooltipBtn.innerHTML = '<span class="refine-tooltip-icon">❌</span><span class="refine-tooltip-label">Failed</span>';
+        tooltipBtn.innerHTML = `<span class="refine-tooltip-icon">❌</span><span class="refine-tooltip-label">${err.message === AI_OFF ? 'AI help is off' : 'Failed'}</span>`;
         setTimeout(() => {
             tooltipBtn.innerHTML = originalHTML;
             tooltipBtn.disabled = false;
@@ -507,10 +508,9 @@ export async function generateVersionImage(recordId, iterationIndex) {
             title: iteration.title,
             hasCustomPrompt: !!iteration.imagePrompt,
         });
-        console.log('[RefinementHandler] Request payload:', JSON.stringify(payload));
 
         const _start = Date.now();
-        const response = await fetch('/api/generate-ai-image', {
+        const response = await aiFetch('/api/generate-ai-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(payload)

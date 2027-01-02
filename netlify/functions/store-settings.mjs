@@ -127,7 +127,7 @@ async function loadStoreItemFacts(storeId) {
 async function loadEditedTaxonomy(pool, storeId) {
     const { rows } = await pool.query(
         `SELECT p.data AS data, NULL::jsonb AS version_data FROM public_items p
-           WHERE p.store_id = $1 AND p.hidden = false AND p.catalog_status <> 'rejected'
+           WHERE p.store_id = $1 AND p.hidden = false AND p.catalog_status NOT IN ('rejected', 'private')
          UNION ALL
          SELECT NULL::jsonb, v.data FROM item_variations v JOIN public_items p ON p.id = v.public_item_id
            WHERE p.store_id = $1 AND v.hidden = false AND v.status = 'approved'`,

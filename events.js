@@ -10,10 +10,10 @@ import { workDone } from './utils/workDone.js';
 import { applyFiltersAndSort } from './filtering.js';
 import { log, setDebugMode } from './utils/debug.js';
 import { authHeader } from './utils/signedIn.js';
+import { aiAllowed, aiFetch, aiSearchInvite, loadAiChoice } from './utils/aiPermission.js';
 import { AVAILABILITY_STATUS, getDayStatus, checkAvailability, getRangeStatus, getPlanDayStatusSync, logBusyTimeSummary } from './availability.js';
 import { debounce, updateUrl, loadFlatpickr, getTempLikes, setTempLikes, getTempRsvps, setTempRsvps, getEffectiveMinQuantity, HQ_MIN_QUANTITY, preloadStripe, getShopUrlParam, getTimeUnitMinutes, escapeHtml } from './utils.js';
 import { sendMessage, getCurrentUser, initializeSessionChat, initializeRecentChatsListeners, updateCurrentSessionName, toggleRecentChats, addPlanEventToHistory } from './chat.js';
-import { publishItemToPublicLayer } from './components/publicCatalog.js';
 import { closeRsvpSignupPopup, showRsvpSignupPopup } from './components/rsvpSignupPopup.js';
 import { openPlanCollage } from './components/collage/openCollage.js';
 import { updateMobileBarAvailability } from './ui.js';
@@ -1200,6 +1200,18 @@ async function handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches 
         catalogContainer.appendChild(catalogSection);
     }
 
+    // AI gets the search only after a yes. Until then its place offers it.
+    await loadAiChoice();
+    if (signal.aborted) return;
+    if (!aiAllowed()) {
+        catalogContainer.append(
+            aiSearchInvite(() => handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches)),
+            createManualAddOption(searchTerm)
+        );
+        aiSearchController = null;
+        return;
+    }
+
     // Show loading indicator for AI results
     const loadingSection = document.createElement('div');
     loadingSection.className = 'ai-loading-section';
@@ -1216,12 +1228,12 @@ async function handleHybridSearchDisplay(searchTerm, imageCache, catalogMatches 
         log('Events', 'Starting Hybrid AI search for:', searchTerm);
 
         // Call the AI function
-        const response = await fetch('/api/ai/process-weblink', {
+        const response = await aiFetch('/api/ai/process-weblink', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ query: searchTerm }),
             signal: signal
-        });
+        }, { ask: false });
 
         if (!response.ok) {
             throw new Error(`API returned status ${response.status}`);
@@ -1540,10 +1552,6 @@ function attachAddToPlanHandler(card, record, searchTerm, imageCache) {
             ui.updateTotalCost();
             triggerSave();
 
-            // Publish-on-add: mirror this AI item into the public community layer
-            // so others can discover and react to it (signed-in users only).
-            publishItemToPublicLayer(record, 'ai');
-
             newBtn.textContent = planText('Update {Plan}');
             newBtn.disabled = true;
         });
@@ -1570,6 +1578,7 @@ function createManualAddOption(searchTerm) {
                 <input type="text" class="manual-add-name-input" value="${searchTerm.replace(/"/g, '&quot;')}" placeholder="Item name">
                 <button class="manual-add-btn">${planHtml('Add to {Plan}')}</button>
             </div>
+            <p class="privacy-note">🔒 ${planHtml('It stays in your {plan} unless you share it.')}</p>
         </div>
     `;
 
@@ -1619,7 +1628,8 @@ function createManualAddOption(searchTerm) {
                 Duration: null,
                 Capacity: null
             },
-            isManual: true
+            isManual: true,
+            addedById: (state.session?.user?.isAuthenticated && state.session.user.id) || undefined
         };
 
         // Add to records
@@ -1643,10 +1653,6 @@ function createManualAddOption(searchTerm) {
         ui.updateEventPlanSection();
         ui.updateTotalCost();
         triggerSave();
-
-        // Publish-on-add: mirror this custom item into the public community layer
-        // so others can discover and react to it (signed-in users only).
-        publishItemToPublicLayer(manualRecord, 'custom');
 
         // Update button state
         addBtn.textContent = 'Added!';

@@ -7,13 +7,19 @@
 //
 // Routes (registered via `config.path`, no netlify.toml edit needed):
 //   GET    /api/public-catalog?storeId=<airtableStoreId>
+//
+// Ideas are private until someone shares them. Adding an idea to a plan sends nothing
+// here; `suggest` (a person pressing Share) is what creates or opens a row, and
+// `unshare` makes it private again. A 'private' row is returned to its author alone.
+//
 //   POST   /api/public-catalog/items        { storeId, source, name, description?, imageUrl?, price?, data?, originSessionId?, originItemId? }
 //   POST   /api/public-catalog/variations   { publicItemId | (catalogItemId + storeId), name?, description?, imageUrl?, price?, data?, source?, label?, basedOnVariationId?, makeCurrent? }
 //   POST   /api/public-catalog/reactions    { publicItemId | (catalogItemId + storeId) | commentId, variationId?, emoji }   (toggles)
 //   POST   /api/public-catalog/comments     { publicItemId | (catalogItemId + storeId) | parentCommentId, variationId?, body, authorName? }
 //   POST   /api/public-catalog/publish      { publicItemId } | { storeId, name, ... }   (publish-permission only)
 //   POST   /api/public-catalog/unpublish    { publicItemId }                            (publish-permission only)
-//   POST   /api/public-catalog/suggest      { publicItemId } | { storeId, name, ... }   (any signed-in user; lands as 'pending')
+//   POST   /api/public-catalog/suggest      { publicItemId } | { storeId, name, ... }   (any signed-in user; lands as 'pending', or 'recommended' from a store's own people)
+//   POST   /api/public-catalog/unshare      { publicItemId }                            (author only; back to 'private')
 //   POST   /api/public-catalog/item-review  { publicItemId, decision, reviewNote? }     (publish-permission only)
 //   POST   /api/public-catalog/variation-review { variationId, decision, reviewNote?, makeCurrent? }  (publish-permission only)
 //   POST   /api/public-catalog/current-variation { publicItemId, variationId|null }     (publish-permission only)
@@ -49,7 +55,7 @@
 // the version they were added with until their owner switches over.
 
 import jwt from "jsonwebtoken";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, isNull, or, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { catalogAccess, fetchPublishedCatalog, publishedCatalogItems } from "./utils/published-catalog.mjs";
 import { applyVersionData, sanitizeVersionData, versionDiffers, versionFromRecord } from "../../utils/catalogVersionData.mjs";
@@ -64,6 +70,7 @@ import {
 } from "../../db/schema.js";
 
 // COLLAB LIFECYCLE (`public_items.catalog_status`)
+//   'private'     Private     — visible to its author only, not even the store
 //   'pending'     Suggested   — visible to its author and the store's admins only
 //   'recommended' Recommended — approved by an admin; open to everyone's collab
 //   'published'   In catalog  — a bookable store item (still open to collab)
@@ -71,6 +78,10 @@ import {
 //   'none'        a community container holding collab on a curated catalog item
 // Statuses that are visible to everyone, signed in or not.
 const PUBLIC_CATALOG_STATUSES = ["none", "recommended", "published"];
+
+// A private idea answers everyone but its author as if it did not exist.
+const isPrivateTo = (row: { catalogStatus: string; authorId: string | null }, userId: string) =>
+  row.catalogStatus === "private" && row.authorId !== userId;
 
 // The stage people see: suggested, recommended, catalog, scheduled, delivered, declined.
 // Two parallel layers: STATUS (suggested / recommended / catalog / declined) and
@@ -223,7 +234,8 @@ async function getCatalog(
   const visibleToViewer = publishedOnly
     ? and(eq(publicItems.catalogStatus, "published"), isNull(publicItems.catalogItemId))
     : viewerIsPublisher
-    ? undefined // a publisher sees everything in their own store
+    ? // a publisher sees everything in their own store that has been shared
+      or(ne(publicItems.catalogStatus, "private"), eq(publicItems.authorId, viewerId || ""))
     : viewerId
       ? or(
           inArray(publicItems.catalogStatus, PUBLIC_CATALOG_STATUSES),
@@ -408,6 +420,14 @@ async function resolvePublicItemId(
   }
 }
 
+async function hiddenFrom(itemId: number, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ catalogStatus: publicItems.catalogStatus, authorId: publicItems.authorId })
+    .from(publicItems)
+    .where(eq(publicItems.id, itemId));
+  return !!row && isPrivateTo(row, userId);
+}
+
 // AUTO-GENERATED COVER IMAGES
 // ---------------------------
 // An AI / manual item without a photo gets one AI image generated for it the
@@ -479,8 +499,7 @@ export function generatedImageUpdate(row: Pick<PublicItemRow, "data">, image: { 
 
 // PUBLISHING AN EDITED IDEA
 // -------------------------
-// Adding an idea to a plan mirrors it into the public layer straight away, before
-// anyone has refined it. The edits a publisher then makes live in their plan, so by
+// An idea can be shared before anyone has refined it. The edits a publisher then makes live in their plan, so by
 // the time they press "Add to store catalog" this row can be out of date. What they
 // publish is what they see: when the item they send differs from what the row shows,
 // it becomes the row's newest approved version and the one the catalog presents.
@@ -577,14 +596,13 @@ async function handleRequest(req: Request): Promise<Response> {
       if (resource === "items") {
         if (!body.storeId || !body.name)
           return json(400, { error: "storeId and name are required" });
+        // Only pages opened before ideas became private still call this, on every
+        // add and without asking, so what they send stays private.
         const ideaStoreId = String(body.storeId);
-        const recommendNow =
-          (await userHasPublishPermissionForStore(ideaStoreId, userId)) ||
-          (await isApprovedMember(ideaStoreId, userId));
         const [row] = await db
           .insert(publicItems)
           .values({
-            catalogStatus: recommendNow ? "recommended" : "pending",
+            catalogStatus: "private",
             storeId: ideaStoreId,
             source: body.source || "custom",
             originSessionId: body.originSessionId ?? null,
@@ -601,7 +619,7 @@ async function handleRequest(req: Request): Promise<Response> {
       }
 
       // Attach the AI image generated for an item to its public row, once. The
-      // row is found by id or, for an item publish-on-add mirrored, by its origin
+      // row is found by id or, for a shared plan item, by its origin
       // (store + session + original item id). A row that already has an image is
       // left untouched and answered with 409 and the row as it stands.
       if (resource === "item-image") {
@@ -628,7 +646,7 @@ async function handleRequest(req: Request): Promise<Response> {
         } else {
           return json(400, { error: "publicItemId or origin is required" });
         }
-        if (!row) return json(404, { error: "Not found" });
+        if (!row || isPrivateTo(row, userId)) return json(404, { error: "Not found" });
         // Community containers belong to curated items, which have their own images.
         if (row.catalogItemId) return json(400, { error: "Catalog items keep their own images" });
         if (publicRowHasImage(row)) return json(409, { error: "This item already has an image", item: row });
@@ -642,6 +660,23 @@ async function handleRequest(req: Request): Promise<Response> {
           const [current] = await db.select().from(publicItems).where(eq(publicItems.id, row.id));
           return json(409, { error: "This item already has an image", item: current || row });
         }
+        return json(200, { item: updated });
+      }
+
+      // The author takes back an idea they shared. What is already in a store's
+      // catalog is the store's to remove.
+      if (resource === "unshare") {
+        if (body.publicItemId == null) return json(400, { error: "publicItemId is required" });
+        const [row] = await db.select().from(publicItems).where(eq(publicItems.id, Number(body.publicItemId)));
+        if (!row || isPrivateTo(row, userId)) return json(404, { error: "Not found" });
+        if (row.authorId !== userId || row.catalogItemId) return json(403, { error: "Forbidden" });
+        if (row.catalogStatus === "published")
+          return json(409, { error: "This is in the store catalog now. Ask the store to remove it." });
+        const [updated] = await db
+          .update(publicItems)
+          .set({ catalogStatus: "private", scheduledFor: null, deliveredAt: null })
+          .where(eq(publicItems.id, row.id))
+          .returning();
         return json(200, { item: updated });
       }
 
@@ -659,13 +694,12 @@ async function handleRequest(req: Request): Promise<Response> {
 
         // Resolve the row this call targets. Three ways in, in priority order:
         //   1. an explicit publicItemId;
-        //   2. the origin identity of an item that was already mirrored into the
-        //      public layer by publish-on-add (session + original item id);
+        //   2. the origin identity of an item that was already shared
+        //      (session + original item id);
         //   3. nothing yet — a net-new item that only existed in the client, in
         //      which case publishing creates the row.
-        // (2) matters because the AI/manual item in front of a publisher was very
-        // likely auto-published as a community idea when they added it, and the
-        // Store-scoped origin uniqueness would reject a second
+        // (2) matters because the AI/manual item in front of a publisher may
+        // already have been shared as a community idea, and the store-scoped origin uniqueness would reject a second
         // insert. Looking it up first makes "Add to store catalog" idempotent.
         let row: typeof publicItems.$inferSelect | undefined;
 
@@ -689,6 +723,12 @@ async function handleRequest(req: Request): Promise<Response> {
                 eq(publicItems.originItemId, String(body.originItemId)),
               ),
             );
+        }
+
+        // Someone else's private idea is not theirs to share, by any route.
+        if (row && isPrivateTo(row, userId)) {
+          if (body.publicItemId != null) return json(404, { error: "Not found" });
+          return json(403, { error: "Only the person who added this idea can share it" });
         }
 
         // Unpublishing only ever acts on a row that already exists; publishing
@@ -727,6 +767,13 @@ async function handleRequest(req: Request): Promise<Response> {
           return json(403, { error: "Forbidden" });
         }
 
+        // The store's own people share with everyone straight away; anyone else's
+        // idea goes to the store first.
+        const sharedStatus = suggesting &&
+          ((await userHasPublishPermissionForStore(storeId, userId)) || (await isApprovedMember(storeId, userId)))
+          ? "recommended"
+          : "pending";
+
         // A community container for an already-curated catalog item is not an
         // idea in its own right — promoting it would duplicate the curated item.
         if (row && row.catalogItemId) {
@@ -735,6 +782,9 @@ async function handleRequest(req: Request): Promise<Response> {
 
         if (!row) {
           if (!body.name) return json(400, { error: "name is required" });
+          const addedBy = (body.data as { addedById?: unknown } | null)?.addedById;
+          if (addedBy && addedBy !== userId)
+            return json(403, { error: "Only the person who added this idea can share it" });
           try {
             const [created] = await db
               .insert(publicItems)
@@ -749,7 +799,7 @@ async function handleRequest(req: Request): Promise<Response> {
                 imageUrl: body.imageUrl ?? null,
                 price: body.price ?? null,
                 data: body.data ?? null,
-                catalogStatus: suggesting ? "pending" : "published",
+                catalogStatus: suggesting ? sharedStatus : "published",
                 publishedAt: suggesting ? null : new Date(),
                 publishedBy: suggesting ? null : userId,
               })
@@ -757,7 +807,7 @@ async function handleRequest(req: Request): Promise<Response> {
             return json(201, { item: created });
           } catch {
             // Most likely the origin unique index firing on a concurrent
-            // publish-on-add; fall through to updating whichever row won.
+            // share; fall through to updating whichever row won.
             if (body.originSessionId && body.originItemId) {
               [row] = await db
                 .select()
@@ -771,11 +821,13 @@ async function handleRequest(req: Request): Promise<Response> {
                 );
             }
             if (!row) return json(500, { error: "Could not publish item" });
+            if (isPrivateTo(row, userId))
+              return json(403, { error: "Only the person who added this idea can share it" });
           }
         }
 
         const nextStatus = suggesting
-          ? { catalogStatus: "pending" }
+          ? { catalogStatus: sharedStatus }
           : publishing
             ? {
                 catalogStatus: "published",
@@ -784,7 +836,7 @@ async function handleRequest(req: Request): Promise<Response> {
               }
             : { catalogStatus: "recommended" }; // unpublish: back to a recommended idea
 
-        // The row publish-on-add created may predate the item's AI image. When
+        // The row may predate the item's AI image. When
         // the item being published or suggested now carries one and the row has
         // no image yet, bring it along so the catalog shows it too.
         const generatedImage = !publishing && !suggesting ? null : generatedImageFromBody(body);
@@ -877,7 +929,7 @@ async function handleRequest(req: Request): Promise<Response> {
           .select()
           .from(publicItems)
           .where(eq(publicItems.id, Number(body.publicItemId)));
-        if (!row) return json(404, { error: "Not found" });
+        if (!row || row.catalogStatus === "private") return json(404, { error: "Not found" });
         if (!(await userHasPublishPermissionForStore(row.storeId, userId)))
           return json(403, { error: "Forbidden" });
 
@@ -931,7 +983,7 @@ async function handleRequest(req: Request): Promise<Response> {
           .select()
           .from(publicItems)
           .where(eq(publicItems.id, itemId));
-        if (!parent) return json(404, { error: "Not found" });
+        if (!parent || isPrivateTo(parent, userId)) return json(404, { error: "Not found" });
 
         // A publisher's own variation is approved on the spot; everyone else's
         // is a suggestion the store's publishers review in the accordion.
@@ -1008,7 +1060,7 @@ async function handleRequest(req: Request): Promise<Response> {
           .select()
           .from(publicItems)
           .where(eq(publicItems.id, variation.publicItemId));
-        if (!parent) return json(404, { error: "Not found" });
+        if (!parent || isPrivateTo(parent, userId)) return json(404, { error: "Not found" });
         if (!(await userHasPublishPermissionForStore(parent.storeId, userId)))
           return json(403, { error: "Forbidden" });
 
@@ -1055,7 +1107,7 @@ async function handleRequest(req: Request): Promise<Response> {
           .select()
           .from(publicItems)
           .where(eq(publicItems.id, Number(body.publicItemId)));
-        if (!parent) return json(404, { error: "Not found" });
+        if (!parent || isPrivateTo(parent, userId)) return json(404, { error: "Not found" });
         if (!(await userHasPublishPermissionForStore(parent.storeId, userId)))
           return json(403, { error: "Forbidden" });
 
@@ -1118,6 +1170,8 @@ async function handleRequest(req: Request): Promise<Response> {
             });
           variationId = body.variationId == null ? null : Number(body.variationId);
         }
+
+        if (await hiddenFrom(itemId, userId)) return json(404, { error: "Not found" });
 
         // Toggle: remove this user's matching reaction if present, else add it.
         const existing = await db
@@ -1182,6 +1236,8 @@ async function handleRequest(req: Request): Promise<Response> {
             });
           variationId = body.variationId == null ? null : Number(body.variationId);
         }
+
+        if (await hiddenFrom(itemId, userId)) return json(404, { error: "Not found" });
 
         const [row] = await db
           .insert(comments)

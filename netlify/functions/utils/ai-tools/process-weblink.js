@@ -9,7 +9,6 @@ exports.handler = async (event) => {
     return { statusCode: 405, body: JSON.stringify({ error: 'Method Not Allowed' }) };
   }
 
-  console.log(`[process-weblink] Handler invoked. Method: ${event.httpMethod}`);
 
   try {
     const { query } = JSON.parse(event.body);
@@ -17,7 +16,6 @@ exports.handler = async (event) => {
       return { statusCode: 400, body: JSON.stringify({ error: 'Missing "query" in request body.' }) };
     }
 
-    console.log(`[process-weblink] Parsing query: "${query}"`);
 
     // Enhanced AI prompt for hybrid search - handles both specific items and broad categories
     // Now includes comprehensive business info: website, location, availability, lead time, rankings
@@ -123,14 +121,13 @@ Return this structure with 3-5 top recommendations, EACH with comprehensive info
 
 Query: "${query}"`;
 
-    console.log('[process-weblink] Sending query to AI provider (with fallback).');
     const aiResult = await generateText(aiPrompt, {
       caller: 'process-weblink',
       maxRetries: 1,
     });
 
     if (!aiResult.ok) {
-      console.error('[process-weblink] AI provider failed:', aiResult.error);
+      console.error('[process-weblink] No AI provider answered.', { provider: aiResult.provider });
       const isQuota = aiResult.quotaExhausted || false;
       return {
         statusCode: isQuota ? 429 : 500,
@@ -145,23 +142,10 @@ Query: "${query}"`;
       };
     }
 
-    console.log(`[process-weblink] AI response received from ${aiResult.providerName}`);
 
     const extractedData = parseJsonResponse(aiResult.text);
 
-    // Log the response type for debugging
-    console.log(`[process-weblink] Success via ${aiResult.providerName}. Response type: ${extractedData.itemType}`);
 
-    // === IMAGE DEBUG: Log ImageKeywords specifically ===
-    console.log('[IMAGE DEBUG] ========== PROCESS-WEBLINK IMAGE DATA ==========');
-    if (extractedData.itemType === 'Grouping' && extractedData.children) {
-      extractedData.children.forEach((child, idx) => {
-        console.log(`[IMAGE DEBUG] Child ${idx} "${child.Name}" - ImageKeywords: "${child.ImageKeywords}"`);
-      });
-    } else if (extractedData.Name) {
-      console.log(`[IMAGE DEBUG] Single item "${extractedData.Name}" - ImageKeywords: "${extractedData.ImageKeywords}"`);
-    }
-    console.log('[IMAGE DEBUG] ====================================================');
 
     // Return the JSON data with provider info - frontend will handle both Specific and Grouping types
     return {
@@ -170,10 +154,7 @@ Query: "${query}"`;
     };
 
   } catch (error) {
-    console.error('--- [process-weblink] FUNCTION FAILED ---');
-    console.error('Error name:', error.name);
-    console.error('Error message:', error.message);
-    console.error('Error stack:', error.stack);
+    console.error('[process-weblink] Failed:', error.name);
     return { statusCode: 500, body: JSON.stringify({ error: 'Failed to process search: ' + error.message, errorName: error.name, debugStack: error.stack?.split('\n').slice(0, 3).join(' | ') }) };
   }
 };
