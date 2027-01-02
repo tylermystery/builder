@@ -2,10 +2,10 @@
 
 People sign up at `/text-updates.html`. Codes to confirm a number work as soon as this is published. Texts about chats start by themselves once steps 1 and 2 are done: the app asks Twilio every 10 minutes at most. Until then, everyone keeps getting email.
 
-It uses `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_PHONE_NUMBER`. The Verify service that sends codes ("WTFun") is made the first time someone asks for one.
+It uses `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_PHONE_NUMBER`. The Verify service that sends codes ("WTFun") is made the first time someone asks for one. All three must come from the Twilio account that holds the UMW Community Collaborative campaign, and the number must be in that campaign's messaging service. After changing them, publish again. Email goes through SendGrid and doesn't use them.
 
 1. **Campaign.** Twilio refused the first campaign because shops here offer alcohol-related services, and such a campaign can't be edited and resubmitted. Those listings and the text sign-up now ask for a date of birth, so register a **new** campaign with the wording below and mark it **age-gated**. Use the same messaging service; if Twilio doesn't offer it, delete the refused campaign first. Carriers block texts from US numbers without an approved campaign.
-2. **Sender.** (Done 2027-01-01.) In Messaging → Services, open the campaign's messaging service and add our phone number to its Sender Pool.
+2. **Sender.** In Messaging → Services, open the campaign's messaging service and add our phone number to its Sender Pool.
 3. **Answers.** On the phone number, under Messaging, set "A message comes in" to Webhook, `https://whatthefun.wtf/api/text-replies`, HTTP POST. The messaging service must be set to defer to the sender's webhook. `SITE_URL` has to match that address, because Twilio's signature covers it.
 
 Leave Twilio's default STOP, START and HELP handling on. It answers those itself; the app only notes them.

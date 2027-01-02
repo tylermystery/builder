@@ -18,10 +18,11 @@ const REASONS = { 60200: 'That number doesn’t look right. Check it and try aga
     60202: 'Too many wrong codes. Ask for a new one in 10 minutes.', 60410: 'Codes can’t be sent to that number right now.' };
 
 export function createPhoneTextsHandler({ records = textRecords, authenticate = roster.getActor, call = twilio, ready = textsReady, now = Date.now } = {}) {
-    /** The Twilio service that sends codes. Made the first time one is needed. */
+    /** The Twilio service that sends codes. Made the first time one is needed, in each Twilio account we use. */
     async function verifyService() {
-        const known = (await records.read('verify'))?.sid;
-        if (known) return known;
+        const account = process.env.TWILIO_ACCOUNT_SID;
+        const known = await records.read('verify');
+        if (known?.sid && known.account === account) return known.sid;
         const list = await call(`${VERIFY}?PageSize=50`);
         if (!list.ok) throw new Error(`Verify services: ${list.status}`);
         let sid = list.data.services?.find(each => each.friendly_name === 'WTFun')?.sid;
@@ -30,7 +31,7 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
             if (!made.ok) throw new Error(`Making the verify service: ${made.status}`);
             sid = made.data.sid;
         }
-        await records.change('verify', () => ({ sid }));
+        await records.change('verify', () => ({ sid, account }));
         return sid;
     }
 

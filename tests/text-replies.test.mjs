@@ -137,6 +137,22 @@ test('nobody is moved from email to texts before the carriers approve them', asy
 
 const message = (id, fields, age = 0) => ({ id, createdTime: new Date(Date.now() - age).toISOString(), fields: { SessionID: [planA], ...fields } });
 
+test('after moving to another Twilio account, nothing remembered from the old one is used', async context => {
+    quiet(context);
+    const old = process.env.TWILIO_ACCOUNT_SID;
+    context.after(() => { process.env.TWILIO_ACCOUNT_SID = old; });
+    const records = store(), now = Date.now(), approved = twilioWorld();
+    assert.equal(await textsReady({ records, call: approved.call, now }), 'MG1');
+    await records.change('verify', () => ({ sid: 'VAold', account: old }));
+    process.env.TWILIO_ACCOUNT_SID = 'AC2';
+    assert.equal(await textsReady({ records, call: twilioWorld({ status: 'IN_PROGRESS' }).call, now: now + 1000 }), null, 'asked again at once');
+    const twilio = twilioWorld(), ask = signup(records, twilio);
+    assert.equal((await ask(ana, { action: 'start', phone: '(206) 555-0111', birthDate: { year: '1990', month: '1', day: '2' }, consent: true })).status, 200);
+    const { sid, account } = await records.read('verify');
+    assert.ok(sid && sid !== 'VAold');
+    assert.equal(account, 'AC2');
+});
+
 test('texts go to the people who chose them and may read the message', async context => {
     const all = { [rootA]: message(rootA, { Content: '[PLAN_COMMENT:item:x] What time?', SenderID: gus, SenderName: 'Gus' }), [replyA]: message(replyA, { Content: '6?', SenderID: zed, SenderName: 'Zed', ParentMessageID: rootA }),
         recOld: message('recOld', { Content: 'Old', SenderID: gus }, 3600000) };

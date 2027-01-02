@@ -58,8 +58,9 @@ export async function textsReady({ records = textRecords, call = twilio, now = D
     const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER } = process.env;
     if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_PHONE_NUMBER) return null;
     try {
+        const sender = `${TWILIO_ACCOUNT_SID} ${TWILIO_PHONE_NUMBER}`; // a changed account or number is asked about at once
         const known = await records.read('ready');
-        if (known && now - Date.parse(known.at) < (known.service ? 6 * 3600000 : 600000)) return known.service;
+        if (known && known.sender === sender && now - Date.parse(known.at) < (known.service ? 6 * 3600000 : 600000)) return known.service;
         let service = null;
         const list = await call('https://messaging.twilio.com/v1/Services?PageSize=50');
         if (!list.ok) throw new Error(`Twilio answered ${list.status}`);
@@ -67,7 +68,7 @@ export async function textsReady({ records = textRecords, call = twilio, now = D
             const [campaign, numbers] = await Promise.all([call(`https://messaging.twilio.com/v1/Services/${sid}/Compliance/Usa2p`), call(`https://messaging.twilio.com/v1/Services/${sid}/PhoneNumbers?PageSize=100`)]);
             if (campaign.data.compliance?.some(each => each.campaign_status === 'VERIFIED') && numbers.data.phone_numbers?.some(each => each.phone_number === TWILIO_PHONE_NUMBER)) { service = sid; break; }
         }
-        await records.change('ready', () => ({ service, at: new Date(now).toISOString() }));
+        await records.change('ready', () => ({ service, sender, at: new Date(now).toISOString() }));
         return service;
     } catch (error) {
         console.error('phone-texts: could not check whether texts are approved:', error?.message || error);
