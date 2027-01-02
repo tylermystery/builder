@@ -101,12 +101,14 @@ async function host(browser, options) {
     await page.locator('#presentation-plan-menu-btn').click();
     const menu = page.locator('#presentation-plan-menu');
     assert.match((await menu.innerText()).trim(), /^share/i, 'sharing comes first');
+    await menu.getByText('More', { exact: true }).click();
     assert.ok(await menu.getByText('Hire a Host or Help').isVisible(), 'the people who edit a plan can hire for it');
     await page.route('**/providers?*', route => route.fulfill({ status: 204 })); // stays on this page
     const [hiring] = await Promise.all([page.waitForRequest('**/providers?*'), menu.getByText('Hire a Host or Help').click()]);
     assert.match(hiring.url(), /\?plan=recPlanA$/);
     await page.waitForTimeout(200);
     if (!await menu.isVisible()) await page.locator('#presentation-plan-menu-btn').click();
+    if (!await menu.locator('.plan-menu-more').evaluate(more => more.open)) await menu.getByText('More', { exact: true }).click();
     assert.equal(await menu.locator('[data-celebration-key="seconds"]').isVisible(), false);
     await menu.getByText('Games & animations').click();
     await menu.locator('[data-celebration-key="seconds"]').selectOption('180');

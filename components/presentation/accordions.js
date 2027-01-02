@@ -8,9 +8,8 @@ import { log } from '../../utils/debug.js';
 import { openActionMenu } from '../actionMenu.js';
 import { openCollabReactionsFor } from '../collab/collabControl.js';
 
-// Accordion state (all sections start expanded)
+// Accordion state (all sections start expanded). The header has its own: headerGlance.js.
 const accordionState = {
-    header: true,
     items: true
 };
 

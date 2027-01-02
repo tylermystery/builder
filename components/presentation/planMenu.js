@@ -21,6 +21,7 @@ import { copyPlanLink, fillGuestMenu, runGuestOption } from './guestMenu.js';
 
 const BTN_ID = 'presentation-plan-menu-btn';
 const MENU_ID = 'presentation-plan-menu';
+const FOLDS = ['.plan-menu-more', '.plan-menu-games'];
 
 let initialized = false;
 let menuBtn = null;
@@ -46,21 +47,23 @@ function renderMenu() {
     if (!menuEl || !source) return;
     syncControls();
     if (isPlanGuest()) { fillGuestMenu(menuEl, source); return; }
-    const gamesOpen = !!menuEl.querySelector('.plan-menu-games')?.open;
+    const open = Object.fromEntries(FOLDS.map(fold => [fold, !menuEl.hidden && !!menuEl.querySelector(fold)?.open])); // drawn again while in use
     menuEl.replaceChildren();
     for (const child of source.children) {
         if (isHidden(child)) continue;
         const copy = child.cloneNode(true);
-        copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-        if (child.id) {
-            copy.removeAttribute('id');
-            copy.dataset.sourceId = child.id;
+        // What is under "More" is copied the same way, without what is hidden now.
+        copy.querySelectorAll('*').forEach(el => { if (isHidden(el)) el.remove(); });
+        for (const el of [copy, ...copy.querySelectorAll('[id]')]) {
+            if (el.matches('button')) {
+                el.setAttribute('role', 'menuitem');
+                if (el.id) el.dataset.sourceId = el.id;
+            }
+            el.removeAttribute('id');
         }
-        if (copy.matches('button')) copy.setAttribute('role', 'menuitem');
         menuEl.appendChild(copy);
     }
-    const games = menuEl.querySelector('.plan-menu-games');
-    if (games) games.open = gamesOpen && !menuEl.hidden; // drawn again while in use
+    for (const fold of FOLDS) { const details = menuEl.querySelector(fold); if (details) details.open = open[fold]; }
     syncControls(); // a copied list doesn't keep what was chosen in it
     // Drop dividers left with nothing after them (or stacked together).
     const kids = Array.from(menuEl.children);

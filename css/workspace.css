@@ -804,15 +804,6 @@ body #receipt-modal-overlay.active {
     flex-direction: row !important;
 }
 
-/* Summary count (e.g. 4 hosts) in collapsed state */
-.itinerary-accordion.itinerary-header:not(.expanded) .itinerary-accordion-summary {
-    display: block;
-    margin: 6px 0 0 0;
-    font-size: 0.85em;
-    color: rgba(255, 255, 255, 0.9);
-    font-weight: 500;
-}
-
 /* --- EXPANDED STATE (-) --- */
 .itinerary-accordion.itinerary-header.expanded .collaborators-inline-list {
     display: flex;

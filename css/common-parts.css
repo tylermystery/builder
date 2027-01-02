@@ -1,0 +1,128 @@
+/* Parts that look the same everywhere, after the account window: buttons, the round icon buttons and ✕, "‹ Back",
+   and the calm panels of the plan view. New windows use these classes; older ones move over as they are tidied up. */
+:root {
+    --part-radius: 10px;       /* buttons and fields */
+    --part-panel-radius: 16px; /* cards and sections */
+    /* The plan view: white words on a dark, nearly solid panel, so the moving background never gets in the way.
+       A styled store has its own colour for it (--store-plan-panel, utils/storeStyle.mjs). */
+    --plan-panel: var(--store-plan-panel, rgba(22, 24, 44, 0.8));
+    --plan-panel-inner: rgba(255, 255, 255, 0.09);
+    --plan-line: rgba(255, 255, 255, 0.2);
+    --plan-soft: rgba(255, 255, 255, 0.82);
+}
+
+.part-btn {
+    display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-height: 40px; padding: 6px 14px;
+    border: 1px solid var(--store-line, #ced4da); border-radius: var(--part-radius); background: var(--store-panel, #fff); color: var(--store-ink, #222); font: inherit; font-size: 0.92rem; cursor: pointer;
+}
+.part-btn:hover { background: var(--store-panel-2, #f1f1f5); }
+.part-btn:disabled { opacity: 0.6; cursor: default; }
+.part-btn.is-primary { border-color: transparent; background: var(--store-primary, #007bff); color: #fff; font-weight: 600; }
+.part-btn.is-primary:hover { background: var(--store-primary-strong, #0056b3); }
+/* ☰, ✕ and the like: round, and big enough to tap. */
+.part-icon-btn { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; font: inherit; font-size: 1.15rem; line-height: 1; cursor: pointer; }
+.part-icon-btn:hover { background: rgba(127, 127, 145, 0.18); }
+:is(.part-btn, .part-icon-btn):focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: 2px; }
+@media (pointer: coarse) { .part-btn { min-height: 44px; } .part-icon-btn { width: 44px; height: 44px; } }
+
+/* ===== The plan view ===== */
+#presentation-modal-overlay .itinerary-section.itinerary-section:not(.itinerary-add-section) {
+    background-color: var(--plan-panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--plan-line); border-radius: var(--part-panel-radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+}
+#presentation-modal-overlay .itinerary-header.itinerary-header { padding: 12px 16px; }
+#presentation-modal-overlay .compact-card { border-color: var(--plan-line); background: var(--plan-panel); }
+#presentation-modal-overlay .welcome-tip-content { padding: 8px 8px 8px 16px; border-color: var(--plan-line); background: var(--plan-panel); }
+#presentation-modal-overlay :is(.welcome-tip-body, .welcome-tip-body strong, .welcome-tip-dismiss) { color: var(--plan-soft); }
+#presentation-modal-overlay .board-welcome-tip { padding-top: 0; }
+
+/* Boxes inside the header no longer need their own tint to be read. */
+.itinerary-header .plan-completion-summary.plan-header-completion, .itinerary-header .people-list, .itinerary-header .event-grid > .event-tickets { border-color: var(--plan-line); background: var(--plan-panel-inner); backdrop-filter: none; }
+
+/* The title bar: one row of round buttons, with ✕ in line with them. */
+#presentation-header.plan-context-bar .presentation-plan-menu-btn, .itinerary-header button.itinerary-accordion-icon, #presentation-close-btn.modal-close-btn {
+    display: grid; flex: none; place-items: center; box-sizing: border-box; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--plan-panel-inner); color: #ffffff; font-size: 1.1rem; line-height: 1; backdrop-filter: none; cursor: pointer;
+}
+#presentation-header.plan-context-bar .presentation-plan-menu-btn[hidden] { display: none; }
+:is(#presentation-header.plan-context-bar .presentation-plan-menu-btn, .itinerary-header button.itinerary-accordion-icon, #presentation-close-btn.modal-close-btn):hover,
+#presentation-header.plan-context-bar .presentation-plan-menu-btn[aria-expanded="true"] { background: rgba(255, 255, 255, 0.24); }
+#presentation-close-btn.modal-close-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+/* It stays in reach while the plan scrolls under it. */
+#presentation-close-btn.modal-close-btn { top: 33px; right: 37px; background: linear-gradient(var(--plan-panel-inner) 0 0), var(--plan-panel); font-size: 1.5rem; }
+#presentation-close-btn.modal-close-btn:hover { background: linear-gradient(rgba(255, 255, 255, 0.24) 0 0), var(--plan-panel); }
+#presentation-header.plan-context-bar { flex-wrap: nowrap; }
+body:not(.plan-guest) #presentation-header.plan-context-bar { padding-right: 48px; }
+.plan-focus-suggestion { margin-right: 60px; }
+/* A chevron that says whether everything is open. */
+.itinerary-header button.itinerary-accordion-icon::before { position: static; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; background: none; opacity: 1; transform: translateY(-2px) rotate(45deg); }
+.itinerary-header.expanded button.itinerary-accordion-icon::before { opacity: 1; transform: translateY(2px) rotate(225deg); }
+.itinerary-header button.itinerary-accordion-icon::after { display: none; }
+@media (max-width: 768px) { #presentation-close-btn.modal-close-btn { top: 28px; right: 29px; } }
+
+/* ===== A plan at a glance (components/presentation/headerGlance.js) ===== */
+.itinerary-header .itinerary-accordion-header { cursor: default; }
+.itinerary-header .itinerary-accordion-header:hover { background: none; }
+.itinerary-header:is(:not(.expanded), [data-open="about"], [data-open="people"], [data-open="status"]) #presentation-header.plan-context-bar { margin: 0; padding-bottom: 0; border-bottom: 0; }
+.header-glance { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin: 4px 0 0 -8px; color: #ffffff; text-align: left; }
+.itinerary-header[data-open="all"] .header-glance, body.plan-guest .header-glance { display: none; }
+.glance-part { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 4px 8px; border: 0; border-radius: var(--part-radius); background: none; color: inherit; font: inherit; font-size: 0.95rem; font-weight: 600; text-align: left; cursor: pointer; }
+.glance-part::after { content: ''; flex: none; width: 6px; height: 6px; margin-left: 2px; border: solid currentColor; border-width: 0 2px 2px 0; opacity: 0.75; transform: translateY(-2px) rotate(45deg); }
+.glance-part[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.glance-part:hover { background: var(--plan-panel-inner); }
+.glance-part[aria-expanded="true"] { background: rgba(255, 255, 255, 0.17); }
+:is(.glance-part, #glance-share-btn):focus-visible { outline: 2px solid #ffffff; outline-offset: 1px; }
+.glance-text { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.glance-part[data-opens="about"] .glance-text { display: grid; gap: 0; }
+.glance-text small { overflow: hidden; max-width: 46ch; color: var(--plan-soft); font-size: 0.85rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.glance-people { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.glance-faces { display: flex; flex: none; padding-left: 7px; }
+.glance-faces .collaborator-avatar { width: 28px; height: 28px; margin-left: -7px; border: 2px solid #2b2d42; overflow: hidden; }
+#glance-share-btn { width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.2); color: #ffffff; font-size: 1.2rem; line-height: 1; }
+#glance-share-btn:hover { background: rgba(255, 255, 255, 0.34); }
+.glance-text progress { width: 84px; height: 6px; overflow: hidden; border: 0; border-radius: 3px; background: rgba(255, 255, 255, 0.25); accent-color: #4ade80; }
+.glance-text progress::-webkit-progress-bar { background: rgba(255, 255, 255, 0.25); }
+.glance-text progress::-webkit-progress-value { border-radius: 3px; background: #4ade80; }
+.glance-text progress::-moz-progress-bar { background: #4ade80; }
+@media (pointer: coarse) { .glance-part { min-height: 44px; } #glance-share-btn { width: 44px; min-height: 44px; } }
+@container event-header (max-width: 480px) {
+    /* The name, then ☰, the chevron and ✕; what it costs goes under the name. */
+    body:not(.plan-guest) #presentation-header.plan-context-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 6px; }
+    body:not(.plan-guest) #presentation-header.plan-context-bar #presentation-header-right { display: contents; }
+    #presentation-header.plan-context-bar .presentation-plan-menu-btn { grid-area: 1 / 2; }
+    #presentation-header.plan-context-bar > .itinerary-accordion-icon { grid-area: 1 / 3; }
+    body:not(.plan-guest) #presentation-header.plan-context-bar .presentation-totals { grid-area: 2 / 1 / auto / -1; justify-self: start; }
+    body:not(.plan-guest) #presentation-header.plan-context-bar .live-stream-toolbar { grid-column: 1 / -1; }
+    .header-glance { justify-content: space-between; column-gap: 4px; }
+    .glance-part[data-opens="about"] { flex: 1 1 100%; }
+    .glance-part[data-opens="about"]::after { margin-left: auto; }
+    .glance-text small { max-width: 64vw; }
+    .glance-text progress { width: 44px; }
+    .glance-faces .collaborator-avatar:nth-child(n + 4) { display: none; }
+}
+
+/* Folded details can't be reached with the keyboard either. */
+.itinerary-header:not(.expanded) .itinerary-accordion-content { visibility: hidden; }
+/* One part on its own, under the line that opened it. */
+.itinerary-header:is([data-open="about"], [data-open="people"], [data-open="status"]) .itinerary-accordion-content { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--plan-line); }
+body .itinerary-header:is([data-open="about"], [data-open="people"], [data-open="status"]) .event-grid.event-grid.event-grid { display: block; max-width: 720px; }
+.itinerary-header:is([data-open="about"], [data-open="status"]) .event-grid > :not(.event-about),
+.itinerary-header[data-open="about"] .event-about > .plan-completion-summary.plan-header-completion,
+.itinerary-header[data-open="status"] .event-about > :not(.plan-completion-summary),
+.itinerary-header[data-open="people"] .event-grid > .event-about,
+.itinerary-header[data-open="people"] .people-fold:not([hidden]) { display: none; }
+.itinerary-header[data-open="people"] .event-grid > .event-people { padding-top: 0; border-top: 0; }
+.itinerary-header[data-open="people"] .event-grid > .event-tickets { margin-top: 14px; }
+.itinerary-header[data-open="people"] .has-one-list.is-folded .people-body { display: block; }
+.itinerary-header[data-open="status"] .plan-completion-summary.plan-header-completion { margin-top: 0; }
+
+/* The plan's buttons have the shape of every other button. */
+.itinerary-add-section button, .event-people-head .add-share-btn, .itinerary-header .plan-rsvp-toggle, .event-about .calendar-export-btn, .event-editor button, .event-publish-offer button { border-radius: var(--part-radius); }
+.itinerary-add-section .presentation-status-toggle { border-color: var(--plan-line); background: var(--plan-panel); }
+
+/* ===== "More" in the ☰ menu ===== */
+.plan-menu-more > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 18px; color: var(--store-ink, #333); font-size: 0.95em; list-style: none; cursor: pointer; }
+.plan-menu-more > summary::-webkit-details-marker { display: none; }
+.plan-menu-more > summary::after { content: '▾'; }
+.plan-menu-more[open] > summary::after { content: '▴'; }
+.plan-menu-more > summary:hover { background: var(--store-panel-2, #f3f0fa); }
+.plan-menu-more > summary:focus-visible { outline: 2px solid var(--store-primary, #7c3aed); outline-offset: -2px; }

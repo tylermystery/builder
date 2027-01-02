@@ -120,6 +120,7 @@ async function run(browser, { who, options, server = 'ok' }) {
 
         // The date and description count in the plan status, and each has its button in the details.
         await page.evaluate(() => window.dispatchEvent(new CustomEvent('plan-messages-loaded', { detail: { sessionId: 'recPlanA', records: [] } })));
+        await page.evaluate(async () => (await import('/components/presentation/headerGlance.js')).openHeader());
         const line = page.locator('.plan-completion-status');
         await page.waitForFunction(() => /% done/.test(document.querySelector('.plan-completion-status').textContent));
         assert.equal(await line.innerText(), '5 to do · 0% done', 'three items, the date and the description');

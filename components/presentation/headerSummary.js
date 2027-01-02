@@ -18,10 +18,10 @@ import { triggerSave } from '../../events.js';
 import { updateCompletionStatus } from './completionStatus.js';
 import { cannotEditPlan, hasPlan, isPlanGuest } from '../../utils/planAccess.js';
 import { rsvpsOpen } from '../../utils/planRsvps.js';
-import { countPlanPeople } from '../../utils/planRole.js';
 import { balanceText, getPlanLineTotal, remainingCents } from '../../utils/planPackageTotals.mjs';
 import { getLinkedPlanBalance } from '../../utils/linkedPlanBalance.js';
-import { renderRichText } from '../../utils/richText.mjs';
+import { renderRichText, richTextToPlain } from '../../utils/richText.mjs';
+import { setGlance } from './headerGlance.js';
 import { editButton, isEditing, stopEditingIfClosed } from './headerEditing.js';
 import { openPlanDiscounts } from '../../utils/planPackageDiscounts.js';
 
@@ -37,7 +37,6 @@ let _deps = null;
  */
 export function init(deps) {
     if (!_deps) {
-        for (const event of ['plan-access-changed', 'plan-people-changed']) window.addEventListener(event, generateHeaderSummary);
         window.addEventListener('plan-access-changed', renderEventHeader); // guests' statuses open differently
     }
     _deps = deps;
@@ -79,6 +78,7 @@ export function renderEventHeader() {
     };
     draw(ps.getSummaryEventNotesEl(), 'goals', renderRichText(goals), 'No description yet');
     draw(ps.getSummaryEventDateEl(), 'date', _deps.escapeHtml(eventWhen()), 'No date yet');
+    generateHeaderSummary();
     updateCompletionStatus(); // the date and description count there too
 }
 
@@ -208,40 +208,17 @@ export async function handlePresentationUserLogin() {
     }
 }
 
-/**
- * Generate summary for the event header accordion.
- */
+/** The date and description in the lines at the top of the plan (headerGlance.js). */
 export function generateHeaderSummary() {
-    const ps = _deps.getPresState();
-    const headerSummaryEl = ps.getHeaderSummaryEl();
     const dateValue = state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.DATE);
-    const { hosts, guests } = countPlanPeople();
-
-    let datePart = '';
+    let when = 'No date yet';
     if (dateValue) {
-        const date = Array.isArray(dateValue) ? new Date(dateValue[0]) : new Date(dateValue);
-        datePart = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        // Include the plan's start/end time alongside the date in the summary
-        const timeStr = formatEventTimeRange(
-            state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.START_TIME),
-            state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.END_TIME)
-        );
-        if (timeStr) datePart += ` · ${timeStr}`;
+        const date = new Date(Array.isArray(dateValue) ? dateValue[0] : dateValue);
+        const time = formatEventTimeRange(state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.START_TIME), state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.END_TIME));
+        when = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) + (time ? ` · ${time}` : '');
     }
-
-    let summaryParts = [];
-    if (datePart) {
-        summaryParts.push(datePart);
-    }
-    for (const [count, word] of [[hosts, 'host'], [guests, 'guest']]) {
-        if (count) summaryParts.push(`<span class="summary-count">${count}</span> ${word}${count === 1 ? '' : 's'}`);
-    }
-
-    const summary = summaryParts.join(' &bull; ') || 'Event details';
-
-    if (headerSummaryEl) {
-        headerSummaryEl.innerHTML = summary;
-    }
+    const about = richTextToPlain(state.eventDetails.combined.get(CONSTANTS.DETAIL_TYPES.GOALS)).replace(/\s+/g, ' ').slice(0, 160);
+    setGlance('about', `<span>${_deps.escapeHtml(when)}</span>${about ? `<small>${_deps.escapeHtml(about)}</small>` : ''}`);
 }
 
 /**

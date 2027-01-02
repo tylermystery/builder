@@ -5644,6 +5644,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/plan-guests.css">
     <link rel="stylesheet" href="/css/guest-page.css">
     <link rel="stylesheet" href="/css/event-header.css">
+    <link rel="stylesheet" href="/css/common-parts.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
     <link rel="stylesheet" href="/css/full-view.css">
@@ -6011,7 +6012,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <span class="hamburger-icon">&#9776;</span>
                         </button>
                         <div id="share-menu-dropdown" class="hamburger-dropdown plan-menu-dropdown" style="display: none;">
-                            <!-- Share & Collaborate Section -->
+                            <!-- This plan's own actions. What belongs to the person (their plans, updates, calendar) is behind their photo. -->
                             <div class="plan-menu-section-label">Share</div>
                             <button id="share-copy-link-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128279;</span> Copy Link
@@ -6019,17 +6020,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <button id="share-invite-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128236;</span> Invite Collaborator
                             </button>
-                            <button type="button" id="share-golive-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon">&#128249;</span> Go Live
-                            </button>
-                            <button type="button" id="plan-hire-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon" aria-hidden="true">&#129309;</span> Hire a Host or Help
-                            </button>
-                            <button type="button" id="plan-collage-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon" aria-hidden="true">&#128444;</span> Make a Collage
-                            </button>
                             <hr class="hamburger-dropdown-divider publish-divider" style="display: none;">
-                            <!-- Publish Section (conditionally visible) -->
+                            <!-- For people who may publish to the store -->
                             <div class="plan-menu-section-label publish-section-label" style="display: none;">Publish</div>
                             <button id="share-publish-btn" class="hamburger-dropdown-item publish-option" style="display: none;">
                                 <span class="menu-item-icon">&#127760;</span> Publish Event
@@ -6037,51 +6029,51 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <button id="share-update-published-btn" class="hamburger-dropdown-item update-published-option" style="display: none;">
                                 <span class="menu-item-icon">&#128260;</span> <span class="menu-item-label">Published Event &amp; Stores<small class="menu-item-note"></small></span>
                             </button>
-                            <button id="share-publish-package-btn" class="hamburger-dropdown-item publish-package-option" style="display: none;">
-                                <span class="menu-item-icon">&#128230;</span> Publish as Package
-                            </button>
-                            <button id="share-update-package-btn" class="hamburger-dropdown-item update-package-option" style="display: none;">
-                                <span class="menu-item-icon">&#128230;</span> Update Package
-                            </button>
                             <hr class="hamburger-dropdown-divider archive-divider">
-                            <!-- Archive Section -->
                             <div class="plan-menu-section-label">Manage</div>
-                            <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
-                                <span class="menu-item-icon" aria-hidden="true">&#128279;</span> <span data-plan-text="Add to another {plan}">Add to another plan</span>
-                            </button>
                             <button type="button" id="plan-duplicate-btn" class="hamburger-dropdown-item" style="display: none;">
                                 <span class="menu-item-icon" aria-hidden="true">&#128209;</span> <span data-plan-text="Duplicate {Plan}">Duplicate Plan</span>
-                            </button>
-                            <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
-                                <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
                             </button>
                             <button id="plan-archive-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128451;</span> <span class="plan-menu-label">Archive Plan</span>
                             </button>
-                            <button id="plan-leave-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
-                                <span class="menu-item-icon">&#128682;</span> <span data-plan-text="Leave {Plan}">Leave Plan</span>
-                            </button>
-                            <button id="plan-delete-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
-                                <span class="menu-item-icon">&#128465;</span> <span data-plan-text="Delete {Plan}">Delete Plan</span>
-                            </button>
                             <hr class="hamburger-dropdown-divider">
-                            <!-- Filled in by utils/celebrationSettings.js; hosts only -->
-                            <div data-celebration-settings="menu" role="group" aria-label="Games and animations" hidden></div>
-                            <!-- Plans Section -->
-                            <div class="plan-menu-section-label" data-plan-text="{Plans}">Plans</div>
-                            <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
-                                <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
-                            </button>
-                            <button id="plan-see-sessions-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon">&#128203;</span> <span data-plan-text="My {Plans}">My Plans</span>
-                            </button>
-                            <button type="button" id="plan-updates-btn" class="hamburger-dropdown-item" data-open-updates>
-                                <span class="menu-item-icon" aria-hidden="true">&#128276;</span> Updates<span class="updates-count" data-updates-count hidden></span>
-                            </button>
-                            <button type="button" id="plan-calendar-btn" class="hamburger-dropdown-item" data-open-calendar>
-                                <span class="menu-item-icon" aria-hidden="true">&#128197;</span> My Calendar
-                            </button>
-                            <hr class="hamburger-dropdown-divider">
+                            <details class="plan-menu-more">
+                                <summary>More</summary>
+                                <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
+                                    <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
+                                </button>
+                                <button type="button" id="share-golive-btn" class="hamburger-dropdown-item">
+                                    <span class="menu-item-icon">&#128249;</span> Go Live
+                                </button>
+                                <button type="button" id="plan-hire-btn" class="hamburger-dropdown-item">
+                                    <span class="menu-item-icon" aria-hidden="true">&#129309;</span> Hire a Host or Help
+                                </button>
+                                <button type="button" id="plan-collage-btn" class="hamburger-dropdown-item">
+                                    <span class="menu-item-icon" aria-hidden="true">&#128444;</span> Make a Collage
+                                </button>
+                                <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
+                                    <span class="menu-item-icon" aria-hidden="true">&#128279;</span> <span data-plan-text="Add to another {plan}">Add to another plan</span>
+                                </button>
+                                <button id="share-publish-package-btn" class="hamburger-dropdown-item publish-package-option" style="display: none;">
+                                    <span class="menu-item-icon">&#128230;</span> Publish as Package
+                                </button>
+                                <button id="share-update-package-btn" class="hamburger-dropdown-item update-package-option" style="display: none;">
+                                    <span class="menu-item-icon">&#128230;</span> Update Package
+                                </button>
+                                <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
+                                    <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
+                                </button>
+                                <hr class="hamburger-dropdown-divider">
+                                <!-- Filled in by utils/celebrationSettings.js; hosts only -->
+                                <div data-celebration-settings="menu" role="group" aria-label="Games and animations" hidden></div>
+                                <button id="plan-leave-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
+                                    <span class="menu-item-icon">&#128682;</span> <span data-plan-text="Leave {Plan}">Leave Plan</span>
+                                </button>
+                                <button id="plan-delete-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
+                                    <span class="menu-item-icon">&#128465;</span> <span data-plan-text="Delete {Plan}">Delete Plan</span>
+                                </button>
+                            </details>
                             <button type="button" id="plan-account-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon" aria-hidden="true">&#128100;</span> <span class="plan-menu-label">Sign in</span>
                             </button>
@@ -6981,9 +6973,17 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <div id="presentation-logo-container" class="presentation-logo-container" style="display:none;"></div>
                         <h1 id="presentation-shop-title" class="presentation-shop-title" style="display:none;"></h1>
                         </div>
-                        <p class="itinerary-accordion-summary" id="header-summary"></p>
+                        <!-- At a glance, for the people who work on it; each part opens its details (components/presentation/headerGlance.js) -->
+                        <div class="header-glance" id="header-summary" role="group" aria-label="At a glance">
+                            <button type="button" class="glance-part" data-opens="about" aria-expanded="false" aria-controls="header-details" title="Date and description"><span class="glance-icon" aria-hidden="true">&#128197;</span><span class="glance-text"></span></button>
+                            <span class="glance-people">
+                                <button type="button" class="glance-part" data-opens="people" aria-expanded="false" aria-controls="header-details" title="People and RSVPs"><span class="glance-text"></span></button>
+                                <button type="button" class="part-btn" id="glance-share-btn" title="Add people or share this plan" aria-label="Share"><span aria-hidden="true">+</span></button>
+                            </span>
+                            <button type="button" class="glance-part" data-opens="status" aria-expanded="false" aria-controls="header-details" title="What is left to do"><span class="glance-text"></span></button>
+                        </div>
                     </div>
-                    <div class="itinerary-accordion-content">
+                    <div class="itinerary-accordion-content" id="header-details">
                         <!-- Three parts, the same for guests and hosts: what it is, who's coming, tickets (css/event-header.css) -->
                         <div class="event-parts"><div class="event-grid">
                         <div class="event-about">
@@ -7891,6 +7891,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/presentation/presState.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/headerSummary.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/headerEditing.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/headerGlance.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/openConversationBadges.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/planMenu.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/planPackages.js" fetchpriority="low">

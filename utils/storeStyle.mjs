@@ -331,6 +331,12 @@ export function dimForWhiteText(colours, ratio = 4.5) {
     while (dim > 0.3 && contrast('#ffffff', toHex(toRgb(lightest).map(v => v * dim))) < ratio) dim -= 0.02;
     return Number(dim.toFixed(2));
 }
+/** The plan view's panels: the palette's ink, darkened until white text is easy to read on it. */
+export function planPanelColour(ink) {
+    let colour = ink;
+    while (contrast('#ffffff', colour) < 10) colour = mixHex(colour, '#000000', 0.15);
+    return colour;
+}
 // Lights in these patterns are brighter than any colour of the palette.
 const LIT = { lanterns: 0.76, contours: 0.86, tide: 0.92, silk: 0.92 };
 /** Pale palettes turn grey when dimmed, so behind a full-screen page's opening they shade its deep colour instead. */
@@ -361,7 +367,7 @@ export function styleVariables(style, { dark = false } = {}) {
             '--store-dock-primary': glass.main, '--store-dock-strong': glass.strong,
             '--store-dock-panel': alpha(p.surface, 0.6), '--store-dock-panel-2': alpha(p.surface, 0.36),
             '--store-line': p.line, '--store-ink': p.ink, '--store-muted': p.muted, '--store-shadow': alpha(p.ink, 0.22),
-            '--store-plan-dim': String(dimForWhiteText(p.bg)), '--store-plan-panel': alpha(p.ink, 0.42),
+            '--store-plan-dim': String(dimForWhiteText(p.bg)), '--store-plan-panel': alpha(planPanelColour(p.ink), 0.78),
             '--store-boot': `linear-gradient(160deg, ${p.bg[0]} 0%, ${p.bg[1]} 55%, ${p.bg[4]} 100%)`,
         });
     }

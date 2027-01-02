@@ -16,7 +16,7 @@ const STRIPE = `window.stripeCalls = []; window.Stripe = key => ({
     async confirmPayment(options) { window.confirmed = { clientSecret: options.clientSecret, ...options.confirmParams }; return window.declined ? { error: { message: window.declined } } : {}; }
 });`;
 
-async function open(browser, { who, options, guestPage = null, rsvps = false, tickets = null, address = '', stored = {}, answers = null, invitees = [], people = [], before = null }) {
+async function open(browser, { who, options, guestPage = null, rsvps = false, tickets = null, address = '', stored = {}, answers = null, invitees = [], people = [], before = null, folded = false }) {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
@@ -97,6 +97,8 @@ async function open(browser, { who, options, guestPage = null, rsvps = false, ti
         await planRole.loadPlanRole('recPlanA');
         planRole.showPlanRole();
     }, { role: who, guestPage, people });
+    // Hosts start with the details folded (plan-top.browser.cjs); most tests are about what is in them.
+    if (who === 'host' && !folded) await page.evaluate(async () => (await import('/components/presentation/headerGlance.js')).openHeader());
     const name = `${who}-${options.isMobile ? 'phone' : 'computer'}`;
     const shot = async part => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${part}.png` }); } };
     return { page, context, saves, sent, setting, shot, done: async () => { assert.deepEqual(errors, []); await context.close(); console.log(`${name}: ok`); } };

@@ -75,6 +75,8 @@ import * as reactions from './presentation/reactions.js';
 import * as presState from './presentation/presState.js';
 import * as headerSummary from './presentation/headerSummary.js';
 import * as headerEditing from './presentation/headerEditing.js';
+import { initHeaderGlance, resetHeader, toggleHeader } from './presentation/headerGlance.js';
+import { openWhatsNext } from './presentation/whatsNext.js';
 import * as openConversationBadges from './presentation/openConversationBadges.js';
 import * as planMenu from './presentation/planMenu.js';
 import { initPlanPackages, showPlanPackages, stopPlanPackages } from './presentation/planPackages.js';
@@ -406,6 +408,7 @@ function ensureDOMElements() {
 
 function initializeAccordions() {
     accordions.initializeAccordions();
+    resetHeader();
     headerSummary.generateHeaderSummary();
     headerSummary.generateItemsSummary();
 }
@@ -807,7 +810,7 @@ export function setupPresentationEventListeners() {
             }
             if (!accordionHeader) return;
 
-            if (e.target.closest('.itinerary-accordion-icon')) { accordions.toggleAccordion(accordionHeader.dataset.section); return; }
+            if (e.target.closest('.itinerary-accordion-icon')) { toggleHeader(); return; }
             // Don't trigger accordion on interactive elements inside
             if (e.target.closest('button') || e.target.closest('a') || e.target.closest('input')) return;
             // The plan context bar (title, goal chips, Go Live, price) lives in the
@@ -815,7 +818,9 @@ export function setupPresentationEventListeners() {
             if (e.target.closest('.plan-context-bar')) return;
 
             const section = accordionHeader.dataset.section;
-            if (section) {
+            if (section === 'header') {
+                toggleHeader();
+            } else if (section) {
                 accordions.toggleAccordion(section);
             }
         });
@@ -878,6 +883,10 @@ export function setupPresentationEventListeners() {
         headerEditing.init({ container: headerAccordionContent, redraw: headerSummary.renderEventHeader, redrawSummary: headerSummary.generateHeaderSummary });
     }
 
+    initHeaderGlance({
+        opened: part => { if (part === 'status') openWhatsNext(); },
+        share: () => collaboratorsAddShareBtn?.click()
+    });
     initGuestPage();
 
     // Also add RSVP click handler to the RSVP section directly

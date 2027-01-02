@@ -740,20 +740,6 @@ export function initializeShareMenu() {
         });
     }
 
-    // My Plans handler - opens the WTF Plans panel (same list as the main menu)
-    const planSeeSessionsBtn = document.getElementById('plan-see-sessions-btn');
-    if (planSeeSessionsBtn) {
-        planSeeSessionsBtn.addEventListener('click', async () => {
-            shareMenuDropdown.style.display = 'none';
-            try {
-                const { showWtfPlansPanel } = await import('./wtfPlansPanel.js');
-                await showWtfPlansPanel();
-            } catch (error) {
-                console.error('Could not open My Plans:', error);
-            }
-        });
-    }
-
     // Leave Plan handler (collaborators who didn't create the plan)
     const planLeaveBtn = document.getElementById('plan-leave-btn');
     if (planLeaveBtn) {
@@ -1398,18 +1384,20 @@ function updatePlanManageMenu() {
     if (duplicateBtn) duplicateBtn.style.display = isMember && !isPlanGuest() && !api.isViewer(state.permissions?.currentRole) ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
 
-    const accountLabel = document.getElementById('plan-account-btn')?.querySelector('.plan-menu-label');
+    // Someone signed in has their account behind their photo. A guest's page has no photo, so theirs stays here (guestMenu.js).
+    const accountBtn = document.getElementById('plan-account-btn');
+    if (accountBtn) accountBtn.style.display = user.isAuthenticated && !isPlanGuest() ? 'none' : '';
+    const accountLabel = accountBtn?.querySelector('.plan-menu-label');
     if (accountLabel) accountLabel.textContent = user.isAuthenticated ? 'My account' : 'Sign in';
     // The presentation view copies this menu, so what guests can't use is hidden here and not only by CSS.
     const inviteBtn = document.getElementById('share-invite-btn');
     if (inviteBtn) inviteBtn.style.display = isPlanGuest() ? 'none' : '';
     needSignIn('plan-save-new-btn', !user.isAuthenticated);
-    needSignIn('plan-see-sessions-btn', !user.isAuthenticated);
     needSignIn('share-golive-btn', !user.isAuthenticated && !state.stream?.isActive);
 
     const canManagePayments = Boolean(manualPaymentStoreId());
     if (manualPaymentsBtn) manualPaymentsBtn.style.display = canManagePayments ? '' : 'none';
-    const anyManage = isMember || canManagePayments || !!(linkPackageBtn && signedIn);
+    const anyManage = isMember && !isPlanGuest();
     if (archiveDivider) archiveDivider.style.display = anyManage ? '' : 'none';
     if (manageLabel) manageLabel.style.display = anyManage ? '' : 'none';
 
