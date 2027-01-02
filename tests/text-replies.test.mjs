@@ -22,12 +22,12 @@ const store = () => sharedRecords('phone-texts', memoryBlobs());
 const quiet = context => { for (const method of ['log', 'warn', 'error']) context.mock.method(console, method, () => {}); };
 
 /** Twilio, as far as we use it. */
-function twilioWorld({ status = 'VERIFIED', pool = ['+12065550100'], code = '123456', sendFails } = {}) {
+function twilioWorld({ status = 'VERIFIED', pool = ['+12065550100'], code = '123456', sendFails, links = true } = {}) {
     const texts = [], codes = [], made = [];
     const call = async (address, form) => {
         const { host, pathname } = new URL(address);
         const ok = data => ({ ok: true, status: 200, data });
-        if (host === 'messaging.twilio.com') return ok(pathname.endsWith('Usa2p') ? { compliance: [{ campaign_status: status }] } : pathname.endsWith('PhoneNumbers') ? { phone_numbers: pool.map(phone_number => ({ phone_number })) } : { services: [{ sid: 'MG1' }] });
+        if (host === 'messaging.twilio.com') return ok(pathname.endsWith('Usa2p') ? { compliance: [{ campaign_status: status, has_embedded_links: links }] } : pathname.endsWith('PhoneNumbers') ? { phone_numbers: pool.map(phone_number => ({ phone_number })) } : { services: [{ sid: 'MG1' }] });
         if (host === 'verify.twilio.com') {
             if (pathname.endsWith('/Verifications')) { codes.push(form.To); return ok({ status: 'pending' }); }
             if (pathname.endsWith('/VerificationCheck')) return ok({ status: form.Code === code ? 'approved' : 'pending' });
@@ -203,9 +203,9 @@ test('each chat keeps its number, and a day has a limit', async context => {
     assert.equal((await records.read(personKey(ana))).on, false, 'Twilio says this person had replied STOP');
 });
 
-async function inbox(context, chats = [[rootA, planA]]) {
+async function inbox(context, chats = [[rootA, planA]], world = {}) {
     quiet(context);
-    const records = store(), twilio = twilioWorld(), posts = [];
+    const records = store(), twilio = twilioWorld(world), posts = [];
     await join(signup(records, twilio), ana);
     for (const [chat, planId] of chats) await textAboutChat(ana, { chat, planId, planName: planId === planA ? 'Picnic' : 'Gala', messageId: chat, sender: 'Gus', text: 'What time?' }, { service: 'MG1', records, call: twilio.call });
     const control = { why: undefined, fail: false };
@@ -218,7 +218,7 @@ async function inbox(context, chats = [[rootA, planA]]) {
         const body = await response.text();
         return { status: response.status, said: body.match(/<Message>([\s\S]*)<\/Message>/)?.[1] || '' };
     };
-    return { records, posts, text, control, said: () => posts.map(({ messageId, text: words }) => [messageId, words]) };
+    return { records, twilio, posts, text, control, said: () => posts.map(({ messageId, text: words }) => [messageId, words]) };
 }
 
 test('an answer is posted in the only recent chat, as the person whose number it is', async context => {
@@ -233,6 +233,28 @@ test('an answer is posted in the only recent chat, as the person whose number it
     assert.equal((await text('hi', { signature: '' })).status, 403);
     assert.deepEqual(await text('hi', { From: '+12065559999' }), { status: 200, said: '' });
     assert.equal(posts.length, 3);
+});
+
+test('texts have links only when the approved campaign says so', async context => {
+    for (const links of [false, undefined, null]) {
+        const { records, twilio, text, control } = await inbox(context, [[rootA, planA]], { links: links ?? null });
+        const said = [];
+        await textAboutChat(ana, { chat: rootB, planId: planB, planName: 'Trip to lake.com', messageId: 'm9', sender: 'Gus', text: `See https://a.test/x?y=1, www.b.test or maps.app/q. Mail gus@mail.com at 6.30, ok.Then ${'x'.repeat(400)}` }, { service: 'MG1', records, call: twilio.call });
+        control.why = 'gone';
+        said.push((await text('1: hi\n2: yes', { NumMedia: '1' })).said, (await text('', { NumMedia: '1' })).said, (await text('see b.com')).said);
+        const all = [...twilio.texts.map(each => each.Body), ...said].join('\n');
+        assert.doesNotMatch(all, /https?:|www\.|session=|lake\.com|maps\.app|whatthefun\.wtf/i);
+        assert.match(all, /See \(link in the plan\) \(link in the plan\) or \(link in the plan\) Mail gus@mail\.com at 6\.30, ok\.Then/);
+        assert.match(all, /Add them on the WTFun website/);
+    }
+});
+
+test('a thumbs-up on one of our texts is not posted as an answer', async context => {
+    const { text, posts } = await inbox(context);
+    for (const body of ['Liked “WTFun [1] Picnic\nGus: What time?”', 'Laughed at "WTFun [1] Picnic"', 'Reacted 👍🏽 to “WTFun [1] Picnic”', '\u200a👍\u200a to “\u200aWTFun [1] Picnic\u200a”', 'Removed a heart from “WTFun [1] Picnic”']) assert.deepEqual(await text(body), { status: 200, said: '' }, body);
+    assert.equal(posts.length, 0);
+    for (const body of ['Liked "Jaws" more', '👍', 'Going to “WTFun” night? Loved it']) await text(body);
+    assert.equal(posts.length, 3, 'real answers still are');
 });
 
 test('with several chats the number decides, and without one we ask instead of guessing', async context => {

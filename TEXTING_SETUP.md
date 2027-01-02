@@ -8,6 +8,8 @@ It uses `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_PHONE_NUMBER`. The
 2. **Sender.** In Messaging → Services, open the campaign's messaging service and add our phone number to its Sender Pool.
 3. **Answers.** On the phone number, under Messaging, set "A message comes in" to Webhook, `https://whatthefun.wtf/api/text-replies`, HTTP POST. The messaging service must be set to defer to the sender's webhook. `SITE_URL` has to match that address, because Twilio's signature covers it.
 
+Texts contain links only if the approved campaign says they do ("embedded links: yes"). Otherwise the site leaves out its own, and shows "(link in the plan)" for links people write. After approval this is asked again every 6 hours.
+
 Leave Twilio's default STOP, START and HELP handling on. It answers those itself; the app only notes them.
 
 ## Brand

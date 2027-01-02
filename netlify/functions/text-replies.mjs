@@ -5,7 +5,7 @@
 // "2: yes" goes to chat 2. Without one, it goes to the only recent chat, or we ask which one is meant.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { airtable, createChatReply, hash } from './utils/chat-reply.mjs';
-import { numberKey, personKey, planUrl, recentChats, site, textRecords } from './utils/phone-texts.mjs';
+import { linksAllowed, maskLinks, numberKey, personKey, planUrl, recentChats, site, textRecords } from './utils/phone-texts.mjs';
 import { numberedAnswers } from './utils/reply-text.mjs';
 
 const WAIT_MS = 60 * 60 * 1000;
@@ -14,6 +14,8 @@ const WAIT_MS = 60 * 60 * 1000;
 const STOP = /^(?:stop|stopall|stop all|unsubscribe|cancel|end|quit|revoke|optout|opt out)[.!]*$/i;
 const START = /^(?:start|unstop)[.!]*$/i;
 const HELP = /^(?:help|info)[.!?]*$/i;
+// Phones send a thumbs-up on one of our texts as a text that quotes it: Liked "WTFun [1] ...", or 👍 to "WTFun ...".
+const REACTION = /^(?:liked|loved|disliked|laughed at|emphasi[sz]ed|questioned|reacted .{1,14} to|removed .{1,40} from|\S{0,6}\p{Extended_Pictographic}\S{0,10} to)\s*["“”„]\s*WTFun\b/iu;
 const WHY = { gone: 'That message is no longer there.', refused: 'You can no longer reply in that chat.', long: 'That is too long for a chat.', empty: 'That text was empty.', unsure: 'We are not sure it was saved. Check the chat before sending it again.' };
 
 const esc = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -37,11 +39,14 @@ export function createTextRepliesHandler({ records = textRecords, load = airtabl
         if (STOP.test(text)) { await save(() => ({ on: false, stopped: true, waiting: null })); return ''; }
         if (START.test(text) || (person.stopped && /^yes[.!]*$/i.test(text))) { await save(before => ({ on: Boolean(before.adultAt), stopped: false })); return ''; }
         if (HELP.test(text)) return '';
+        if (REACTION.test(text.replace(/[\u200a-\u200f\ufeff]/g, ''))) return ''; // nobody wrote it, so it isn't an answer
 
         const chats = recentChats(person, now()).sort((a, b) => a.number - b.number);
+        const links = await linksAllowed({ records });
+        const at = (words, url) => links ? `${words}: ${url}` : `${words} on the WTFun website.`;
         const home = chats.length === 1 ? planUrl(chats[0].planId) : site();
-        if (!text) return Number(NumMedia) ? `Photos can't be added by text yet. Add them here: ${home}` : '';
-        if (!chats.length) return `That chat is too old to answer by text. Open it here: ${home}`;
+        if (!text) return Number(NumMedia) ? `Photos can't be added by text yet. ${at('Add them', home)}` : '';
+        if (!chats.length) return `That chat is too old to answer by text. ${at('Open it', home)}`;
         const user = await load(`Users/${userId}`);
         if (!user) return '';
 
@@ -67,11 +72,11 @@ export function createTextRepliesHandler({ records = textRecords, load = airtabl
         const problems = [];
         for (const { chat, text: words, sid } of answers) {
             const { why } = await post({ messageId: chat.messageId, text: words, operation: hash('text-reply', userId, sid, chat.chat), user, origin, later });
-            if (why) problems.push(`[${chat.number}] Not posted. ${WHY[why]} ${planUrl(chat.planId)}`);
+            if (why) problems.push(`[${chat.number}] Not posted. ${WHY[why]}${links ? ` ${planUrl(chat.planId)}` : ''}`);
         }
         if (waiting) await save(() => ({ waiting: null }));
-        if (left) problems.push(`Not posted, no chat number: "${left.slice(0, 80)}"`);
-        if (Number(NumMedia)) problems.push(`Your words were posted, but photos can't be added by text yet. ${home}`);
+        if (left) problems.push(`Not posted, no chat number: "${maskLinks(left, links).slice(0, 80)}"`);
+        if (Number(NumMedia)) problems.push(`Your words were posted, but photos can't be added by text yet.${links ? ` ${home}` : ''}`);
         return problems.join('\n');
     }
 
