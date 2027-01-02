@@ -3,6 +3,7 @@ const sgMail = require('@sendgrid/mail');
 const { SENDER_EMAIL, buildFrom, fetchStoreEmailSettings } = require('./utils/email-config');
 const { escapeHtml } = require('./utils/checkout-emails');
 const { isNewMessage } = require('./utils/new-message');
+const { messageText } = require('./utils/message-text');
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
 
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -58,7 +59,7 @@ exports.handler = async (event) => {
         <p>A new chat message was sent in the plan: <strong>${escapeHtml(sessionName)}</strong></p>
         <ul>
           <li><strong>Sender:</strong> ${escapeHtml(SenderName)}</li>
-          <li><strong>Message:</strong> "${escapeHtml(Content)}"</li>
+          <li><strong>Message:</strong> "${escapeHtml(messageText(Content))}"</li>
         </ul>
         <p><a href="${viewPlanUrl}">Click here to view the plan and reply directly from the CRM.</a></p>
       `,

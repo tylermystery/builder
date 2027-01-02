@@ -4,6 +4,7 @@
 import { listBusinesses } from '../business-pages.mjs';
 import { fetchPublishedCatalog } from './published-catalog.mjs';
 import { EVENT_END_FIELDS, isFinishedEvent } from '../../../utils/eventEnd.mjs';
+import { hideAlcohol, isAlcoholItem } from '../../../utils/ageGate.mjs';
 import { shareBrand } from '../../../utils/shareBrand.mjs';
 
 export const SITE_URL = 'https://whatthefun.wtf';
@@ -72,12 +73,12 @@ export async function loadPublicIndex(url, { loadItems = () => availableItems(['
     const items = [];
     for (const record of records) {
         const { id, fields = {} } = record;
-        if (isFinishedEvent(record)) continue; // its page stays
+        if (isFinishedEvent(record) || isAlcoholItem(record)) continue; // its page stays; a 21+ one asks for a date of birth
         if (typeof fields.Name !== 'string' || !fields.Name.trim() || isPlaceholderName(fields.Name)) continue;
         items.push({
             id,
             name: fields.Name.trim(),
-            description: plainText(fields.Description),
+            description: hideAlcohol(plainText(fields.Description)),
             url: `${SITE_URL}/item/${itemSlug(fields.Name, id, itemTags(fields))}`,
             shopIds: Array.isArray(fields.Stores) ? fields.Stores : [],
             brand: shareBrand(fields.Stores, fields.Categories),
@@ -87,12 +88,13 @@ export async function loadPublicIndex(url, { loadItems = () => availableItems(['
         for (const item of list) {
             const version = item.variations?.find(entry => entry.id === item.currentVariationId);
             const name = version?.name || item.name;
-            if (!name || isPlaceholderName(name)) continue;
+            const description = version?.description || item.description;
+            if (!name || isPlaceholderName(name) || isAlcoholItem({ fields: { Name: name, Description: description } })) continue;
             const id = `public-${item.id}`;
             items.push({
                 id,
                 name,
-                description: plainText(version?.description || item.description),
+                description: hideAlcohol(plainText(description)),
                 // Same address the item page declares as its canonical one.
                 url: `${SITE_URL}/item/${itemSlug(name, id)}?openItem=${id}`,
                 shopIds: [shops[index].id],

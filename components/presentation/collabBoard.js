@@ -8,6 +8,7 @@
 //   Open for collab — suggested (author/admins only), recommended, in catalog
 //   Coming up       — scheduled, soonest first
 //   Delivered       — delivered, so feedback can refine what comes next
+import { ageHidden } from '../../utils/ageCheck.js';
 import { state } from '../../state.js';
 import {
     isPublicIdeaRecord, getCollabScore, collabStageOf, collabStatusOf, COLLAB_STAGE_LABELS, whenPublicIdeasLoaded
@@ -35,7 +36,7 @@ export function setCollabBoardToggled(on) {
 function boardIdeas() {
     const storeId = state.ui?.activeShopId;
     return (state.records?.all || []).filter(r => {
-        if (!isPublicIdeaRecord(r)) return false;
+        if (!isPublicIdeaRecord(r) || ageHidden(r)) return false;
         if (storeId && Array.isArray(r.fields?.Stores) && !r.fields.Stores.includes(storeId)) return false;
         const stage = r.collabStage || collabStageOf(r);
         return stage !== 'none' && stage !== 'declined';

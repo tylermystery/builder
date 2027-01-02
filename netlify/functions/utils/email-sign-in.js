@@ -183,7 +183,7 @@ async function buildLoginPayload(email) {
             name: userRecord.fields.Name,
             email: userRecord.fields.Email,
             phoneNumber: userRecord.fields.Phone || '',
-            notificationFrequency: userRecord.fields.NotificationFrequency || 'None',
+            notificationFrequency: userRecord.fields.NotificationFrequency || null,
             likedItemIds: await ids(likedRes),
             rsvpdItemIds: await ids(rsvpRes),
             associatedSessions,

@@ -17,6 +17,7 @@ import Pusher from 'pusher';
 import sgMail from '@sendgrid/mail';
 import emailConfig from './utils/email-config.js';
 import roster from './utils/plan-email-invites.mjs';
+import { updatesFooter } from './utils/email-updates.mjs';
 import { readPlan, readPlanRole } from './utils/plan-guests.mjs';
 import { sharedRecords } from './utils/shared-record.mjs';
 import { addMessage, changeMessage, cleanMessage, inboxKey, mayMeetOn, MOST_TEXT, pageKey, pairKey, summaryFor, unreadFor } from './utils/direct-message-rules.mjs';
@@ -48,10 +49,12 @@ async function emailThem(user, sender, planId) {
     if (user?.fields?.NotificationFrequency !== 'Real-Time' || !user.fields.Email || !process.env.SENDGRID_API_KEY) return;
     sgMail.setApiKey(process.env.SENDGRID_API_KEY);
     const link = `${process.env.SITE_URL || process.env.URL}/?${new URLSearchParams({ ...(planId && { session: planId }), chat: 'private' })}`;
+    const footer = updatesFooter(process.env.SITE_URL || process.env.URL, user.id, 'You get an email when something new is written to you.');
     await sgMail.send({
+        headers: footer.headers,
         to: user.fields.Email, from: emailConfig.buildFrom(), subject: `${sender} sent you a private message`,
-        text: `Hi ${user.fields.Name || 'there'},\n\n${sender} sent you a private message. Only the two of you can read it.\n\nRead and reply: ${link}`,
-        html: `<p>Hi ${esc(user.fields.Name || 'there')},</p><p><strong>${esc(sender)}</strong> sent you a private message. Only the two of you can read it.</p><p><a href="${esc(link)}">Read it and reply</a></p>`
+        text: `Hi ${user.fields.Name || 'there'},\n\n${sender} sent you a private message. Only the two of you can read it.\n\nRead and reply: ${link}${footer.text}`,
+        html: `<p>Hi ${esc(user.fields.Name || 'there')},</p><p><strong>${esc(sender)}</strong> sent you a private message. Only the two of you can read it.</p><p><a href="${esc(link)}">Read it and reply</a></p>${footer.html}`
     });
 }
 

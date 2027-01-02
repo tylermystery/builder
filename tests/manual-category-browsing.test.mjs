@@ -51,7 +51,7 @@ test('carousels include the categorized manual item, even when the default previ
         state: { ui: { activeShopId: storeId } },
         getActiveCatalogStatusFilter: () => 'Available',
         childItemMatchesStatusFilter: () => true,
-        isFinishedEvent
+        isFinishedEvent, ageHidden: () => false
     });
     const preview = readFunction('ui.js', 'selectGroupingPreviewItems', { isLocalManualItem });
     const curated = Array.from({ length: 12 }, (_, index) => ({

@@ -13,7 +13,8 @@ test('prices are read however they were typed', () => {
 
 test('only priced things people can still buy are listed', () => {
     const today = '2026-12-27';
-    assert.equal(isForSale(item('Mixology'), today), true);
+    assert.equal(isForSale(item('Karaoke'), today), true);
+    assert.equal(isForSale(item('x', { Name: 'Mixology' }), today), false, 'its page asks for an age, which Google does not accept');
     assert.equal(isForSale(item('Gala', { Date: '2026-12-27', 'Item Type': 'Event' }), today), true);
     for (const fields of [{ Price: undefined }, { Price: '$0' }, { Price: '-25' }, { Name: undefined }, { Name: 'Untitled Event' }, { Date: '2026-07-19' },
         { 'Item Type': 'Grouping' }, { 'Item Type': 'Project' }, { 'Item Type': 'Donation' }]) assert.equal(isForSale(item('x', fields), today), false, JSON.stringify(fields));

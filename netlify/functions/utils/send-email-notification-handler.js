@@ -5,6 +5,7 @@ const { loadPlanSnapshot, buildSnapshotEmailParts } = require('./plan-snapshot-e
 const { escapeHtml } = require('./checkout-emails');
 const { loadPlanGuests } = require('./plan-guests-loader');
 const { isNewMessage } = require('./new-message');
+const { messageText } = require('./message-text');
 
 const { AIRTABLE_PAT, BASE_ID, SENDGRID_API_KEY, SITE_URL, URL } = process.env;
 sgMail.setApiKey(SENDGRID_API_KEY);
@@ -16,6 +17,15 @@ const NOTIFICATION_TEMPLATES = {
     html: (data) => `
       <p>Hi ${data.recipientName},</p>
       <p>You have a new message from <strong>${data.senderName}</strong> in your event plan, "${data.sessionName}":</p>
+      <p style="padding: 12px; border-left: 4px solid #ccc; background: #f4f4f4;"><em>"${data.content}"</em></p>
+      <p><a href="${data.viewPlanUrl}">Click here to view the plan and reply.</a></p>
+    `
+  },
+  reply: {
+    subject: (data) => `New reply in your plan: "${data.sessionName}"`,
+    html: (data) => `
+      <p>Hi ${data.recipientName},</p>
+      <p><strong>${data.senderName}</strong> replied in a chat you’re part of in "${data.sessionName}":</p>
       <p style="padding: 12px; border-left: 4px solid #ccc; background: #f4f4f4;"><em>"${data.content}"</em></p>
       <p><a href="${data.viewPlanUrl}">Click here to view the plan and reply.</a></p>
     `
@@ -36,6 +46,45 @@ async function findMessage(id) {
   return response.ok ? response.json() : null;
 }
 
+/** Reads a path in Airtable for chat-writers.mjs: null when it isn't there. */
+async function readPath(path) {
+  const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${path}`, { headers: { Authorization: `Bearer ${AIRTABLE_PAT}` } });
+  return response.ok ? response.json() : null;
+}
+
+/** Who gets this as a text instead (send-notification-handler.js). If that can't be read, everyone is emailed. */
+async function loadTexted(userIds) {
+  try {
+    const { textedPeople } = await import('./phone-texts.mjs');
+    return await textedPeople(userIds);
+  } catch (error) {
+    console.error('Send-email-notification: could not read who gets texts:', error.message);
+    return new Set();
+  }
+}
+
+/** How each recipient can answer by email, or null while that isn't set up (reply-address.mjs). */
+async function loadReplies() {
+  try {
+    const replies = await import('./reply-address.mjs');
+    return await replies.repliesReady() ? replies : null;
+  } catch (error) {
+    console.error('Send-email-notification: sending without reply addresses:', error.message);
+    return null;
+  }
+}
+
+/** The line that lets someone change how often they are emailed. Without it the email still goes out. */
+async function loadFooter(baseUrl) {
+  try {
+    const { updatesFooter } = await import('./email-updates.mjs');
+    return user => updatesFooter(baseUrl, user.id, 'You get an email for each new chat message in your plans.');
+  } catch (error) {
+    console.error('Send-email-notification: sending without the settings link:', error.message);
+    return () => ({ html: '', text: '', headers: {} });
+  }
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
@@ -43,7 +92,7 @@ exports.handler = async (event) => {
 
   try {
     const { guestCanSeeMessage, readGuestIds, readSharedIds } = await loadPlanGuests(event);
-    const { recordId } = JSON.parse(event.body);
+    const { recordId, reply } = JSON.parse(event.body);
     if (!/^rec\w+$/.test(recordId)) return { statusCode: 400, body: JSON.stringify({ error: 'Message Record ID is required.' }) };
 
     const message = await findMessage(recordId);
@@ -53,8 +102,10 @@ exports.handler = async (event) => {
     const { SenderName, SenderID } = message.fields;
     const sessionId = message.fields.SessionID[0];
 
-    const type = Content.startsWith('[IDEA]') ? 'idea' : 'message';
-    const cleanContent = Content.replace(/^\[IDEA\]\s*/, '');
+    // A reply is for the people in that chat; anything else is for everyone on the plan.
+    const isReply = reply === true && Boolean(message.fields.ParentMessageID);
+    const type = isReply ? 'reply' : Content.startsWith('[IDEA]') ? 'idea' : 'message';
+    const cleanContent = messageText(Content);
 
     // Fetch the session to find the collaborators and the session name
     const sessionUrl = `https://api.airtable.com/v0/${BASE_ID}/Sessions/${sessionId}`;
@@ -95,32 +146,49 @@ exports.handler = async (event) => {
     const guestsMayRead = !guests.size || await guestCanSeeMessage(message, {
       shared: await readSharedIds(sessionId), selfId: null, find: findMessage
     });
-    const recipients = users.filter(user =>
-      (guestsMayRead || !guests.has(user.id)) && user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && user.id !== SenderID
-    );
+    const listeners = users.filter(user => (guestsMayRead || !guests.has(user.id)) && user.id !== SenderID);
+    const texted = listeners.length ? await loadTexted(listeners.map(user => user.id)) : new Set();
+    const planRecipients = listeners.filter(user => user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && !texted.has(user.id));
+    const writers = isReply ? (await (await import('./chat-writers.mjs')).chatWriters(message, sessionId, readPath)).writers : null;
+    const recipients = writers ? planRecipients.filter(user => writers.has(user.id)) : planRecipients;
     // The store's default chat email is its default collaborator: it hears about
-    // plan activity only when no collaborator would get a real-time email, and
+    // plan activity only when no collaborator would get a real-time email or text, and
     // never about the activity of whoever owns that address.
-    const senderEmail = String(users.find(user => user.id === SenderID)?.fields?.Email || '').trim().toLowerCase();
-    if (!recipients.length && defaultChatEmail && defaultChatEmail.toLowerCase() !== senderEmail) {
+    let sender = users.find(user => user.id === SenderID);
+    if (isReply && !sender && defaultChatEmail && /^rec\w+$/.test(SenderID)) { // whoever answers for the store may not be on the plan
+      const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/Users/${SenderID}`, { headers: { Authorization: `Bearer ${AIRTABLE_PAT}` } });
+      sender = response.ok ? await response.json() : null;
+    }
+    const senderEmail = String(sender?.fields?.Email || '').trim().toLowerCase();
+    // It also hears the replies in a chat it answered by email as the store's team.
+    const team = `store-team-${storeId}`;
+    const storeListens = (!planRecipients.length && !texted.size) || Boolean(writers?.has(team));
+    if (storeListens && defaultChatEmail && SenderID !== team && ![senderEmail, ...recipients.map(user => String(user.fields.Email).trim().toLowerCase())].includes(defaultChatEmail.toLowerCase())) {
       recipients.push({ id: null, isStoreDefault: true, fields: { Name: storeName ? `${storeName} team` : 'there', Email: defaultChatEmail } });
     }
     // Fetch once per email batch, even if the sender never opened item/task panels.
-    const planSnapshot = recipients.length ? await loadPlanSnapshot(session) : null;
+    // A reply comes without it: the chat is already under way.
+    const planSnapshot = recipients.length && !isReply ? await loadPlanSnapshot(session) : null;
     const snapshots = planSnapshot && { member: buildSnapshotEmailParts(planSnapshot),
       guest: guests.size ? buildSnapshotEmailParts(planSnapshot, { guest: true }) : null };
+    const replies = recipients.length ? await loadReplies() : null;
+    const footerFor = await loadFooter(baseUrl);
     const notificationsToSend = recipients.map(user => {
-      const snapshot = guests.has(user.id) ? snapshots.guest : snapshots.member;
+      const snapshot = !snapshots ? { html: '', text: '' } : guests.has(user.id) ? snapshots.guest : snapshots.member;
+      const footer = footerFor(user);
+      const replyTo = replies?.replyAddress(user.isStoreDefault ? 's' : 'm', { ...(user.id && { userId: user.id }), id: recordId });
       const templateData = {
         recipientName: user.fields.Name || 'there', senderName: SenderName, sessionName,
         content: cleanContent, viewPlanUrl
       };
-      const safeData = Object.fromEntries(Object.entries(templateData).map(([key, value]) => [key, escapeHtml(value)]));
+      const safeData = Object.fromEntries(Object.entries(templateData).map(([key, value]) => [key, escapeHtml(value).replace(/\n/g, '<br>')]));
       return sgMail.send({
         to: user.fields.Email, from: emailFrom,
         subject: template.subject(templateData),
-        html: template.html(safeData) + snapshot.html,
-        text: `Hi ${templateData.recipientName},\n${SenderName || 'Someone'} shared an update in ${sessionName}:\n${cleanContent}\n\n${snapshot.text}\n\nView plan: ${viewPlanUrl}`,
+        ...(replyTo ? { replyTo: { email: replyTo, name: 'Reply in the chat' } } : {}),
+        html: (replyTo ? `<p style="color: #888; font-size: 12px;">${replies.REPLY_MARKER}</p>` : '') + template.html(safeData) + snapshot.html + footer.html,
+        headers: footer.headers,
+        text: `${replyTo ? `${replies.REPLY_MARKER}\n\n` : ''}Hi ${templateData.recipientName},\n${SenderName || 'Someone'} shared an update in ${sessionName}:\n${cleanContent}\n\n${snapshot.text}\n\nView plan: ${viewPlanUrl}${footer.text}`,
         ...(snapshot.attachments ? { attachments: snapshot.attachments } : {})
       });
     });

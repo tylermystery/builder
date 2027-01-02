@@ -9,6 +9,7 @@ import { getGroupPriceRange, getRecordPrice, parseOptions, getTempLikes } from '
 import { calculateMissingCategories, buildGoalBucket, calculateRecommendationScore } from './availability.js';
 import { isStatusAvailableInStore, orderByStatusGroup } from './utils/storeStatusState.js';
 import { isFinishedEvent } from './utils/eventEnd.mjs';
+import { ageHidden, renderAgeNotice } from './utils/ageCheck.js';
 import { PUBLIC_IDEA_STATUS, isPublicIdeaRecord, getCommunitySentimentScore, getCollabScore } from './components/publicCatalog.js';
 
 // --- Performance: Cached record metadata to avoid re-parsing on every filter pass ---
@@ -432,6 +433,11 @@ export async function applyFiltersAndSort(imageCache) {
     let baseRecordsToFilter = getStoreCatalogRecords(state.ui.activeShopId, state.records.all);
     // What the store lists. Finished events leave it, but stay in people's plans, likes and RSVPs,
     // and on the Collab Ideas board, which shows what was delivered.
+    // 21+ listings wait for a date of birth, and a line above the catalog says so.
+    const showsCatalog = !['plan', 'likes', 'my-sessions', 'rsvp-events'].includes(view);
+    const held = showsCatalog ? baseRecordsToFilter.filter(ageHidden) : [];
+    if (held.length) baseRecordsToFilter = baseRecordsToFilter.filter(record => !held.includes(record));
+    renderAgeNotice(catalogContainer, held.filter(record => ['Available', 'Featured'].includes(record.fields?.Status)).length);
     const listedRecords = statusFilter === PUBLIC_IDEA_STATUS ? baseRecordsToFilter : baseRecordsToFilter.filter(record => !isFinishedEvent(record));
 
     let recordsToDisplay;

@@ -7548,6 +7548,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <option value="None">Off</option>
                         </select>
                     </div>
+                    <a href="/text-updates.html" class="account-setting" id="text-updates-link">
+                        <span class="account-setting-text">Get chats by text</span>
+                        <span class="account-chevron" aria-hidden="true">›</span>
+                    </a>
                     <div class="account-setting" id="biometric-management-section" style="display: none;">
                         <div class="account-setting-text">
                             <span id="biometric-row-label">Passkey</span>
@@ -7590,7 +7594,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <footer id="home-directory">
         <details>
             <summary>All shops &amp; experiences on WTFun</summary>
-            <p>WTFun brings together local shops and service providers offering unique, fun experiences and creative offerings. <a href="/site-index">See the full index with descriptions</a></p>
+            <p>WTFun brings together local shops and service providers offering unique, fun experiences and creative offerings. It is run by UMW Community Collaborative (Union Machine Works), and Tyler’s Mystery Tours helped create it. <a href="/site-index">See the full index with descriptions</a></p>
             <!-- home-directory:start --><!-- home-directory:end -->
         </details>
     </footer>
@@ -7663,6 +7667,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
          discovers them one import level at a time. tests/startup.test.mjs checks the list. -->
     <link rel="modulepreload" href="/utils/storeStyle.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/eventEnd.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/ageCheck.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/ageGate.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/components/storeStyle.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/effects/storeEffects.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/debug-panel.js" fetchpriority="low">

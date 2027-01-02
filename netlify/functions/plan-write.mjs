@@ -345,7 +345,9 @@ async function confirmUncertainWrite(table, method, entries, record) {
     return record ? observed[0] : { records: observed };
 }
 
-export async function handlePlanWrite(request, pool) {
+// `storeId` is only given by email-replies.mjs, for an answer from that store's own default chat email:
+// on the store's plans it counts as a collaborator, though it may not belong to an account.
+export async function handlePlanWrite(request, pool, { storeId } = {}) {
     const { method } = request;
     if (!['POST', 'PATCH', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed' });
     const actor = getActor(request);
@@ -385,6 +387,7 @@ export async function handlePlanWrite(request, pool) {
         stage = 'access-check';
         await Promise.all(planIds.map(planId => sharedPlanPeople.sync(planId, pool))); // guests and invitations from other releases
         const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId, { pool }) : { plan: await read(`Sessions/${planId}`) }])));
+        if (storeId) for (const access of accesses.values()) if (access?.plan?.fields?.Stores?.includes(storeId)) access.editor = true;
         const invited = new Map();
         if (table === 'Collaborator_Permissions' && method === 'POST' && actor?.email) {
             const result = await client.query('SELECT session_id, role FROM plan_email_invites WHERE session_id = ANY($1) AND email = $2 AND expires_at > now()', [planIds, actor.email]);

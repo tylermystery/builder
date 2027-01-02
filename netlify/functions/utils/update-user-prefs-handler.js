@@ -60,13 +60,13 @@ async function userRecord(userId, init = {}) {
     });
     if (!response.ok) {
         console.error('[Account] User request failed', { method: init.method || 'GET', status: response.status });
-        throw new Error('Could not reach your account settings. Please try again.');
+        throw Object.assign(new Error('Could not reach your account settings. Please try again.'), { upstreamStatus: response.status });
     }
     return response.json();
 }
 
-// notificationFrequency is null for someone who has never chosen, so the account
-// window can ask them. The sign-in token carries the name, so a token with an
+// notificationFrequency is null for someone who has never chosen (they get the daily
+// digest), so the account window can ask them. The sign-in token carries the name, so a token with an
 // outdated name is replaced (its expiry stays the same).
 function profileResult(record, claims) {
     const name = record.fields?.Name || claims.name || '';
@@ -86,7 +86,16 @@ async function handleUpdatePrefs(claims, { name, frequency, phone }) {
     }
     if (typeof phone === 'string' && phone.trim()) fields.PhoneNumber = phone.trim();
     if (!Object.keys(fields).length) throw badRequest('Nothing to save.');
-    const record = await userRecord(claims.userId, { method: 'PATCH', body: JSON.stringify({ fields }) });
+    const save = extra => userRecord(claims.userId, { method: 'PATCH', body: JSON.stringify({ fields, ...extra }) });
+    // Airtable refuses a choice its list doesn't have yet unless it may add it. Only FREQUENCIES get here.
+    const record = await save().catch(error => {
+        if (error.upstreamStatus !== 422 || frequency === undefined) throw error;
+        return save({ typecast: true });
+    });
+    if (frequency !== undefined) { // they chose, so the app needn't ask (email-updates.mjs)
+        await import('./email-updates.mjs').then(({ markAsked }) => markAsked(claims.userId))
+            .catch(error => console.warn('[Account] Saved, but may ask again:', error.message));
+    }
     return { message: 'Saved.', ...profileResult(record, claims) };
 }
 

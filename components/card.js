@@ -1,6 +1,7 @@
 // REPLACE THE ENTIRE CONTENTS of components/card.js
 console.log('[MODULE DEBUG] card.js module starting to load...', performance.now().toFixed(2) + 'ms');
 
+import { ageText } from '../utils/ageCheck.js';
 import { loadCatalogPackage, packageRecords } from './packages/packageActions.js';
 import { planHtml, planText } from '../utils/planWording.js';
 import { activityText } from './packages/packageView.js';
@@ -436,7 +437,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             ${imageContainerHTML}
             <div class="event-card-content">
                 <h3>${fields.Name || 'Untitled Category'}</h3>
-                <div class="description rich-text-description">${renderRichText(fields.Description)}</div>
+                <div class="description rich-text-description">${renderRichText(ageText(fields.Description))}</div>
             </div>
             <div class="card-footer">
                 <button class="card-action-btn view-options-btn">View Collection (${childItems.length})</button>
@@ -505,7 +506,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
                 </div>
                 <div class="event-details">
                     <h3>${fields.Name || 'Untitled Event'}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
-                    <div class="description rich-text-description">${renderRichText(fields.Description)}</div>
+                    <div class="description rich-text-description">${renderRichText(ageText(fields.Description))}</div>
                 </div>
             </div>
             <div class="card-footer">
@@ -620,7 +621,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             ${imageContainerHTML}
             <div class="event-card-content">
                 <h3>${escapeHtml(fields.Name || 'Untitled Package')}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
-                <div class="description rich-text-description">${renderRichText(fields.Description)}</div>
+                <div class="description rich-text-description">${renderRichText(ageText(fields.Description))}</div>
                 <div class="package-summary">
                     <span class="package-item-count">${includedCount} item${includedCount === 1 ? '' : 's'} included</span>
                     ${addOnCount > 0 ? `<span class="package-addon-count">+ ${addOnCount} add-ons available</span>` : ''}
@@ -794,7 +795,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             </div>
         <div class="event-card-content">
             <h3>${escapeHtml(fields.Name || 'Untitled Event')}${collabSupHTML('item', record.id, fields.Name || '')}</h3>
-            <div class="description rich-text-description">${renderRichText(fields.Description)}</div>
+            <div class="description rich-text-description">${renderRichText(ageText(fields.Description))}</div>
         </div>
         <div class="card-footer">
             <div class="price-wrapper"><div class="valuation-meta"><div class="price">${priceHTML}</div>${vitalityBadgeHTML}</div>${promoSubline}</div>

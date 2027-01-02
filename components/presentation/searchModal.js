@@ -14,6 +14,7 @@ import { getModalZIndex } from '../../config.js';
 import { updateUrl, getRecordPrice, parseOptions, flattenOptionGroups } from '../../utils.js';
 import { authHeader } from '../../utils/signedIn.js';
 import { isFinishedEvent } from '../../utils/eventEnd.mjs';
+import { ageHidden } from '../../utils/ageCheck.js';
 import { log } from '../../utils/debug.js';
 import { showDetailModal } from '../modal.js';
 import { updateEventPlanSection, updateIdeasCarousel } from '../sidebar.js';
@@ -327,7 +328,7 @@ async function performPresentationSearch(searchTerm) {
     // Filter catalog items
     const searchLower = searchTerm.toLowerCase();
     const catalogMatches = state.records.all.filter(record => {
-        if (record.planSourceId || isPackageRecord(record) || isFinishedEvent(record)) return false; // packages have their own section
+        if (record.planSourceId || isPackageRecord(record) || isFinishedEvent(record) || ageHidden(record)) return false; // packages have their own section
         const name = (record.fields.Name || '').toLowerCase();
         const description = (record.fields.Description || '').toLowerCase();
         const category = (record.fields.Category || '').toLowerCase();
@@ -616,7 +617,7 @@ async function showPackages(searchTerm = '') {
     const section = element('div', '', 'presentation-result-section presentation-package-results');
     const previous = results.querySelector('.presentation-package-results');
     if (previous) previous.replaceWith(section); else results.append(section);
-    const catalog = state.records.all.filter(record => isPackageRecord(record) && ['Available', 'Featured'].includes(record.fields.Status)
+    const catalog = state.records.all.filter(record => isPackageRecord(record) && !ageHidden(record) && ['Available', 'Featured'].includes(record.fields.Status)
         && (term || record.fields.Stores?.includes(state.ui.activeShopId)) && matches(record.fields.Name, record.fields.Description));
 
     const draw = (options, note = '') => {

@@ -31,6 +31,7 @@ export const PAGES = {
     'store-dashboard': { html: 'store-dashboard.html' },
     teammate: { html: 'teammate.html' },
     'terms-of-service': { html: 'terms-of-service.html' },
+    'text-updates': { html: 'text-updates.html' },
 };
 
 // ---- Reading CSS --------------------------------------------------------------------

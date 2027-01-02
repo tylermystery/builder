@@ -51,6 +51,11 @@ import { initPlanRole, loadPlanRole } from './utils/planRole.js';
 import { cameFromEmail } from './utils/rsvpLink.js';
 import { initializePlanInviteRoster, refreshPlanInviteRoster } from './utils/planInviteRoster.js';
 
+// New accounts are asked once, after they first write in a plan, how often to email them.
+window.addEventListener('plan-participation', () => {
+    import('./components/emailUpdatesPrompt.js').then(({ askAboutEmailUpdates }) => askAboutEmailUpdates()).catch(() => { /* asked another time */ });
+});
+
 console.log('[MODULE DEBUG] main.js all imports resolved successfully.', performance.now().toFixed(2) + 'ms');
 const imageCache = new Map();
 window.imageCache = imageCache;
@@ -58,6 +63,7 @@ void loadPhotoChoices(); // before the first photos are asked for
 void loadItemDisplay(); // before the first prices are shown
 
 window.applyFiltersAndSort = applyFiltersAndSort;
+window.addEventListener('age:passed', () => applyFiltersAndSort(imageCache)); // 21+ listings can show now
 window.showReceiptModal = showReceiptModal;
 
 // Exposed for modules that must nudge the host page without importing it
@@ -605,9 +611,8 @@ function syncUiWithUrl(event) {
         } else if (view === 'itinerary') {
             void openPlanCollage();
         } else if (view === 'account-phone') {
-            // Direct link to account popup with phone sign-in section expanded (for Twilio verification)
-            showUserModal({ section: 'phone' });
-            log('Main', 'Opened account modal with phone section for direct link (Twilio)');
+            // An older link to the phone form, which now has its own page
+            window.location.replace('/text-updates.html');
         } else if (view === 'account') {
             // Direct link to account popup (general account access)
             showUserModal();
@@ -640,11 +645,11 @@ function syncUiWithUrl(event) {
                     // Give a bit more time for CSS to settle before showing modal
                     await new Promise(resolve => setTimeout(resolve, 100));
                 }
-                await ui.showDetailModal(recordToOpen);
+                const opened = await ui.showDetailModal(recordToOpen) !== false;
 
                 // Shared Rapid Pay / Chip In deep link: restore the sharer's
                 // selections + quantity, then open the matching checkout flow.
-                if (checkoutAction === 'rapidpay' || checkoutAction === 'chipin') {
+                if (opened && (checkoutAction === 'rapidpay' || checkoutAction === 'chipin')) {
                     try {
                         await ui.applyCheckoutDeepLink({
                             action: checkoutAction,

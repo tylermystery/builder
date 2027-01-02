@@ -23,6 +23,7 @@ import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getRecordP
 import { log } from '../utils/debug.js';
 import { authHeader } from '../utils/signedIn.js';
 import { isFinishedEvent } from '../utils/eventEnd.mjs';
+import { ageHidden, ageOptions, ageText, askAge, needsAgeCheck } from '../utils/ageCheck.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
 import { showReceiptModal } from './receipt.js';
 import { applyCloudinaryTransform, applyCloudinaryFitTransform, getImageOrientationClass, playableClip } from '../utils/imageOptimizer.js';
@@ -6535,7 +6536,7 @@ function deriveSimilarOfferings(record, storeId) {
     const itemType = String(record.fields?.['Item Type'] || '').toLowerCase();
 
     return state.records.all
-        .filter((candidate) => isSimilarOfferingCandidate(candidate, record, storeId) && !isFinishedEvent(candidate))
+        .filter((candidate) => isSimilarOfferingCandidate(candidate, record, storeId) && !isFinishedEvent(candidate) && !ageHidden(candidate))
         .map((candidate) => {
             const categories = getComparableValues(candidate, CONSTANTS.FIELD_NAMES.CATEGORIES);
             const subcategories = getComparableValues(candidate, CONSTANTS.FIELD_NAMES.SUBCATEGORIES);
@@ -6792,7 +6793,7 @@ function resolvePlanComponentNames(linkedSession) {
  * scheduling section is hidden (events, donations) just open normally.
  */
 export async function showDetailModalScheduling(record) {
-    await showDetailModal(record);
+    if (await showDetailModal(record) === false) return;
     const container = document.getElementById('modal-item-time-container');
     const dateInput = document.getElementById('modal-item-date');
     if (!container || container.style.display === 'none' || !container.isConnected) return;
@@ -6808,7 +6809,12 @@ export async function showDetailModalScheduling(record) {
     });
 }
 
+/** Resolves to false when it wasn't opened because it is for guests 21 and over. */
 export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = null, draft = null) {
+    if (!draft && needsAgeCheck(record) && !await askAge()) {
+        if (!modalOverlay.classList.contains('active')) updateUrl({ openItem: null }); // arrived by a link to it
+        return false;
+    }
     // Prevent concurrent modal renders that could cause duplicate content
     if (isModalRendering) {
         log('Modal', 'Modal is already rendering, skipping duplicate call');
@@ -7395,7 +7401,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
 
     // Check if this item is a hybrid merge target — use AI-generated name and description
     let displayName = record.fields.Name || 'Untitled';
-    let displayDescription = record.fields.Description || '';
+    let displayDescription = ageText(record.fields.Description || '');
     const combinedEntry = state.session?.combinedItems?.get(record.id);
     if (combinedEntry && !(combinedEntry instanceof Set) && combinedEntry.hybridData) {
         if (combinedEntry.hybridData.hybridName) {
@@ -7470,7 +7476,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     const itemName = record.fields.Name || 'Untitled';
     const itemBrand = brandOf(record);
     const seoTitle = `${itemName} | ${itemBrand.name}`;
-    let seoDescription = record.fields.Description || '';
+    let seoDescription = ageText(record.fields.Description || '');
 
     // Extract AI-generated tags for SEO (keywords, URL slug, etc.)
     let seoTags = [];
@@ -7497,7 +7503,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // Truncate to 160 characters for SEO best practices
     if (itemBrand !== WTFUN) {
         // The same words as the share preview (netlify/edge-functions/seo-prerender.ts).
-        seoDescription = brandDescription(itemBrand, { name: itemName, description: record.fields.Description, price: priceNumber(record.fields.Price), pricingType: record.fields['Pricing Type'] });
+        seoDescription = brandDescription(itemBrand, { name: itemName, description: ageText(record.fields.Description), price: priceNumber(record.fields.Price), pricingType: record.fields['Pricing Type'] });
     } else if (seoDescription.length > 160) {
         seoDescription = seoDescription.substring(0, 157) + '...';
     }
@@ -7514,7 +7520,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     // --- END SEO ---
 
     // Parse options and record names early for event logic
-    const parsedOptionGroups = parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]);
+    const parsedOptionGroups = parseOptions(ageOptions(record, record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]));
     const flatOptions = flattenOptionGroups(parsedOptionGroups);
     const allRecordNames = new Set(state.records.all.map(r => r.fields.Name));
 
@@ -9228,7 +9234,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
     modalOptionsContainer.innerHTML = '';
 
     // Parse options into groups
-    const optionGroups = parseOptions(record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]);
+    const optionGroups = parseOptions(ageOptions(record, record.fields[CONSTANTS.FIELD_NAMES.OPTIONS]));
 
     // Track current selections for this modal instance
     // Initialize from itemState.selections or build from legacy selectedOptionIndex
@@ -9247,7 +9253,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         }
 
         // Update description with appended text from selected options
-        const fullDescription = getRecordDescription(record, currentSelections);
+        const fullDescription = ageText(getRecordDescription(record, currentSelections));
         const descriptionBefore = modalItemDescription.innerHTML;
         modalItemDescription.innerHTML = renderRichText(fullDescription);
         // Text an option just added must not be hidden behind "Read more".

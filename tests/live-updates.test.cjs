@@ -183,3 +183,15 @@ test('told that something changed, a guest reads the plan again and a collaborat
     assert.equal(guest.reads.length, 1);
     assert.equal(other.reads.length, 0);
 });
+
+test('when a reply came in by email, collaborators and guests both read the chats again', async () => {
+    const net = network();
+    const stored = [msg('recChat')];
+    const people = [{}, { guest: true, user: 'guest' }].map(options => person(net, { records: [msg('recChat')], stored: () => stored, ...options }));
+    const server = net.connect();
+    people.forEach(one => one.connect()); server.subscribe();
+    stored.push(msg('recByEmail', { ParentMessageID: 'recChat' }));
+    server.trigger('plan-refresh', {});
+    await wait(3600); // reads are at least 3 s apart
+    for (const one of people) { assert.equal(one.reads.length, 1); assert.equal(one.count(), 2); }
+});
