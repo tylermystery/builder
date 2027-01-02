@@ -21163,7 +21163,6 @@ button.account-setting:hover, a.account-setting:hover, summary.account-setting:h
 .account-setting-text label, .account-setting-text > span { display: block; margin: 0; font: inherit; color: inherit; }
 .account-setting-text small { display: block; margin-top: 2px; font-size: 0.82em; line-height: 1.35; color: var(--store-muted, #666); }
 .account-setting select { flex: none; max-width: 50%; min-height: 40px; padding: 6px 8px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); }
-#email-updates-row.needs-choice select { border-color: var(--store-primary, #007bff); }
 .account-chevron { flex: none; color: var(--store-muted, #888); font-size: 1.3em; line-height: 1; transition: transform 0.15s; }
 .account-switcher summary { list-style: none; }
 .account-switcher summary::-webkit-details-marker { display: none; }

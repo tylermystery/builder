@@ -158,7 +158,7 @@ export function createEmailRepliesHandler({ records = replyRecords, load = airta
         const mailId = header(fields, 'message-id') || hash(header(fields, 'date'), text);
         const failed = [];
         for (const answer of answers) {
-            const { planId, why } = await post({ ...answer, operation: hash('email-reply', address.kind, address.userId || '', address.id, answer.messageId, mailId), user, store, origin });
+            const { planId, why } = await post({ ...answer, via: 'email', operation: hash('email-reply', address.kind, address.userId || '', address.id, answer.messageId, mailId), user, store, origin });
             if (why) failed.push({ why, planId, text: answer.text });
         }
         const posted = answers.length - failed.length;

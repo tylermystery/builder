@@ -18,6 +18,7 @@ import sgMail from '@sendgrid/mail';
 import emailConfig from './utils/email-config.js';
 import roster from './utils/plan-email-invites.mjs';
 import { updatesFooter } from './utils/email-updates.mjs';
+import { readSettings } from './utils/notification-settings.mjs';
 import { readPlan, readPlanRole } from './utils/plan-guests.mjs';
 import { sharedRecords } from './utils/shared-record.mjs';
 import { addMessage, changeMessage, cleanMessage, inboxKey, mayMeetOn, MOST_TEXT, pageKey, pairKey, summaryFor, unreadFor } from './utils/direct-message-rules.mjs';
@@ -45,8 +46,11 @@ async function signal(ids) {
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** Says that there is a message and from whom, never what it says. */
-async function emailThem(user, sender, planId) {
-    if (user?.fields?.NotificationFrequency !== 'Real-Time' || !user.fields.Email || !process.env.SENDGRID_API_KEY) return;
+async function emailThem(user, sender, planId, storeId) {
+    if (!user?.fields?.Email || !process.env.SENDGRID_API_KEY) return;
+    // Right away for everyone but those who want emails only once a day, or none. Never as a text: people agreed to texts about chats in plans.
+    const { when } = (await readSettings({ planId, storeId, userIds: [user.id] })).choice(user);
+    if (when === 'app' || when === 'digest') return;
     sgMail.setApiKey(process.env.SENDGRID_API_KEY);
     const link = `${process.env.SITE_URL || process.env.URL}/?${new URLSearchParams({ ...(planId && { session: planId }), chat: 'private' })}`;
     const footer = updatesFooter(process.env.SITE_URL || process.env.URL, user.id, 'You get an email when something new is written to you.');
@@ -93,12 +97,13 @@ export function createDirectMessagesHandler({
         if (!message) fail(400, typeof text === 'string' && text.trim().length > MOST_TEXT ? `A private message can be ${MOST_TEXT.toLocaleString('en-US')} characters at most.` : 'That message can’t be sent.');
         const key = pairKey(actor.id, to);
         const before = await records.read(key);
-        let plan = null;
+        let plan = null, storeId;
         if (planId) {
             if (!isRecordId(planId)) fail(400, 'Choose a plan.');
             const record = await loadPlan(planId);
             if (!record || !await mayMeetOn(record, [actor.id, to], who => readRole(who === actor.id ? actor : { id: who }, record))) fail(403, 'You can only write privately to people on this plan.');
             plan = { id: planId, name: String(record.fields?.Name || '').slice(0, 120) };
+            storeId = record.fields?.Stores?.[0];
         } else if (!before?.messages.length) fail(403, 'Start from a plan you are both on.');
         const user = await loadUser(to);
         if (!user) fail(404, 'This person no longer has an account.');
@@ -117,7 +122,7 @@ export function createDirectMessagesHandler({
         if (result.error) fail(result.status, result.error);
         // Also when it was sent before: the first try may have stopped here.
         await Promise.all([remember(actor.id, to, result.message.at, plan?.id), remember(to, actor.id, result.message.at, plan?.id)]);
-        if (!result.again) await Promise.allSettled([announce([actor.id, to]), wasUnread ? null : sendEmail(user, names[actor.id] || 'Someone', plan?.id)])
+        if (!result.again) await Promise.allSettled([announce([actor.id, to]), wasUnread ? null : sendEmail(user, names[actor.id] || 'Someone', plan?.id, storeId)])
             .then(done => done.forEach(({ reason }) => reason && console.error('direct-messages: could not announce:', reason?.message || reason)));
         return { message: result.message };
     }

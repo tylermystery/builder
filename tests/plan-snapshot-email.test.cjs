@@ -538,6 +538,22 @@ test('someone who gets chats as texts is not emailed them too, and counts as rea
   assert.deepEqual(some, everyone.filter(to => to !== 'recipient@example.test'));
 });
 
+test('a mention reaches someone who gets the rest in a digest right away, and says so', async () => {
+  for (const [Content, expected] of [['@Recipient, can you?', 1], ['Can anyone?', 0]]) {
+    const f = withMessage(fixture(), { Content });
+    const normal = f.fetcher, sent = [];
+    f.fetcher = async (url, init) => {
+      const result = await normal(url, init);
+      if (!new URL(url).pathname.endsWith('/Users')) return result;
+      const { records } = await result.json();
+      return response({ records: records.map(user => ({ ...user, fields: { ...user.fields, NotificationFrequency: undefined } })) });
+    };
+    await handler('send-email-notification', f, sent)({ recordId: 'recMessage' });
+    assert.equal(sent.length, expected);
+    if (expected) assert.match(sent[0].subject, /mentioned you in/);
+  }
+});
+
 test('chat emails say what was written, not how the app stores it', () => {
   const { messageText } = require('../netlify/functions/utils/message-text');
   assert.equal(messageText('[PLAN_COMMENT:item:manual-1] [CHAT_TASK:recTask] Bring [two] chairs'), 'Bring [two] chairs');

@@ -3,7 +3,7 @@
 import { state } from '../state.js';
 import { planText } from '../utils/planWording.js';
 
-const CHOICES = [['Real-Time', 'As they happen', 'Answer right from your inbox'], ['Digest', 'Daily summary', 'One email a day, if there’s news'], ['None', 'Off', 'No emails about chats']];
+const CHOICES = [['Digest', 'Mentions right away, the rest daily', 'Also urgent and private messages'], ['Weekly', 'Mentions right away, the rest weekly', 'Also urgent and private messages'], ['Real-Time', 'Every message, right away', 'Answer right from your inbox'], ['None', 'In the app only', 'See what’s new under Updates']];
 const askedFor = new Set();
 let card = null;
 
@@ -34,12 +34,12 @@ async function request(body) {
     return data;
 }
 
-function show(frequency, userId) {
+function show(frequency) {
     addStyles();
     const note = el('p', { className: 'note' });
     note.setAttribute('role', 'status');
     const label = CHOICES.find(([value]) => value === frequency)?.[1] || '';
-    note.textContent = `Now: ${label}. You can change this in your account or from any email.`;
+    note.textContent = `Now: ${label}. Change it under Notifications in your account, also for one plan or chat.`;
     const close = () => { card?.remove(); card = null; };
     const choices = el('div', { className: 'choices' }, ...CHOICES.map(([value, name, about]) => {
         const button = el('button', { type: 'button' }, el('strong', { textContent: name }), el('span', { textContent: about }));
@@ -49,9 +49,8 @@ function show(frequency, userId) {
             note.textContent = 'Saving…';
             try {
                 await request({ choice: value });
-                if (state.session.user?.id === userId) state.session.user.notificationFrequency = value;
                 choices.remove();
-                note.textContent = `Saved: ${name}. You can change this in your account or from any email.`;
+                note.textContent = `Saved: ${name}. Change it under Notifications in your account, also for one plan or chat.`;
                 setTimeout(close, 3000);
             } catch (error) { note.textContent = error.message; }
             buttons.forEach(each => { each.disabled = false; });
@@ -73,6 +72,6 @@ export async function askAboutEmailUpdates() {
     askedFor.add(user.id);
     try {
         const { ask, frequency } = await request();
-        if (ask && state.session.user?.id === user.id && !card) show(frequency, user.id);
+        if (ask && state.session.user?.id === user.id && !card) show(frequency);
     } catch { /* asked another time */ }
 }

@@ -71,7 +71,7 @@ export function createTextRepliesHandler({ records = textRecords, load = airtabl
         }
         const problems = [];
         for (const { chat, text: words, sid } of answers) {
-            const { why } = await post({ messageId: chat.messageId, text: words, operation: hash('text-reply', userId, sid, chat.chat), user, origin, later });
+            const { why } = await post({ messageId: chat.messageId, text: words, via: 'text', operation: hash('text-reply', userId, sid, chat.chat), user, origin, later });
             if (why) problems.push(`[${chat.number}] Not posted. ${WHY[why]}${links ? ` ${planUrl(chat.planId)}` : ''}`);
         }
         if (waiting) await save(() => ({ waiting: null }));

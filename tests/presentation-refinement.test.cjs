@@ -303,7 +303,8 @@ test('item chat shows linked community comments once and All restores hidden com
         findSharedComment: (_recordId, id) => comments.find(comment => comment.linkedMessageId === id),
         getOpenConversationCounts: () => ({ byItem: new Map() }),
         getTaskInProject: () => null,
-        getResolvedThreads: () => ({})
+        getResolvedThreads: () => ({}),
+        messageTags: () => '', withMentions: (text, format) => format(text), buildThreadBell: () => null, seesPlanNotices: () => false
     });
     run(`
         selectedItemId = 'item-a';

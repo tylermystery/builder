@@ -242,9 +242,8 @@ test('the digest lists everything new, keeps private chats from guests, and is s
     const address = readReplyAddress(toHer.replyTo.email, now);
     assert.deepEqual([address.kind, address.userId, (await records.read(`digest/${address.id}`)).messages], ['d', ana, [secret, second]]);
     assert.equal(readReplyAddress(toHer.html.match(/mailto:([^?]+)/)[1], now).id, secret);
-    assert.ok(formulas.some(formula => formula.includes("{NotificationFrequency}=''")), 'people who never chose get it');
-    assert.match(toHer.text, /We now send a daily summary/);
-    assert.match(toHim.text, /You chose a daily summary/);
+    assert.match(toHer.text, /You get a daily summary/, 'people who never chose get it');
+    assert.match(toHim.text, /You get a daily summary/);
     assert.equal(readUpdatesToken(new URL(toHer.headers['List-Unsubscribe'].slice(1, -1)).searchParams.get('t')), ana);
     assert.ok(formulas.some(formula => formula.includes('CREATED_TIME()')));
     await run(now + 60000);

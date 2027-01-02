@@ -5,6 +5,7 @@ import { mountMarketingPosts } from './components/marketingPosts.js';
 import { mountChallengeIdeas } from './components/challengeIdeas.js';
 import { mountStoreDelivery } from './components/storeDelivery.js';
 import { mountStoreStripe } from './components/storeStripe.js';
+import { mountDefaultControl } from './components/notifications/defaultControl.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountBlankPlans } from './components/blankPlans.js';
 import { mountCatalogAttention } from './components/catalogAttention.js';
@@ -211,6 +212,7 @@ async function initializeDashboard() {
         let itemsHtml = items.map(item => `<div>${item.fields.Name}</div>`).join('');
         document.getElementById('item-list-container').innerHTML = `<ul>${itemsHtml}</ul>`;
 
+        mountDefaultControl(document.querySelector('[data-store-notifications]'), { scope: 'store-default', storeId: store.id });
         mountStoreSettings(document.querySelector('[data-store-settings]'), {
             storeId: store.id,
             onNameChange: name => {

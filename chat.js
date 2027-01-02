@@ -2204,7 +2204,7 @@ export async function initializeSessionChat() {
     });
 }
 
-export async function sendMessage(message, recordId = null) {
+export async function sendMessage(message, recordId = null, { urgent = false } = {}) {
     // The channel of a plan that has only just been saved is still connecting; the message is stored either way.
     if (!await api.ensurePlan()) throw new Error('The plan could not be saved.');
     currentUser = getSimpleUserIdentity();
@@ -2289,7 +2289,7 @@ export async function sendMessage(message, recordId = null) {
         }
 
         // Pass componentId to the API call
-        const newMessageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, message, componentId);
+        const newMessageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, message, componentId, { urgent });
 
         // Update the message data and UI element with the real message ID
         if (newMessageId) {

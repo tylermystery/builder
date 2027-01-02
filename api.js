@@ -3055,7 +3055,17 @@ export async function postPlanEvent(sessionId, eventType, eventData = {}) {
     }
 }
 
-export async function postChatMessage(sessionId, senderId, senderName, content, itemId = null, { notify = true } = {}) {
+/** Marks a message that was just saved as urgent, before it is announced: then everyone on the plan hears right away. */
+async function markUrgent(messageId) {
+    const response = await fetch('/api/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
+        body: JSON.stringify({ urgent: messageId })
+    }).catch(() => null);
+    if (!response?.ok) globalThis.dispatchEvent?.(new CustomEvent('plan-urgent-failed'));
+}
+
+export async function postChatMessage(sessionId, senderId, senderName, content, itemId = null, { notify = true, urgent = false } = {}) {
     if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('send messages')) return null; // view-only for signed-out visitors
     if (!sessionId || !sessionId.startsWith('rec')) {
         log('API', `postChatMessage: Invalid sessionId provided: "${sessionId}". Cannot save message.`);
@@ -3109,6 +3119,7 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
          log('API', `Chat message saved with record ID: ${newMessageRecordId}`);
         announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
 
+        if (urgent) await markUrgent(newMessageRecordId);
         if (newMessageRecordId && notify) {
             const notificationPromises = [
                 fetch('/api/send-notification', {
@@ -3607,7 +3618,7 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
  * @param {string} content - The reply content
  * @returns {Promise<object|null>} The created record or null on failure
  */
-export async function postReplyMessage(parentMessageId, sessionId, itemId, senderId, senderName, content) {
+export async function postReplyMessage(parentMessageId, sessionId, itemId, senderId, senderName, content, { urgent = false } = {}) {
     if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('reply')) return null; // view-only for signed-out visitors
     if (!parentMessageId || !parentMessageId.startsWith('rec')) {
         log('API', `postReplyMessage: Invalid parentMessageId: "${parentMessageId}"`);
@@ -3657,6 +3668,7 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
         log('API', `Reply posted successfully with ID: ${result.records[0].id}`);
         announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
         notePlanParticipation(sessionId, senderId);
+        if (urgent) await markUrgent(result.records[0].id);
         // Emails or texts the people in this chat. Not waited for: the reply is saved either way.
         for (const path of ['/api/send-email-notification', '/api/send-notification']) {
             fetch(path, {

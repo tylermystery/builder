@@ -87,14 +87,12 @@ async function open(browser, name, { viewport = PHONE, signedIn = true, photo = 
 const scenarios = {
     async settings(browser, name) {
         const { page, modal, saves, shot, done } = await open(browser, name, { publisher: true });
-        const updates = page.getByLabel('Email updates');
-        assert.equal(await updates.inputValue(), 'Digest', 'the saved choice survives a reload');
         await page.getByRole('link', { name: 'Store dashboard' }).waitFor();
         assert.doesNotMatch(await modal.innerText(), /Save|Groups|Sam Shop/);
         await shot();
-        await updates.selectOption('Real-Time');
-        await modal.getByText('Email updates saved.').waitFor();
-        assert.deepEqual(saves, [{ action: 'update-prefs', frequency: 'Real-Time' }]);
+        await modal.getByText('When and how you hear about your trips').waitFor();
+        assert.ok(await modal.getByRole('button', { name: /^Updates/ }).isVisible());
+        assert.deepEqual(saves, []);
 
         await page.getByText('Switch account').click();
         await modal.getByRole('button', { name: /Switch to Sam Shop/ }).waitFor();
@@ -165,19 +163,18 @@ const scenarios = {
         await modal.getByRole('button', { name: 'Add photo' }).waitFor();
         await done();
     },
-    async 'never-chose'(browser, name) {
-        const { page, modal, shot, done } = await open(browser, name, { viewport: DESKTOP, profile: { notificationFrequency: null }, passkey: true });
-        assert.equal(await page.getByLabel('Email updates').inputValue(), '');
-        await modal.getByText('A daily summary for now. How often do you want to hear about your trips?').waitFor();
+    async passkey(browser, name) {
+        const { modal, shot, done } = await open(browser, name, { viewport: DESKTOP, passkey: true });
         await modal.getByText('On for this device').waitFor();
         await shot();
         await done();
     },
     async 'failed-save'(browser, name) {
         const { page, modal, done } = await open(browser, name, { failSaves: true });
-        await page.getByLabel('Email updates').selectOption('None');
+        await page.getByRole('button', { name: 'Edit your name' }).click();
+        await page.locator('#edit-name-input').fill('Zoe Doe');
+        await page.keyboard.press('Enter');
         await modal.getByText('Could not save that.').waitFor();
-        assert.equal(await page.getByLabel('Email updates').inputValue(), 'Digest', 'goes back to what is saved');
         const png = await page.screenshot({ clip: { x: 0, y: 0, width: 20, height: 20 } });
         await page.locator('#profile-photo-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
         await modal.getByText('Your picture could not be saved.').waitFor();

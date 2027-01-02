@@ -27,7 +27,6 @@ const signoutBtn = document.getElementById('signout-btn');
 const profileNameEl = document.getElementById('profile-name');
 const profileEmailEl = document.getElementById('profile-email');
 const userProfileButton = document.getElementById('user-profile-button');
-const profileNotificationsSelect = document.getElementById('profile-notifications');
 const accountMessage = document.getElementById('account-message');
 
 // --- List of available background effects ---
@@ -916,16 +915,6 @@ async function updatePhoto(run, doneText) {
 
 // `frequency` is null for someone who has never chosen: they get the daily summary,
 // and the row asks them to pick.
-function renderEmailUpdates(frequency) {
-    const unset = frequency === null;
-    profileNotificationsSelect.value = frequency || '';
-    profileNotificationsSelect.disabled = false;
-    document.getElementById('email-updates-row').classList.toggle('needs-choice', unset);
-    document.getElementById('email-updates-hint').textContent = unset
-        ? planText('A daily summary for now. How often do you want to hear about your {plans}?')
-        : planText('Chat and changes on your {plans}');
-}
-
 async function requestProfile(changes) {
     const userId = state.session.user.id;
     const response = await fetch(`/api/update-user-prefs${changes ? '' : '?action=get-profile'}`, {
@@ -958,35 +947,8 @@ function applyProfile({ user, token }) {
     document.dispatchEvent(new CustomEvent('userProfileChanged'));
 }
 
-// The saved settings aren't kept in the browser, so they are read each time the
-// window opens. Until then the choice is locked rather than showing a guess.
-async function loadProfile() {
-    renderEmailUpdates(state.session.user.notificationFrequency);
-    profileNotificationsSelect.disabled = true;
-    try {
-        const user = await requestProfile();
-        if (user) renderEmailUpdates(user.notificationFrequency);
-    } catch (error) {
-        console.error('[Auth] Could not load the account settings:', error.message);
-        showAccountMessage('We couldn’t load your email setting. Close this window and try again.', 'error');
-    }
-}
-
-async function saveEmailUpdates() {
-    const previous = state.session.user.notificationFrequency ?? null;
-    profileNotificationsSelect.disabled = true;
-    showAccountMessage('Saving…');
-    try {
-        const user = await requestProfile({ frequency: profileNotificationsSelect.value });
-        if (!user) return;
-        renderEmailUpdates(user.notificationFrequency);
-        showAccountMessage('Email updates saved.');
-    } catch (error) {
-        renderEmailUpdates(previous);
-        showAccountMessage(error.message, 'error');
-    }
-    profileNotificationsSelect.focus();
-}
+// The name may have been changed on another device.
+const loadProfile = () => requestProfile().catch(error => console.error('[Auth] Could not load the account settings:', error.message));
 
 function openNameEditor() {
     const input = document.getElementById('edit-name-input');
@@ -1144,7 +1106,6 @@ export function setupAuthEventListeners() {
     userModalCloseBtn.addEventListener('click', hideUserModal);
     signinForm.addEventListener('submit', handleSignIn);
     signoutBtn.addEventListener('click', handleSignOut);
-    profileNotificationsSelect.addEventListener('change', saveEmailUpdates);
     const photoInput = document.getElementById('profile-photo-input');
     ['profile-photo-btn', 'profile-avatar'].forEach(id => document.getElementById(id)?.addEventListener('click', () => {
         if (!document.getElementById('profile-photo-btn').disabled) photoInput.click();

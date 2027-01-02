@@ -214,7 +214,7 @@ Sam: Does 6pm work for dinner?
 Reply to answer.</p>
         <ul>
             <li><strong>New messages and replies</strong> in the plans you’re on, as they happen. How many depends on how busy your chats are.</li>
-            <li><strong>Texts replace chat emails.</strong> Receipts, tickets and invitations still come by email.</li>
+            <li><strong>Texts replace chat emails,</strong> unless you choose both under Notifications in your account. Receipts, tickets and invitations still come by email.</li>
             <li><strong>Several chats at once?</strong> Each has a number. Start your answer with it: <em>2: 6pm works</em>.</li>
         </ul>
 
@@ -268,7 +268,7 @@ Reply to answer.</p>
             $('status-line').textContent = `Texts are ${state.on ? 'on' : 'off'} for ${state.phone}`;
             $('status-detail').textContent = state.stopped ? 'You replied STOP. Text START to the same number to get texts again.'
                 : !state.on ? 'You get chats by email, as set in your account. To get texts, fill in the form below.'
-                : state.approved ? 'New chat messages come as texts instead of emails.'
+                : state.approved ? 'New chat messages come as texts. Under Notifications in your account you can choose which ones, or get emails too.'
                 : 'Texts start once the phone carriers approve our number. Until then, chats keep coming by email.';
             $('turn-off').hidden = !state.on;
             show('status', ...(state.on || state.stopped ? [] : ['phone-form']));

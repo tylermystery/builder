@@ -78,7 +78,7 @@ async function loadReplies() {
 async function loadFooter(baseUrl) {
   try {
     const { updatesFooter } = await import('./email-updates.mjs');
-    return user => updatesFooter(baseUrl, user.id, 'You get an email for each new chat message in your plans.');
+    return (user, why) => updatesFooter(baseUrl, user.id, why ? `You get an email right away when ${why}.` : 'You get an email for each new chat message in your plans.');
   } catch (error) {
     console.error('Send-email-notification: sending without the settings link:', error.message);
     return () => ({ html: '', text: '', headers: {} });
@@ -104,6 +104,8 @@ exports.handler = async (event) => {
 
     // A reply is for the people in that chat; anything else is for everyone on the plan.
     const isReply = reply === true && Boolean(message.fields.ParentMessageID);
+    const { aimedAt, readSettings } = await import('./notification-settings.mjs');
+    const { tellNow } = await import('../../../utils/notificationRules.mjs');
     const type = isReply ? 'reply' : Content.startsWith('[IDEA]') ? 'idea' : 'message';
     const cleanContent = messageText(Content);
 
@@ -148,9 +150,13 @@ exports.handler = async (event) => {
     });
     const listeners = users.filter(user => (guestsMayRead || !guests.has(user.id)) && user.id !== SenderID);
     const texted = listeners.length ? await loadTexted(listeners.map(user => user.id)) : new Set();
-    const planRecipients = listeners.filter(user => user.fields.NotificationFrequency === 'Real-Time' && user.fields.Email && !texted.has(user.id));
-    const writers = isReply ? (await (await import('./chat-writers.mjs')).chatWriters(message, sessionId, readPath)).writers : null;
-    const recipients = writers ? planRecipients.filter(user => writers.has(user.id)) : planRecipients;
+    const settings = await readSettings({ planId: sessionId, storeId, userIds: listeners.map(user => user.id) });
+    const aimed = aimedAt(message, users, settings.urgent);
+    const isUrgent = settings.urgent.has(message.id);
+    const { root, writers } = message.fields.ParentMessageID && listeners.length ? await (await import('./chat-writers.mjs')).chatWriters(message, sessionId, readPath) : { root: message, writers: new Set() };
+    const choices = new Map(listeners.map(user => [user.id, settings.choice(user, { threadId: root.id, texts: texted.has(user.id) })]));
+    const hears = (user, about) => tellNow(choices.get(user.id), { direct: aimed.has(user.id), ...about });
+    const recipients = listeners.filter(user => user.fields.Email && choices.get(user.id).by !== 'text' && hears(user, { isReply, isWriter: writers.has(user.id) }));
     // The store's default chat email is its default collaborator: it hears about
     // plan activity only when no collaborator would get a real-time email or text, and
     // never about the activity of whoever owns that address.
@@ -162,7 +168,7 @@ exports.handler = async (event) => {
     const senderEmail = String(sender?.fields?.Email || '').trim().toLowerCase();
     // It also hears the replies in a chat it answered by email as the store's team.
     const team = `store-team-${storeId}`;
-    const storeListens = (!planRecipients.length && !texted.size) || Boolean(writers?.has(team));
+    const storeListens = !listeners.some(user => (user.fields.Email || texted.has(user.id)) && hears(user)) || (isReply && writers.has(team));
     if (storeListens && defaultChatEmail && SenderID !== team && ![senderEmail, ...recipients.map(user => String(user.fields.Email).trim().toLowerCase())].includes(defaultChatEmail.toLowerCase())) {
       recipients.push({ id: null, isStoreDefault: true, fields: { Name: storeName ? `${storeName} team` : 'there', Email: defaultChatEmail } });
     }
@@ -175,7 +181,10 @@ exports.handler = async (event) => {
     const footerFor = await loadFooter(baseUrl);
     const notificationsToSend = recipients.map(user => {
       const snapshot = !snapshots ? { html: '', text: '' } : guests.has(user.id) ? snapshots.guest : snapshots.member;
-      const footer = footerFor(user);
+      // Why this one came at once, for people who get the rest in a digest too.
+      const why = !aimed.has(user.id) ? null : isUrgent ? 'a message is marked urgent' : 'someone mentions you';
+      const footer = footerFor(user, why && choices.get(user.id)?.when !== 'all' ? why : null);
+      const subject = template.subject({ sessionName });
       const replyTo = replies?.replyAddress(user.isStoreDefault ? 's' : 'm', { ...(user.id && { userId: user.id }), id: recordId });
       const templateData = {
         recipientName: user.fields.Name || 'there', senderName: SenderName, sessionName,
@@ -184,7 +193,7 @@ exports.handler = async (event) => {
       const safeData = Object.fromEntries(Object.entries(templateData).map(([key, value]) => [key, escapeHtml(value).replace(/\n/g, '<br>')]));
       return sgMail.send({
         to: user.fields.Email, from: emailFrom,
-        subject: template.subject(templateData),
+        subject: why && isUrgent ? `Urgent: ${subject}` : why ? `${SenderName || 'Someone'} mentioned you in "${sessionName}"` : subject,
         ...(replyTo ? { replyTo: { email: replyTo, name: 'Reply in the chat' } } : {}),
         html: (replyTo ? `<p style="color: #888; font-size: 12px;">${replies.REPLY_MARKER}</p>` : '') + template.html(safeData) + snapshot.html + footer.html,
         headers: footer.headers,

@@ -229,9 +229,9 @@ async function run(browser, { name, options }) {
     // The button in the plans panel opens it too.
     await calendar.locator('[data-close]').click();
     await page.evaluate(() => { const panel = document.getElementById('wtf-plans-panel'); panel.style.display = 'flex'; panel.classList.add('open'); });
-    await page.locator('.wtf-plans-calendar-btn').waitFor();
+    await page.locator('.wtf-plans-calendar-btn[data-open-calendar]').waitFor();
     await shot('button');
-    await page.locator('.wtf-plans-calendar-btn').click();
+    await page.locator('.wtf-plans-calendar-btn[data-open-calendar]').click();
     await calendar.waitFor();
     assert.deepEqual(errors, []);
     await context.close();

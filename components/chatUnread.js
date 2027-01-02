@@ -7,7 +7,8 @@
  * divider and highlight the messages that arrived since then.
  *
  * Read state is kept in localStorage (one timestamp per plan), so it is
- * deliberately device-local.
+ * deliberately device-local. The server only keeps when a plan was last read
+ * at all, for the Updates window.
  */
 
 const STORAGE_PREFIX = 'wtf-chat-last-read:';
@@ -17,6 +18,7 @@ let myId = null;
 let unreadIds = new Set();
 let notedIds = new Set(); // the same message can be announced more than once
 let panelOpen = false;
+let toldServer = null; // the plan whose chats the server knows were read during this visit
 let privateUnread = 0; // private messages are counted by the server, for every device
 
 function storageKey(id) {
@@ -122,6 +124,7 @@ export function noteIncomingChat(message) {
         notedIds.add(message.id);
     }
     if (canSeePanel()) {
+        toldServer = null;
         markChatRead();
         return;
     }
@@ -132,6 +135,10 @@ export function noteIncomingChat(message) {
 /** Mark everything in the plan's chat as read on this device. */
 export function markChatRead() {
     if (sessionId) setLastRead(sessionId, new Date().toISOString());
+    if (sessionId && (unreadIds.size || toldServer !== sessionId)) {
+        toldServer = sessionId;
+        window.dispatchEvent(new CustomEvent('plan-chat-read', { detail: { planId: sessionId } })); // components/notifications/openNotifications.js
+    }
     if (unreadIds.size === 0) {
         renderBadges();
         return;

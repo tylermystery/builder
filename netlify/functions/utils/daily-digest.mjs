@@ -1,6 +1,9 @@
-// The daily digest: every new chat message in someone's plans, numbered, so one email can answer
-// several of them (email-replies.mjs). When each person last got one is kept in Blobs.
-import { DIGEST_USERS, updatesFooter } from './email-updates.mjs';
+// The digest: new chat messages in someone's plans that they weren't told about right away, numbered, so
+// one email can answer several of them (email-replies.mjs). Runs daily; what waits for the weekly digest
+// comes along on Mondays. When each person last got either is kept in Blobs.
+import { digestFor } from '../../../utils/notificationRules.mjs';
+import { updatesFooter } from './email-updates.mjs';
+import { aimedAt, notificationRecords, readSettings } from './notification-settings.mjs';
 import { textedPeople } from './phone-texts.mjs';
 import { newDigestId, repliesReady, replyAddress, replyRecords, REPLY_MARKER } from './reply-address.mjs';
 
@@ -17,7 +20,7 @@ async function airtable(path) {
     return response.ok ? response.json() : Promise.reject(new Error(`Could not read ${path.split(/[?/]/)[0]} (${response.status})`));
 }
 
-async function list(table, formula, fields) {
+export async function list(table, formula, fields) {
     const query = new URLSearchParams({ filterByFormula: formula });
     for (const field of fields) query.append('fields[]', field);
     const records = [];
@@ -30,7 +33,7 @@ async function list(table, formula, fields) {
 }
 
 /** The email. `address(messageId)` gives the reply address of one message, or null when replies are off. */
-export function buildDigestEmail({ plans, replyTo, address, baseUrl, footer = { html: '', text: '', headers: {} } }) {
+export function buildDigestEmail({ plans, replyTo, address, baseUrl, weekly = false, footer = { html: '', text: '', headers: {} } }) {
     const total = plans.reduce((sum, plan) => sum + plan.total, 0);
     let number = 0;
     const texts = [];
@@ -61,44 +64,46 @@ export function buildDigestEmail({ plans, replyTo, address, baseUrl, footer = { 
         ? 'Answer several at once: reply to this email and start each answer with its number, like “1: Yes, 6pm works”. Put each answer on its own line.'
         : 'Reply to this email to answer in the chat.';
     return {
-        subject: `Daily Digest: ${many(total, 'new update')} in your plans`,
+        subject: `${weekly ? 'Weekly' : 'Daily'} Digest: ${many(total, 'new update')} in your plans`,
         ...(replyTo && { replyTo: { email: replyTo, name: 'Reply in the chat' } }),
         headers: footer.headers,
         text: [replyTo && `${REPLY_MARKER}\n`, how && `${how}\n`, ...texts].filter(line => line !== null && line !== false && line !== undefined).join('\n') + footer.text,
         html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #f5f5f5;">
             ${replyTo ? `<p style="color: #888; font-size: 12px; margin: 0 0 12px;">${REPLY_MARKER}</p>` : ''}
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="color: #333; margin: 0;">Your Daily Activity Digest</h2>
+                <h2 style="color: #333; margin: 0;">Your ${weekly ? 'Weekly' : 'Daily'} Activity Digest</h2>
                 <p style="color: #6c757d; font-size: 14px; margin-top: 4px;">${many(total, 'new update')} across ${many(plans.length, 'plan')}</p>
                 ${how ? `<p style="color: #495057; font-size: 13px; margin: 8px 0 0;">${how}</p>` : ''}
             </div>
             ${sections}
+            <p style="text-align: center; font-size: 13px;"><a href="${esc(baseUrl)}/?updates=1" style="color: #667eea;">See everything new in your plans</a></p>
             ${footer.html}
         </div>`
     };
 }
 
-export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, texted = textedPeople, now = Date.now() }) {
-    let users = (await list('Users', DIGEST_USERS, ['Name', 'Email', 'NotificationFrequency'])).filter(user => user.fields.Email);
-    // People who get chats as texts have had them already.
-    const byText = await texted(users.map(user => user.id)).catch(error => { console.error('[daily-digest] Could not read who gets texts:', error.message); return new Set(); });
-    users = users.filter(user => !byText.has(user.id));
-    if (!users.length) return { users: 0, sent: 0, failed: 0 };
-    const since = new Map(await Promise.all(users.map(async user => {
-        const last = Date.parse((await records.read(`digest-sent/${user.id}`))?.at);
-        return [user.id, Math.max(now - MOST_BACK_MS, last || now - DAY_MS)];
-    })));
+export const inChunks = async (ids, read) => { const found = []; for (let i = 0; i < ids.length; i += 50) found.push(...await read(`OR(${ids.slice(i, i + 50).map(id => `RECORD_ID()='${id}'`).join(',')})`)); return found; };
 
+export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, texted = textedPeople, settings: read = readSettings, now = Date.now() }) {
+    const isMonday = new Date(now).getUTCDay() === 1;
     // Read once for everyone. The time a record was made is used: most messages have no Timestamp.
-    const messages = (await list('Messages', `AND(IS_AFTER(CREATED_TIME(), '${new Date(Math.min(...since.values())).toISOString()}'), {SenderID}!='system')`,
+    const messages = (await list('Messages', `AND(IS_AFTER(CREATED_TIME(), '${new Date(now - MOST_BACK_MS).toISOString()}'), {SenderID}!='system')`,
         ['Content', 'SenderName', 'SenderID', 'SessionID', 'ParentMessageID', 'IsDeleted']))
         .filter(({ fields, createdTime }) => !fields.IsDeleted && fields.Content && fields.SessionID?.length && Date.parse(createdTime) <= now)
         .sort((a, b) => a.createdTime.localeCompare(b.createdTime));
-    const planIds = [...new Set(messages.map(message => message.fields.SessionID[0]))];
-    const plans = [];
-    for (let i = 0; i < planIds.length; i += 50) {
-        plans.push(...await list('Sessions', `OR(${planIds.slice(i, i + 50).map(id => `RECORD_ID()='${id}'`).join(',')})`, ['Name', 'Collaborators']));
-    }
+    const plans = await inChunks([...new Set(messages.map(message => message.fields.SessionID[0]))], formula => list('Sessions', formula, ['Name', 'Collaborators', 'Stores']));
+    const everyone = await inChunks([...new Set(plans.flatMap(plan => plan.fields.Collaborators || []))], formula => list('Users', formula, ['Name', 'Email', 'NotificationFrequency']));
+    const people = new Map(everyone.map(user => [user.id, user]));
+    const users = everyone.filter(user => user.fields.Email);
+    if (!users.length) return { users: 0, sent: 0, failed: 0 };
+    const byText = await texted(users.map(user => user.id)).catch(error => { console.error('[daily-digest] Could not read who gets texts:', error.message); return new Set(); });
+    const since = new Map(await Promise.all(users.map(async user => {
+        const [day, week] = (await Promise.all([records.read(`digest-sent/${user.id}`), records.read(`digest-weekly/${user.id}`)])).map(record => Date.parse(record?.at));
+        return [user.id, { daily: Math.max(now - MOST_BACK_MS, day || now - DAY_MS), weekly: Math.max(now - MOST_BACK_MS, week || 0) }];
+    })));
+    const asked = new Map(); // people are on several plans; each is read once
+    const once = { read: key => { if (!asked.has(key)) asked.set(key, notificationRecords.read(key)); return asked.get(key); } };
+    const settings = new Map(await Promise.all(plans.map(async plan => [plan.id, await read({ planId: plan.id, storeId: plan.fields.Stores?.[0], userIds: plan.fields.Collaborators || [] }, once)])));
 
     const known = new Map(messages.map(message => [message.id, message]));
     const find = async id => {
@@ -110,13 +115,31 @@ export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuest
         if (!planGuests.has(id)) planGuests.set(id, Promise.all([readGuestIds(id), readSharedIds(id)]));
         return planGuests.get(id);
     };
+    const rootOf = async message => {
+        let root = message;
+        for (let depth = 0; root.fields.ParentMessageID && depth < 10; depth++) {
+            const parent = await find(root.fields.ParentMessageID);
+            if (!parent?.fields?.SessionID?.includes(message.fields.SessionID[0])) break;
+            root = parent;
+        }
+        return root.id;
+    };
     const canReply = await repliesReady(records);
     let sent = 0, failed = 0;
     for (const user of users) {
         try {
-            const mine = [];
+            const mine = [], told = new Set();
             for (const plan of plans.filter(plan => plan.fields.Collaborators?.includes(user.id))) {
-                let found = messages.filter(({ fields, createdTime }) => fields.SessionID[0] === plan.id && fields.SenderID !== user.id && Date.parse(createdTime) > since.get(user.id));
+                let found = [];
+                const kinds = new Map();
+                for (const message of messages.filter(({ fields }) => fields.SessionID[0] === plan.id && fields.SenderID !== user.id)) {
+                    const about = settings.get(plan.id);
+                    const members = plan.fields.Collaborators.map(id => people.get(id)).filter(Boolean);
+                    const kind = digestFor(about.choice(user, { threadId: await rootOf(message), texts: byText.has(user.id) }), { direct: aimedAt(message, members, about.urgent).has(user.id) });
+                    if (!kind || (kind === 'weekly' && !isMonday) || Date.parse(message.createdTime) <= since.get(user.id)[kind]) continue;
+                    kinds.set(message, kind);
+                    found.push(message);
+                }
                 if (!found.length) continue;
                 const [guestIds, shared] = await guestsOf(plan.id);
                 if (guestIds.includes(user.id)) { // guests see only what is shared
@@ -124,6 +147,7 @@ export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuest
                     found = found.filter((_, index) => seen[index]);
                 }
                 if (!found.length) continue;
+                for (const message of found) told.add(kinds.get(message));
                 mine.push({ id: plan.id, name: plan.fields.Name || 'Unnamed Plan', total: found.length, messages: found.slice(-MOST_PER_PLAN).map(message => {
                     const text = messageText(message.fields.Content);
                     return { id: message.id, sender: message.fields.SenderName || 'Anonymous', text: text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}… (open the plan to read the rest)` : text };
@@ -133,10 +157,10 @@ export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuest
             const id = newDigestId();
             const replyTo = canReply ? replyAddress('d', { userId: user.id, id }, now) : null;
             if (replyTo) await records.change(`digest/${id}`, () => ({ userId: user.id, at: new Date(now).toISOString(), messages: mine.flatMap(plan => plan.messages.map(message => message.id)) }));
-            await send({ to: user.fields.Email, ...buildDigestEmail({ plans: mine, replyTo, baseUrl,
-                footer: updatesFooter(baseUrl, user.id, user.fields.NotificationFrequency ? 'You chose a daily summary of the chats in your plans.' : 'We now send a daily summary when there are new chats in your plans.'),
+            await send({ to: user.fields.Email, ...buildDigestEmail({ plans: mine, replyTo, baseUrl, weekly: !told.has('daily'),
+                footer: updatesFooter(baseUrl, user.id, `You get a ${told.has('daily') ? 'daily' : 'weekly'} summary when there are new chats in your plans.`),
                 address: messageId => replyAddress('m', { userId: user.id, id: messageId }, now) }) });
-            await records.change(`digest-sent/${user.id}`, () => ({ at: new Date(now).toISOString() }));
+            for (const kind of told) await records.change(`${kind === 'daily' ? 'digest-sent' : 'digest-weekly'}/${user.id}`, () => ({ at: new Date(now).toISOString() }));
             sent++;
         } catch (error) {
             failed++;

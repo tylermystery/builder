@@ -1,18 +1,19 @@
 // How often someone hears about their plans, and the link in every such email to change it.
 //
-// The setting is NotificationFrequency on the person. Accounts from before it existed have none; they
-// get the daily digest. New accounts start on Real-Time and are asked once (components/emailUpdatesPrompt.js).
+// What counts is worked out in notification-settings.mjs. NotificationFrequency on the person is the older,
+// single setting, kept in step for the emails that read only that. Accounts without a choice follow the
+// defaults, and are asked once (components/emailUpdatesPrompt.js).
 // That someone was asked, or chose, is kept in Blobs, so they are asked once across devices and releases.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { replyRecords } from './reply-address.mjs';
 
-export const CHOICES = { 'Real-Time': 'As they happen', Digest: 'Daily summary', None: 'Off' };
+/** What the page behind an email's link and the app's card offer, and what each means in notificationRules.mjs. */
+export const CHOICES = { 'Real-Time': 'Every message, right away', Digest: 'Mentions right away, the rest daily', Weekly: 'Mentions right away, the rest weekly', None: 'In the app only' };
+export const WHEN_OF = { 'Real-Time': 'all', Digest: 'daily', Weekly: 'weekly', None: 'app' };
+export const choiceOf = when => Object.keys(WHEN_OF).find(key => WHEN_OF[key] === when) || null;
 /** Accounts made from this day on are asked. Older ones were either never asked, or already have a setting. */
 export const ASK_SINCE = Date.UTC(2027, 0, 2);
 
-export const frequencyOf = user => user?.fields?.NotificationFrequency || 'Digest';
-/** Airtable formula for everyone frequencyOf() puts on the digest. */
-export const DIGEST_USERS = "OR({NotificationFrequency}='Digest', {NotificationFrequency}='')";
 
 const sign = userId => createHmac('sha256', process.env.JWT_SECRET).update(`email-updates\n${userId}`).digest('base64url');
 
