@@ -2,6 +2,7 @@
 import { STRIPE_PUBLISHABLE_KEY } from './config.js';
 import { deliveryAmounts, MAX_PER_ITEM, orderWords } from './utils/delivery.mjs';
 import { callDelivery, clockTime, el, facts, hoursText, keepFresh, money } from './utils/deliveryPage.js';
+import { rateForm, ratingText, starsNode } from './utils/servicesPage.js';
 import { getPaymentAppConfig } from './utils/paymentApps.mjs';
 
 const page = document.getElementById('page');
@@ -221,7 +222,7 @@ function paySteps(order, payTo) {
         /^https?:\/\//.test(url || '') ? el('a', { className: 'dl-button', href: url, target: '_blank', rel: 'noopener noreferrer' }, `Open ${payTo.name}`) : app.getCopyText && el('button', { type: 'button', className: 'dl-button', onclick: event => { void copy(); event.target.textContent = 'Copied'; } }, 'Copy payment details'));
 }
 
-function drawOrder({ order, payTo }) {
+function drawOrder({ order, payTo, rated = null, providerRating = null, canRate = false }) {
     const reached = { checkout: 0, placed: 1, accepted: 2, on_the_way: 3, delivered: 4 }[order.status];
     const active = ['accepted', 'on_the_way'].includes(order.status);
     const arrival = active && order.etaAt && new Date(order.etaAt) > new Date() ? `Around ${clockTime(order.etaAt)}` : active ? 'Any time now' : order.status === 'placed' ? `${order.quoted} once the shop confirms` : '';
@@ -231,8 +232,10 @@ function drawOrder({ order, payTo }) {
         ...(order.test ? [el('p', { className: 'dl-note' }, 'This is a practice order.')] : []),
         ...(reached ? [el('ol', { className: 'dl-steps' }, ['Sent', 'Confirmed', 'On the way', 'Delivered'].map((label, index) => el('li', { className: index < reached ? 'is-done' : '' }, label)))] : []),
         ...[paySteps(order, payTo)].filter(Boolean),
+        ...(canRate ? [el('section', { className: 'dl-card' }, rateForm(order.provider.name, async rating => { drawOrder(await call({ action: 'rate', orderId: order.id, key: order.key, ...rating })); }))] : []),
+        ...(rated ? [el('section', { className: 'dl-card' }, el('h2', {}, 'Your rating'), starsNode(rated.stars), rated.comment && el('p', { style: 'margin:6px 0 0' }, rated.comment), rated.reply && el('p', { className: 'dl-soft', style: 'margin:6px 0 0' }, `${order.provider.name} answered: ${rated.reply}`))] : []),
         el('section', { className: 'dl-card' }, facts([
-            ['From', order.storeName], ['Brought by', order.selfDelivered ? order.storeName : order.provider && `${order.provider.name} (${order.provider.mode.toLowerCase()})`],
+            ['From', order.storeName], ['Brought by', order.selfDelivered ? order.storeName : order.provider && `${order.provider.name} (${order.provider.mode.toLowerCase()})`], ['Rating', order.provider && providerRating?.average != null && ratingText(providerRating)],
             ['Call', order.provider?.phone && el('a', { href: `tel:${order.provider.phone.replace(/[^\d+]/g, '')}` }, order.provider.phone)], ['To', order.address], ['Note', order.note],
             ['Items', order.lines.map(line => `${line.quantity} × ${line.name}`).join('\n')], ['Total', money(order.totalCents)], ['Payment', payment], ['Order', order.code],
         ])),

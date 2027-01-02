@@ -9,7 +9,7 @@ const oneLine = value => String(value).replace(/[\r\n]+/g, ' ');
 const COLOUR = '#5b3fa6';
 const base = () => process.env.URL || 'https://whatthefun.wtf';
 
-export function buildDeliveryEmails(kind, { order, email, phone, store, people = [], person, reviewers = [] }, site = base()) {
+export function buildDeliveryEmails(kind, { order, email, phone, store, people = [], person }, site = base()) {
     const track = order && `${site}/delivery?order=${order.id}&key=${order.key}`;
     const items = order?.lines?.map(line => `${line.quantity} × ${line.name}`).join(', ');
     const make = ({ to, subject, title, lead, rows = [], button, link, replyTo, from = order?.storeName }) => ({
@@ -29,6 +29,7 @@ export function buildDeliveryEmails(kind, { order, email, phone, store, people =
         ];
     }
     if (kind === 'on-the-way') return [make({ to: email, subject: `${test}On the way: your order from ${order.storeName}`, title: 'On the way', lead: `${order.provider?.name || order.storeName} picked up your order.`, rows: facts.slice(0, 3), button: 'See when it arrives', link: track })];
+    if (kind === 'delivered') return [make({ to: email, subject: `${test}Delivered: how was it?`, title: 'Your order was delivered', lead: `${order.provider.name} brought your order from ${order.storeName}. Say how it went; it takes a few seconds.`, button: 'Rate the delivery', link: track })];
     if (kind === 'cancelled') {
         const refund = order.paymentStatus === 'paid' ? ` ${order.storeName} will refund your payment.` : ' Please don’t send a payment for it.';
         return [
@@ -39,8 +40,6 @@ export function buildDeliveryEmails(kind, { order, email, phone, store, people =
     if (kind === 'offer') {
         return people.map(({ name, email: to }) => make({ to, subject: `${test}Delivery nearby: ${money(order.earnCents)} from ${order.shop.name}`, title: 'A delivery near you', lead: `${name.split(' ')[0]}, the first person to take it gets it.`, rows: [['Pick up', `${order.shop.name}, ${order.shop.address}`], ['Distance', `${order.miles} miles from the shop`], ['You earn', `${money(order.earnCents)}${order.tipCents ? `, with a ${money(order.tipCents)} tip` : ''}`]], button: 'See the delivery', link: `${site}/deliver-with-us` }));
     }
-    if (kind === 'applied') return reviewers.map(to => make({ to, subject: `Someone wants to deliver: ${person.name}`, title: 'Someone wants to deliver', lead: `${person.name} signed up to deliver for local shops.`, rows: [['Email', person.email], ['Phone', person.phone], ['Travels by', person.mode], ['Starts from', person.start], ['About them', person.about]], button: 'Approve or decline', link: `${site}/deliver-with-us`, from: null }));
-    if (kind === 'approved') return [make({ to: person.email, subject: 'You’re approved to deliver', title: 'You’re approved to deliver', lead: 'Say when you’re available, and deliveries near you show up.', button: 'Start delivering', link: `${site}/deliver-with-us`, from: null })];
     return [];
 }
 

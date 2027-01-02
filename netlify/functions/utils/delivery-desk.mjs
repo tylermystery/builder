@@ -11,6 +11,8 @@ import { getDatabase } from '@netlify/database';
 import jwt from 'jsonwebtoken';
 import { deliveryAmounts, isOpenNow, MAX_PER_ITEM, MAX_RADIUS, minutesRange, MODES, needsAgeCheck } from '../../../utils/delivery.mjs';
 import { sendDeliveryEmail } from './delivery-email.mjs';
+import { createServicesDesk } from './services-desk.mjs';
+import { addRating, isReady, readRating } from './services-store.mjs';
 import { findAddress, soonestDelivery, straightMiles } from './delivery-travel.mjs';
 import { directOptions } from './event-ticket-orders.mjs';
 import { createStoreStripe } from './store-stripe.mjs';
@@ -47,7 +49,9 @@ function whereIs(row, now = Date.now()) {
 const personOf = row => ({ userId: row.user_id, mode: row.mode, radius: Number(row.radius_miles), active: Number(row.active_orders || 0), ...whereIs(row) });
 const reaches = (person, ...places) => places.every(place => straightMiles(person, place) <= person.radius);
 
-const PEOPLE = `SELECT p.*, (SELECT count(*) FROM delivery_orders o WHERE o.provider_user_id = p.user_id AND o.status IN ('accepted', 'on_the_way')) AS active_orders FROM delivery_providers p`;
+const PEOPLE = `SELECT p.*, (SELECT count(*) FROM delivery_orders o WHERE o.provider_user_id = p.user_id AND o.status IN ('accepted', 'on_the_way')) AS active_orders,
+    ${isReady('p.user_id', "'delivery'")} AS ready FROM delivery_providers p`;
+const AVAILABLE = `${PEOPLE} WHERE p.available_until > now() AND ${isReady('p.user_id', "'delivery'")}`;
 const ORDERS = `SELECT o.*, p.name AS provider_name, p.phone AS provider_phone, p.mode AS provider_mode, p.live_at AS provider_live_at FROM delivery_orders o LEFT JOIN delivery_providers p ON p.user_id = o.provider_user_id`;
 
 const baseOrder = row => ({
@@ -81,7 +85,7 @@ function forProvider(row, shop) {
 }
 
 export function createDeliveryDesk({
-    pool = null, live = false, accounts = createStoreStripe(), loadStore = id => airtable(`Stores/${id}`), sendEmail = sendDeliveryEmail,
+    pool = null, live = false, accounts = createStoreStripe(), loadStore = id => airtable(`Stores/${id}`), sendEmail = sendDeliveryEmail, services = createServicesDesk({ pool, live }),
     find = findAddress, soonest = soonestDelivery, secret = () => process.env.JWT_SECRET,
 } = {}) {
     let opened = pool;
@@ -109,16 +113,16 @@ export function createDeliveryDesk({
         await sendEmail(kind, details).catch(error => console.error('[delivery] An email could not be sent.', { kind, name: error?.name, code: error?.code }));
     }
 
-    const lookUp = async address => {
+    const lookUp = async (address, missing = 'That address wasn’t found. Include the street number, city and ZIP code.') => {
         const place = await find(address).catch(error => {
             console.error('[delivery] An address could not be looked up.', { name: error?.name });
             return fail(503, 'Addresses can’t be looked up right now. Try again shortly.');
         });
-        return place || fail(400, 'That address wasn’t found. Include the street number, city and ZIP code.');
+        return place || fail(400, missing);
     };
 
     /** Whoever can be counted on now, with how much each already has. */
-    const availablePeople = async () => (await query(`${PEOPLE} WHERE p.status = 'approved' AND p.available_until > now()`)).map(personOf).filter(({ active }) => active < MOST_ACTIVE);
+    const availablePeople = async () => (await query(AVAILABLE)).map(personOf).filter(({ active }) => active < MOST_ACTIVE);
 
     async function openShop(storeId) {
         const row = await one('SELECT * FROM delivery_shops WHERE store_id = $1 AND enabled', [storeId]);
@@ -200,11 +204,16 @@ export function createDeliveryDesk({
 
     async function offer(row) {
         const shop = await one('SELECT * FROM delivery_shops WHERE store_id = $1', [row.store_id]);
-        const near = (await query(`${PEOPLE} WHERE p.status = 'approved' AND p.available_until > now()`)).filter(person => personOf(person).active < MOST_ACTIVE && reaches(personOf(person), shop, row));
+        const near = (await query(AVAILABLE)).filter(person => personOf(person).active < MOST_ACTIVE && reaches(personOf(person), shop, row));
         await tell('offer', { order: forProvider({ ...row, provider_user_id: null }, shop), people: near.map(({ name, email }) => ({ name, email })) });
     }
 
+    const canRate = row => row.status === 'delivered' && Boolean(row.provider_user_id) && Date.now() - new Date(row.delivered_at) < 60 * 86400000;
+
     const customers = {
+        /** Where a place is, for finding providers near it. */
+        place: text => lookUp(String(text).slice(0, 200), 'That place wasn’t found. Try a ZIP code, or a city and state.'),
+
         /** Shops that deliver, and whether anyone can right now. */
         async shops() {
             const [rows, people] = await Promise.all([query('SELECT * FROM delivery_shops WHERE enabled ORDER BY name'), availablePeople()]);
@@ -322,7 +331,20 @@ export function createDeliveryDesk({
             if (row.payment_status === 'unpaid' && !['cancelled', 'expired', 'checkout'].includes(row.status) && row.pay_method !== IN_PERSON) {
                 payTo = directOptions(await loadStore(row.store_id).catch(() => null)).find(({ key }) => key === row.pay_method) || null;
             }
-            return { order: forCustomer(row), payTo };
+            const rated = row.status === 'delivered' && row.provider_user_id ? await one("SELECT stars, comment, reply FROM service_ratings WHERE source = 'delivery' AND source_id = $1", [row.id]) : null;
+            const providerRating = row.provider_user_id ? await readRating(db(), row.provider_user_id, 'delivery') : null;
+            return { order: forCustomer(row), payTo, rated, providerRating, canRate: canRate(row) && !rated };
+        },
+
+        /** Say how the delivery went, once. The shop's own deliveries have nobody to rate. */
+        async rate(input) {
+            const row = await customersOrder(input);
+            if (!canRate(row)) fail(409, 'This delivery can’t be rated.');
+            const person = await one('SELECT email FROM delivery_providers WHERE user_id = $1', [row.provider_user_id]);
+            if (person.email === row.customer_email) fail(409, 'You can’t rate your own delivery.');
+            const rating = await addRating(db(), { source: 'delivery', sourceId: row.id, providerId: row.provider_user_id, service: 'delivery', stars: input.stars, comment: input.comment });
+            await services.rated(rating);
+            return customers.track(input);
         },
 
         /** Only before the shop says yes, and only while nothing was paid. */
@@ -334,19 +356,33 @@ export function createDeliveryDesk({
         },
     };
 
+    /** Ask the customer how it went, unless the shop brought it. */
+    async function askHow(id) {
+        const row = await readOrder(id);
+        if (row.provider_user_id) await tell('delivered', { order: forCustomer(row), email: row.customer_email });
+    }
+
     const readProvider = userId => one(`${PEOPLE} WHERE p.user_id = $1`, [userId]);
-    const mustDeliver = async userId => { const row = await readProvider(userId); return row?.status === 'approved' ? row : fail(403, 'You need to be approved to deliver first.'); };
+    const mustDeliver = async userId => { const row = await readProvider(userId); return row?.ready ? row : fail(403, 'You need to be certified to deliver first.'); };
+    /** By car only with a license and insurance a reviewer has seen. Certification ends when either does. */
+    const mustDrive = async (userId, mode) => {
+        if (mode !== 'car') return;
+        const certification = await one("SELECT credentials FROM service_certifications WHERE user_id = $1 AND service = 'delivery'", [userId]);
+        const seen = (certification?.credentials || []).filter(item => item.seen).map(({ key }) => key);
+        if (!['drivers-license', 'vehicle-insurance'].every(key => seen.includes(key))) fail(409, 'To deliver by car, add your driver’s license and vehicle insurance to your certification first.');
+    };
     const aboutMe = row => row && ({
-        name: row.name, phone: row.phone, about: row.about, status: row.status, mode: row.mode, startLabel: row.start_label, radius: Number(row.radius_miles),
+        name: row.name, phone: row.phone, ready: row.ready, mode: row.mode, startLabel: row.start_label, radius: Number(row.radius_miles),
         availableUntil: row.available_until && new Date(row.available_until) > new Date() ? row.available_until : null, sharing: whereIs(row).live,
     });
 
     const team = {
         async view(userId) {
             const row = await readProvider(userId);
-            if (!row || row.status !== 'approved') return { me: aboutMe(row) };
+            const certification = await one("SELECT status, note, certified_until > now() AS certified FROM service_certifications WHERE user_id = $1 AND service = 'delivery'", [userId]);
+            if (!row) return { me: null, certification };
             const person = personOf(row);
-            const isOn = row.available_until && new Date(row.available_until) > new Date();
+            const isOn = row.ready && row.available_until && new Date(row.available_until) > new Date();
             const [mine, open, shops, [totals]] = await Promise.all([
                 query(`${ORDERS} WHERE o.provider_user_id = $1 AND (o.status IN ('accepted', 'on_the_way') OR (o.status = 'delivered' AND o.delivered_at > now() - interval '30 days')) ORDER BY o.accepted_at DESC LIMIT 60`, [userId]),
                 isOn ? query(`${ORDERS} WHERE o.status = 'accepted' AND o.provider_user_id IS NULL AND NOT o.self_delivered ORDER BY o.accepted_at LIMIT 50`) : [],
@@ -356,7 +392,7 @@ export function createDeliveryDesk({
             ]);
             const shopFor = order => shops.find(shop => shop.store_id === order.store_id);
             return {
-                me: aboutMe(row), earned: totals, full: person.active >= MOST_ACTIVE,
+                me: aboutMe(row), certification, earned: totals, full: person.active >= MOST_ACTIVE,
                 jobs: mine.filter(order => order.status !== 'delivered').map(order => forProvider(order, shopFor(order))),
                 done: mine.filter(order => order.status === 'delivered').map(order => forProvider(order, shopFor(order))),
                 offers: open.filter(order => shopFor(order) && reaches(person, shopFor(order), order)).map(order => forProvider(order, shopFor(order))),
@@ -364,33 +400,33 @@ export function createDeliveryDesk({
             };
         },
 
-        /** Sign up, or change your details. Changing them never changes whether you are approved. */
+        /** Sign up, or change your details. Whether someone is certified is separate (services-desk.mjs). */
         async save(user, input) {
             if (!MODES[input.mode]) fail(400, 'Choose how you’ll travel.');
             const before = await readProvider(user.userId);
-            if (!before && input.adult !== true) fail(400, 'You need to be 18 or older to deliver.');
-            const details = { name: need(input.name, 100, 'Enter your name.'), phone: phoneOf(input.phone), about: text(input.about, 500) || null, radius: decimal(input.radius, 0.5, MAX_RADIUS, `Enter a distance from 0.5 to ${MAX_RADIUS} miles.`) };
+            if (before?.available_until && new Date(before.available_until) > new Date()) await mustDrive(user.userId, input.mode);
+            const details = { name: need(input.name, 100, 'Enter your name.'), phone: phoneOf(input.phone), radius: decimal(input.radius, 0.5, MAX_RADIUS, `Enter a distance from 0.5 to ${MAX_RADIUS} miles.`) };
             const label = need(input.start, 200, 'Enter where you usually start from.');
             const start = before && before.start_label === label ? { lat: before.start_lat, lng: before.start_lng } : await lookUp(label);
             const email = emailOf(user.email);
-            await query(`INSERT INTO delivery_providers (user_id, name, email, phone, about, mode, start_label, start_lat, start_lng, radius_miles) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email, phone = EXCLUDED.phone, about = EXCLUDED.about, mode = EXCLUDED.mode, start_label = EXCLUDED.start_label,
+            await query(`INSERT INTO delivery_providers (user_id, name, email, phone, mode, start_label, start_lat, start_lng, radius_miles) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email, phone = EXCLUDED.phone, mode = EXCLUDED.mode, start_label = EXCLUDED.start_label,
                     start_lat = EXCLUDED.start_lat, start_lng = EXCLUDED.start_lng, radius_miles = EXCLUDED.radius_miles`,
-            [user.userId, details.name, email, details.phone, details.about, input.mode, label, start.lat, start.lng, details.radius]);
-            if (!before) await tell('applied', { person: { ...details, email, mode: MODES[input.mode].name, start: label }, reviewers: live ? (await query('SELECT email FROM wtf_publishers')).map(({ email: to }) => to) : [] });
+            [user.userId, details.name, email, details.phone, input.mode, label, start.lat, start.lng, details.radius]);
         },
 
         /** Available for some hours, after which it turns itself off. Going offline forgets the shared position. */
         async available(userId, hours) {
-            await mustDeliver(userId);
             const on = whole(hours, 0, 12, 'Choose how long you’re available.');
+            if (on) await mustDrive(userId, (await mustDeliver(userId)).mode);
             await query(`UPDATE delivery_providers SET available_until = CASE WHEN $2 > 0 THEN now() + $2 * interval '1 hour' END ${on ? '' : ', live_lat = NULL, live_lng = NULL, live_at = NULL'} WHERE user_id = $1`, [userId, on]);
         },
 
         /** The newest position only. Null stops sharing. */
         async location(userId, { lat, lng }) {
-            await mustDeliver(userId);
             if (lat == null) { await query('UPDATE delivery_providers SET live_lat = NULL, live_lng = NULL, live_at = NULL WHERE user_id = $1', [userId]); return; }
+            // Someone finishing a delivery they already took still keeps its arrival time right.
+            if (!(await readProvider(userId))?.ready && !await one("SELECT 1 FROM delivery_orders WHERE provider_user_id = $1 AND status IN ('accepted', 'on_the_way')", [userId])) fail(403, 'You need to be certified to deliver first.');
             if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) fail(400, 'That isn’t a position.');
             await query('UPDATE delivery_providers SET live_lat = $2, live_lng = $3, live_at = now() WHERE user_id = $1', [userId, lat, lng]);
             const behind = await query("SELECT * FROM delivery_orders WHERE provider_user_id = $1 AND status = 'on_the_way' AND (eta_checked_at IS NULL OR eta_checked_at < now() - interval '2 minutes')", [userId]);
@@ -427,14 +463,7 @@ export function createDeliveryDesk({
         async delivered(userId, orderId) {
             const row = UUID.test(orderId || '') && await one("UPDATE delivery_orders SET status = 'delivered', delivered_at = now() WHERE id = $1 AND provider_user_id = $2 AND status = 'on_the_way' RETURNING id", [orderId, userId]);
             if (!row) fail(409, 'This delivery just changed. Look at it again.');
-        },
-
-        /** For platform publishers: everyone who signed up. */
-        people: async () => (await query(`${PEOPLE} ORDER BY (p.status = 'pending') DESC, p.created_at DESC LIMIT 300`)).map(row => ({ userId: row.user_id, email: row.email, createdAt: row.created_at, active: Number(row.active_orders), ...aboutMe(row), sharing: undefined })),
-        async decide(actor, { userId, status }) {
-            if (!['approved', 'declined', 'paused'].includes(status)) fail(400, 'Unknown decision.');
-            const row = await one(`UPDATE delivery_providers SET status = $2, decided_by = $3, decided_at = now(), available_until = NULL, live_lat = NULL, live_lng = NULL, live_at = NULL WHERE user_id = $1 AND status <> $2 RETURNING *`, [String(userId), status, actor.userId]);
-            if (row && status === 'approved') await tell('approved', { person: row });
+            await askHow(row.id);
         },
     };
 
@@ -505,7 +534,7 @@ export function createDeliveryDesk({
             await tell('on-the-way', { order: forCustomer(await readOrder(row.id)), email: row.customer_email });
         },
         /** The shop can also finish one for whoever forgot to. */
-        arrived: (storeId, orderId) => change(storeId, orderId, "UPDATE delivery_orders SET status = 'delivered', delivered_at = now() WHERE id = $1 AND store_id = $2 AND status = 'on_the_way'"),
+        async arrived(storeId, orderId) { await askHow((await change(storeId, orderId, "UPDATE delivery_orders SET status = 'delivered', delivered_at = now() WHERE id = $1 AND store_id = $2 AND status = 'on_the_way'")).id); },
         async cancel(storeId, orderId) {
             const before = UUID.test(orderId || '') && await readOrder(orderId);
             if (!before || before.store_id !== storeId) fail(404, 'That order could not be found.');

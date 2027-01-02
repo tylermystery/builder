@@ -6,7 +6,7 @@ import { SITE_URL, loadPublicIndex } from './utils/public-index.mjs';
 import brands from './utils/brands.js';
 import { WTFUN } from '../../utils/shareBrand.mjs';
 
-const PAGES = ['/', '/site-index', '/shops/', '/start-a-plan.html', '/partner', '/privacy-policy.html', '/terms-of-service.html', '/text-updates.html', '/delivery', '/deliver-with-us'];
+const PAGES = ['/', '/site-index', '/shops/', '/start-a-plan.html', '/partner', '/privacy-policy.html', '/terms-of-service.html', '/text-updates.html', '/delivery', '/deliver-with-us', '/providers', '/work-with-us'];
 
 export function renderSitemap({ shops, items }, storeId = null) {
     const urls = storeId

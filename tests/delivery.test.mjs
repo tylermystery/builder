@@ -4,7 +4,6 @@ import { deliveryAmounts, isOpenNow, minutesRange, needsAgeCheck } from '../util
 import { findAddress, soonestDelivery } from '../netlify/functions/utils/delivery-travel.mjs';
 import { buildDeliveryEmails } from '../netlify/functions/utils/delivery-email.mjs';
 import { createDeliveryShopHandler } from '../netlify/functions/delivery-shop.mjs';
-import { createDeliveryTeamHandler } from '../netlify/functions/delivery-team.mjs';
 import { createStoreWebhookHandler } from '../netlify/functions/store-stripe-webhook.mjs';
 
 const shop = { lat: 37.7969, lng: -122.2784 };
@@ -70,16 +69,13 @@ test('emails escape what people typed and never share addresses between people',
 const storeId = 'recStore1111111111'.slice(0, 17);
 const post = (path, body) => new Request(`https://example.test/api/${path}`, { method: 'POST', body: JSON.stringify(body) });
 
-test('only a store’s publishers reach its deliveries, and only platform publishers approve people', async () => {
-    const desk = () => ({ shop: { view: async () => ({ ok: true }), accept: async () => {} }, team: { view: async () => ({ me: null }), people: async () => [], decide: async () => {} } });
+test('only a store’s publishers reach its deliveries', async () => {
+    const desk = () => ({ shop: { view: async () => ({ ok: true }), accept: async () => {} } });
     const refuse = async () => { throw Object.assign(new Error('no'), { status: 403 }); };
     const request = post('delivery-shop', { storeId, action: 'accept', orderId: 'x' });
     assert.equal((await createDeliveryShopHandler({ desk, authenticate: () => null })(request.clone())).status, 401);
     assert.equal((await createDeliveryShopHandler({ desk, authenticate: () => ({ userId: 'a' }), loadStore: refuse })(request.clone())).status, 403);
     assert.equal((await createDeliveryShopHandler({ desk, authenticate: () => ({ userId: 'a' }), loadStore: async () => ({}) })(request.clone())).status, 200);
-    const decide = isPublisher => createDeliveryTeamHandler({ desk, authenticate: () => ({ userId: 'a' }), isPublisher: async () => isPublisher })(post('delivery-team', { action: 'decide', userId: 'b', status: 'approved' }));
-    assert.equal((await decide(false)).status, 403);
-    assert.equal((await decide(true)).status, 200);
 });
 
 test('a store’s Stripe events go to deliveries or tickets, never both', async () => {

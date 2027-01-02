@@ -555,6 +555,9 @@ export function initializeShareMenu() {
         void showLinkPlanDialog([id], trigger);
     });
 
+    document.getElementById('plan-hire-btn')?.addEventListener('click', () => {
+        window.location.href = `/providers?plan=${encodeURIComponent(state.session.id)}`;
+    });
     document.getElementById('plan-collage-btn')?.addEventListener('click', () => {
         shareMenuDropdown.style.display = 'none';
         void openPlanCollage();
@@ -1387,6 +1390,8 @@ function updatePlanManageMenu() {
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
     const collageBtn = document.getElementById('plan-collage-btn');
     if (collageBtn) collageBtn.style.display = hasPlan() && !cannotEditPlan() ? '' : 'none';
+    const hireBtn = document.getElementById('plan-hire-btn');
+    if (hireBtn) hireBtn.style.display = hasPlan() && !cannotEditPlan() ? '' : 'none';
     if (linkPackageBtn) linkPackageBtn.style.display = signedIn && !isPlanGuest() ? '' : 'none';
     // Owners and editors can duplicate; the server checks again.
     const duplicateBtn = document.getElementById('plan-duplicate-btn');

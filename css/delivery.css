@@ -89,3 +89,21 @@ legend { margin-bottom: 6px; padding: 0; font-size: 0.925rem; font-weight: 600; 
 .dl-toast:empty { display: none; }
 @media (max-width: 860px) { .dl-shop { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { main { padding-inline: 14px; } .dl-card { padding: 16px; } .dl-pair { grid-template-columns: 1fr; } }
+
+/* Services: /providers and /work-with-us */
+.dl-stars { color: #b06a00; letter-spacing: 1px; white-space: nowrap; }
+.dl-star-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.dl-star-row .dl-choice { gap: 6px; margin: 0; padding: 10px 8px; }
+.dl-actions select { width: auto; margin-top: 0; }
+.dl-filter { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0 14px; align-items: end; margin-bottom: 8px; }
+.dl-filter .dl-button { margin-bottom: 14px; }
+.dl-terms { margin: 0 0 16px; padding-left: 20px; }
+.dl-terms li { margin-bottom: 8px; }
+.dl-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.dl-tabs a, .dl-tabs button { min-height: 40px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font-weight: 600; font-size: 0.925rem; text-decoration: none; }
+.dl-tabs [aria-current] { border-color: var(--main); background: var(--main-soft); color: var(--main); }
+.dl-quote { margin: 0 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.dl-quote p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.dl-part { margin-top: 28px; }
+.dl-prose { white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .dl-filter { grid-template-columns: 1fr; } .dl-star-row .dl-choice { flex-direction: column; align-items: center; gap: 2px; text-align: center; } .dl-star-row small { font-size: 0.75rem; } }

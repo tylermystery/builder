@@ -24,6 +24,7 @@ const stripe = { paymentIntents: {
 } };
 const account = { source: 'store', storeId, stripe, publishableKey: 'pk_test_x', test: true };
 const desk = createDeliveryDesk({
+    services: { rated: async () => {} },
     pool, live: true, secret: () => 'test', loadStore: async () => store, accounts: { forStore: async () => account, forOrder: async () => account },
     sendEmail: async (kind, details) => { emails.push({ kind, ...details }); }, find: async text => places[text] || null,
     soonest: async ({ people }) => (people[0] ? { userId: people[0].userId, minutes: 20, miles: 1 } : null),
@@ -47,15 +48,21 @@ test('deliveries', { skip }, async t => {
         await shop.saveItem(storeId, { name: 'Print', priceCents: 1000, stock: 3 });
         await rejects(shop.saveItem(storeId, { name: 'Red wine', priceCents: 1000 }), 400);
         [item] = (await shop.view(storeId)).items;
-        const details = { name: 'Ann Smith', phone: '5105550101', mode: 'bike', start: 'shop', radius: 3, adult: true };
-        await rejects(team.save({ userId: ann, email: 'ann@x.test' }, { ...details, adult: false }), 400);
+        const details = { name: 'Ann Smith', phone: '5105550101', mode: 'bike', start: 'shop', radius: 3 };
         await team.save({ userId: ann, email: 'ann@x.test' }, details);
         await team.save({ userId: bob, email: 'bob@x.test' }, { ...details, name: 'Bob', mode: 'walk' });
         await rejects(team.available(ann, 2), 403);
         await rejects(customers.quote({ storeId, address: 'near' }), 409); // nobody yet
-        for (const userId of [ann, bob]) { await team.decide({ userId: 'boss' }, { userId, status: 'approved' }); await team.available(userId, 2); }
+        for (const userId of [ann, bob]) {
+            await pool.query(`INSERT INTO service_providers (user_id, name, email, phone, area_label, area_lat, area_lng, travel_miles) VALUES ($1, 'x', 'x@x.test', '5', 'x', 0, 0, 5)`, [userId]);
+            await pool.query(`INSERT INTO service_certifications (user_id, service, status, certified_until) VALUES ($1, 'delivery', 'certified', now() + interval '1 year')`, [userId]);
+            await rejects(team.available(userId, 2), 403); // certified, but the agreement isn't signed
+            await pool.query('UPDATE service_providers SET agreement_version = 1 WHERE user_id = $1', [userId]);
+            await team.available(userId, 2);
+        }
+        await rejects(team.save({ userId: ann, email: 'ann@x.test' }, { ...details, mode: 'car' }), 409); // no license or insurance seen
         await team.save({ userId: ann, email: 'ann@x.test' }, details);
-        assert.equal((await team.view(ann)).me.status, 'approved'); // changing details keeps it
+        assert.equal((await team.view(ann)).me.ready, true); // changing details keeps it
     });
 
     await t.test('quotes: distance, signature and price are checked', async () => {
@@ -95,13 +102,18 @@ test('deliveries', { skip }, async t => {
         await team.location(ann, { lat: 37.798, lng: -122.277 });
         await team.delivered(ann, placed.id);
         assert.ok(!('customer' in (await team.view(ann)).done[0])); // the address is gone once delivered
+        await rejects(customers.rate({ ...input, key: randomUUID(), stars: 5 }), 404);
+        await rejects(customers.rate({ ...input, stars: 6 }), 400);
+        assert.equal((await customers.rate({ ...input, stars: 2, comment: ' Late ' })).rated.comment, 'Late');
+        await rejects(customers.rate({ ...input, stars: 5 }), 409); // once
+        assert.equal((await customers.track(input)).providerRating.average, null); // one rating isn't a score
         await shop.paid(storeId, placed.id, 'Venmo');
         await rejects(shop.paid(storeId, placed.id, 'Venmo'), 409);
         const [owed] = (await shop.view(storeId)).owed;
         assert.equal(owed.cents, 700);
         await shop.paidOut(storeId, { userId: 'boss' }, { providerId: owed.userId, orders: owed.orders });
         assert.deepEqual((await team.view(ann)).earned, { owed: 0, paid: 700, deliveries: 1 });
-        assert.deepEqual(emails.filter(({ order: about }) => about?.id === placed.id).map(({ kind }) => kind), ['placed', 'offer', 'offer', 'on-the-way']);
+        assert.deepEqual(emails.filter(({ order: about }) => about?.id === placed.id).map(({ kind }) => kind), ['placed', 'offer', 'offer', 'on-the-way', 'delivered']);
     });
 
     await t.test('a card order: counted once, and given up cleanly', async () => {
@@ -141,6 +153,10 @@ test('deliveries', { skip }, async t => {
         assert.equal(await stockOf(item.id), 1);
         await team.location(bob, { lat: 37.798, lng: -122.277 });
         await team.available(bob, 0);
+        await team.available(ann, 1);
+        await pool.query("UPDATE service_certifications SET certified_until = now() WHERE user_id = $1", [ann]);
+        assert.equal((await team.view(ann)).offers.length, 0);
+        await rejects(customers.quote({ storeId, address: 'near' }), 409); // an ended certification takes no orders
         const { rows: [row] } = await pool.query('SELECT live_lat, live_at FROM delivery_providers WHERE user_id = $1', [bob]);
         assert.deepEqual(row, { live_lat: null, live_at: null });
     });

@@ -33,6 +33,8 @@ export const PAGES = {
     'terms-of-service': { html: 'terms-of-service.html' },
     'text-updates': { html: 'text-updates.html' },
     delivery: { html: 'delivery.html' },
+    providers: { html: 'providers.html' },
+    'work-with-us': { html: 'work-with-us.html' },
     'deliver-with-us': { html: 'deliver-with-us.html' },
 };
 

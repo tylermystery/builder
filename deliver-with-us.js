@@ -1,5 +1,5 @@
 // /deliver-with-us: sign up to deliver, say when you're available, and take deliveries nearby.
-// Platform publishers approve people here.
+// Getting certified for it is on /work-with-us, like every other service.
 import { MAX_RADIUS, MODES, orderWords } from './utils/delivery.mjs';
 import { callDelivery, clockTime, el, facts, keepFresh, mapLink, money } from './utils/deliveryPage.js';
 
@@ -69,16 +69,14 @@ function detailsForm(me) {
         modes,
         field('Where you usually start', { name: 'start', maxLength: 200, placeholder: '94607, or a street corner and city', value: me?.startLabel || '' }, 'A ZIP code or a corner is enough. Only platform publishers see it.'),
         el('label', {}, 'How far you’ll go from there, in miles', el('small', {}, 'Both the shop and the customer have to be within this distance.'), radius),
-        el('label', {}, 'About you', el('small', {}, 'Optional: when you’re usually free, experience, what you can carry'), el('textarea', { name: 'about', rows: 3, maxLength: 500, value: me?.about || '' })),
-        !me && el('label', { className: 'dl-choice' }, el('input', { type: 'checkbox', name: 'adult', required: true }), 'I’m 18 or older, and I have the license and insurance my way of travelling needs.'),
         el('div', { className: 'dl-actions' }, el('button', { className: 'dl-button' }, me ? 'Save' : 'Sign up'), me && button('Cancel', () => { editing = false; draw(); }, true)));
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const { elements } = form;
-        const values = Object.fromEntries(['name', 'phone', 'mode', 'start', 'radius', 'about'].map(name => [name, elements[name].value]));
+        const values = Object.fromEntries(['name', 'phone', 'mode', 'start', 'radius'].map(name => [name, elements[name].value]));
         const was = editing;
         editing = false;
-        if (!await act({ action: 'save', ...values, radius: Number(values.radius), adult: elements.adult?.checked }, me ? 'Saved.' : '')) editing = was || !me;
+        if (!await act({ action: 'save', ...values, radius: Number(values.radius) }, me ? 'Saved.' : '')) editing = was || !me;
     });
     return form;
 }
@@ -113,13 +111,18 @@ function jobCard(order) {
             !going && button('I can’t do it', () => { if (confirm('Hand this delivery back? It is offered to someone else.')) void act({ action: 'give-back', orderId: order.id }, 'Handed back.'); }, true)));
 }
 
-function peopleList(people) {
-    const words = { pending: 'Waiting', approved: 'Approved', declined: 'Declined', paused: 'Paused' };
-    const decide = (person, status, label, plain) => button(label, () => act({ action: 'decide', userId: person.userId, status }), plain);
-    return el('section', { className: 'dl-card dl-people' }, el('h2', {}, 'People who deliver'), el('p', { className: 'dl-soft' }, 'You see this as a platform publisher. Once approved, someone can deliver for every shop in reach and sees customers’ addresses for the orders they take.'),
-        people.length ? people.map(person => el('div', { className: 'dl-card' }, el('div', { className: 'dl-head' }, el('h3', {}, person.name), el('span', { className: `dl-tag${person.status === 'approved' ? ' is-good' : ''}` }, person.availableUntil ? 'Available now' : words[person.status])),
-            facts([['Email', person.email], ['Phone', phoneLink(person.phone)], ['Travels by', MODES[person.mode].name], ['Area', `${person.startLabel}, up to ${person.radius} miles`], ['About', person.about]]),
-            el('div', { className: 'dl-actions' }, person.status !== 'approved' && decide(person, 'approved', 'Approve'), person.status === 'pending' && decide(person, 'declined', 'Decline', true), person.status === 'approved' && decide(person, 'paused', 'Pause', true)))) : el('p', {}, 'Nobody has signed up yet.'));
+/** What is left to do before someone can deliver, or null. */
+function certifyCard() {
+    const { me, certification } = data;
+    if (me.ready) return null;
+    const link = text => el('a', { className: 'dl-button', href: '/work-with-us?service=delivery' }, text);
+    const card = (title, text, action) => el('section', { className: 'dl-card' }, el('h2', {}, title), el('p', {}, text), certification?.note && el('p', { className: 'dl-note' }, `From the reviewer: ${certification.note}`), action);
+    if (certification?.certified) return card('Sign the agreement to keep delivering', 'You’re certified. Before you take deliveries, read and sign the current agreement.', link('Read and sign'));
+    return {
+        submitted: () => card('We’re looking at your application', 'You’ll get an email when you’re certified.', null), returned: () => card('We need something more', 'Change your application and send it again.', link('Change my application')),
+        certified: () => card('Your certification has ended', 'Renew it to keep delivering.', link('Renew it')),
+        declined: () => card('You’re not certified to deliver', 'If you think that’s a mistake, write to support@whatthefun.wtf.', null), suspended: () => card('Your certification is paused', 'Write to support@whatthefun.wtf to start again.', null),
+    }[certification?.status]?.() || card('Next: get certified', 'Answer a few questions and sign the agreement. Then someone from WTFun talks with you and checks your ID.', link('Get certified to deliver'));
 }
 
 function draw() {
@@ -129,17 +132,13 @@ function draw() {
         if (!me) parts.push(el('h1', {}, 'Deliver for shops near you'), el('p', { className: 'dl-lead' }, 'Bring orders from small neighborhood shops to people nearby. Choose how you travel, how far you go and when you’re available. You keep the delivery fee and the whole tip, and the shop pays you.'));
         else parts.push(el('h1', {}, 'Deliver with us'));
         parts.push(detailsForm(me));
-    } else if (me.status !== 'approved') {
-        const [title, text] = { pending: ['Thanks, you’re on the list', 'We look at each person before they start. You’ll get an email when you’re approved.'], declined: ['You’re not approved to deliver', 'If you think that’s a mistake, write to support@whatthefun.wtf.'], paused: ['Your deliveries are paused', 'Write to support@whatthefun.wtf to start again.'] }[me.status];
-        parts.push(el('h1', {}, title), el('p', { className: 'dl-lead' }, text), button('Change my details', () => { editing = true; draw(); }, true), el('div', { style: 'height:24px' }));
     } else {
-        parts.push(el('h1', {}, 'Your deliveries'), ...data.jobs.map(jobCard), availability(me));
-        if (me.availableUntil) parts.push(el('h2', { style: 'margin-top:28px' }, 'Deliveries you can take'), ...(data.full ? [el('p', { className: 'dl-note' }, 'Finish one of yours before taking another.')] : []), ...(data.offers.length ? data.offers.map(offerCard) : [el('p', { className: 'dl-soft' }, 'None right now. New ones show up here and are emailed to you.')]));
+        parts.push(el('h1', {}, 'Your deliveries'), ...data.jobs.map(jobCard), certifyCard() || availability(me));
+        if (me.ready && me.availableUntil) parts.push(el('h2', { style: 'margin-top:28px' }, 'Deliveries you can take'), ...(data.full ? [el('p', { className: 'dl-note' }, 'Finish one of yours before taking another.')] : []), ...(data.offers.length ? data.offers.map(offerCard) : [el('p', { className: 'dl-soft' }, 'None right now. New ones show up here and are emailed to you.')]));
         parts.push(el('section', { className: 'dl-card', style: 'margin-top:28px' }, el('h2', {}, 'What you’ve earned'), facts([['To be paid by shops', money(data.earned.owed)], ['Paid', money(data.earned.paid)], ['Deliveries', String(data.earned.deliveries)]]),
             data.done.length ? el('details', { style: 'margin-top:12px' }, el('summary', {}, 'Last 30 days'), data.done.map(order => el('p', { className: 'dl-small', style: 'margin:8px 0 0' }, `${new Date(order.deliveredAt).toLocaleDateString()} · ${order.shop?.name || order.storeName} · ${money(order.earnCents)} · ${order.paidOut ? 'paid' : 'not paid yet'}`))) : null),
         el('section', { className: 'dl-card' }, el('h2', {}, 'How you deliver'), facts([['Travelling by', MODES[me.mode].name], ['From', me.sharing ? 'Your location now' : me.startLabel], ['Distance', `up to ${me.radius} miles`]]), el('div', { className: 'dl-actions' }, button('Change', () => { editing = true; draw(); }, true))));
     }
-    if (data.people) parts.push(peopleList(data.people));
     page.replaceChildren(...parts);
 
     const fresh = (data.offers || []).filter(({ id }) => known && !known.has(id));
