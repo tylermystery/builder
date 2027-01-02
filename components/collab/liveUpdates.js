@@ -133,6 +133,7 @@ function queue(change) {
     if (change.type === 'task' && !change.task?.fields?.ProjectId?.includes(plan)) return;
     const { sessionId, ...rest } = change;
     void sessionId;
+    remember([cleanChange(rest, plan)].filter(Boolean), plan); // a read under way may not have this device's own change either
     const key = keyOf(rest);
     const before = waiting.get(key);
     if (rest.type === 'message-fields' && before?.plan === plan) rest.fields = { ...before.change.fields, ...rest.fields };
@@ -175,8 +176,7 @@ function receive(data) {
     if (seen.size > 300) seen.delete(seen.values().next().value);
 
     const changes = data.changes.slice(0, 200).map(change => cleanChange(change, plan)).filter(Boolean);
-    const now = Date.now();
-    recent = [...recent.filter(entry => now - entry.at < 60 * 1000), ...changes.map(change => ({ at: now, plan, change }))];
+    remember(changes, plan);
     let messages = false;
     for (const change of changes) messages = apply(change) || messages;
     if (messages) window.dispatchEvent(new CustomEvent('plan-messages-changed'));
@@ -210,6 +210,11 @@ function apply(change) {
     if (type === 'reactions') { setPlanMessageReactions(id, change.reactions); return false; }
     updatePlanMessage(id, change.fields);
     return true;
+}
+
+function remember(changes, plan) {
+    const now = Date.now();
+    recent = [...recent.filter(entry => now - entry.at < 60 * 1000), ...changes.map(change => ({ at: now, plan, change }))];
 }
 
 // A read that began before a change arrived may not have it yet.

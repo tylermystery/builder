@@ -2916,6 +2916,7 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
     // Sort by timestamp ascending (oldest first)
     const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodedFormula}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
+    const startedAt = Date.now();
     try {
         const response = await fetch(url);
 
@@ -2931,7 +2932,7 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
         // A full fetch of the plan's messages is the authoritative answer to "which
         // conversations exist", so deleted threads stop counting against the background.
         syncChatThreadsFromMessages(sessionId, data.records);
-        globalThis.dispatchEvent?.(new CustomEvent('plan-messages-loaded', { detail: { sessionId, records: data.records } })); // open chat/task counts
+        globalThis.dispatchEvent?.(new CustomEvent('plan-messages-loaded', { detail: { sessionId, records: data.records, startedAt } })); // open chat/task counts
         return data.records;
     } catch (error) {
         log('API', `Error fetching chat messages: ${error.message}`);
@@ -3080,7 +3081,23 @@ async function markUrgent(messageId) {
     if (!response?.ok) globalThis.dispatchEvent?.(new CustomEvent('plan-urgent-failed'));
 }
 
-export async function postChatMessage(sessionId, senderId, senderName, content, itemId = null, { notify = true, urgent = false } = {}) {
+/** Emails and texts people about a saved message. Never waited for: the message is saved either way, and this takes seconds. */
+function announceMessage(recordId, paths, extra = {}) {
+    for (const path of paths) {
+        fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ recordId, ...extra }),
+            keepalive: true // also when the page is closed right after sending
+        }).catch(err => console.error(`${path} could not be reached:`, err));
+    }
+}
+
+/**
+ * @param onSaved called with the message's record as soon as it is saved
+ * @param quiet   the caller says it when the message couldn't be sent
+ */
+export async function postChatMessage(sessionId, senderId, senderName, content, itemId = null, { notify = true, urgent = false, onSaved = null, quiet = false } = {}) {
     if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('send messages')) return null; // view-only for signed-out visitors
     if (!sessionId || !sessionId.startsWith('rec')) {
         log('API', `postChatMessage: Invalid sessionId provided: "${sessionId}". Cannot save message.`);
@@ -3132,31 +3149,13 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
         const result = await response.json();
         const newMessageRecordId = result.records[0].id;
          log('API', `Chat message saved with record ID: ${newMessageRecordId}`);
-        announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
+        const saved = { ...result.records[0], fields: { ...fields, ...result.records[0].fields } };
+        announceLive({ type: 'message', sessionId, record: saved });
+        onSaved?.(saved);
 
         if (urgent) await markUrgent(newMessageRecordId);
         if (newMessageRecordId && notify) {
-            const notificationPromises = [
-                fetch('/api/send-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ recordId: newMessageRecordId })
-                }).catch(err => console.error("SMS notification trigger failed:", err)),
-
-                fetch('/api/send-email-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ recordId: newMessageRecordId })
-                }).catch(err => console.error("Email notification trigger failed:", err)),
-
-                fetch('/api/send-chat-to-admin', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ recordId: newMessageRecordId })
-                }).catch(err => console.error("Admin chat notification trigger failed:", err))
-            ];
-            await Promise.allSettled(notificationPromises);
-            log('API', `Triggered all notifications for message ${newMessageRecordId}.`);
+            announceMessage(newMessageRecordId, ['/api/send-notification', '/api/send-email-notification', '/api/send-chat-to-admin']);
         }
 
         // A message in a conversation that did not exist before adds an open component to the
@@ -3169,6 +3168,7 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
         return newMessageRecordId;
     } catch (error) {
         console.error("CRITICAL: Failed to save chat message to database.", error);
+        if (quiet) return null;
          if (typeof ui !== 'undefined' && ui.showToast) {
              ui.showToast(`Error: Could not send message. ${error.message}`);
          } else {
@@ -3687,14 +3687,7 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
         noteChatJoined(sessionId, parentMessageId, result.records[0].createdTime);
         if (urgent) await markUrgent(result.records[0].id);
         // Emails or texts the people in this chat. Not waited for: the reply is saved either way.
-        for (const path of ['/api/send-email-notification', '/api/send-notification']) {
-            fetch(path, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ recordId: result.records[0].id, reply: true }),
-                keepalive: true
-            }).catch(err => console.error('Reply notification trigger failed:', err));
-        }
+        announceMessage(result.records[0].id, ['/api/send-email-notification', '/api/send-notification'], { reply: true });
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
         return result.records[0];
     } catch (error) {
@@ -3864,20 +3857,7 @@ export async function postComponentComment(sessionId, componentType, componentId
 
         // Trigger notifications for component comments
         if (newRecord.id) {
-            const notificationPromises = [
-                fetch('/api/send-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ recordId: newRecord.id })
-                }).catch(err => console.error("SMS notification trigger failed:", err)),
-
-                fetch('/api/send-email-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ recordId: newRecord.id })
-                }).catch(err => console.error("Email notification trigger failed:", err))
-            ];
-            await Promise.allSettled(notificationPromises);
+            announceMessage(newRecord.id, ['/api/send-notification', '/api/send-email-notification']);
         }
 
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts

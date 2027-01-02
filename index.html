@@ -3995,6 +3995,27 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-msg.ucp-msg-resolved:hover {
     opacity: 0.85;
 }
+.ucp-unsent .ucp-msg-body,
+.ucp-unsent .ucp-reply-body { opacity: 0.7; }
+.ucp-unsent.is-failed .ucp-msg-body,
+.ucp-unsent.is-failed .ucp-reply-body { opacity: 1; }
+.ucp-unsent-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin-top: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #b42318;
+}
+.ucp-unsent-note .ucp-action-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: inherit;
+    text-decoration: underline;
+    color: inherit;
+}
 .ucp-resolved-badge {
     display: inline-block;
     margin-top: 4px;

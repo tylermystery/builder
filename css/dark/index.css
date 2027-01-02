@@ -323,6 +323,8 @@
 [data-theme="dark"] .plan-readonly-banner{background:rgba(255, 193, 7, 0.16);border:1px solid #664e1473;color:rgba(255, 255, 255, 0.92)}
 [data-theme="dark"] .plan-readonly-signin{border:none;background:#584002;color:var(--store-ink, #d7dbe1)}
 [data-theme="dark"] .plan-readonly-signin:hover{background:#4f3b00}
+[data-theme="dark"] .ucp-unsent-note{color:#fe9c8d}
+[data-theme="dark"] .ucp-unsent-note .ucp-action-btn{text-decoration:underline;color:inherit}
 [data-theme="dark"] .ucp-resolved-badge{background:rgba(40, 167, 69, 0.12);color:var(--store-good-ink, #7cce86)}
 [data-theme="dark"] .ucp-action-btn.ucp-resolve-btn.is-resolved{color:var(--store-good-ink, #7cce86)}
 [data-theme="dark"] .ucp-content{background:var(--store-panel-2, #222429)}

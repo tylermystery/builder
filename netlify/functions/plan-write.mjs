@@ -394,8 +394,9 @@ export async function handlePlanWrite(request, pool, { storeId, edit, requireEdi
         if (previous.some(row => linkedPlans(table, row).some(planId => !planIds.includes(planId)))) return json(409, { error: 'The record moved. Refresh before trying again.' });
         if (edit) entries[0].fields = edit(previous[0].fields);
         stage = 'access-check';
-        await Promise.all(planIds.map(planId => sharedPlanPeople.sync(planId, pool))); // guests and invitations from other releases
+        const synced = Promise.all(planIds.map(planId => sharedPlanPeople.sync(planId, pool))); // guests and invitations from other releases
         const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId, { pool }) : { plan: await read(`Sessions/${planId}`) }])));
+        await synced;
         if (storeId) for (const access of accesses.values()) if (access?.plan?.fields?.Stores?.includes(storeId)) access.editor = true;
         if (requireEditor && !planIds.every(planId => accesses.get(planId)?.editor)) return json(403, { error: 'You do not have permission to make this plan change' });
         const invited = new Map();
