@@ -3387,8 +3387,33 @@ export async function openUCPGlobalForItem(recordId) {
 function setupFullscreenToggle() {
     const btn = document.getElementById('ucp-fullscreen-btn');
     if (btn) {
-        btn.addEventListener('click', toggleFullscreen);
+        btn.addEventListener('click', () => { if (mayUseBoard()) void openBoard(btn); else toggleFullscreen(); });
     }
+}
+
+/** Full screen is where chats and tasks are organized. Guests, and anyone watching a live stream, get the chat itself. */
+const mayUseBoard = () => !isFullscreen && !!state.session?.id && !cannotEditPlan() && !state.stream?.isActive && !isPlanReadOnly();
+
+async function openBoard(trigger) {
+    trigger.disabled = true;
+    try {
+        const [{ openPlanBoard }] = await Promise.all([import('./chat/planBoard.js'), boardStyles()]);
+        if (!mayUseBoard()) return;
+        stopSelecting();
+        openPlanBoard({ user: { ...getCurrentUser(), isAuthenticated: !!state.session.user?.isAuthenticated }, onClose: () => { if (panelOpen) void loadPanelData({ draw: renderAround }); } });
+    } catch (error) {
+        console.error('[UCP] The board did not open:', error);
+        showToast('That didn’t open. Check your connection and try again.', 3000, 'error');
+    } finally { trigger.disabled = false; }
+}
+
+let boardSheet = null;
+function boardStyles() {
+    return boardSheet ||= new Promise((resolve, reject) => {
+        const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/css/plan-board.css', onload: resolve });
+        link.onerror = () => { link.remove(); boardSheet = null; reject(new Error('The styles did not load')); };
+        document.head.append(link);
+    });
 }
 
 export function toggleFullscreen() {
@@ -3414,7 +3439,7 @@ export function toggleFullscreen() {
     // Update button title
     const btn = document.getElementById('ucp-fullscreen-btn');
     if (btn) {
-        btn.title = isFullscreen ? 'Exit full screen' : 'Expand to full screen';
+        btn.title = isFullscreen ? 'Exit full screen' : 'Full screen';
     }
 
     // Show/hide video area based on stream state

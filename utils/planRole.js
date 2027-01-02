@@ -59,6 +59,9 @@ async function ask(planId, body = {}) {
     return data;
 }
 
+/** What the signed-in person may do on another plan than the open one, and what its guests can see there. */
+export const readPlanAccess = planId => ask(planId);
+
 // Signed-out visitors are guests as soon as anyone with an account is on the plan, so only
 // who the others are is asked for.
 async function loadVisitorView(planId) {

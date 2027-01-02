@@ -9,6 +9,7 @@ import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils
 import { workDone } from './utils/workDone.js';
 import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { getOpenConversationSnapshotForSave, updatePlanMessage } from './utils/openConversations.js';
+import { contentForTask } from './utils/taskDiscussion.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, isPlanGuest, blockIfReadOnly, blockIfCannotEditPlan } from './utils/planAccess.js';
 import { loadPlanRole, openPlanRole } from './utils/planRole.js';
@@ -5626,6 +5627,24 @@ export async function moveChatToItem(messageId, itemId) {
     window.dispatchEvent(new CustomEvent('plan-messages-changed'));
     announceLive({ type: 'message-fields', id: messageId, fields });
     window.dispatchEvent(new CustomEvent('plan-chat-activity'));
+}
+
+/** Say in a chat itself which task it is, or that it is none any more. Works for any plan the person can edit. */
+export async function setChatTask(messageId, taskId) {
+    if (blockIfCannotEditPlan('organize chats')) throw new Error('You can’t organize chats in this plan.');
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}/${messageId}`;
+    const original = await fetch(url).then(response => response.ok ? response.json() : null).catch(() => null);
+    const fields = original?.fields && { Content: contentForTask(original.fields.Content, taskId) };
+    const response = fields && await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) }).catch(() => null);
+    if (!response?.ok) throw new Error('The chat could not be saved as a task. Please try again.');
+    updatePlanMessage(messageId, fields);
+    window.dispatchEvent(new CustomEvent('plan-messages-changed'));
+    announceLive({ type: 'message-fields', id: messageId, fields });
+}
+
+/** Finish chats in another plan than the open one, or open them again. The open plan's are saved with the plan. */
+export async function setChatsFinished(planId, messageIds, done) {
+    await taskMoveRequest('/api/chat-finished', { method: 'POST', body: JSON.stringify({ planId, messageIds, done, operationId: crypto.randomUUID() }) });
 }
 
 /** Put a chat under another one as a reply, or take it out again when parentId is null. Its own replies go with it. */

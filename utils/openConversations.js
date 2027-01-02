@@ -94,7 +94,7 @@ export function isThreadResolved(messageId) {
     return !!(messageId && getResolvedThreads()[messageId]);
 }
 
-export function setThreadResolved(messageId, resolved, user = null) {
+export function setThreadResolved(messageId, resolved, user = null, { quiet = false } = {}) {
     if (!messageId || cannotEditPlan()) return;
     const next = { ...getResolvedThreads() };
     if (resolved) {
@@ -105,7 +105,7 @@ export function setThreadResolved(messageId, resolved, user = null) {
     state.eventDetails.combined.set(RESOLVED_THREADS_KEY, next);
     deps.triggerSave?.();
     notify();
-    if (resolved) workDone({ kind: 'chat', how: 'resolved', name: excerptOf(messageId) });
+    if (resolved && !quiet) workDone({ kind: 'chat', how: 'resolved', name: excerptOf(messageId) });
 }
 
 function excerptOf(messageId) {
