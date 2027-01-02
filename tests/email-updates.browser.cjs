@@ -44,9 +44,9 @@ async function run(browser, name, { viewport, dark = false, ask = true, fail = f
             run(browser, 'choose', { viewport: phone }, async ({ card, calls, write }) => {
                 const box = await card.boundingBox();
                 assert.ok(box.x >= 0 && box.x + box.width <= 360 && box.y + box.height <= 640, 'fits on a phone');
-                await card.getByText('Now: As they happen.').waitFor();
-                await card.getByRole('button', { name: /Daily summary/ }).click();
-                await card.getByText('Saved: Daily summary.').waitFor();
+                await card.getByText('Now: Every message, right away.').waitFor();
+                await card.getByRole('button', { name: /the rest daily/ }).click();
+                await card.getByText('Saved: Mentions right away, the rest daily.').waitFor();
                 await card.waitFor({ state: 'detached' });
                 await write();
                 assert.equal(await card.count(), 0, 'asked once');
@@ -61,9 +61,9 @@ async function run(browser, name, { viewport, dark = false, ask = true, fail = f
             }),
             run(browser, 'not-asked', { viewport: desktop, ask: false }, async ({ card }) => { assert.equal(await card.count(), 0); }),
             run(browser, 'failed', { viewport: desktop, fail: true }, async ({ card }) => {
-                await card.getByRole('button', { name: /^Off/ }).click();
+                await card.getByRole('button', { name: /^In the app only/ }).click();
                 await card.getByText('That couldn’t be saved.').waitFor();
-                assert.ok(await card.getByRole('button', { name: /^Off/ }).isEnabled());
+                assert.ok(await card.getByRole('button', { name: /^In the app only/ }).isEnabled());
             })
         ]);
     } finally { await browser.close(); }

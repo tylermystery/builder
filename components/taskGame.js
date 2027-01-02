@@ -15,7 +15,7 @@ import {
 import { countGame, sendGames } from '../utils/planGames.js';
 import { getPlanCompletion } from './presentation/completionStatus.js';
 import { isPlanGuest } from '../utils/planAccess.js';
-import { canChangeCelebration, gameSeconds, gamesOffered, setCelebration } from '../utils/celebrationSettings.js';
+import { canChangeCelebration, gameSeconds, gamesOffered, gardenOn, setCelebration } from '../utils/celebrationSettings.js';
 
 const TITLES = {
     words: 'Word scramble', crossword: 'Tiny crossword', rebus: 'Picture words', sudoku: 'Mini Sudoku', merge: 'Mini 2048', make24: 'Make 24',
@@ -141,8 +141,22 @@ export function openTaskGame(which = null) {
         more.focus();
     }
 
-    /** `again` starts another with the time that is left. */
-    function finished(text, again = 'Play another') {
+    /** The game bonus: a game won is one more turn in the plan's garden, for everyone. */
+    function bonus() {
+        if (!gardenOn() || !/^rec/.test(planId || '')) return [];
+        const won = make('p', { class: 'task-game-bonus', role: 'status' }, '🎁 Game bonus: adding a garden turn…');
+        import('../utils/planGarden.js').then(({ winBonus }) => winBonus(planId))
+            .then(problem => { won.textContent = problem || '🎁 Game bonus: +1 garden turn for everyone!'; })
+            .catch(error => { won.textContent = 'The garden turn couldn’t be added this time.'; console.warn('[Garden] Bonus not counted:', error?.message); });
+        status.after(won);
+        return [button('🌱 Garden', { 'aria-label': 'Tend the garden' }, () => {
+            dialog.close();
+            import('./garden/gardenPreview.js').then(({ openGarden }) => openGarden()).catch(error => console.warn('[Garden] Not opened:', error?.message));
+        })];
+    }
+
+    /** `again` starts another with the time that is left. `won`: it earns the game bonus. */
+    function finished(text, { again = 'Play another', won = !over } = {}) {
         stopClock();
         onKey = null;
         swap.hidden = true;
@@ -152,7 +166,7 @@ export function openTaskGame(which = null) {
             how.textContent = `✅ ${counted} done here for the plan${completion?.total ? ` · ${completion.percent}% done` : ''}`;
         }
         const done = button('Done', { class: 'is-main', 'aria-describedby': counted ? 'task-game-how' : false }, () => dialog.close());
-        actions.replaceChildren(...(over ? [] : [button(again, {}, () => play())]), done);
+        actions.replaceChildren(...(over ? [] : [button(again, {}, () => play())]), ...(won ? bonus() : []), done);
         done.focus();
     }
 
@@ -161,6 +175,7 @@ export function openTaskGame(which = null) {
         onKey = null;
         stopClock();
         board.inert = false;
+        dialog.querySelector('.task-game-bonus')?.remove();
         swap.hidden = game === 'challenge'; // choosing one has its own button for others
         title.textContent = TITLES[game];
         say('');
@@ -258,7 +273,7 @@ export function openTaskGame(which = null) {
                 });
                 if (!correct) event.currentTarget.classList.add('is-wrong');
                 const result = (correct ? '✓ Right!' : fib ? `✗ It’s a ${answer.toLowerCase()}.` : `✗ It’s ${answer}.`) + (why && ` ${why}`);
-                if (last) { finished(`${result} You got ${right} of ${questions.length}${right === questions.length ? '. 🎉 Perfect!' : '.'}`); return; }
+                if (last) { finished(`${result} You got ${right} of ${questions.length}${right === questions.length ? '. 🎉 Perfect!' : '.'}`, { won: !over && right * 2 >= questions.length }); return; }
                 say(result);
                 const next = button(fib ? 'Next one' : 'Next question', { class: 'is-main' }, () => ask(number + 1));
                 actions.replaceChildren(next);
@@ -430,18 +445,18 @@ export function openTaskGame(which = null) {
             cells.forEach((cell, i) => { cell.textContent = tiles[i] || ''; cell.dataset.value = tiles[i]; });
             grid.setAttribute('aria-label', [0, 4, 8, 12].map((row, i) => `Row ${i + 1}: ${tiles.slice(row, row + 4).map(value => value || 'empty').join(', ')}`).join('. '));
         };
-        const end = text => { [...pad.children].forEach(element => { element.disabled = true; }); count(); finished(text); };
+        const end = (text, won) => { [...pad.children].forEach(element => { element.disabled = true; }); count(); finished(text, { won: won && !over }); };
         function slide(way) {
             if (!onKey) return; // over, or out of time
             const next = slideTiles(tiles, way);
             if (next.every((value, i) => value === tiles[i])) { say('Nothing moves that way.'); return; }
             tiles = next;
             const best = Math.max(...tiles);
-            if (best >= MERGE_GOAL) { draw(); end(`🎉 ${MERGE_GOAL}! Nicely done.`); return; }
+            if (best >= MERGE_GOAL) { draw(); end(`🎉 ${MERGE_GOAL}! Nicely done.`, true); return; }
             tiles = addTile(tiles);
             draw();
             say(`Best so far: ${best}`);
-            if (!canSlide(tiles)) end(`No moves left. You got to ${best}.`);
+            if (!canSlide(tiles)) end(`No moves left. You got to ${best}.`, false);
         }
         onKey = event => {
             if (!ways[event.key]) return;
@@ -576,14 +591,14 @@ export function openTaskGame(which = null) {
             say('');
             const heading = make('h3', { tabindex: '-1' }, name);
             board.replaceChildren(heading, ...(what ? [make('p', {}, what)] : []));
-            const did = () => { count(true); finished('🎉 You did it! Nicely done.', 'Another challenge'); }; // also said once the time is up
+            const did = () => { count(true); finished('🎉 You did it! Nicely done.', { again: 'Another challenge', won: true }); }; // also said once the time is up
             swap.hidden = false;
             actions.replaceChildren(button('Did it!', { class: 'is-main' }, did));
             heading.focus();
             startClock(() => {
                 say('⏰ Time’s up! Did you do it?');
                 const yes = button('Yes, did it!', { class: 'is-main' }, did);
-                actions.replaceChildren(button('Not this time', {}, () => finished('Good try. There’s always the next one.', 'Another challenge')), yes);
+                actions.replaceChildren(button('Not this time', {}, () => finished('Good try. There’s always the next one.', { again: 'Another challenge', won: false })), yes);
                 yes.focus();
             });
         }
@@ -614,7 +629,7 @@ export function openTaskGame(which = null) {
                     ideas.set(storeId, [...(ideas.get(storeId) || suggested), idea]);
                     if (!dialog.isConnected) return;
                     board.replaceChildren(make('h3', {}, idea.text));
-                    finished('🎉 It’s live! Others can try it now.', 'See challenges');
+                    finished('🎉 It’s live! Others can try it now.', { again: 'See challenges', won: false });
                 } catch (error) {
                     send.disabled = back.disabled = text.readOnly = false;
                     say(error.status === 401 ? 'Your sign-in has ended. Sign in again to share it.' : error.message);

@@ -370,7 +370,7 @@ export function computeAtmosphere() {
 
 // --- Seed: one unique background per plan ------------------------------------------------
 
-function hashToUnit(key) {
+export function hashToUnit(key) {
     let h = 2166136261;
     const s = String(key);
     for (let i = 0; i < s.length; i++) {

@@ -16,8 +16,8 @@ const [ai, image, profile, items, tagger, agora, scope] = await Promise.all([
 
 const PLAN = 'recPlan0000000001', HOST = 'recHost0000000001', GUEST = 'recGuest000000001', PUB = 'recPub00000000001';
 const token = (userId, secret = process.env.JWT_SECRET) => jwt.sign({ userId, email: `${userId}@example.test` }, secret);
-const call = (path, { method = 'POST', user, bearer, body } = {}) => new Request(`https://site.test${path}`, {
-    method, headers: { 'Content-Type': 'application/json', ...(user || bearer ? { Authorization: `Bearer ${bearer || token(user)}` } : {}) },
+const call = (path, { method = 'POST', user, bearer, body, ai = true } = {}) => new Request(`https://site.test${path}`, {
+    method, headers: { 'Content-Type': 'application/json', ...(ai && { 'X-AI-Permission': 'yes' }), ...(user || bearer ? { Authorization: `Bearer ${bearer || token(user)}` } : {}) },
     ...(method === 'POST' ? { body: typeof body === 'string' ? body : JSON.stringify(body || {}) } : {})
 });
 const quiet = fn => async t => { for (const name of ['log', 'warn', 'error']) t.mock.method(console, name, () => {}); await fn(t); };
@@ -30,7 +30,10 @@ test('anyone can use the AI text tools, within one shared limit', quiet(async ()
     assert.equal((await handler(call('/api/ai/other'))).status, 404);
     assert.equal((await handler(call('/api/ai/refine-item', { method: 'GET' }))).status, 405);
     assert.equal((await handler(call('/api/ai/refine-item', { body: 'x'.repeat(70000) }))).status, 413);
-    assert.equal(seen.length, 1);
+    const without = await handler(call('/api/ai/refine-item', { ai: false, body: { title: 'B' } }));
+    assert.equal(without.status, 428);
+    assert.equal((await without.json()).aiOff, true);
+    assert.equal(seen.length, 1, 'nothing reaches a tool without a yes to AI help');
     assert.deepEqual(ai.config.rateLimit.aggregateBy, ['ip', 'domain']);
 }));
 

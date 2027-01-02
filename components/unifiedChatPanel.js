@@ -22,7 +22,7 @@ import { registerTaskCollab } from './collab/taskCollab.js';
 import { messageReplies } from './collab/conversationList.js';
 import { communityCommentsForRecord, addCommunityCommentForRecord, findSharedComment, sharePlanMessage, syncSharedMessageEdit, unsharePlanMessage, isOwnCommunityComment, replyToCommunityComment, editCommunityComment } from './publicCatalog.js';
 import { COLLAB_REACTIONS, emojiUsersToMap } from '../utils/collabSummary.js';
-import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, getPlanMessages, initOpenConversations } from '../utils/openConversations.js';
+import { getOpenConversationCounts, isThreadResolved, getResolvedThreads, setThreadResolved, getTaskItemIds, getTaskThreadRoots, getTaskThread, getPlanMessage, getPlanReplies, planMessagesLoaded, setPlanMessageReactions, getPlanMessages, addPlanMessage, initOpenConversations } from '../utils/openConversations.js';
 import { cannotEditPlan, isPlanGuest, isPlanReadOnly, knownPlanAccess } from '../utils/planAccess.js';
 import { audienceNote, guestSharingAction, guestVisibilityBadge, isVisibleToGuests } from './collab/guestSharing.js';
 import { ensureGuestNameConfirmed } from './guestNamePrompt.js';
@@ -35,6 +35,12 @@ import { createPickButton, initChatSelection, isSelecting, markPicked, offerUndo
 import { canWritePrivately, getPlanPrivateMessages, getPrivateConversations, loadPrivateMessages, sendPrivateMessage } from '../utils/directMessages.js';
 import { getDisplayRoster } from './presentation/peopleList.js';
 import { isGuestMember, setSharedWithGuests } from '../utils/planRole.js';
+import { loadPlanNotifications, planPeople, seesPlanNotices } from '../utils/notificationState.js';
+import { buildThreadBell, buildThreadNotices, composerNotice, messageTags, withMentions } from './notifications/threadNotices.js';
+import { openNotificationSettings } from './notifications/openNotifications.js';
+import { attachMentionPicker } from './notifications/mentionPicker.js';
+import { markReadOnScreen } from './notifications/readOnScreen.js';
+import { loadChatNews, planNews, readChats } from '../utils/chatNews.js';
 
 // ===== MODULE STATE =====
 let pendingUcpImage = null;
@@ -52,8 +58,12 @@ let ucpPlanEvents = [];
 let replyingTo = null;
 let editingMessage = null; // { id, content } for inline editing
 let isLoading = false;
+let outbox = []; // what was written here and isn't saved yet: { planId, text, image, parentId, componentId, failed, ... }
+let sending = Promise.resolve(); // one after the other, so messages keep their order
 let conversationMoveRevision = 0;
 let collapsedThreads = new Set();
+let noticesShown = null; // the chat whose list of who hears about it is open
+let urgentNext = false; // the message being written is marked urgent
 let openEmojiPicker = null;
 let initialized = false;
 let shouldScrollToBottom = true;
@@ -66,6 +76,8 @@ let doneShown = { ...DONE_SHOWN_DEFAULTS };
 let historyFilter = ''; // History: '' for every change, or one of HISTORY_FILTERS
 let isFullscreen = false; // v3.8: Full-screen mode state
 let newSinceTime = null; // Messages from others after this moment are highlighted as new (set on open)
+let newFrom = null; // for someone signed in: { openedAt, chats }, what was unread when the panel opened (utils/chatNews.js)
+let linkedMessage = null; // { sessionId, id } from a link to one message, until it is shown
 let scrollToNewOnOpen = false; // First chat render after opening jumps to the "New" divider
 // Item context for the Global tab. When set (panel opened for a specific item),
 // the Global tab shows that item's community thread; otherwise it shows the
@@ -131,8 +143,9 @@ const QUICK_REACTIONS = COLLAB_REACTIONS;
 //   done=show|hide     when that isn't the view's usual setting
 //   changes=<type>     history: one type of change
 //   chatItem=<id>      only what is about this item
+//   chatThread=<id>    go to this message (only followed, never written: see openLinkedMessage)
 const CHAT_URL_PARAM = 'chat';
-const CHAT_URL_PARAMS = [CHAT_URL_PARAM, 'done', 'changes', 'chatItem'];
+const CHAT_URL_PARAMS = [CHAT_URL_PARAM, 'done', 'changes', 'chatItem', 'chatThread'];
 const CHAT_URL_VIEWS = ['all', 'tasks', 'open', 'history', 'private'];
 
 function panelUrlParams() {
@@ -166,6 +179,7 @@ function applyPanelUrl(params) {
     if (view === 'all') sourceFilter = 'all';
     if (view === 'history') historyFilter = HISTORY_FILTERS[params.get('changes')] ? params.get('changes') : '';
     else if (view !== 'private') doneShown[view] = { show: true, hide: false }[params.get('done')] ?? DONE_SHOWN_DEFAULTS[view];
+    linkedMessage = params.get('chatThread') ? { sessionId: params.get('session') || state.session?.id || null, id: params.get('chatThread') } : null;
     linkedScope = { sessionId: params.get('session') || state.session?.id || null, itemId: params.get('chatItem') || null };
     validateItemScope();
     populateAttachSelect();
@@ -234,10 +248,34 @@ export async function syncUCPWithUrl(params, prepare, { allowClose = true } = {}
     if (panelOpen) {
         shouldScrollToBottom = true;
         renderContent();
+        void openLinkedMessage();
         return;
     }
     await showUnifiedChatPanel({ history: 'none' });
     renderContent();
+    void openLinkedMessage();
+}
+
+/** Go to one message of the open plan, from Updates or a notice. */
+export function openChatMessage(id) {
+    initializeUnifiedChatPanel();
+    linkedMessage = { sessionId: state.session?.id, id };
+    if (messagesSessionId === state.session?.id && lookupMessage(id)) return openLinkedMessage();
+    return panelOpen ? loadPanelData() : openUCPWorkspaceTab('all');
+}
+
+/** Follows a link to a message once the plan's chats are here. Opening it this way is reading the chat. */
+async function openLinkedMessage() {
+    if (!linkedMessage || isLoading || messagesSessionId !== state.session?.id || (linkedMessage.sessionId && linkedMessage.sessionId !== messagesSessionId)) return;
+    const { id } = linkedMessage;
+    linkedMessage = null;
+    const message = lookupMessage(id);
+    if (!message || !await revealMessage(id)) { showToast('That message isn’t here any more.', 3500, 'info'); return; }
+    writeChatUrl('replace');
+    const root = threadRoot(message);
+    readChats(messagesSessionId, [{ id: root.id, at: [root, ...(root.replies || [])].map(each => each.timestamp).sort().at(-1) }]);
+    const task = taskOfMessage(message) || taskOfMessage(root);
+    if (task) openTask(task.id); // what was written is in the task's discussion
 }
 
 // Only transient view preferences travel across a full session navigation.
@@ -398,7 +436,7 @@ export function initializeUnifiedChatPanel() {
         populateAttachSelect();
         if (panelOpen) loadTaskData();
         if (panelOpen) {
-            if (messagesSessionId !== state.session?.id) loadPanelData();
+            if (messagesSessionId !== state.session?.id) { loadPanelData(); void loadPlanNotifications(); }
             else renderAround();
         }
     });
@@ -443,6 +481,9 @@ export async function showUnifiedChatPanel(options = {}) {
     // Remember where this device last read up to, then mark everything read.
     const lastRead = getChatLastRead(state.session?.id);
     newSinceTime = lastRead ? new Date(lastRead).getTime() : null;
+    const followNews = () => { const chats = planNews(state.session?.id); newFrom = chats && { planId: state.session.id, openedAt: Date.now(), chats: structuredClone(chats) }; };
+    followNews();
+    void loadChatNews().then(() => { if (!newFrom && panelOpen) { followNews(); if (newFrom && ucpMessages.length) renderAround(); } });
     scrollToNewOnOpen = true;
     setChatPanelOpen(true);
     // Keep the current tab and item context when reopening this workspace rail.
@@ -451,6 +492,7 @@ export async function showUnifiedChatPanel(options = {}) {
     populateFocusSelect();
     updateFocusBarUI();
     loadPrivateMessages().catch(() => {}); // the plan's own chats don't wait for these
+    void loadPlanNotifications();
     await Promise.all([loadPanelData(), loadTaskData(true)]);
     updateOnlineCount();
 }
@@ -540,7 +582,9 @@ function setupMessageForm() {
         input.addEventListener('focus', () => {
             ensureGuestNameConfirmed({ action: 'chat' });
         });
-        input.addEventListener('input', () => autoSizeComposer(input));
+        input.addEventListener('input', () => { autoSizeComposer(input); showHearsNote(); });
+        attachMentionPicker(input, () => (composerMode === 'message' && seesPlanNotices()
+            ? planPeople().filter(({ id, guest }) => id !== getCurrentUser()?.id && (!guest || (replyingTo && isVisibleToGuests('message', replyingTo.id)))) : []));
         input.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
             event.preventDefault();
@@ -549,6 +593,16 @@ function setupMessageForm() {
     }
 
     document.getElementById('ucp-task-details-btn')?.addEventListener('click', openTypedTask);
+    document.getElementById('ucp-urgent-btn')?.addEventListener('click', () => { setUrgentNext(!urgentNext); input?.focus(); });
+    document.getElementById('ucp-notices-btn')?.addEventListener('click', event => openNotificationSettings(event.currentTarget));
+    window.addEventListener('notification-settings-changed', () => { showHearsNote(); if (panelOpen && currentFilter === 'all') renderAround(); });
+    window.addEventListener('plan-urgent-failed', () => showToast('Sent, but it couldn’t be marked urgent. It reaches people by their usual settings.', 5000, 'error'));
+    let peopleAgain = null;
+    for (const name of ['plan-messages-changed', 'plan-access-changed']) window.addEventListener(name, () => {
+        if (!panelOpen) return;
+        clearTimeout(peopleAgain);
+        peopleAgain = setTimeout(loadPlanNotifications, 2500); // who is urgent, and who was added
+    });
 
     const cancelReplyBtn = document.querySelector('.ucp-reply-cancel');
     if (cancelReplyBtn) {
@@ -587,6 +641,25 @@ function setupMessageForm() {
             if (previewImg) previewImg.src = '';
         });
     }
+}
+
+function setUrgentNext(on) {
+    urgentNext = on && seesPlanNotices();
+    document.getElementById('ucp-urgent-btn')?.setAttribute('aria-pressed', String(urgentNext));
+    showHearsNote();
+}
+
+/** Who will hear about what is being written, while something is. */
+function showHearsNote() {
+    const button = document.getElementById('ucp-urgent-btn');
+    if (button) button.hidden = !seesPlanNotices();
+    const note = document.getElementById('ucp-hears-note');
+    if (!note) return;
+    const text = document.getElementById('ucp-message-input')?.value || '';
+    const chat = replyingTo && ucpMessages.find(message => message.id === replyingTo.id || message.replies.some(reply => reply.id === replyingTo.id));
+    const line = composerMode === 'message' && (text.trim() || replyingTo || urgentNext)
+        ? composerNotice({ chat, text, urgent: urgentNext, guestsSee: !!chat && isVisibleToGuests('message', chat.id) }) : '';
+    if (note.textContent !== line) note.textContent = line;
 }
 
 /** Show or hide what is done in the current view. */
@@ -725,7 +798,7 @@ async function loadPanelData({ draw = renderContent } = {}) {
     const revision = conversationMoveRevision;
 
     const container = document.getElementById('ucp-content');
-    if (container && ucpMessages.length === 0) {
+    if (container && ucpMessages.length === 0 && !outgoing().length) {
         container.innerHTML = '<div class="ucp-loading">Loading conversations...</div>';
     }
 
@@ -749,6 +822,7 @@ async function loadPanelData({ draw = renderContent } = {}) {
 
         isLoading = false;
         draw();
+        void openLinkedMessage();
 
     } catch (error) {
         log('UCP', 'Error loading panel data:', error);
@@ -840,6 +914,7 @@ function buildThreads() {
     });
 
     topLevel.forEach(msg => {
+        msg.replies.forEach(reply => { reply.rootId = msg.id; });
         if (msg.replies.length > 0) {
             msg.replies.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
         }
@@ -1020,6 +1095,22 @@ function renderAround() {
 function renderContent() {
     drawContent();
     markPicked();
+    watchReading();
+}
+
+/** Chats are read when what others wrote in them has been on the screen. */
+function watchReading() {
+    const container = document.getElementById('ucp-content');
+    if (!container) return;
+    const planId = state.session?.id, me = getCurrentUser()?.id, seen = [];
+    if (currentFilter === 'all') for (const el of container.querySelectorAll('.ucp-msg-header, .ucp-reply-header')) {
+        const host = el.parentElement;
+        const message = host.dataset?.messageId && findMessageById(host.dataset.messageId);
+        // A chat that became a task only shows the task here.
+        if (!message || message.senderId === me || (taskOfMessage(message) && !message.isTaskOnly)) continue;
+        seen.push({ el, planId, chatId: message.rootId || message.id, at: message.timestamp });
+    }
+    markReadOnScreen(container, seen);
 }
 
 function drawContent() {
@@ -1089,7 +1180,8 @@ function drawContent() {
     if (communityComments.length > 0 || (selectedItemId && sourceFilter !== 'all')) container.appendChild(buildSourceFilter());
     const privately = sourceFilter === 'community' || chatView === 'open' ? [] : getPlanPrivateMessages(state.session?.id).filter(message => !selectedItemId || message.item === selectedItemId)
         .map(message => ({ ...message, isPrivate: true, timestamp: message.at, replies: [] }));
-    items = [...items, ...community, ...privately].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    const unsent = sourceFilter === 'community' ? [] : outgoing().filter(entry => !entry.parentId && messageMatchesScope(entry));
+    items = [...items, ...community, ...privately].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp)).concat(unsent);
     if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'ucp-empty';
@@ -1117,13 +1209,13 @@ function drawContent() {
             container.appendChild(divider);
             lastDateLabel = dateLabel;
         }
-        if (!newDivider && !msg.isCommunity && !msg.isPrivate && isNewMessage(msg)) {
+        if (!newDivider && !msg.isCommunity && !msg.isPrivate && !msg.isUnsent && isNewMessage(msg)) {
             newDivider = document.createElement('div');
             newDivider.className = 'ucp-new-divider';
             newDivider.innerHTML = '<span>New</span>';
             container.appendChild(newDivider);
         }
-        container.appendChild(msg.isPrivate ? createPrivateEntry(msg) : msg.isCommunity ? createCommunityEntry(msg) : createTimelineMessage(msg));
+        container.appendChild(msg.isUnsent ? createUnsentEntry(msg) : msg.isPrivate ? createPrivateEntry(msg) : msg.isCommunity ? createCommunityEntry(msg) : createTimelineMessage(msg));
     });
 
     updateInputPlaceholder();
@@ -1138,10 +1230,14 @@ function drawContent() {
     }
 }
 
-/** A message from someone else that arrived after this device last read the chat. */
+/** A message from someone else that they hadn't read when they opened the panel; without an account, on this device. */
 function isNewMessage(message) {
-    if (newSinceTime === null || !message || message.isDeleted) return false;
-    if (message.senderId === getCurrentUser()?.id) return false;
+    if (!message || message.isDeleted || message.senderId === getCurrentUser()?.id) return false;
+    if (newFrom?.planId === state.session?.id) {
+        const since = newFrom.chats[message.rootId || message.id]?.since;
+        return new Date(message.timestamp).getTime() > (since ? Date.parse(since) : newFrom.openedAt);
+    }
+    if (newSinceTime === null) return false;
     return new Date(message.timestamp).getTime() > newSinceTime;
 }
 
@@ -1425,7 +1521,7 @@ function createTimelineMessage(message) {
     header.className = 'ucp-msg-header';
     header.innerHTML = `
         ${profileIconHTML(message.senderId, message.senderName, 'ucp-msg-icon')}<span class="ucp-msg-sender">${escapeHtml(message.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : message.isDeleted ? '' : collabSupHTML('message', message.id, `${message.senderName}'s message`)}
-        <span class="ucp-msg-time">${formatTime(message.timestamp)}</span>
+        <span class="ucp-msg-time">${formatTime(message.timestamp)}</span>${messageTags(message)}
     `;
     el.appendChild(header);
 
@@ -1437,7 +1533,7 @@ function createTimelineMessage(message) {
     if (message.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">This message was deleted</em>';
     } else {
-        body.innerHTML = formatMessageContent(message.content);
+        body.innerHTML = withMentions(message.content, formatMessageContent);
         if (message.isEdited) {
             body.innerHTML += ' <span class="ucp-edited-tag">(edited)</span>';
         }
@@ -1498,12 +1594,14 @@ function createTimelineMessage(message) {
     // Actions row (Reply, React, ⋯). A task's own controls do these.
     if (!message.isDeleted && message.id && !linkedTask) {
         el.appendChild(createActionsRow(message, isOwn));
+        if (noticesShown === message.id && seesPlanNotices()) el.appendChild(buildThreadNotices(message, noticesAbout(message)));
     }
 
     // Sub-thread: replies (only created when message has replies)
     if (message.replyCount > 0) {
         el.appendChild(createSubThread(message));
     }
+    for (const reply of outgoing()) if (reply.parentId === message.id) el.appendChild(createUnsentEntry(reply));
 
     return el;
 }
@@ -1547,6 +1645,8 @@ function createReactionsRow(message) {
     return row;
 }
 
+const noticesAbout = message => ({ guestsSee: isVisibleToGuests('message', message.id), chatName: taskNameFor(message.content).replace(/^https?:\/\/\S+$/, 'Photo or link') || 'Message' });
+
 async function toggleSharing(message, shared) {
     const ok = shared
         ? await unsharePlanMessage(message.componentId, message.id)
@@ -1577,6 +1677,9 @@ function createActionsRow(message, isOwn) {
         openReactionPicker(actions, message.id);
     });
     actions.appendChild(reactBtn);
+    const bell = message.parentMessageId ? null : buildThreadBell(message, { ...noticesAbout(message), opened: noticesShown === message.id,
+        onToggle: () => { noticesShown = noticesShown === message.id ? null : message.id; renderAround(); } });
+    if (bell) actions.appendChild(bell);
 
     // Everything else lives in a ⋯ menu.
     const linksObj = state.eventDetails.combined.get('_commentTaskLinks') || {};
@@ -2298,7 +2401,7 @@ function createReplyMessage(reply) {
     header.className = 'ucp-reply-header';
     header.innerHTML = `
         ${profileIconHTML(reply.senderId, reply.senderName, 'ucp-msg-icon')}<span class="ucp-reply-sender">${escapeHtml(reply.senderName)}</span>${linkedTask ? collabSupHTML('task', linkedTask.id, linkedTask.fields?.Name || 'this task') : reply.isDeleted ? '' : collabSupHTML('message', reply.id, `${reply.senderName}'s reply`)}
-        <span class="ucp-reply-time">${formatTime(reply.timestamp)}</span>
+        <span class="ucp-reply-time">${formatTime(reply.timestamp)}</span>${messageTags(reply)}
     `;
     el.appendChild(header);
 
@@ -2309,7 +2412,7 @@ function createReplyMessage(reply) {
     if (reply.isDeleted) {
         body.innerHTML = '<em class="ucp-deleted-text">Deleted</em>';
     } else {
-        body.innerHTML = formatMessageContent(reply.content);
+        body.innerHTML = withMentions(reply.content, formatMessageContent);
         if (reply.isEdited) {
             body.innerHTML += ' <span class="ucp-edited-tag">(edited)</span>';
         }
@@ -2536,6 +2639,7 @@ function startReply(message, { focus = true } = {}) {
         textEl.innerHTML = `Replying to <strong>${escapeHtml(message.senderName)}</strong>: ${escapeHtml(message.content.substring(0, 50))}${message.content.length > 50 ? '...' : ''}`;
         indicator.style.display = 'flex';
     }
+    showHearsNote();
 
     const input = document.getElementById('ucp-message-input');
     if (input && focus) input.focus();
@@ -2545,6 +2649,7 @@ function cancelReply() {
     replyingTo = null;
     const indicator = document.getElementById('ucp-reply-indicator');
     if (indicator) indicator.style.display = 'none';
+    showHearsNote();
 }
 
 // ===== MESSAGE EDITING =====
@@ -2666,30 +2771,40 @@ function openTypedTask() {
     showTaskModal({ fields: { Name, Description, ...(LinkedItem && { LinkedItem: [LinkedItem] }) } }, state.session?.id);
 }
 
-/** Send the chosen photo to our library and put the box back to normal. Returns its address, or null without one. */
-async function uploadPendingImage(sessionId, itemId) {
-    let url = null;
-    if (pendingUcpImage?.dataUrl) {
-        try {
-            showToast('Uploading photo...', 2000);
-            const uploadRes = await fetch('/.netlify/functions/cloudinary-upload', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ imageData: pendingUcpImage.dataUrl, sessionId, itemId: itemId || 'discussion' })
-            });
-            if (uploadRes.ok) {
-                const uploadData = await uploadRes.json();
-                url = uploadData.secure_url || uploadData.url;
-            }
-        } catch (uploadErr) {
-            console.warn('[UCP] Photo upload failed:', uploadErr);
-        }
-    }
+/** Take the chosen photo out of the box, to send it. */
+function takePendingImage() {
+    const image = pendingUcpImage?.dataUrl || null;
     pendingUcpImage = null;
     const previewContainer = document.getElementById('ucp-image-preview-container');
     if (previewContainer) previewContainer.style.display = 'none';
     const imageFileInput = document.getElementById('ucp-image-file-input');
     if (imageFileInput) imageFileInput.value = '';
+    return image;
+}
+
+/** Send a photo to our library. Returns its address, or null. */
+async function uploadImage(imageData, sessionId, itemId) {
+    try {
+        const uploadRes = await fetch('/.netlify/functions/cloudinary-upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ imageData, sessionId, itemId: itemId || 'discussion' })
+        });
+        if (!uploadRes.ok) return null;
+        const uploadData = await uploadRes.json();
+        return uploadData.secure_url || uploadData.url || null;
+    } catch (uploadErr) {
+        console.warn('[UCP] Photo upload failed:', uploadErr);
+        return null;
+    }
+}
+
+/** The same for the photo in the box, which goes back to normal. Returns null without one. */
+async function uploadPendingImage(sessionId, itemId) {
+    if (!pendingUcpImage?.dataUrl) { takePendingImage(); return null; }
+    showToast('Uploading photo...', 2000);
+    const url = await uploadImage(pendingUcpImage.dataUrl, sessionId, itemId);
+    takePendingImage();
     return url;
 }
 
@@ -2699,11 +2814,13 @@ async function handleMessageSubmit(e) {
     if (composerMode.startsWith('private:')) return sendTypedPrivately();
 
     const input = document.getElementById('ucp-message-input');
-    const message = input?.value?.trim();
-    if (!message && !pendingUcpImage) return;
+    const planId = state.session?.id || null;
+    if (!input?.value.trim() && !pendingUcpImage) return;
 
-    await api.ensurePlan(); // a message is worth keeping, so it saves a draft
     await ensureGuestNameConfirmed({ action: 'send message' });
+    const message = input.value.trim(); // what is there now: it may have been sent while the name was asked for
+    if (!message && !pendingUcpImage) return;
+    if (state.session?.id && planId && state.session.id !== planId) return; // another plan was opened meanwhile
 
     const currentUser = getCurrentUser();
     if (!currentUser) {
@@ -2711,50 +2828,143 @@ async function handleMessageSubmit(e) {
         return;
     }
 
-    const sessionId = state.session?.id;
-    if (!sessionId) return;
-
+    // v3.8 Phase 3: Auto-tag to focus item if no explicit attachment and stream is active
+    const itemId = document.getElementById('ucp-attach-select')?.value
+        || (state.stream?.isActive && state.stream?.focusItemId) || null;
+    const entry = {
+        isUnsent: true, id: `unsent-${crypto.randomUUID()}`, planId: state.session?.id || null, senderId: currentUser.id, senderName: currentUser.name,
+        text: message, image: takePendingImage(), photoUrl: null, timestamp: new Date().toISOString(), urgent: urgentNext, failed: false,
+        parentId: replyingTo ? threadRoot(lookupMessage(replyingTo.id) || { id: replyingTo.id }).id : null, replyToId: replyingTo?.id || null,
+        componentId: itemId, known: new Set(getPlanMessages().map(({ id }) => id))
+    };
+    if (entry.parentId) { entry.componentId = null; collapsedThreads.delete(entry.parentId); cancelReply(); }
     input.value = '';
     autoSizeComposer(input);
-    shouldScrollToBottom = true;
+    setUrgentNext(false);
+    outbox.push(entry);
 
+    // It shows right away; saving it goes on behind it.
+    shouldScrollToBottom = !entry.parentId;
+    if (entry.parentId) {
+        renderAround();
+        document.querySelector(`#ucp-content [data-unsent-id="${entry.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    } else if (panelOpen) renderContent();
+    await queueToSend(entry);
+}
+
+// ===== SENDING: a message shows at once and is saved behind it =====
+
+/** What was written in this plan and isn't saved yet. */
+const outgoing = () => outbox.filter(entry => !entry.planId || entry.planId === state.session?.id);
+const savedFromHere = new Set();
+
+function queueToSend(entry) {
+    sending = sending.then(() => deliver(entry));
+    return sending;
+}
+
+async function deliver(entry) {
+    let saved = false;
+    const onSaved = record => { saved = true; messageSaved(entry, record); };
     try {
-        const uploadedImageUrl = await uploadPendingImage(sessionId, selectedItemId);
-
-        let finalMessage = message || '';
-        if (uploadedImageUrl) {
-            finalMessage = finalMessage ? `${finalMessage}\n${uploadedImageUrl}` : uploadedImageUrl;
+        if (!entry.planId) { // a draft is saved with its first message
+            entry.planId = await api.ensurePlan();
+            if (!entry.planId) throw new Error('The plan could not be saved');
         }
-
-        if (replyingTo) {
-            const result = await api.postReplyMessage(
-                replyingTo.id, sessionId, null,
-                currentUser.id, currentUser.name, finalMessage
-            );
-            if (result) {
-                cancelReply();
-                await loadPanelData();
-            }
+        if (entry.retried) {
+            const record = await findSavedAlready(entry);
+            if (record) { onSaved(record); return; }
+        }
+        if (entry.image && !entry.photoUrl) {
+            entry.photoUrl = await uploadImage(entry.image, entry.planId, entry.componentId);
+            if (!entry.photoUrl) throw new Error('The photo could not be uploaded');
+        }
+        const text = unsentText(entry), { urgent, senderId, senderName } = entry;
+        if (entry.parentId) {
+            const record = await api.postReplyMessage(entry.replyToId, entry.planId, null, senderId, senderName, text, { urgent });
+            if (record) onSaved(record);
         } else {
-            const attachSelect = document.getElementById('ucp-attach-select');
-            let itemId = attachSelect?.value || null;
-
-            // v3.8 Phase 3: Auto-tag to focus item if no explicit attachment and stream is active
-            if (!itemId && state.stream?.isActive && state.stream?.focusItemId) {
-                itemId = state.stream.focusItemId;
-            }
-
-            if (sendChatMessageFn) {
-                await sendChatMessageFn(finalMessage, itemId);
-            } else {
-                await api.postChatMessage(sessionId, currentUser.id, currentUser.name, finalMessage, itemId);
-            }
-            await loadPanelData();
+            // The other chat views follow when the plan is still the open one.
+            const options = { urgent, onSaved, quiet: true };
+            const id = sendChatMessageFn && entry.planId === state.session?.id
+                ? await sendChatMessageFn(text, entry.componentId, options)
+                : await api.postChatMessage(entry.planId, senderId, senderName, text, entry.componentId, options);
+            if (!saved && id !== null) { saved = true; outbox = outbox.filter(other => other !== entry); if (panelOpen) void loadPanelData({ draw: renderAround }); }
         }
+        if (saved && urgent) void loadPlanNotifications();
     } catch (error) {
         log('UCP', 'Error sending message:', error);
-        showToast('Failed to send message', 3000);
     }
+    if (saved) return;
+    entry.failed = true;
+    if (panelOpen) renderAround();
+    // It says so itself where it is shown.
+    if (!panelOpen || !document.querySelector(`#ucp-content [data-unsent-id="${entry.id}"]`)) showToast('A message wasn’t sent. Open the chat to try again.', 4000, 'error');
+}
+
+const unsentText = entry => [entry.text, entry.photoUrl].filter(Boolean).join('\n');
+
+/** A save can go through while its answer gets lost. Then trying again must not send it twice. */
+async function findSavedAlready(entry) {
+    const text = unsentText(entry);
+    const since = Date.parse(entry.timestamp) - 5 * 60 * 1000;
+    return (await api.fetchChatMessages(entry.planId, { throwOnError: true })).find(({ id, createdTime, fields }) => text && fields?.SenderID === entry.senderId &&
+        !entry.known.has(id) && !savedFromHere.has(id) && (fields.ParentMessageID || null) === entry.replyToId &&
+        String(fields.Content || '').endsWith(text) && Date.parse(createdTime) >= since) || null;
+}
+
+/** Put a saved message in its place, without reading the whole conversation again. */
+function messageSaved(entry, record) {
+    savedFromHere.add(record.id);
+    outbox = outbox.filter(other => other !== entry);
+    if (entry.planId === state.session?.id) showSavedMessage(record);
+}
+
+function showSavedMessage(record) {
+    if (!planMessagesLoaded() || messagesSessionId !== state.session?.id) { if (panelOpen) void loadPanelData({ draw: renderAround }); return; }
+    addPlanMessage(record);
+    takeMessages(getPlanMessages());
+    renderAround();
+}
+
+/** A message that is on its way, or that couldn't be sent. */
+function createUnsentEntry(entry) {
+    const el = document.createElement('div');
+    el.className = `${entry.parentId ? 'ucp-reply' : 'ucp-msg ucp-msg-own'} ucp-unsent${entry.failed ? ' is-failed' : ''}`;
+    el.dataset.unsentId = entry.id;
+    const part = entry.parentId ? 'ucp-reply' : 'ucp-msg';
+    const item = entry.componentId && getRecordById(entry.componentId)?.fields?.Name;
+    el.innerHTML = `${item ? `<div class="ucp-msg-context"><span class="ucp-context-icon">📎</span> <span class="ucp-context-name">${escapeHtml(item)}</span></div>` : ''}
+        <div class="${part}-header">${profileIconHTML(entry.senderId, entry.senderName, 'ucp-msg-icon')}<span class="${part}-sender">${escapeHtml(entry.senderName)}</span>
+            <span class="${part}-time">${entry.failed ? '' : 'Sending…'}</span></div>
+        <div class="${part}-body">${withMentions(entry.text, formatMessageContent)}</div>`;
+    if (entry.image) {
+        const photo = document.createElement('img');
+        photo.className = 'chat-attached-image';
+        photo.alt = 'Attached photo';
+        photo.src = entry.image;
+        el.querySelector(`.${part}-body`).append(photo);
+    }
+    if (!entry.failed) return el;
+    const note = document.createElement('div');
+    note.className = 'ucp-unsent-note';
+    note.setAttribute('role', 'alert');
+    const button = (label, run) => {
+        const made = document.createElement('button');
+        made.type = 'button';
+        made.className = 'ucp-action-btn';
+        made.textContent = label;
+        made.addEventListener('click', run);
+        return made;
+    };
+    note.append('Not sent', button('Try again', () => {
+        entry.failed = false;
+        entry.retried = true;
+        renderContent();
+        void queueToSend(entry);
+    }), button('Remove', () => { outbox = outbox.filter(other => other !== entry); renderContent(); }));
+    el.append(note);
+    return el;
 }
 
 // ===== ORGANIZE: one sheet for where, task, who, and who sees it =====
@@ -2872,11 +3082,15 @@ async function sendOrganized(choices, { adding }) {
         return;
     }
     shouldScrollToBottom = true;
-    const messageId = choices.reply && replyingTo ? await api.postReplyMessage(replyingTo.id, sessionId, null, currentUser.id, currentUser.name, text)
-        : sendChatMessageFn && !elsewhere ? await sendChatMessageFn(text, itemId)
-            : await api.postChatMessage(planId, currentUser.id, currentUser.name, text, itemId);
+    const urgent = urgentNext;
+    let savedHere = null;
+    const onSaved = record => { savedHere = record; };
+    const messageId = choices.reply && replyingTo ? await api.postReplyMessage(replyingTo.id, sessionId, null, currentUser.id, currentUser.name, text, { urgent })
+        : sendChatMessageFn && !elsewhere ? await sendChatMessageFn(text, itemId, { urgent, onSaved })
+            : await api.postChatMessage(planId, currentUser.id, currentUser.name, text, itemId, { urgent });
     if (!messageId) throw new Error('The message couldn’t be sent. Please try again.');
 
+    setUrgentNext(false);
     // It is sent: from here on, problems are told and nothing is sent again.
     const problems = [];
     if (choices.audience === 'guests') await setSharedWithGuests([messageId], true).catch(() => problems.push('it couldn’t be shared with guests'));
@@ -2885,7 +3099,8 @@ async function sendOrganized(choices, { adding }) {
             .then(({ unassigned }) => { if (unassigned) problems.push('nobody could be given the task'); }, () => problems.push('the task couldn’t be made'));
     }
     done(problems.length ? `Sent, but ${problems.join(', and ')}.` : `Sent${choices.makeTasks ? ' as a task' : ''}${place}.`);
-    await loadPanelData();
+    if (savedHere && !elsewhere) showSavedMessage(savedHere);
+    else await loadPanelData();
 }
 
 /** Bring a task that was just added into view. */
@@ -3280,8 +3495,33 @@ export async function openUCPGlobalForItem(recordId) {
 function setupFullscreenToggle() {
     const btn = document.getElementById('ucp-fullscreen-btn');
     if (btn) {
-        btn.addEventListener('click', toggleFullscreen);
+        btn.addEventListener('click', () => { if (mayUseBoard()) void openBoard(btn); else toggleFullscreen(); });
     }
+}
+
+/** Full screen is where chats and tasks are organized. Guests, and anyone watching a live stream, get the chat itself. */
+const mayUseBoard = () => !isFullscreen && !!state.session?.id && !cannotEditPlan() && !state.stream?.isActive && !isPlanReadOnly();
+
+async function openBoard(trigger) {
+    trigger.disabled = true;
+    try {
+        const [{ openPlanBoard }] = await Promise.all([import('./chat/planBoard.js'), boardStyles()]);
+        if (!mayUseBoard()) return;
+        stopSelecting();
+        openPlanBoard({ user: { ...getCurrentUser(), isAuthenticated: !!state.session.user?.isAuthenticated }, onClose: () => { if (panelOpen) void loadPanelData({ draw: renderAround }); } });
+    } catch (error) {
+        console.error('[UCP] The board did not open:', error);
+        showToast('That didn’t open. Check your connection and try again.', 3000, 'error');
+    } finally { trigger.disabled = false; }
+}
+
+let boardSheet = null;
+function boardStyles() {
+    return boardSheet ||= new Promise((resolve, reject) => {
+        const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/css/plan-board.css', onload: resolve });
+        link.onerror = () => { link.remove(); boardSheet = null; reject(new Error('The styles did not load')); };
+        document.head.append(link);
+    });
 }
 
 export function toggleFullscreen() {
@@ -3307,7 +3547,7 @@ export function toggleFullscreen() {
     // Update button title
     const btn = document.getElementById('ucp-fullscreen-btn');
     if (btn) {
-        btn.title = isFullscreen ? 'Exit full screen' : 'Expand to full screen';
+        btn.title = isFullscreen ? 'Exit full screen' : 'Full screen';
     }
 
     // Show/hide video area based on stream state
@@ -3951,7 +4191,7 @@ registerCollabKind('message', {
         if (!m || !me || !state.session?.id) return false;
         const root = m.parentMessageId || m.id;
         const result = await api.postReplyMessage(root, state.session.id, null, me.id, me.name, text);
-        if (result) await loadPanelData();
+        if (result) showSavedMessage(result);
         return !!result;
     },
     statusActions: (id) => {

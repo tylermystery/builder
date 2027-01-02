@@ -1,6 +1,7 @@
 // FILE: api.js (REPLACE ENTIRE FILE)
 
 import { rsvpLinkFor } from './utils/rsvpLink.js';
+import { aiFetch } from './utils/aiPermission.js';
 import { normalizeCalendarUrl } from './utils/itemCalendar.js';
 import { state, invalidateRecordsIndex, getRecordById } from './state.js';
 import { creditedAmount, paymentTotal, preserveManualPayments } from './utils/paymentHistory.mjs';
@@ -9,6 +10,7 @@ import { upsertProjectTask, removeProjectTask, rehomeProjectTask } from './utils
 import { workDone } from './utils/workDone.js';
 import { planOnlyTaskItemId } from './utils/taskItemIds.mjs';
 import { getOpenConversationSnapshotForSave, updatePlanMessage } from './utils/openConversations.js';
+import { contentForTask } from './utils/taskDiscussion.js';
 import { mergeSessionData, safeClone, deepEqual, describePlanChanges, hasMeaningfulDifference } from './utils/planMerge.js';
 import { isPlanReadOnly, isPlanGuest, blockIfReadOnly, blockIfCannotEditPlan } from './utils/planAccess.js';
 import { loadPlanRole, openPlanRole } from './utils/planRole.js';
@@ -108,9 +110,9 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
  * @param {number} maxRetries - Maximum number of retries (default: 1)
  * @returns {Promise<Response>}
  */
-async function fetchWithClientRetry(url, options, maxRetries = 1) {
+async function fetchWithClientRetry(url, options, maxRetries = 1, send = fetch) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        const response = await fetch(url, options);
+        const response = await send(url, options);
         if (response.status === 429 && attempt < maxRetries) {
             // Check if server says quota is exhausted (don't retry)
             try {
@@ -290,6 +292,11 @@ export async function fetchChatParticipation(userId) {
         console.warn('[PLANS-FETCH] Chat participation lookup failed:', error.message);
     }
     return result;
+}
+
+/** They answered or reacted in a chat, so they have read it up to there (utils/chatNews.js). */
+function noteChatJoined(planId, chatId, at) {
+    try { if (planId && chatId && at) globalThis.dispatchEvent?.(new CustomEvent('chat-joined', { detail: { planId, chatId, at } })); } catch { /* non-browser */ }
 }
 
 /**
@@ -1223,6 +1230,8 @@ function buildSessionData() {
                     fields: customRecord._planCopyFields || customRecord.fields,
                     _categorization: isLocalManualItem(customRecord) ? customRecord._categorization : undefined,
                     planSourceId: customRecord.planSourceId,
+                    // Who typed it in: only they can share it outside the plan.
+                    addedById: customRecord.addedById,
                     isAI: itemId.startsWith('ai-'),
                     isManual: itemId.startsWith('manual-') || customRecord.isManual === true,
                     isSolution: itemId.startsWith('solution-') || customRecord.isSolution === true,
@@ -2907,6 +2916,7 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
     // Sort by timestamp ascending (oldest first)
     const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}?filterByFormula=${encodedFormula}&sort%5B0%5D%5Bfield%5D=Timestamp&sort%5B0%5D%5Bdirection%5D=asc`;
 
+    const startedAt = Date.now();
     try {
         const response = await fetch(url);
 
@@ -2922,7 +2932,7 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
         // A full fetch of the plan's messages is the authoritative answer to "which
         // conversations exist", so deleted threads stop counting against the background.
         syncChatThreadsFromMessages(sessionId, data.records);
-        globalThis.dispatchEvent?.(new CustomEvent('plan-messages-loaded', { detail: { sessionId, records: data.records } })); // open chat/task counts
+        globalThis.dispatchEvent?.(new CustomEvent('plan-messages-loaded', { detail: { sessionId, records: data.records, startedAt } })); // open chat/task counts
         return data.records;
     } catch (error) {
         log('API', `Error fetching chat messages: ${error.message}`);
@@ -2934,6 +2944,12 @@ export async function fetchChatMessages(sessionId, { throwOnError = false } = {}
 // Tell everyone who has the plan open about a saved change (components/collab/liveUpdates.js).
 function announceLive(change) {
     globalThis.dispatchEvent?.(new CustomEvent('plan-live-change', { detail: change }));
+}
+
+// Finished tasks are turns in the plan's garden, counted where they are saved (utils/planGarden.js).
+function announceGarden(task, before) {
+    const planId = task.fields?.ProjectId?.[0];
+    if (planId && (before === 'completed') !== (task.fields.Status === 'completed')) globalThis.dispatchEvent?.(new CustomEvent('plan-garden-saved', { detail: { planId, tasks: true } }));
 }
 
 /**
@@ -3055,7 +3071,33 @@ export async function postPlanEvent(sessionId, eventType, eventData = {}) {
     }
 }
 
-export async function postChatMessage(sessionId, senderId, senderName, content, itemId = null, { notify = true } = {}) {
+/** Marks a message that was just saved as urgent, before it is announced: then everyone on the plan hears right away. */
+async function markUrgent(messageId) {
+    const response = await fetch('/api/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('jwt')}` },
+        body: JSON.stringify({ urgent: messageId })
+    }).catch(() => null);
+    if (!response?.ok) globalThis.dispatchEvent?.(new CustomEvent('plan-urgent-failed'));
+}
+
+/** Emails and texts people about a saved message. Never waited for: the message is saved either way, and this takes seconds. */
+function announceMessage(recordId, paths, extra = {}) {
+    for (const path of paths) {
+        fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ recordId, ...extra }),
+            keepalive: true // also when the page is closed right after sending
+        }).catch(err => console.error(`${path} could not be reached:`, err));
+    }
+}
+
+/**
+ * @param onSaved called with the message's record as soon as it is saved
+ * @param quiet   the caller says it when the message couldn't be sent
+ */
+export async function postChatMessage(sessionId, senderId, senderName, content, itemId = null, { notify = true, urgent = false, onSaved = null, quiet = false } = {}) {
     if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('send messages')) return null; // view-only for signed-out visitors
     if (!sessionId || !sessionId.startsWith('rec')) {
         log('API', `postChatMessage: Invalid sessionId provided: "${sessionId}". Cannot save message.`);
@@ -3107,30 +3149,13 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
         const result = await response.json();
         const newMessageRecordId = result.records[0].id;
          log('API', `Chat message saved with record ID: ${newMessageRecordId}`);
-        announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
+        const saved = { ...result.records[0], fields: { ...fields, ...result.records[0].fields } };
+        announceLive({ type: 'message', sessionId, record: saved });
+        onSaved?.(saved);
 
+        if (urgent) await markUrgent(newMessageRecordId);
         if (newMessageRecordId && notify) {
-            const notificationPromises = [
-                fetch('/api/send-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ recordId: newMessageRecordId })
-                }).catch(err => console.error("SMS notification trigger failed:", err)),
-
-                fetch('/api/send-email-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ recordId: newMessageRecordId })
-                }).catch(err => console.error("Email notification trigger failed:", err)),
-
-                fetch('/api/send-chat-to-admin', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ recordId: newMessageRecordId })
-                }).catch(err => console.error("Admin chat notification trigger failed:", err))
-            ];
-            await Promise.allSettled(notificationPromises);
-            log('API', `Triggered all notifications for message ${newMessageRecordId}.`);
+            announceMessage(newMessageRecordId, ['/api/send-notification', '/api/send-email-notification', '/api/send-chat-to-admin']);
         }
 
         // A message in a conversation that did not exist before adds an open component to the
@@ -3143,6 +3168,7 @@ export async function postChatMessage(sessionId, senderId, senderName, content, 
         return newMessageRecordId;
     } catch (error) {
         console.error("CRITICAL: Failed to save chat message to database.", error);
+        if (quiet) return null;
          if (typeof ui !== 'undefined' && ui.showToast) {
              ui.showToast(`Error: Could not send message. ${error.message}`);
          } else {
@@ -3590,6 +3616,7 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
 
         log('API', `Reaction ${emoji} ${add ? 'added to' : 'removed from'} message ${messageId}`);
         announceLive({ type: 'reactions', id: messageId, reactions });
+        if (add) noteChatJoined(record.fields.SessionID?.[0], record.fields.ParentMessageID || messageId, record.createdTime);
         return reactions;
     } catch (error) {
         log('API', `Error toggling reaction: ${error.message}`);
@@ -3607,7 +3634,7 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
  * @param {string} content - The reply content
  * @returns {Promise<object|null>} The created record or null on failure
  */
-export async function postReplyMessage(parentMessageId, sessionId, itemId, senderId, senderName, content) {
+export async function postReplyMessage(parentMessageId, sessionId, itemId, senderId, senderName, content, { urgent = false } = {}) {
     if (typeof blockIfReadOnly === 'function' && blockIfReadOnly('reply')) return null; // view-only for signed-out visitors
     if (!parentMessageId || !parentMessageId.startsWith('rec')) {
         log('API', `postReplyMessage: Invalid parentMessageId: "${parentMessageId}"`);
@@ -3657,15 +3684,10 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
         log('API', `Reply posted successfully with ID: ${result.records[0].id}`);
         announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
         notePlanParticipation(sessionId, senderId);
+        noteChatJoined(sessionId, parentMessageId, result.records[0].createdTime);
+        if (urgent) await markUrgent(result.records[0].id);
         // Emails or texts the people in this chat. Not waited for: the reply is saved either way.
-        for (const path of ['/api/send-email-notification', '/api/send-notification']) {
-            fetch(path, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ recordId: result.records[0].id, reply: true }),
-                keepalive: true
-            }).catch(err => console.error('Reply notification trigger failed:', err));
-        }
+        announceMessage(result.records[0].id, ['/api/send-email-notification', '/api/send-notification'], { reply: true });
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
         return result.records[0];
     } catch (error) {
@@ -3835,20 +3857,7 @@ export async function postComponentComment(sessionId, componentType, componentId
 
         // Trigger notifications for component comments
         if (newRecord.id) {
-            const notificationPromises = [
-                fetch('/api/send-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ recordId: newRecord.id })
-                }).catch(err => console.error("SMS notification trigger failed:", err)),
-
-                fetch('/api/send-email-notification', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ recordId: newRecord.id })
-                }).catch(err => console.error("Email notification trigger failed:", err))
-            ];
-            await Promise.allSettled(notificationPromises);
+            announceMessage(newRecord.id, ['/api/send-notification', '/api/send-email-notification']);
         }
 
         globalThis.dispatchEvent?.(new CustomEvent('plan-chat-activity')); // refresh open chat/task counts
@@ -5201,7 +5210,7 @@ export const TASK_STATUS = {
 
 async function applyTaskMetadata(tasks) {
     const ids = tasks.map(task => task.id).filter(id => /^rec[A-Za-z0-9]{10,20}$/.test(id));
-    const itemLinks = new Map();
+    const itemLinks = new Map(), dueTimes = new Map();
     for (let offset = 0; offset < ids.length; offset += 80) {
         const params = new URLSearchParams(ids.slice(offset, offset + 80).map(id => ['taskId', id]));
         params.set('includeItemLinks', '1');
@@ -5209,11 +5218,12 @@ async function applyTaskMetadata(tasks) {
         if (!response.ok) throw new Error('Unable to load task metadata');
         const data = await response.json();
         for (const [id, itemId] of Object.entries(data.itemLinks || {})) itemLinks.set(id, itemId);
+        for (const [id, time] of Object.entries(data.dueTimes || {})) dueTimes.set(id, time);
     }
-    // Archived is the task's own Status in Airtable; only plan-only item links come from here.
+    // Archived is the task's own Status in Airtable; only plan-only item links and due times come from here.
     return tasks.map(task => {
-        const itemId = itemLinks.get(task.id);
-        return itemId ? { ...task, fields: { ...task.fields, LinkedItem: [itemId] } } : task;
+        const itemId = itemLinks.get(task.id), time = task.fields?.DueDate && dueTimes.get(task.id);
+        return itemId || time ? { ...task, fields: { ...task.fields, ...(itemId && { LinkedItem: [itemId] }), ...(time && { DueTime: time }) } } : task;
     });
 }
 
@@ -5378,6 +5388,7 @@ export async function createTask(projectId, taskData) {
     }
     if (taskData.DueDate) {
         fields.DueDate = taskData.DueDate;
+        if (taskData.DueTime) fields.DueTime = taskData.DueTime;
     }
     if (taskData.Assignee) {
         fields.Assignee = taskData.Assignee;
@@ -5420,6 +5431,7 @@ export async function createTask(projectId, taskData) {
         // Publish saved tasks before returning so every creation path refreshes task views.
         upsertProjectTask(data, projectId);
         announceLive({ type: 'task', task: data });
+        announceGarden(data, 'pending');
         scheduleAtmosphereRefresh('task-created');
         recordTaskHistory(projectId, `Added the task “${taskHistoryName(data)}”`, data);
         return data;
@@ -5463,6 +5475,9 @@ export async function updateTask(taskId, taskData) {
     if (taskData.DueDate !== undefined) {
         fields.DueDate = taskData.DueDate || null;
     }
+    if (taskData.DueTime !== undefined) {
+        fields.DueTime = taskData.DueTime || null; // 'HH:MM', or null for any time that day
+    }
     if (taskData.Assignee !== undefined) {
         fields.Assignee = taskData.Assignee || null;
     }
@@ -5504,6 +5519,7 @@ export async function updateTask(taskId, taskData) {
         scheduleAtmosphereRefresh('task-updated');
         const previousStatus = previousTask?.fields?.Status || 'pending';
         const nextStatus = data.fields?.Status || 'pending';
+        announceGarden(data, previousStatus);
         recordTaskHistory(
             data.fields?.ProjectId?.[0] || state.session?.id,
             previousStatus !== nextStatus
@@ -5607,6 +5623,24 @@ export async function moveChatToItem(messageId, itemId) {
     window.dispatchEvent(new CustomEvent('plan-messages-changed'));
     announceLive({ type: 'message-fields', id: messageId, fields });
     window.dispatchEvent(new CustomEvent('plan-chat-activity'));
+}
+
+/** Say in a chat itself which task it is, or that it is none any more. Works for any plan the person can edit. */
+export async function setChatTask(messageId, taskId) {
+    if (blockIfCannotEditPlan('organize chats')) throw new Error('You can’t organize chats in this plan.');
+    const url = `https://api.airtable.com/v0/${BASE_ID}/${ITEM_MESSAGES_TABLE_NAME}/${messageId}`;
+    const original = await fetch(url).then(response => response.ok ? response.json() : null).catch(() => null);
+    const fields = original?.fields && { Content: contentForTask(original.fields.Content, taskId) };
+    const response = fields && await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) }).catch(() => null);
+    if (!response?.ok) throw new Error('The chat could not be saved as a task. Please try again.');
+    updatePlanMessage(messageId, fields);
+    window.dispatchEvent(new CustomEvent('plan-messages-changed'));
+    announceLive({ type: 'message-fields', id: messageId, fields });
+}
+
+/** Finish chats in another plan than the open one, or open them again. The open plan's are saved with the plan. */
+export async function setChatsFinished(planId, messageIds, done) {
+    await taskMoveRequest('/api/chat-finished', { method: 'POST', body: JSON.stringify({ planId, messageIds, done, operationId: crypto.randomUUID() }) });
 }
 
 /** Put a chat under another one as a reply, or take it out again when parentId is null. Its own replies go with it. */
@@ -6809,10 +6843,10 @@ export async function generateTopOptions(record) {
         pricingType: record.fields[CONSTANTS.FIELD_NAMES.PRICING_TYPE] || ''
     };
 
-    log('API', `Generating top options for item: ${itemData.name}`);
+    log('API', `Generating top options for item`);
 
     try {
-        const response = await fetch('/api/ai/generate-top-options', {
+        const response = await aiFetch('/api/ai/generate-top-options', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6857,10 +6891,10 @@ export async function generateConceptSolutions(record) {
         budget: record.fields.Price || record.fields['Base Price'] || null
     };
 
-    log('API', `Generating solutions for concept: ${conceptData.name}`);
+    log('API', `Generating solutions for concept`);
 
     try {
-        const response = await fetch('/api/ai/generate-concept-solutions', {
+        const response = await aiFetch('/api/ai/generate-concept-solutions', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -6904,7 +6938,7 @@ export async function digSolutionDetails(solutionRecord) {
         parentConcept: solutionRecord.parentConceptRecord?.fields?.Name || (solutionRecord.parentConceptId ? getRecordById(solutionRecord.parentConceptId)?.fields?.Name : '') || ''
     };
 
-    log('API', `Digging for details on solution: ${solutionData.name}`);
+    log('API', `Digging for details on solution`);
 
     try {
         const response = await fetchWithClientRetry('/api/ai/dig-solution-details', {
@@ -6913,7 +6947,7 @@ export async function digSolutionDetails(solutionRecord) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(solutionData)
-        });
+        }, 1, aiFetch);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -6954,7 +6988,7 @@ export async function categorizeItem(itemRecord) {
         category: itemRecord.fields.Categories || itemRecord.fields.Category || ''
     };
 
-    log('API', `Categorizing item: ${itemData.name}`);
+    log('API', `Categorizing item`);
 
     try {
         const response = await fetchWithClientRetry('/api/ai/categorize-item', {
@@ -6963,7 +6997,7 @@ export async function categorizeItem(itemRecord) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(itemData)
-        });
+        }, 1, aiFetch);
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -7531,32 +7565,6 @@ export async function getPublicCatalog(storeId) {
     }
 }
 
-// Create a public item. `payload` mirrors the endpoint contract:
-// { storeId, source, name, description?, imageUrl?, price?, data?, originSessionId?, originItemId? }
-// Returns the created row, or null (logged-out, conflict, or error).
-export async function createPublicItem(payload) {
-    const headers = publicCatalogAuthHeaders();
-    if (!headers) return null;
-    try {
-        const response = await fetch(`${PUBLIC_CATALOG_BASE}/items`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload)
-        });
-        if (!response.ok) {
-            // A 500 here is most often the idempotent-backfill unique constraint
-            // firing because this (session,item) was already published — benign.
-            log('API', `createPublicItem non-OK status ${response.status}`);
-            return null;
-        }
-        const data = await response.json();
-        return data.item || null;
-    } catch (error) {
-        console.error('[API] createPublicItem error:', error);
-        return null;
-    }
-}
-
 // Attach an item's first auto-generated AI image to its public row, so the
 // published / shared copy shows it and nobody generates another one. The server
 // only fills a row that has no image yet; a row that already has one comes back
@@ -7765,6 +7773,23 @@ export async function suggestPublicItem(payload) {
     } catch (error) {
         console.error('[API] suggestPublicItem error:', error);
         return null;
+    }
+}
+
+// Make a shared idea private again. Author only; the server refuses once a store has
+// put it in its catalog. Returns { item } or { error }.
+export async function unsharePublicItem(publicItemId) {
+    const headers = publicCatalogAuthHeaders();
+    if (!headers) return { error: 'Login required' };
+    try {
+        const response = await fetch(`${PUBLIC_CATALOG_BASE}/unshare`, {
+            method: 'POST', headers, body: JSON.stringify({ publicItemId })
+        });
+        const data = await response.json().catch(() => ({}));
+        return response.ok && data.item ? { item: data.item } : { error: data.error || 'Could not make it private.' };
+    } catch (error) {
+        console.error('[API] unsharePublicItem error:', error);
+        return { error: 'Could not make it private.' };
     }
 }
 

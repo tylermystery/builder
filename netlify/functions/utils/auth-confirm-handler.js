@@ -184,7 +184,8 @@ exports.handler = async (event) => {
             return { status: 'unknown' };
         }) : { status: 'unknown' };
         if (confirmation.status === 'confirmed') {
-            if (pusher) {
+            // A tab that asked with a phone number finds out by asking (auth-email-handler.js).
+            if (pusher && confirmation.request.email) {
                 try {
                     const payload = await buildLoginPayload(confirmation.request.email);
                     await pusher.trigger(`private-auth-${confirmation.request.channel_id}`, 'auth-success', payload);
@@ -193,13 +194,13 @@ exports.handler = async (event) => {
                     console.warn('[auth-confirm] Real-time notification failed:', notifyError.message);
                 }
             }
-            return html(200, generateHtmlPage('Sign-In Confirmed', 'You’re signed in. Return to the window where you asked to sign in — it updates within a few seconds.', true));
+            return html(200, generateHtmlPage('Sign-In Confirmed', confirmation.request.phone ? 'That’s you. Return to the window where you asked to sign in to go on.' : 'You’re signed in. Return to the window where you asked to sign in — it updates within a few seconds.', true));
         }
         if (confirmation.status === 'already') {
-            return html(400, generateHtmlPage('Link Already Used', 'This sign-in link has already been used. If you’re not signed in yet, request a new email.', false));
+            return html(400, generateHtmlPage('Link Already Used', 'This sign-in link has already been used. If you’re not signed in yet, ask for a new code.', false));
         }
         if (confirmation.status === 'expired') {
-            return html(400, generateHtmlPage('Link Expired', 'This sign-in link has expired (links are valid for 15 minutes). Please request a new sign-in email.', false));
+            return html(400, generateHtmlPage('Link Expired', 'This sign-in link has expired (links are valid for 15 minutes). Please ask for a new code.', false));
         }
 
         if (!pusher) {
@@ -282,7 +283,7 @@ exports.handler = async (event) => {
             const createUserRes = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${encodeURIComponent(USERS_TABLE)}`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${AIRTABLE_PAT}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ records: [{ fields: { Email: Email, Name: Email.split('@')[0], NotificationFrequency: 'Real-Time' } }] })
+                body: JSON.stringify({ records: [{ fields: { Email: Email, Name: Email.split('@')[0] } }] })
             });
             const newUserData = await createUserRes.json();
             userRecord = newUserData.records[0];

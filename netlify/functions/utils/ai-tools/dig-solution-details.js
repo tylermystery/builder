@@ -10,7 +10,6 @@ const { generateText, parseJsonResponse } = require('../ai-provider');
  * Research a solution item and generate detailed information using AI
  */
 async function researchSolutionWithAI(solutionData) {
-    console.log(`[Debug] researchSolutionWithAI: Researching solution: ${solutionData.name}`);
 
     const prompt = `You are an expert event planning researcher. You need to research and provide detailed, accurate information about a service/product that could be used for events.
 
@@ -83,7 +82,6 @@ Generate the research now:`;
         throw err;
     }
 
-    console.log(`[Debug] researchSolutionWithAI: Response from ${aiResult.providerName}`);
 
     const research = parseJsonResponse(aiResult.text);
 
@@ -125,13 +123,11 @@ Generate the research now:`;
         _aiProvider: aiResult.provider,
     };
 
-    console.log(`[Debug] researchSolutionWithAI: Parsed research with confidence ${normalizedResearch.confidence}`);
     return normalizedResearch;
 }
 
 // Main Handler
 exports.handler = async (event) => {
-    console.log(`[dig-solution-details] Handler invoked. Method: ${event.httpMethod}`);
 
     // Handle CORS preflight
     if (event.httpMethod === 'OPTIONS') {
@@ -166,7 +162,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[Debug] Researching solution: ${name}`);
 
         const research = await researchSolutionWithAI({ name, description, price, category, parentConcept });
 
@@ -184,8 +179,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[dig-solution-details] Handler FAILED:', error.name, error.message);
-        console.error('[dig-solution-details] Stack:', error.stack);
+        console.error('[dig-solution-details] Handler FAILED:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

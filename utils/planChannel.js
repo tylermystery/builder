@@ -24,17 +24,33 @@ export function planChannelAuth(user) {
     };
 }
 
-/** Someone wrote to you privately: a signal to look, without saying who or what (utils/directMessages.js). */
-function followPrivateMessages(pusher) {
+let alone = null, followed = false;
+
+/** Your own channel. Someone wrote to you privately: a signal to look, without saying who or what
+ *  (utils/directMessages.js). Something in your plans is new, or you read it elsewhere (utils/chatNews.js). */
+function followPerson(pusher) {
     try {
         const { user } = state.session;
         if (!user?.isAuthenticated || !user.id) return;
-        pusher.subscribe(`private-user-${user.id}`)?.bind('inbox', () => window.dispatchEvent(new CustomEvent('private-messages-signal')));
+        const own = pusher.subscribe(`private-user-${user.id}`);
+        own?.bind('inbox', () => window.dispatchEvent(new CustomEvent('private-messages-signal')));
+        own?.bind('updates', data => window.dispatchEvent(new CustomEvent('chat-news-signal', { detail: data || {} })));
+        followed = true;
+        if (alone && alone !== pusher) { alone.disconnect(); alone = null; }
     } catch { /* it is looked at now and then as well */ }
 }
 
+/** The same while no plan is open, so there is no other connection. */
+export async function followWithoutPlan() {
+    if (followed || alone || !state.session.user?.isAuthenticated) return;
+    await window.waitForPusher?.();
+    if (followed || alone || typeof window.Pusher === 'undefined') return;
+    alone = new window.Pusher('236f480714e5001590b5', { cluster: 'us3', authEndpoint: '/api/pusher-auth', auth: planChannelAuth(state.session.user) });
+    followPerson(alone);
+}
+
 export function openPlanChannel(pusher, planId) {
-    followPrivateMessages(pusher);
+    followPerson(pusher);
     const presence = pusher.subscribe(`presence-session-${planId}`);
     const teamName = `private-plan-team-${planId}`;
     const bound = [];

@@ -11,7 +11,6 @@ const { generateText, parseJsonResponse } = require('../ai-provider');
  */
 async function estimateMergeWithAI(items, mergeType) {
     const itemNames = items.map(i => `"${i.name}"`).join(' + ');
-    console.log(`[Debug] estimateMergeWithAI: Estimating ${mergeType} merge for ${itemNames}`);
 
     // Build item descriptions for the prompt
     const itemDescriptions = items.map((item, idx) => `Item ${idx + 1}:
@@ -76,10 +75,8 @@ IMPORTANT: Be creative but practical. The hybrid should be something that could 
         throw err;
     }
 
-    console.log(`[Debug] estimateMergeWithAI: Response from ${aiResult.providerName}`);
 
     const result = parseJsonResponse(aiResult.text);
-    console.log(`[Debug] estimateMergeWithAI: Successfully parsed result:`, result);
     return result;
 }
 
@@ -131,9 +128,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[estimate-merge] Processing ${mergeType} estimation for ${items.length} items:`,
-            items.map(i => i.name)
-        );
 
         const result = await estimateMergeWithAI(items, mergeType);
 
@@ -151,7 +145,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[estimate-merge] Error:', error);
+        console.error('[estimate-merge] Error:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

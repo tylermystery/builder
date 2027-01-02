@@ -2,6 +2,7 @@ import { EMOJI_REACTIONS } from '../config.js';
 import { planText } from '../utils/planWording.js';
 import { state } from '../state.js';
 import * as api from '../api.js';
+import { markReadOnScreen } from './notifications/readOnScreen.js';
 import { createTaskRoot, getTaskDiscussion, messageReactions, taskMessageText } from '../utils/taskDiscussion.js';
 
 // The scored collab set, everywhere.
@@ -119,6 +120,17 @@ export function mountTaskDiscussion(container, task, sessionId, getUser, onChang
         }
         status.textContent = !getUser()?.id ? 'Sign in to reply or react.' : canWrite() ? '' : planText('You can view this {plan} but not reply or react.');
         updateDisabled();
+        watchReading();
+    }
+    /** What others wrote here counts as read once it has been on the screen. */
+    function watchReading() {
+        const known = new Map(discussion.messages.map(record => [record.id, record]));
+        markReadOnScreen(list, [...list.children].filter(el => known.has(el.dataset.messageId)).map(el => {
+            const record = known.get(el.dataset.messageId);
+            let root = record;
+            for (let hops = 0; known.has(root.fields?.ParentMessageID) && hops < 50; hops++) root = known.get(root.fields.ParentMessageID);
+            return { el: el.firstElementChild, planId: sessionId, chatId: root.id, at: record.createdTime || record.fields?.Timestamp, own: record.fields?.SenderID === getUser()?.id };
+        }).filter(({ own, at }) => !own && at));
     }
     function addReactions(parent, record) {
         const reactions = messageReactions(record?.fields?.Reactions);

@@ -81,7 +81,7 @@ export default async (req: Request) => {
     try {
       const claim = jwt.verify(url.searchParams.get("t") || "", process.env.JWT_SECRET || "") as { u: string; p: number; e: string };
       const [item] = await db.select().from(publicItems).where(eq(publicItems.id, Number(claim.p)));
-      if (!item) throw new Error("gone");
+      if (!item || item.catalogStatus === "private") throw new Error("gone");
       const existing = await db.select().from(reactions).where(and(
         eq(reactions.publicItemId, item.id), eq(reactions.userId, claim.u), eq(reactions.emoji, claim.e),
         isNull(reactions.commentId), isNull(reactions.variationId)));

@@ -7,6 +7,7 @@ import { getPlanAnswers, getPlanRsvpTasks, rsvpsOpen } from '../../utils/planRsv
 import { getPlanInviteRoster } from '../../utils/planInviteRoster.js';
 import { isGuestMember } from '../../utils/planRole.js';
 import { profileIconHTML } from '../../utils/profilePhotos.js';
+import { openHeader, setGlance } from './headerGlance.js';
 import { applyOnlineDots } from '../../utils/onlinePresence.js';
 import { TASK_STATUS_CONFIG } from '../../utils/statusWords.js';
 
@@ -14,6 +15,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 const ANSWERS = { yes: ['✓', 'Going'], maybe: ['?', 'Maybe'], no: ['✕', 'Can’t go'], none: ['○', 'No answer yet'] };
 const ORDER = ['yes', 'maybe', 'none', 'no'];
 const byId = id => document.getElementById(id);
+const FACES = 4; // at the top of the plan
 let unfolded = false;
 
 /** Who joined, and who is still invited. */
@@ -109,6 +111,8 @@ export function drawPeopleList() {
     const html = guests.length ? group('Hosts', hosts) + group('Guests', guests) : `<ul>${hosts.map(person => rowHTML(person, tasks.get(person.id))).join('')}</ul>`;
     const summary = summaryOf(people);
     section.querySelectorAll('.people-summary').forEach(element => { if (element.textContent !== summary) element.textContent = summary; });
+    const faces = people.filter(person => !person.pending);
+    setGlance('people', `<span class="glance-faces" aria-hidden="true">${faces.slice(0, FACES).map(person => profileIconHTML(person.id, person.name, 'collaborator-avatar')).join('')}</span><span>${esc(summary)}</span>`);
     showFold();
     if (list._drawn === html && list.firstElementChild) return;
     const at = list.contains(document.activeElement) ? [...list.querySelectorAll('button')].indexOf(document.activeElement) : -1;
@@ -122,6 +126,7 @@ export function drawPeopleList() {
 
 /** Unfold the list and go to someone in it. */
 export function showPeople(id) {
+    openHeader('people');
     unfolded = true;
     showFold();
     const row = byId('people-list')?.querySelector(`[data-element-id="${CSS.escape(id)}"]`);

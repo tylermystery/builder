@@ -11,6 +11,8 @@ import { airtable } from './event-answers.mjs';
 import { openPool, readPlanRole, readSharedIds } from './plan-guests.mjs';
 import { planRsvps, listAnswers, withTicketHolders } from './shared-plan-rsvps.mjs';
 import { sharedRecords } from './shared-record.mjs';
+import { dueOf, minutesInto } from '../../../utils/dueTime.mjs';
+import { applyTaskDueTime, readTaskDueTimes } from './task-due-times.mjs';
 import { addDays, dayOf, eventTimes } from '../../../utils/calendarEntries.mjs';
 import { isFinishedEvent, pacificDay } from '../../../utils/eventEnd.mjs';
 
@@ -49,6 +51,7 @@ export const sources = {
     plans: userId => list('Sessions', `AND(FIND('${userId}', ARRAYJOIN({Collaborators})), NOT({Archived}))`, PLAN_FIELDS),
     plansById: wanted => list('Sessions', `AND(NOT({Archived}), OR(${wanted.map(id => `RECORD_ID()='${id}'`).join(',')}))`, PLAN_FIELDS),
     tasks: (userId, others) => list('Tasks', others ? `OR(FIND('${userId}', ARRAYJOIN({Assignee})), AND({Status}!='completed', {Status}!='archived'), {DueDate})` : `FIND('${userId}', ARRAYJOIN({Assignee}))`, TASK_FIELDS),
+    dueTimes: async taskIds => readTaskDueTimes(await openPool(), taskIds),
     events: () => list(ITEMS_TABLE, "{Item Type}='Event'", EVENT_FIELDS),
     stores: () => list('Stores', null, ['Name']),
     role: (userId, plan) => readPlanRole({ id: userId, isOwner: false }, plan),
@@ -87,15 +90,17 @@ export async function gatherCalendar(userId, prefs, { read = sources, now = new 
         return { planId: plan.id, planName: plan.fields?.Name || 'Untitled plan', storeId, storeName: storeNames.get(storeId) || '' };
     };
     const entries = [];
-    for (const task of tasks) {
+    const dueTimes = await read.dueTimes(tasks.filter(task => task.fields?.DueDate && known.has(ids(task.fields.ProjectId)[0])).map(task => task.id));
+    for (const saved of tasks) {
+        const task = applyTaskDueTime(saved, dueTimes.get(saved.id));
         const plan = known.get(ids(task.fields?.ProjectId)[0]);
         const mine = isMine(task);
         if (!plan || (!mine && !prefs.others) || !(worksOn(plan.id) || shared.get(plan.id)?.has(task.id))) continue;
         const status = task.fields.Status || 'pending';
         const done = DONE.includes(status);
-        const date = dayOf(task.fields.DueDate);
+        const { date, time } = dueOf(task);
         if (done && !date) continue;
-        entries.push({ kind: 'task', id: task.id, title: task.fields.Name || 'Untitled task', date, start: null, minutes: 0, ...about(plan), mine, done, status,
+        entries.push({ kind: 'task', id: task.id, title: task.fields.Name || 'Untitled task', date, start: minutesInto(time), minutes: 0, ...about(plan), mine, done, status,
             priority: ['high', 'medium', 'low'].find(level => level === String(task.fields.Priority || '').toLowerCase()) || null, canEdit: worksOn(plan.id) });
     }
 

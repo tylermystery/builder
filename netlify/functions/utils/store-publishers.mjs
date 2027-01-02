@@ -44,7 +44,7 @@ export async function createAccount(email) {
     const created = await airtable('Users', {
         method: 'POST',
         // The same starting values as a first sign-in, which then finds this account by its email.
-        body: JSON.stringify({ records: [{ fields: { Email: email, Name: email.split('@')[0], NotificationFrequency: 'Real-Time' } }] }),
+        body: JSON.stringify({ records: [{ fields: { Email: email, Name: email.split('@')[0] } }] }),
     });
     if (!isRecordId(created?.records?.[0]?.id)) throw httpError(502, 'The account could not be created.');
     return created.records[0];

@@ -832,6 +832,7 @@
                         <span aria-hidden="true">→</span>
                     </button>
                 </form>
+                <p class="ingestion-note">When you press the button, the address goes to an AI service, which reads it to draft your page. <a href="/privacy-policy.html#ai">Privacy</a></p>
                 <div id="ingest-status" style="display: none; margin-top: 14px; font-size: 0.88rem; padding: 12px 16px; border-radius: var(--radius-sm);"></div>
                 <div class="pills-bar">
                     <span><span class="check-dot"></span> Free listing forever</span>
@@ -1145,7 +1146,7 @@
             try {
                 const res = await fetch('/api/ai/process-weblink', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-AI-Permission': 'yes' }, // the form says AI reads the address
                     body: JSON.stringify({ query: url })
                 });
 

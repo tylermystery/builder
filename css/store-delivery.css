@@ -1,0 +1,22 @@
+/* "Local delivery" on the store dashboard */
+.store-delivery { display: flex; flex-direction: column; gap: 16px; font-size: 14px; }
+.store-delivery h4 { margin: 0 0 8px; font-size: 15px; }
+.store-delivery-status { min-height: 1.4em; margin: 0; color: #2f7d46; }
+.store-delivery-status.is-error { color: #b42318; }
+.store-delivery-row { padding: 12px 14px; border: 1px solid #e6e6ee; border-radius: 8px; background: #fcfcff; }
+.store-delivery-row + .store-delivery-row { margin-top: 8px; }
+.store-delivery-row.is-new { border-color: #764ba2; }
+.store-delivery-row p { margin: 4px 0 0; color: #555; overflow-wrap: anywhere; }
+.store-delivery-head { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; font-weight: 600; }
+.store-delivery-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.store-delivery select, .store-delivery input:not([type=checkbox]), .store-delivery textarea { font: inherit; padding: 8px 10px; border: 1px solid #cfd2dc; border-radius: 6px; background: #fff; color: #333; max-width: 100%; }
+.store-delivery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.store-delivery-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #444; }
+.store-delivery-grid label.is-wide { grid-column: 1 / -1; }
+.store-delivery-grid label.is-check { flex-direction: row; gap: 8px; align-items: center; }
+.store-delivery small { color: #6b6b76; font-weight: 400; }
+.store-delivery-item { display: grid; grid-template-columns: minmax(140px, 1fr) 90px 90px auto auto; gap: 8px; align-items: end; padding: 10px 0; border-bottom: 1px solid #ececf3; }
+.store-delivery-item label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #555; }
+.store-delivery-item input { width: 100%; }
+.store-delivery-item label.is-check { flex-direction: row; gap: 6px; align-items: center; padding-bottom: 9px; }
+@media (max-width: 640px) { .store-delivery-item { grid-template-columns: 1fr 1fr; } .store-delivery-item label:first-child { grid-column: 1 / -1; } }

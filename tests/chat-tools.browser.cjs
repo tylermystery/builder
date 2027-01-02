@@ -288,6 +288,7 @@ async function run(browser, { name, options }) {
     assert.equal(await sheet.locator('.organize-picked li').count(), 2);
     assert.equal(await go.isDisabled(), true, 'nothing to save yet');
     await chip('In a week').click();
+    await sheet.locator('input[name="time"]').fill('18:45');
     assert.ok(await sheet.boundingBox().then(b => b.x >= 0 && b.x + b.width <= options.viewport.width + 1));
     await shot('sheet-several');
     // With a plan open the page's own footer is hidden, but never the sheet's, which holds Save.
@@ -318,7 +319,7 @@ async function run(browser, { name, options }) {
     await bar.waitFor({ state: 'detached' });
     const both = tasks.filter(t => ['And a cake for Jo', 'Who has a big car?'].includes(t.fields.Name));
     assert.equal(both.length, 2);
-    assert.ok(both.every(t => t.fields.DueDate && !t.fields.Priority));
+    assert.ok(both.every(t => t.fields.DueDate && t.fields.DueTime === '18:45' && !t.fields.Priority));
 
     // ----- Merge two chats: one becomes a reply, and Undo takes it out again.
     await chat('recChatBoat').scrollIntoViewIfNeeded();

@@ -22,6 +22,7 @@ import { itemDisplay, loadItemDisplay, priceSpan } from '../utils/itemDisplay.mj
 import { parseOptions, updateUrl, getGroupPriceRange, getRecordPrice, getRecordPriceRange, getActiveImageTag, getRecordDescription, flattenOptionGroups, debounce, loadStripe, preloadStripe, loadFlatpickr, getEffectiveMinQuantity, HQ_MIN_QUANTITY, generateSlug, calculateDynamicPackagePrice, getPackageDefaultHeadcount, storeSlug, getShopUrlParam, formatItemSchedule, getTimeUnitMinutes, formatEventDate, formatEventTimeRange, getEventScheduleParts, formatEventSchedule, getTempRsvps, encodeSelections, renderRichText, richTextToPlain } from '../utils.js';
 import { log } from '../utils/debug.js';
 import { authHeader } from '../utils/signedIn.js';
+import { AI_OFF, aiAllowed, aiFetch } from '../utils/aiPermission.js';
 import { isFinishedEvent } from '../utils/eventEnd.mjs';
 import { ageHidden, ageOptions, ageText, askAge, needsAgeCheck } from '../utils/ageCheck.js';
 import { getDayStatus, AVAILABILITY_STATUS, logBusyTimeSummary, describeSelectedAvailability } from '../availability.js';
@@ -53,7 +54,7 @@ import { updateCompletionStatus } from './presentation/completionStatus.js';
 import { syncPlanState as syncPlanStateAcrossViews } from '../utils/planStateSync.js';
 import { getCommunityRowForRecord, toggleCommunityReactionForRecord, isPublicIdeaRecord,
          canOfferCatalogPublish, isRecordInStoreCatalog, setRecordCatalogMembership,
-         canOfferCatalogSuggestion, isRecordAwaitingCatalogReview, suggestRecordForCatalog,
+         canOfferCatalogSuggestion, isRecordShared, makeRecordPrivate, recallSharing, suggestRecordForCatalog,
          renderItemVariations, isCatalogEditTarget, editSavesAsVersion, recordEditAsVariation,
          saveGeneratedImageToPublicLayer } from './publicCatalog.js';
 import { ensureStorePromotionsLoaded, bestDisplayPromoForItem, rewardLabel, promoTimingHint, quoteCart } from '../utils/promotions-client.js';
@@ -3897,7 +3898,7 @@ function mountEditModeAiTools(afterEl) {
 // A quiet label beside the name of an item that is still an idea. Store catalog
 // items carry no label: being in the catalog already says they are ready.
 function renderModalIdeaLabel(record, nameEl) {
-    document.querySelector('.modal-idea-label')?.remove();
+    document.querySelectorAll('.modal-idea-label, .modal-idea-audience').forEach(el => el.remove());
     const type = record.fields?.['Item Type'];
     const isIdea = isPublicIdeaRecord(record) || getDefaultMaturity(record) != null ||
         /^(?:ai|manual|solution|custom)-/.test(String(record.id || ''));
@@ -3907,6 +3908,23 @@ function renderModalIdeaLabel(record, nameEl) {
     label.textContent = 'Idea';
     label.title = 'Still taking shape. Details and price may change.';
     nameEl.after(label);
+    renderIdeaAudience(record);
+}
+
+/** Who can see an idea, in one line above its description. */
+function renderIdeaAudience(record) {
+    document.querySelector('.modal-idea-audience')?.remove();
+    const description = document.getElementById('modal-item-description');
+    const inPlan = state.cart.lockedItems?.has(record.id) || state.cart.items?.has(record.id);
+    if (!description || isInStoreCatalog(record) || !(inPlan || isPublicIdeaRecord(record))) return;
+    const note = document.createElement('p');
+    note.className = 'privacy-note modal-idea-audience';
+    const everyone = ['recommended', 'none'].includes(record.catalogStatus);
+    note.textContent = record.catalogStatus === 'pending' ? '⏳ Shared with the store, which is reviewing it.'
+        : everyone ? '🌐 Everyone browsing the store can see this idea.'
+        : isPublicIdeaRecord(record) ? '🔒 Only you can see this here.'
+        : planText('🔒 Only people on this {plan} can see this idea.');
+    description.before(note);
 }
 
 function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
@@ -4092,6 +4110,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
                 <span class="photo-btn-icon">📷</span>
                 <span class="photo-btn-text">Add Photo(s)</span>
             </label>
+            <p class="privacy-note">Anyone who can see this item can see its photos.</p>
             <div class="item-edit-ai-image">
                 <label class="item-edit-ai-label" for="item-edit-ai-direction">AI image direction (optional)</label>
                 <input type="text" id="item-edit-ai-direction" class="item-edit-input item-edit-ai-direction" maxlength="300"
@@ -4366,7 +4385,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
         aiGenerateBtn.textContent = 'Generating…';
         aiStatus.textContent = 'Generating an AI image. This can take up to a minute.';
         try {
-            const response = await fetch('/api/generate-ai-image', {
+            const response = await aiFetch('/api/generate-ai-image', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeader() },
                 body: JSON.stringify({
@@ -4394,7 +4413,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             aiStatus.textContent = 'AI image added to the end of the gallery. Save changes to keep it.';
         } catch (error) {
             console.warn('[Modal] On-demand AI image generation failed:', error.message);
-            aiStatus.textContent = error.message.startsWith('AI image') || error.message.startsWith('The AI image')
+            aiStatus.textContent = error.message === AI_OFF || error.message.startsWith('AI image') || error.message.startsWith('The AI image')
                 ? error.message
                 : 'The AI image could not be generated. Try again.';
         } finally {
@@ -4597,6 +4616,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
             }
 
             const result = await api.categorizeItem(itemRecord);
+            if (result.error === AI_OFF) throw new Error(AI_OFF);
             if (result.success && result.categorization) {
                 const suggested = getItemTaxonomySelection({ _categorization: result.categorization }, categoryNames, tagNames);
                 const suggestedCategories = [...suggested.selectedCategories].filter(category => categoryNames.includes(category));
@@ -4627,7 +4647,7 @@ function enableItemEditMode(record, nameEl, descEl, refreshDetail) {
         } catch (err) {
             console.error('AI suggest failed:', err);
             if (typeof ui !== 'undefined' && ui.showToast) {
-                ui.showToast('AI suggestion failed. Try again.');
+                ui.showToast(err.message === AI_OFF ? AI_OFF : 'AI suggestion failed. Try again.');
             }
         }
 
@@ -6319,6 +6339,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
             }
 
             const result = await api.categorizeItem(itemRecord);
+            if (result.error === AI_OFF) throw new Error(AI_OFF);
             if (result.success && result.categorization) {
                 // Update selections with AI suggestions
                 selectedCategories.clear();
@@ -6342,7 +6363,7 @@ function openCategorizationEditor(record, parentContainer, existingBadgesEl) {
         } catch (err) {
             console.error('AI suggest failed:', err);
             if (typeof ui !== 'undefined' && ui.showToast) {
-                ui.showToast('AI suggestion failed. Try again.');
+                ui.showToast(err.message === AI_OFF ? AI_OFF : 'AI suggestion failed. Try again.');
             }
         }
 
@@ -7217,8 +7238,8 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         _customImages: record.fields?._customImages
     });
 
-    // Making an image needs an account; visitors keep the placeholder.
-    if (state.session.user?.isAuthenticated && needsAutoGen && hasOnlyPlaceholder && hasNoCustomImages && !alreadyAttempted && !inProgress) {
+    // Making an image needs an account and a yes to AI help; others keep the placeholder.
+    if (state.session.user?.isAuthenticated && aiAllowed() && needsAutoGen && hasOnlyPlaceholder && hasNoCustomImages && !alreadyAttempted && !inProgress) {
         console.log('[AI IMAGE AUTO-GEN] TRIGGERING auto AI image generation for:', record.fields?.Name);
 
         // Mark as in-progress to prevent duplicate attempts
@@ -7238,7 +7259,6 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
             sessionId: state.session?.id || 'unsaved'
         };
 
-        console.log('[AI IMAGE AUTO-GEN] Request payload:', JSON.stringify(aiGenRequestPayload));
 
         // Show loading indicator on the image area
         const aiImageLoadingIndicator = document.createElement('div');
@@ -7250,11 +7270,11 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         // Append to modalMainImage (will overlay on top of placeholder)
         modalMainImage.appendChild(aiImageLoadingIndicator);
 
-        fetch('/api/generate-ai-image', {
+        aiFetch('/api/generate-ai-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(aiGenRequestPayload)
-        }).then(async (aiImageResponse) => {
+        }, { ask: false }).then(async (aiImageResponse) => {
             console.log('[AI IMAGE AUTO-GEN] Response status:', aiImageResponse.status);
 
             if (aiImageResponse.ok) {
@@ -9113,9 +9133,9 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         });
     }
 
-    // The same control for everyone else: send the item to the store's
-    // publishers as a suggestion. It stays visible only to its author and those
-    // publishers until one of them approves it.
+    // Ideas stay in the plan until the person who added them shares them here. From
+    // most people it goes to the store for review; the same button takes it back.
+    recallSharing(record);
     if (!record.planSourceId && canOfferCatalogSuggestion(record)) {
         const suggestBtn = document.createElement('button');
         suggestBtn.className = 'card-action-btn suggest-to-catalog-btn';
@@ -9124,29 +9144,39 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
         suggestBtn.style.marginRight = '10px';
 
         const paintSuggestBtn = () => {
-            const pending = isRecordAwaitingCatalogReview(record);
-            suggestBtn.innerHTML = pending ? '⏳ Awaiting review' : '💡 Suggest for the store catalog';
+            const shared = isRecordShared(record);
+            const pending = shared && record.catalogStatus === 'pending';
+            const direct = api.userHasPublishPermission();
+            suggestBtn.innerHTML = pending ? '⏳ Shared · awaiting review' : shared ? '🌐 Shared with everyone'
+                : direct ? '💡 Share as a community idea' : '💡 Share with the store';
             suggestBtn.title = pending
-                ? 'The store is reviewing this suggestion'
-                : 'Ask the store to add this item to its catalog';
+                ? 'The store is reviewing this idea. Press to make it private again.'
+                : shared ? 'Anyone browsing the store can see this idea. Press to make it private again.'
+                : planText(direct ? 'Only people on this {plan} can see it now. Sharing shows it to everyone browsing the store.'
+                    : 'Only people on this {plan} can see it now. Sharing sends it to the store, which may show it to everyone.');
             suggestBtn.classList.toggle('pending-review', pending);
-            suggestBtn.disabled = pending;
+            suggestBtn.disabled = false;
+            if (document.querySelector('.modal-idea-audience')) renderIdeaAudience(record);
         };
         paintSuggestBtn();
         modalHeaderActions.appendChild(suggestBtn);
 
         suggestBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            const shared = isRecordShared(record);
+            if (!confirm(shared ? 'Make this idea private again? Only you will see it among the store’s ideas.'
+                : `${suggestBtn.title}\n\nShare it?`)) return;
             suggestBtn.disabled = true;
-            suggestBtn.innerHTML = 'Sending…';
-            const result = await suggestRecordForCatalog(record);
+            suggestBtn.innerHTML = shared ? 'Making it private…' : 'Sharing…';
+            const result = shared ? await makeRecordPrivate(record) : await suggestRecordForCatalog(record);
             paintSuggestBtn();
 
             if (ui && typeof ui.showToast === 'function') {
                 if (result.ok) {
-                    ui.showToast('Sent to the store for review.', 5000, 'success');
+                    ui.showToast(shared ? 'This idea is private again.'
+                        : record.catalogStatus === 'pending' ? 'Sent to the store for review.' : 'Shared with everyone browsing the store.', 5000, 'success');
                 } else if (result.error !== 'Login required') {
-                    ui.showToast(result.error || 'Could not send the suggestion.', 5000, 'error');
+                    ui.showToast(result.error || 'Could not update the sharing.', 5000, 'error');
                 }
             }
         });
@@ -9778,7 +9808,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                     aiSolutionsContainer.innerHTML = '';
                 }
                 setEditMode(false);
-                aiOptionsStatus.textContent = `Error: ${error.message}`;
+                aiOptionsStatus.textContent = error.message === AI_OFF ? AI_OFF : `Error: ${error.message}`;
                 aiOptionsStatus.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 console.error('AI solutions generation failed:', error);
             } finally {
@@ -9810,7 +9840,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 if (aiOptionsEditor) {
                     aiOptionsEditor.value = '';
                 }
-                aiOptionsStatus.textContent = `Error: ${error.message}`;
+                aiOptionsStatus.textContent = error.message === AI_OFF ? AI_OFF : `Error: ${error.message}`;
                 aiOptionsStatus.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 console.error('AI options generation failed:', error);
             } finally {
@@ -9877,7 +9907,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 aiOptionsStatus.style.color = 'var(--dk-t-28a745, #28a745)';
                 log('Modal', `Applied ${record._generatedSolutions.length} edited solutions`);
             } catch (error) {
-                aiOptionsStatus.textContent = `Error: ${error.message}`;
+                aiOptionsStatus.textContent = error.message === AI_OFF ? AI_OFF : `Error: ${error.message}`;
                 aiOptionsStatus.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 console.error('Failed to parse edited solutions:', error);
             }
@@ -10036,7 +10066,7 @@ export async function showDetailModal(record, startPhotoIndex = 0, fromGroup = n
                 }
             } catch (error) {
                 estEditor.value = '';
-                estStatus.textContent = `Error: ${error.message}`;
+                estStatus.textContent = error.message === AI_OFF ? AI_OFF : `Error: ${error.message}`;
                 estStatus.style.color = 'var(--dk-t-dc3545, #dc3545)';
                 console.error('AI options generation failed:', error);
             } finally {

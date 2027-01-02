@@ -70,6 +70,8 @@ test('only what was chosen is saved on a task', () => {
     assert.deepEqual(chosenTaskFields(choices, new Set()), {});
     assert.deepEqual(chosenTaskFields(choices, new Set(['status'])), { Status: 'in_progress' });
     assert.deepEqual(chosenTaskFields(choices, new Set(['due', 'priority'])), { DueDate: null, Priority: null });
+    assert.deepEqual(chosenTaskFields({ due: '2027-01-08', time: '15:30' }, new Set(['due'])), { DueDate: '2027-01-08' }, 'each task keeps its own time');
+    assert.deepEqual(chosenTaskFields({ due: '2027-01-08', time: '15:30' }, new Set(['due', 'time'])), { DueDate: '2027-01-08', DueTime: '15:30' });
     assert.deepEqual(chosenTaskFields({ status: 'nonsense', due: 'soon', priority: 'high' }, new Set(['status', 'due', 'priority'])), { DueDate: null, Priority: 'high' });
 });
 

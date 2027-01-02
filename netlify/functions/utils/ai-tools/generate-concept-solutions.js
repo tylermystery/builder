@@ -11,7 +11,6 @@ const { generateText, parseJsonResponse } = require('../ai-provider');
  * Generate solutions for a concept/idea using AI
  */
 async function generateSolutionsWithAI(conceptData) {
-    console.log(`[Debug] generateSolutionsWithAI: Processing concept: ${conceptData.name}`);
 
     const prompt = `You are an expert event planner and service finder. Given a conceptual idea or goal, generate specific solutions or providers that could fulfill it.
 
@@ -63,7 +62,6 @@ Generate solutions now:`;
         throw err;
     }
 
-    console.log(`[Debug] generateSolutionsWithAI: Response from ${aiResult.providerName}`);
 
     let solutions = parseJsonResponse(aiResult.text);
 
@@ -86,13 +84,11 @@ Generate solutions now:`;
         isSolution: true
     }));
 
-    console.log(`[Debug] generateSolutionsWithAI: Parsed ${solutions.length} solutions`);
     return solutions;
 }
 
 // Main Handler
 exports.handler = async (event) => {
-    console.log(`[Debug] generate-concept-solutions handler invoked. Method: ${event.httpMethod}`);
 
     // Handle CORS preflight
     if (event.httpMethod === 'OPTIONS') {
@@ -127,7 +123,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[Debug] Processing concept: ${name}`);
 
         const solutions = await generateSolutionsWithAI({ name, description, category, location, budget });
 
@@ -145,7 +140,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[ERROR] generate-concept-solutions handler failed:', error.message, error.stack);
+        console.error('[ERROR] generate-concept-solutions handler failed:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

@@ -28,7 +28,7 @@ function world(context, { storeEmail = '', users = {} } = {}) {
         [secret]: { Content: 'Surprise', SenderID: ana }, [second]: { Content: 'Food?', SenderID: gus }, [gone]: { Content: 'x', SenderID: gus, IsDeleted: true }
     };
     for (const fields of Object.values(messages)) fields.SessionID = [planId];
-    const posted = [], mails = [], announced = [], operations = new Map();
+    const posted = [], read = [], mails = [], announced = [], operations = new Map();
     const query = async (sql, params = []) => {
         if (sql.includes('SELECT * FROM plan_replay_operations')) return { rows: operations.has(params[0]) ? [operations.get(params[0])] : [] };
         if (sql.includes('INSERT INTO plan_replay_operations')) operations.set(params[0], { fingerprint: params[1], outcome: 'pending' });
@@ -61,7 +61,7 @@ function world(context, { storeEmail = '', users = {} } = {}) {
     const handler = createEmailRepliesHandler({ records, load, storeSettings: async () => ({ name: 'Fun Shop', defaultChatEmail: storeEmail }),
         findUser: async email => { const [id, fields] = Object.entries(people).find(([, one]) => one.Email.toLowerCase() === email) || []; return id ? { id, fields } : null; },
         savePlan: async (request, _, options) => control.failSave-- > 0 ? Response.json({}, { status: 503 }) : handlePlanWrite(request, pool, options),
-        signal: async id => { announced.push(id); }, notify: async id => { announced.push(id); }, send: async mail => { mails.push(mail); } });
+        read: async (...about) => { read.push(about); }, signal: async id => { announced.push(id); }, notify: async id => { announced.push(id); }, send: async mail => { mails.push(mail); } });
     const mail = async (to, text, { from = 'Ana <ana@mail.test>', url = inbound, messageId = '<one@mail.test>', headers = '', ...fields } = {}) => {
         const form = new FormData();
         const sender = from.match(/[^<\s]+@[^>\s]+/)?.[0] || '';
@@ -69,7 +69,7 @@ function world(context, { storeEmail = '', users = {} } = {}) {
         const response = await handler(new Request(url, { method: 'POST', body: form }));
         return { status: response.status, outcome: (await response.json()).outcome };
     };
-    return { mail, posted, mails, announced, records, messages, control, handler, people };
+    return { mail, posted, read, mails, announced, records, messages, control, handler, people };
 }
 const toAna = id => replyAddress('m', { userId: ana, id });
 
@@ -201,11 +201,12 @@ test('text in an older character set is read as it was written', async context =
 });
 
 test('one answer to a digest reaches several chats, and nothing is guessed', async context => {
-    const { mail, posted, mails, records } = world(context);
+    const { mail, posted, read, mails, records } = world(context);
     const id = newDigestId(), to = replyAddress('d', { userId: ana, id });
-    await records.change(`digest/${id}`, () => ({ userId: ana, messages: [nested, second] }));
+    await records.change(`digest/${id}`, () => ({ userId: ana, at: '2027-01-02T09:00:00.000Z', messages: [nested, second] }));
     assert.equal((await mail(to, '1: 6pm\n2: Sandwiches')).outcome, 'posted');
     assert.deepEqual(posted.map(({ ParentMessageID, Content }) => [ParentMessageID, Content]), [[root, '6pm'], [second, 'Sandwiches']]);
+    assert.deepEqual(read, [root, second].map(chat => [ana, planId, { id: chat, at: '2027-01-02T09:00:00.000Z' }]), 'answered from the digest: read up to when it was sent');
     assert.equal((await mail(to, 'Yes!', { messageId: '<b@x>' })).outcome, 'numbers');
     assert.match(mails[0].text, /Yes!/);
     await mail(to, 'By the way, I moved\n2: Pizza', { messageId: '<c@x>' });
@@ -242,9 +243,8 @@ test('the digest lists everything new, keeps private chats from guests, and is s
     const address = readReplyAddress(toHer.replyTo.email, now);
     assert.deepEqual([address.kind, address.userId, (await records.read(`digest/${address.id}`)).messages], ['d', ana, [secret, second]]);
     assert.equal(readReplyAddress(toHer.html.match(/mailto:([^?]+)/)[1], now).id, secret);
-    assert.ok(formulas.some(formula => formula.includes("{NotificationFrequency}=''")), 'people who never chose get it');
-    assert.match(toHer.text, /We now send a daily summary/);
-    assert.match(toHim.text, /You chose a daily summary/);
+    assert.match(toHer.text, /You get a daily summary/, 'people who never chose get it');
+    assert.match(toHim.text, /You get a daily summary/);
     assert.equal(readUpdatesToken(new URL(toHer.headers['List-Unsubscribe'].slice(1, -1)).searchParams.get('t')), ana);
     assert.ok(formulas.some(formula => formula.includes('CREATED_TIME()')));
     await run(now + 60000);

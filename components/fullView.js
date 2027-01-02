@@ -10,7 +10,7 @@ import { brandStory, fillWith, splitTraits } from '../utils/brandStory.mjs';
 import { getBaseCloudinaryUrl, playableClip } from '../utils/imageOptimizer.js';
 import { homeStoreId } from '../utils/appRoot.js';
 import { loadClientWords } from './clientQuotes.js';
-import { readEventPage, wearEventLook } from './eventPage.js';
+import { eventWardrobe, readEventPage } from './eventPage.js';
 
 const byId = id => document.getElementById(id);
 const overlay = () => byId('detail-modal-overlay');
@@ -122,7 +122,6 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
         document.head.append(el('link', { rel: 'stylesheet', href: story.font, data: { fullViewFont: '' } }));
     }
     overlay().dataset.look = story?.look || '';
-    const undress = event ? wearEventLook(overlay(), event.style) : null;
     if (event) overlay().dataset.event = event.ended ? 'ended' : event.ticket ? 'ticket' : 'rsvp';
 
     const toBooking = () => {
@@ -142,6 +141,7 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
     const title = el('p', { className: 'fv-title', role: 'heading', ariaLevel: '1' });
     const traits = el('p', { className: 'fv-traits' });
     const facts = el('ul', { className: 'fv-facts' });
+    const tagline = event && el('p', { className: 'fv-tagline' });
     const heroPhoto = el('div', { className: 'fv-photo' });
     const brandName = story
         ? el('a', { className: 'fv-brand', textContent: brand.name, href: site('/'), ...away })
@@ -152,7 +152,7 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
         el('p', {}, event.day && el('strong', { textContent: event.day.full }), event.time && el('span', { textContent: event.time }), event.place && el('span', { textContent: event.place })));
     const hero = el('header', { className: 'fv-hero' },
         heroPhoto,
-        el('div', { className: 'fv-opening' }, brandName, title, when, traits, facts, el('div', { className: 'fv-buttons' }, planButton(), askButton())));
+        el('div', { className: 'fv-opening' }, brandName, title, tagline, when, traits, facts, el('div', { className: 'fv-buttons' }, planButton(), askButton())));
 
     const lead = el('div', { className: 'fv-lead' });
     const gallery = el('div', { className: 'fv-gallery', hidden: true });
@@ -160,15 +160,17 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
     const clipToggle = el('button', { type: 'button', className: 'fv-clip-toggle', hidden: true });
     const quotes = el('div');
     const faqs = el('div');
-    const lineup = el('div', { className: 'fv-lineup' });
     const included = story && section('What’s included', 'fv-included',
         el('ul', {}, ...story.included.map(text => el('li', { textContent: text }))),
         el('p', { className: 'fv-terms' }, `${story.terms.join(' ')} `, el('a', { textContent: 'Booking policy', href: site(story.policy), ...away })));
     const carousel = event && photoRow(gallery);
-    const main = el('div', { className: 'fv-story' }, lead, event && lineup, carousel?.node || gallery, allPhotos, clipToggle, quotes, included, faqs);
+    // An event's parts can be put in another order, or left out (utils/eventPageDesign.mjs).
+    const parts = event && { plan: el('div'), ideas: el('div'), photos: el('div', {}, carousel.node, allPhotos, clipToggle), words: el('div', {}, quotes, faqs) };
+    const main = el('div', { className: 'fv-story' }, lead, ...(event ? Object.values(parts) : [gallery, allPhotos, clipToggle, quotes, included, faqs]));
 
+    const lastLine = el('p', { className: 'fv-closing-line', textContent: !event ? 'Want to talk it through first?' : event.ended ? 'You missed this one. Ask about the next.' : 'See you there?' });
     const closing = el('footer', { className: 'fv-closing' },
-        el('p', { className: 'fv-closing-line', textContent: !event ? 'Want to talk it through first?' : event.ended ? 'You missed this one. Ask about the next.' : 'See you there?' }),
+        lastLine,
         el('div', { className: 'fv-buttons' }, event && planButton(), askButton(), story && el('a', { className: 'fv-button', href: story.tel, textContent: `Call or text ${story.phone}` })),
         story && el('p', { className: 'fv-credit', textContent: `${brand.name}, powered by WTFun` }));
 
@@ -184,7 +186,7 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
 
     /* ---------- What is planned, and who is coming (events) ---------- */
     let going = '';
-    const showLineup = async (read, heading, note, ...actions) => {
+    const showLineup = async (lineup, read, heading, note, ...actions) => {
         const place = el('div');
         lineup.append(place);
         const items = await read().catch(() => []);
@@ -211,6 +213,21 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
     clipToggle.onclick = () => { playing = !playing; labelToggle(); playClips(); };
     labelToggle();
     let photoKey = null;
+    let openingPhotos = 0;
+    let layout = 'side';
+    // Without a photo in the opening, it is the first of the others.
+    const placePhotos = () => {
+        const without = !openingPhotos || layout === 'plain';
+        hero.classList.toggle('fv-no-photo', without);
+        const photo = heroPhoto.firstChild || gallery.querySelector('[data-lead]');
+        if (!photo) return;
+        photo.dataset.lead = '';
+        photo.className = without ? 'fv-gallery-photo' : 'fv-photo-button';
+        if (without && photo.parentNode !== gallery) gallery.prepend(photo);
+        else if (!without && photo.parentNode !== heroPhoto) heroPhoto.replaceChildren(photo);
+        gallery.hidden = !gallery.children.length;
+        carousel?.measure();
+    };
     const showPhotos = async (urls, name) => {
         const own = urls.map(url => largePhoto(url));
         const key = own.join(' ');
@@ -234,11 +251,13 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
             return button;
         };
         heroPhoto.replaceChildren(...usable.slice(0, 1).map(url => picture(url, name, true)));
-        hero.classList.toggle('fv-no-photo', !usable.length);
+        openingPhotos = usable.length;
+        placePhotos();
         const rest = usable.slice(1);
         const fill = photos => {
-            gallery.replaceChildren(...photos.map((url, index) => picture(url, `${name}, photo ${index + 2}`)));
-            gallery.hidden = !photos.length;
+            const lead = gallery.querySelector('[data-lead]');
+            gallery.replaceChildren(...(lead ? [lead] : []), ...photos.map((url, index) => picture(url, `${name}, photo ${index + 2}`)));
+            gallery.hidden = !gallery.children.length;
             carousel?.measure();
             clipToggle.hidden = !hero.querySelector('video') && !gallery.querySelector('video');
         };
@@ -254,7 +273,7 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
             if (photoKey !== key || mounted?.recordId !== record.id) return;
             fill([...rest, ...extra]);
             allPhotos.hidden = true;
-            gallery.children[rest.length]?.focus({ preventScroll: true });
+            gallery.children[gallery.children.length - extra.length]?.focus({ preventScroll: true });
         };
     };
 
@@ -268,7 +287,7 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
         title.classList.toggle('is-long', now.name.length > 24);
         traits.textContent = now.traits.join(' · ');
         traits.hidden = !now.traits.length;
-        facts.replaceChildren(...(event ? [event.ended ? 'This event has ended' : event.ticket ? event.ticket.label : now.price, going, ...now.facts] : [headline || now.price, ...now.facts]).filter(Boolean).map(text => el('li', { textContent: text })));
+        facts.replaceChildren(...(event ? [event.ended ? 'This event has ended' : event.ticket ? event.ticket.label : now.price, design.hide.includes('going') ? '' : going, ...now.facts] : [headline || now.price, ...now.facts]).filter(Boolean).map(text => el('li', { textContent: text })));
         barPrice.textContent = event ? [event.day?.short, event.ended ? 'Ended' : event.ticket?.label || now.price].filter(Boolean).join(' · ') : now.price;
         if (lead.innerHTML !== now.description) lead.innerHTML = now.description;
         if (now.photos.length || now.ready) void showPhotos(now.photos, now.name);
@@ -281,6 +300,27 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
 
     const inView = new IntersectionObserver(([entry]) => bar.classList.toggle('is-away', entry.isIntersecting), { root: content, rootMargin: '0px 0px -80px' });
     inView.observe(card);
+
+    /* ---------- What its collaborators chose ---------- */
+    const wardrobe = event && eventWardrobe(overlay(), [hero, closing], event.planId);
+    const standardLine = lastLine.textContent;
+    let design = event?.design;
+    /** Show a look and a design: what is saved, or what is being tried in the editor. */
+    const showDesign = choices => {
+        design = choices.design;
+        wardrobe.wear(choices.style, choices.sway, design.pattern);
+        layout = overlay().dataset.layout = design.layout;
+        overlay().dataset.titleSize = design.title;
+        tagline.textContent = design.tagline;
+        tagline.hidden = !design.tagline;
+        lastLine.textContent = event.ended ? standardLine : design.closing || standardLine;
+        const order = design.order.map(id => parts[id]);
+        if (order.some((node, index) => main.children[index + 1] !== node)) main.append(...order);
+        for (const [id, node] of Object.entries(parts)) node.hidden = design.hide.includes(id);
+        placePhotos();
+        queue();
+    };
+    if (event) showDesign(event);
 
     /* ---------- Clients' words ---------- */
     void loadClientWords(record).then(words => {
@@ -302,8 +342,10 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
             el('summary', { textContent: question }), el('p', { textContent: answer })))));
     });
 
+    let editing = null;
     mounted = {
         recordId: record.id,
+        main,
         stop() {
             watcher.disconnect();
             inView.disconnect();
@@ -312,23 +354,29 @@ function mount(record, { brand, ask, openPhoto, plan, headline }) {
             cancelAnimationFrame(queued);
             [hero, main, closing, bar].forEach(node => node.remove());
             tickets?.remove();
-            undress?.();
-            delete overlay().dataset.event;
+            editing?.stop();
+            wardrobe?.undress();
+            for (const key of ['event', 'layout', 'titleSize']) delete overlay().dataset[key];
             card.classList.remove('fv-pointed');
             card.removeAttribute('tabindex');
         },
     };
     sync();
     if (event) {
-        void showLineup(event.confirmed, event.ended ? 'What was planned' : 'What’s happening');
+        void showLineup(parts.plan, event.confirmed, event.ended ? 'What was planned' : 'What’s happening');
         // Ideas are for people to weigh in on, so they go once the day is over.
-        if (!event.ended) void showLineup(event.ideas, 'Still taking shape', 'These are ideas, not promises yet. Tell us which ones you would love to see.',
+        if (!event.ended) void showLineup(parts.ideas, event.ideas, 'Still taking shape', 'These are ideas, not promises yet. Tell us which ones you would love to see.',
             el('button', { type: 'button', className: 'fv-all-photos', textContent: 'Share a thought', onclick: ask }));
         if (!event.ended) void event.going().then(label => {
             if (mounted?.recordId !== record.id || !label) return;
             going = label;
             sync();
         });
+        // Its collaborators can change the page while looking at it.
+        if (event.planId && localStorage.getItem('jwt')) void import('./eventPageEditor.js').then(async ({ offerPageEditor }) => {
+            const offer = await offerPageEditor({ overlay: overlay(), event, showDesign });
+            if (mounted?.recordId === record.id && mounted.main === main) editing = offer; else offer?.stop();
+        }).catch(error => console.warn('[Event page] The editor is unavailable', error));
     }
 }
 

@@ -1242,7 +1242,12 @@ function publisherSection() {
     intro.textContent = 'They can archive, remove and restore any shop, choose each shop’s publishers, and add or remove platform publishers.';
     const list = document.createElement('div');
     list.textContent = 'Loading…';
-    section.append(heading, intro, list);
+    const notices = document.createElement('div'); // the platform's notification default
+    section.append(heading, intro, list, notices);
+    import('./components/notifications/defaultControl.js').then(({ mountDefaultControl }) => {
+        notices.before(Object.assign(document.createElement('h4'), { className: 'shop-list-section-heading', textContent: 'Notifications' }));
+        mountDefaultControl(notices, { scope: 'platform-default' });
+    }, () => {});
 
     const show = (publishers) => {
         list.replaceChildren(...publishers.map(({ email, addedBy, isYou }) => {

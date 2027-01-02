@@ -114,6 +114,9 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
     border-radius: 10px;
     background: #fff;
     box-shadow: 0 22px 70px rgba(17, 24, 39, 0.24);
+    max-height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
     padding: 24px;
     color: #24292f;
 }
@@ -178,6 +181,8 @@ body.plan-guest .event-detail-with-status { cursor: pointer; }
     outline: 2px solid rgba(0, 123, 255, 0.18);
     border-color: #007bff;
 }
+.rsvp-signup-form [hidden] { display: none; }
+.rsvp-signup-link { align-self: flex-start; min-height: 32px; padding: 0; border: 0; background: none; color: #0056b3; font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }
 .rsvp-signup-form[hidden] {
     display: none;
 }

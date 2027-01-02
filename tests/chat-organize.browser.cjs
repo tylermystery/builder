@@ -113,7 +113,7 @@ async function run(browser, { name, options }) {
     await view.selectOption('tasks');
     const names = page.locator('.ucp-task-card .task-line-name span');
     await names.first().waitFor();
-    assert.deepEqual(await names.allTextContents(), ['Book the captain', 'Pack snacks', 'Buy sunscreen']);
+    assert.deepEqual(await names.allTextContents(), ['Book the captain', 'Buy sunscreen', 'Pack snacks']);
     await shot('tasks');
     await page.locator('[data-task-priority-id="recTaskPlain"]').first().click();
     await shot('priority-menu');
@@ -242,12 +242,17 @@ async function run(browser, { name, options }) {
     await create(null);
     await page.locator('#task-name').fill('Rent a van');
     await page.locator('#task-priority').selectOption('high');
+    assert.ok(await page.locator('#task-due-time').isDisabled(), 'a time is for a day');
+    await page.locator('#task-due-date').fill('2031-05-06');
+    await page.locator('#task-due-time').fill('09:15');
+    await shot('create-time');
     assert.ok((await page.locator('#task-status option').allTextContents()).every(text => !/Archived/.test(text)));
     await page.getByLabel('Organize', { exact: true }).selectOption('recItemA');
     await win.locator('button[type="submit"]').click();
     await win.waitFor({ state: 'detached' });
     const made1 = calls.find(call => call.fields?.Name === 'Rent a van');
     assert.equal(made1.fields.Priority, 'high');
+    assert.deepEqual([made1.fields.DueDate, made1.fields.DueTime], ['2031-05-06', '09:15']);
     assert.deepEqual([made1.fields.LinkedItem].flat(), ['recItemA']);
 
     await create(null);

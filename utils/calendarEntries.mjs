@@ -4,16 +4,19 @@
 // An entry: { id, kind, title, date: 'YYYY-MM-DD'|null, start: minutes|null, minutes, planId, planName, storeId, … }
 //   task   + { mine, done, status, priority, canEdit }
 //   event  a plan they work on;  rsvp  one they are a guest of (both + { answer, where });  store  a public event
+import { momentOf } from './dueTime.mjs';
 import { pacificDay } from './eventEnd.mjs';
 import { minutesOf } from './itemTimes.mjs';
 import { TASK_WORDS } from './statusWords.js';
 
+export { momentOf };
 export const ZONE = 'America/Los_Angeles'; // what times in plans mean, as for tickets and reminders
 export const NO_STORE = 'none';
 export const ALL_STORES = 'all';
 export const DEFAULT_PREFS = { tasks: true, others: false, done: false, events: true, rsvps: true, publicStores: [], hiddenPlans: [], hiddenStores: [] };
 const KEPT_BACK = 180, KEPT_AHEAD = 730; // days around today that a subscription has
 const MOST_ENTRIES = 1500, MOST_HIDDEN = 500;
+const TASK_MINUTES = 30; // how long a task with a time shows; calendars leave out what takes none
 const DAY = 86400000;
 const isId = value => typeof value === 'string' && /^rec[A-Za-z0-9]{10,20}$/.test(value);
 
@@ -55,18 +58,6 @@ export function eventTimes({ start, end, time, duration }) {
 
 /** The last day an entry covers. */
 export const lastDay = entry => (entry.start === null || entry.start === undefined ? entry.date : addDays(entry.date, Math.floor(Math.max(0, entry.start + entry.minutes - 1) / 1440)));
-
-const zoneClock = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-/** A day and minutes after midnight in California, as a moment. */
-export function momentOf(day, minutes) {
-    const wanted = Date.parse(`${day}T00:00:00Z`) + minutes * 60000;
-    let moment = wanted;
-    for (let pass = 0; pass < 2; pass += 1) { // the second pass settles days when clocks change
-        const part = Object.fromEntries(zoneClock.formatToParts(moment).map(({ type, value }) => [type, value]));
-        moment += wanted - Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute);
-    }
-    return new Date(moment);
-}
 
 /** What a subscription holds: what is switched on and has a date, within about half a year back and two ahead. */
 export function subscribedEntries(entries, prefs, now = new Date()) {
@@ -115,7 +106,7 @@ function vevent(entry, { origin, now }) {
     return [
         'BEGIN:VEVENT', `UID:${entry.kind}-${entry.id}@whatthefun.wtf`, `DTSTAMP:${stamp(now)}`,
         allDay ? `DTSTART;VALUE=DATE:${date(entry.date)}` : `DTSTART:${stamp(begin)}`,
-        allDay ? `DTEND;VALUE=DATE:${date(addDays(entry.date, 1))}` : `DTEND:${stamp(new Date(begin.getTime() + entry.minutes * 60000))}`,
+        allDay ? `DTEND;VALUE=DATE:${date(addDays(entry.date, 1))}` : `DTEND:${stamp(new Date(begin.getTime() + (isTask ? TASK_MINUTES : entry.minutes) * 60000))}`,
         `SUMMARY:${text(title)}`, `DESCRIPTION:${text(about)}`, ...(entry.where ? [`LOCATION:${text(entry.where)}`] : []), `URL:${url}`,
         // A task or an event someone hasn't said yes to doesn't make them look busy.
         `TRANSP:${!isTask && (entry.kind === 'event' || entry.answer === 'yes') ? 'OPAQUE' : 'TRANSPARENT'}`, `STATUS:${entry.answer === 'maybe' || asks ? 'TENTATIVE' : 'CONFIRMED'}`, 'END:VEVENT'

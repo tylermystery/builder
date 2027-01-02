@@ -1,6 +1,6 @@
 // Someone answered an RSVP without being signed in. Their answer waits on this device, and is sent when
-// they confirm their email: with the code, right here, or the link (utils/pendingRsvps.js sends it).
-import { cancelEmailSignIn, confirmEmailCode, pendingEmailSignIn, startEmailSignIn } from '../auth.js';
+// they confirm their email: with the code (emojis or digits), right here, or the link (utils/pendingRsvps.js sends it).
+import { cancelEmailSignIn, confirmEmailCode, otherCodeKind, pendingEmailSignIn, resendSignInCode, startEmailSignIn } from '../auth.js';
 import { showToast } from '../ui.js';
 import { getTempRsvps, setTempRsvps } from '../utils.js';
 
@@ -52,10 +52,12 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
                 </div>
             </form>
             <form class="rsvp-signup-form" data-step="code" novalidate hidden>
-                <label class="rsvp-signup-field">
+                <div data-emojis hidden></div>
+                <label class="rsvp-signup-field" data-digits>
                     <span>6-digit code</span>
                     <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456">
                 </label>
+                <button type="button" class="rsvp-signup-link" data-kind></button>
                 <div class="rsvp-signup-actions">
                     <button type="button" class="rsvp-signup-secondary" data-change>Use a different email</button>
                     <button type="submit" class="rsvp-signup-primary">Send my RSVP</button>
@@ -77,14 +79,33 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
         message.className = `rsvp-signup-message ${kind}`;
     };
 
-    /** @param {{email: string}|null} sent the sign-in email that is waiting, for the code */
+    let entry = null; // the emoji picker, while it shows
+
+    /** @param {{email: string, kind: string}|null} sent the sign-in email that is waiting, for the code */
     function step(sent) {
         emailForm.hidden = !!sent;
         codeForm.hidden = !sent;
         $('.rsvp-signup-copy').innerHTML = sent
-            ? `We emailed a code to <strong>${escapeHtml(sent.email)}</strong>. Enter it here, or open the link in that email.`
+            ? `We emailed ${sent.kind === 'emoji' ? '3 emojis' : 'a code'} to <strong>${escapeHtml(sent.email)}</strong>. ${sent.kind === 'emoji' ? 'Pick them' : 'Enter it'} here, or open the link in that email.`
             : `${ANSWERS[rsvpType] || 'Your answer'}: <strong>${escapeHtml(eventName)}</strong>. We’ll email you a code, so the host knows it’s you.`;
         codeInput.value = '';
+        entry = null;
+        const emoji = sent?.kind === 'emoji';
+        const host = $('[data-emojis]');
+        host.replaceChildren();
+        host.hidden = !emoji;
+        $('[data-digits]').hidden = emoji;
+        codeForm.querySelector('[type="submit"]').hidden = emoji; // the third emoji sends it
+        const other = sent ? otherCodeKind(sent) : null;
+        $('[data-kind]').hidden = !other;
+        $('[data-kind]').textContent = other?.text || '';
+        if (emoji) {
+            import('./signInCode.js').then(({ showCodeEntry }) => showCodeEntry(host, sent, code => void confirm(code))).then(made => { entry = made; }).catch(error => {
+                console.error('Emoji picker not loaded:', error);
+                say('The emojis didn’t load. Use the link in the email, or choose “Use numbers instead”.', 'error');
+            });
+            return;
+        }
         setTimeout(() => (sent ? codeInput : emailInput).focus(), 0);
     }
 
@@ -107,6 +128,21 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
 
     emailInput.value = localStorage.getItem('lastSignInEmail') || '';
 
+    const asking = {
+        onStatus: (text, kind) => {
+            if (rsvpSignupPopup !== overlay) return;
+            if (kind === 'error') step(null); // it expired while they were waiting
+            if (kind === 'success' && !codeForm.hidden) return; // the step says it
+            say(text, kind);
+        },
+        onSent: sent => { if (rsvpSignupPopup === overlay) { step(sent); say(''); } }
+    };
+    $('[data-kind]').addEventListener('click', async ({ currentTarget }) => {
+        const other = otherCodeKind(pendingEmailSignIn() || { kind: 'emoji' });
+        currentTarget.disabled = true;
+        try { await resendSignInCode({ ...asking, numbers: other?.numbers }); } catch (error) { say(error.message || 'Unable to send the email. Please try again.', 'error'); } finally { currentTarget.disabled = false; }
+    });
+
     emailForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const email = emailInput.value.trim();
@@ -118,15 +154,7 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
         const submit = emailForm.querySelector('[type="submit"]');
         submit.disabled = true;
         try {
-            await startEmailSignIn(email, {
-                onStatus: (text, kind) => {
-                    if (rsvpSignupPopup !== overlay) return;
-                    if (kind === 'error') step(null); // it expired while they were waiting
-                    if (kind === 'success' && !codeForm.hidden) return; // the step says it
-                    say(text, kind);
-                },
-                onSent: () => { if (rsvpSignupPopup === overlay) { step({ email }); say(''); } }
-            });
+            await startEmailSignIn(email, { ...asking, emojis: true });
         } catch (error) {
             say(error.message || 'Unable to send the email. Please try again.', 'error');
         } finally {
@@ -134,15 +162,18 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
         }
     });
 
-    async function confirm() {
+    async function confirm(code = codeInput.value) {
         const submit = codeForm.querySelector('[type="submit"]');
         if (submit.disabled) return;
         submit.disabled = true;
         say('Sending your RSVP…');
-        const { error, ended } = await confirmEmailCode(codeInput.value); // signing in sends it, and closes this
+        entry?.busy(true);
+        const { error, ended } = await confirmEmailCode(code); // signing in sends it, and closes this
         submit.disabled = false;
+        entry?.busy(false);
         if (rsvpSignupPopup !== overlay || !error) return;
         if (ended) step(null);
+        else if (entry) entry.wrong();
         else { codeInput.select(); codeInput.focus(); }
         say(error, 'error');
     }
@@ -154,7 +185,8 @@ export function showRsvpSignupPopup({ eventId, rsvpType, eventRecord }) {
     });
     $('[data-change]').addEventListener('click', () => { cancelEmailSignIn(); step(null); say(''); });
 
-    step(pendingEmailSignIn());
+    const sent = pendingEmailSignIn();
+    step(sent?.email ? sent : null); // a code by text is entered in the sign-in window
 }
 
 document.addEventListener('userLoggedIn', closeRsvpSignupPopup);

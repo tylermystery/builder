@@ -37,6 +37,9 @@
 [functions."auth-email"]
   node_bundler = "esbuild"
 
+[functions."sign-in-details"]
+  node_bundler = "esbuild"
+
 [functions."viewer-chat"]
   node_bundler = "esbuild"
 

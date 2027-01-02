@@ -18,6 +18,7 @@ import { debounce, updateUrl, extractRecordIdFromPath, loadStripe, findStoreBySl
 import { initializeEventListeners, updateSaveShareButton, initializeChatEventListeners, openChatWidget, prepareChatPanel, triggerSave } from './events.js';
 import { initializeSessionChat, getCurrentUser } from './chat.js';
 import { setupCalendarEventListeners } from './components/calendarView.js';
+import { setupNotifications } from './components/notifications/openNotifications.js';
 import { setupAuthEventListeners, updateUserProfileIcon, initializeBiometricAuth, updateBiometricManagementUI, showUserModal } from './auth.js';
 import * as backgroundEngine from './components/backgroundEngine.js';
 import fluidEffect from './components/effects/fluid.js';
@@ -1580,6 +1581,9 @@ async function initialize() {
         updateSaveShareButton();
         initializeChatEventListeners();
         setupAuthEventListeners();
+        setupNotifications();
+        const accountPage = new URLSearchParams(window.location.search).get('account'); // from an email
+        if (accountPage) showUserModal({ page: accountPage });
 
         // Skip calendar and projects dashboard setup in presentation mode
         if (!isInPresentationMode) {

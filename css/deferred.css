@@ -9786,7 +9786,7 @@ details.ucp-tasks-group[open] > summary::after {
 }
 
 .task-form-group input[type="text"],
-.task-form-group input[type="date"],
+.task-form-group :is(input[type="date"], input[type="time"]),
 .task-form-group textarea,
 .task-form-group select {
     width: 100%;
@@ -9798,6 +9798,9 @@ details.ucp-tasks-group[open] > summary::after {
     background-color: var(--store-panel, #fff);
     transition: border-color 0.2s, box-shadow 0.2s;
 }
+
+.task-form-group .task-due-time-label { margin-top: 10px; }
+.task-form-group input[type="time"]:disabled { opacity: 0.5; }
 
 .task-form-group input:focus,
 .task-form-group textarea:focus,
@@ -21148,10 +21151,38 @@ details.ucp-tasks-group[open] > summary::after {
 .account-header { display: flex; align-items: center; gap: 14px; margin: 0 36px 16px 0; min-height: 48px; }
 .account-header .account-avatar { width: 48px; height: 48px; font-size: 1.25em; }
 .account-header .account-text { flex: 1; }
-.account-header-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.account-header-name .account-name { font-size: 1.15em; }
-.edit-name-form { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-.edit-name-form .account-input { flex: 1 1 100%; padding: 8px 10px; }
+.account-header .account-name { font-size: 1.15em; }
+.edit-name-form { display: flex; flex-direction: column; gap: 8px; }
+.edit-name-form label, .account-delete label { font-weight: 600; font-size: 0.9em; }
+.account-modal:focus, .account-modal:focus-visible, .account-modal :is(h4, p):focus-visible { outline: none; }
+.account-modal h4 { margin: 4px 0 14px; color: inherit; font-size: 1.15em; }
+.account-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px 0 0 -6px; padding: 0 10px 0 6px; border: 0; background: none; color: var(--store-muted, #5f6570); font: inherit; font-size: 0.92em; cursor: pointer; }
+.account-back > span { font-size: 1.5em; line-height: 1; }
+.account-back:hover { color: var(--store-ink, #222); }
+.account-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.account-shortcuts button { position: relative; display: grid; gap: 4px; justify-items: center; align-content: center; min-height: 76px; padding: 10px 4px; border: 1px solid var(--store-line, #dfe1ea); border-radius: 12px; background: var(--store-panel-2, #f6f7fb); color: var(--store-ink, #222); font: inherit; font-size: 0.88em; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.account-shortcuts button:hover { border-color: var(--store-primary, #007bff); }
+.account-shortcuts button > span:first-child { font-size: 1.45em; line-height: 1.2; }
+.account-shortcuts .updates-count { position: absolute; top: 6px; right: 6px; margin: 0; }
+.account-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; }
+.account-photo .account-avatar { width: 72px; height: 72px; margin-right: 6px; font-size: 1.7em; cursor: pointer; }
+.account-foot { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 -10px; }
+.account-foot button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--store-muted, #5f6570); font: inherit; font-size: 0.95em; cursor: pointer; }
+.account-foot button:hover { color: var(--store-ink, #222); text-decoration: underline; }
+button.account-setting.is-danger, button.account-setting.is-danger:hover { color: var(--store-bad-ink, var(--store-bad, #b02a37)); }
+.account-delete { display: grid; gap: 12px; font-size: 0.95em; line-height: 1.5; }
+.account-delete p, .account-delete ul { margin: 0; }
+.account-delete ul { padding-left: 20px; }
+.account-delete textarea { min-height: 72px; resize: vertical; }
+.account-delete .account-small-btn { justify-self: start; }
+.account-danger-btn { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #b02a37; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.account-danger-btn:hover { background: #8f1f2b; }
+.account-danger-btn:disabled { opacity: 0.6; cursor: default; }
+.account-request { display: grid; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--store-line, #e6e8ee); }
+.account-request p { margin: 0; overflow-wrap: anywhere; }
+.account-request small { color: var(--store-muted, #5f6570); }
+.account-request div { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-request .account-danger-btn { min-height: 40px; padding: 6px 14px; font-size: 0.92em; }
 .account-rows { border-top: 1px solid var(--store-line, #e6e8ee); }
 .account-setting {
     display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; box-sizing: border-box;
@@ -21163,18 +21194,29 @@ button.account-setting:hover, a.account-setting:hover, summary.account-setting:h
 .account-setting-text label, .account-setting-text > span { display: block; margin: 0; font: inherit; color: inherit; }
 .account-setting-text small { display: block; margin-top: 2px; font-size: 0.82em; line-height: 1.35; color: var(--store-muted, #666); }
 .account-setting select { flex: none; max-width: 50%; min-height: 40px; padding: 6px 8px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); }
-#email-updates-row.needs-choice select { border-color: var(--store-primary, #007bff); }
+.account-switch { flex: none; appearance: none; -webkit-appearance: none; position: relative; width: 48px; height: 28px; margin: 0; border: 2px solid var(--store-muted, #6b7280); border-radius: 999px; background: transparent; cursor: pointer; transition: background 0.15s; }
+.account-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--store-muted, #6b7280); transition: transform 0.15s; }
+.account-switch:checked { background: var(--store-primary, #007bff); border-color: var(--store-primary, #007bff); }
+.account-switch:checked::after { transform: translateX(20px); background: #fff; }
+.account-switch:disabled { opacity: 0.5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .account-switch, .account-switch::after { transition: none; } }
+label.account-setting { cursor: pointer; }
+.account-privacy { line-height: 1.5; }
+.account-privacy :is(p, ul, dl) { margin: 0 0 12px; font-size: 0.95em; }
+.account-privacy h5 { margin: 22px 0 6px; font-size: 1em; }
+.account-privacy .account-promise { font-size: 1em; }
+.account-privacy .account-promise strong { display: block; margin-bottom: 4px; font-size: 1.15em; line-height: 1.35; }
+.account-privacy dt { margin-top: 10px; font-weight: 600; }
+.account-privacy dd { margin: 0; color: var(--store-muted, #5f6570); }
+.account-privacy ul { padding-left: 20px; }
+.account-privacy #privacy-said:empty { display: none; }
+:is(.manual-add-section, .presentation-manual-add-section) .privacy-note.privacy-note { color: inherit; }
+.modal-idea-audience.modal-idea-audience { margin: 4px 0 8px; }
+.privacy-note { margin: 6px 0 0; font-size: 0.85em; line-height: 1.4; color: var(--store-muted, #5f6570); }
 .account-chevron { flex: none; color: var(--store-muted, #888); font-size: 1.3em; line-height: 1; transition: transform 0.15s; }
-.account-switcher summary { list-style: none; }
-.account-switcher summary::-webkit-details-marker { display: none; }
-.account-switcher[open] summary { border-bottom: 0; }
-.account-switcher[open] .account-chevron { transform: rotate(90deg); }
-.account-switcher[open] { padding-bottom: 10px; border-bottom: 1px solid var(--store-line, #e6e8ee); }
-.account-small-btn { flex: none; min-height: 40px; padding: 6px 14px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); cursor: pointer; }
+.account-small-btn { flex: none; min-height: 40px; padding: 6px 14px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: var(--part-radius, 10px); background: var(--store-panel, #fff); color: var(--store-ink, #222); cursor: pointer; }
 .account-small-btn.is-primary { background: var(--store-primary, #007bff); border-color: var(--store-primary, #007bff); color: #fff; }
 .account-small-btn:disabled, .account-primary-btn:disabled { opacity: 0.6; cursor: default; }
-.account-signout { display: block; margin: 12px 0 0; padding: 10px 0; background: none; border: 0; font: inherit; color: var(--store-muted, #666); cursor: pointer; }
-.account-signout:hover { color: var(--store-bad, #b02a37); text-decoration: underline; }
 .account-message { margin: 8px 0; font-size: 0.9em; line-height: 1.4; }
 .account-message:empty { display: none; }
 .account-modal :is(button, a, select, input, summary):focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: 2px; }
@@ -21182,9 +21224,22 @@ button.account-setting:hover, a.account-setting:hover, summary.account-setting:h
 /* Sign-in: account picker, switcher and email code entry */
 .signin-lead { margin: 0 0 18px; color: var(--store-muted, #666); }
 .account-input { width: 100%; box-sizing: border-box; padding: 11px 12px; font: inherit; border: 1px solid var(--store-line, #ccd); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); }
-#signin-form { display: flex; flex-direction: column; gap: 8px; }
-#signin-form label { font-weight: 600; font-size: 0.9em; }
-.account-primary-btn { width: 100%; min-height: 48px; padding: 12px; font: inherit; font-weight: 600; border: 0; border-radius: 8px; background: var(--store-primary, #007bff); color: #fff; cursor: pointer; }
+#signin-form { display: flex; flex-direction: column; gap: 12px; }
+.signin-to { display: flex; flex-direction: column; gap: 8px; }
+.signin-to > label, .signin-details-form > label { font-weight: 600; font-size: 0.9em; }
+.signin-to small, .signin-details-form small { font-size: 0.82em; line-height: 1.45; color: var(--store-muted, #5f6570); }
+.signin-by { display: flex; gap: 4px; min-width: 0; margin: 0; padding: 4px; border: 1px solid var(--store-line, #ccd); border-radius: var(--part-radius, 10px); }
+.signin-by legend { float: left; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.signin-by label { position: relative; flex: 1; margin: 0; cursor: pointer; }
+.signin-by input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.signin-by span { display: grid; place-items: center; min-height: 40px; border-radius: 7px; font-size: 0.95em; font-weight: 600; color: var(--store-ink, #333); }
+.signin-by input:checked + span { background: var(--store-primary, #007bff); color: #fff; }
+.signin-by input:focus-visible + span { outline: 2px solid var(--store-primary, #007bff); outline-offset: 3px; }
+.signin-details-form { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; }
+.signin-details-actions { display: flex; gap: 8px; }
+.sign-digits span { display: block; margin-bottom: 6px; font-weight: 600; font-size: 0.9em; }
+#signin-details-said[data-kind="error"] { color: var(--store-bad-ink, var(--store-bad, #b02a37)); }
+.account-primary-btn { width: 100%; min-height: 48px; padding: 12px; font: inherit; font-weight: 600; border: 0; border-radius: var(--part-radius, 10px); background: var(--store-primary, #007bff); color: #fff; cursor: pointer; }
 .account-primary-btn:hover:not(:disabled) { background: var(--store-primary-strong, #0056b3); }
 .account-modal .sso-btn { min-height: 48px; border-radius: 8px; }
 .account-modal .sso-divider { margin: 16px 0; }
@@ -21193,6 +21248,7 @@ button.account-setting:hover, a.account-setting:hover, summary.account-setting:h
 #email-auth-section + #biometric-auth-section .sso-btn svg { display: none; }
 .signin-legal { margin: 18px 0 0; font-size: 0.78em; line-height: 1.5; color: var(--store-muted, #666); }
 .signin-legal a { color: inherit; }
+#email-auth-section:has(#signin-code-form:not([hidden])) ~ .signin-legal { display: none; } /* they read it a step ago */
 .is-code-step .signin-lead, .is-code-step #account-picker, .is-code-step #google-sso-btn, .is-code-step #biometric-auth-section, .is-code-step #signin-divider { display: none !important; }
 .account-picker { margin: 4px 0 16px; }
 .account-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -21219,7 +21275,7 @@ button.account-setting:hover, a.account-setting:hover, summary.account-setting:h
 .signin-code-form label { font-weight: 600; font-size: 0.9em; }
 #signin-code { font-size: 1.6em; letter-spacing: 0.35em; text-align: center; font-family: ui-monospace, Menlo, monospace; padding: 10px; border: 1px solid var(--store-line, #ccd); border-radius: 8px; }
 .signin-code-actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-#signin-form[hidden], .signin-code-form[hidden], .account-picker[hidden], .auth-link-btn[hidden] { display: none !important; }
+#signin-form[hidden], .signin-code-form[hidden], .signin-to[hidden], .signin-details-form[hidden], #signin-emojis[hidden], .account-picker[hidden], .auth-link-btn[hidden] { display: none !important; }
 
 /* Edit Item: availability calendar choice */
 .item-edit-calendar-options {

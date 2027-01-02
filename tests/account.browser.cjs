@@ -13,7 +13,7 @@ const token = (userId, name, email) => `${encode({ alg: 'none' })}.${encode({ us
 const PHONE = { width: 360, height: 780 };
 const DESKTOP = { width: 1280, height: 900 };
 
-async function open(browser, name, { viewport = PHONE, signedIn = true, photo = false, publisher = false, passkey = false, others = true, profile = {}, failSaves = false } = {}) {
+async function open(browser, name, { viewport = PHONE, signedIn = true, photo = false, publisher = false, passkey = false, others = true, profile = {}, failSaves = false, deletion = null, platform = false } = {}) {
     const page = await browser.newPage({ viewport });
     page.setDefaultTimeout(6000);
     const errors = [];
@@ -46,7 +46,10 @@ async function open(browser, name, { viewport = PHONE, signedIn = true, photo = 
             photos.push({ method: request.method(), type: request.headers()['content-type'], bytes: picture });
             return route.fulfill({ json: { photo: request.method() === 'PUT' ? '/api/profile-photos/recA?v=2' : null } });
         }
+        if (url.pathname === '/api/wtf-platform') return route.fulfill({ json: { statuses: {}, links: [], isWtfPublisher: platform } });
+        if (url.pathname === '/api/account-deletion') return route.fulfill({ json: deletion(request.method() === 'POST' ? request.postDataJSON() : { action: url.searchParams.get('view') }) });
         if (url.pathname === '/api/profile-photos/recA') return picture ? route.fulfill({ contentType: 'image/jpeg', body: picture }) : route.fulfill({ status: 404, json: {} });
+        if (url.pathname === '/api/my-calendar') return route.fulfill({ status: 503, json: { error: 'Not now.' } });
         if (/^\/(api|\.netlify)\//.test(url.pathname)) return route.fulfill({ json: { records: [] } });
         return route.continue();
     });
@@ -86,41 +89,121 @@ async function open(browser, name, { viewport = PHONE, signedIn = true, photo = 
 
 const scenarios = {
     async settings(browser, name) {
-        const { page, modal, saves, shot, done } = await open(browser, name, { publisher: true });
-        const updates = page.getByLabel('Email updates');
-        assert.equal(await updates.inputValue(), 'Digest', 'the saved choice survives a reload');
+        const { page, modal, saves, shot, done } = await open(browser, name, { publisher: true, deletion: () => ({ request: null }) });
         await page.getByRole('link', { name: 'Store dashboard' }).waitFor();
         assert.doesNotMatch(await modal.innerText(), /Save|Groups|Sam Shop/);
         await shot();
-        await updates.selectOption('Real-Time');
-        await modal.getByText('Email updates saved.').waitFor();
-        assert.deepEqual(saves, [{ action: 'update-prefs', frequency: 'Real-Time' }]);
+        await modal.getByRole('button', { name: /^Notifications/ }).waitFor();
+        for (const shortcut of [/My Trips/, /^.*Calendar/, /Updates/]) assert.ok(await modal.getByRole('button', { name: shortcut }).isVisible());
+        assert.deepEqual(saves, []);
 
-        await page.getByText('Switch account').click();
+        await page.getByRole('button', { name: 'Switch account' }).click();
         await modal.getByRole('button', { name: /Switch to Sam Shop/ }).waitFor();
         assert.equal(await modal.locator('#account-switcher-list li').count(), 1, 'the current account is not repeated');
         await shot('switch');
+        await modal.getByRole('button', { name: 'My account' }).click();
+        assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Switch account', 'the keyboard is back where it was');
 
-        await page.getByRole('button', { name: 'Edit your name' }).click();
-        await page.locator('#edit-name-input').fill('Zoe Doe');
+        for (const [row, title] of [[/^Appearance/, 'Appearance'], [/^Sign-in/, 'Sign-in & security']]) {
+            await modal.getByRole('button', { name: row }).click();
+            await modal.getByRole('heading', { name: title }).waitFor();
+            await shot(title.slice(0, 4));
+            await page.keyboard.press('Escape');
+        }
+        await modal.getByRole('button', { name: 'Edit profile' }).click();
+        await modal.getByLabel('Your name', { exact: true }).fill('Zoe Doe');
         await shot('name');
         await page.keyboard.press('Enter');
         await modal.getByText('Name saved.').waitFor();
-        assert.equal(await page.locator('#profile-name').innerText(), 'Zoe Doe');
         assert.equal(await headerIcon(page), 'ZD', 'initials on a phone, where a name would not fit');
         assert.equal(await page.evaluate(() => JSON.parse(atob(localStorage.getItem('jwt').split('.')[1])).name), 'Zoe Doe');
-
-        await page.getByRole('button', { name: 'Edit your name' }).click();
         await page.keyboard.press('Escape');
-        assert.ok(await page.locator('#profile-name').isVisible(), 'Escape cancels the edit first');
+        assert.equal(await page.locator('#profile-name').innerText(), 'Zoe Doe', 'Escape goes back a page first');
         await page.keyboard.press('Escape');
         await modal.waitFor({ state: 'hidden' });
+        await done();
+    },
+    async 'asks-to-delete'(browser, name) {
+        let mine = null;
+        const sent = [];
+        const { page, modal, shot, done } = await open(browser, name, { deletion: input => {
+            if (input.action) sent.push(input);
+            if (input.action === 'ask') mine = { status: 'waiting', at: Date.UTC(2027, 0, 2, 20), note: '' };
+            if (input.action === 'cancel') mine = null;
+            return { request: mine };
+        } });
+        assert.ok(!await page.locator('#account-requests-row').isVisible(), 'only for platform publishers');
+        await modal.getByRole('button', { name: /^Sign-in/ }).click();
+        await modal.getByRole('button', { name: 'Delete my account' }).click();
+        await modal.getByLabel('Why are you leaving? (optional)').fill('Moving away');
+        await shot();
+        await modal.getByRole('button', { name: 'Ask to delete my account' }).click();
+        await modal.getByText('You asked for this on January 2.').waitFor();
+        await shot('asked');
+        await modal.getByRole('button', { name: 'Keep my account' }).click();
+        await modal.getByText('Nothing was deleted.').waitFor();
+        assert.deepEqual(sent, [{ action: 'ask', reason: 'Moving away' }, { action: 'cancel' }]);
+        await page.keyboard.press('Escape');
+        await modal.getByRole('heading', { name: 'Sign-in & security' }).waitFor();
+        await done();
+    },
+    async 'deletion-requests'(browser, name) {
+        let waiting = [{ id: 'recOne', at: Date.now(), name: 'Ana <b>', email: 'ana@x.test', plans: 3, shop: false, reason: 'Done' }, { id: 'recTwo', at: Date.now(), name: 'Bo', email: 'bo@x.test', plans: 1, shop: true, reason: '' }];
+        const { page, modal, shot, done } = await open(browser, name, { platform: true, deletion: input => {
+            if (input.action === 'approve' || input.action === 'decline') waiting = waiting.filter(({ id }) => id !== input.id);
+            return { waiting, practice: false };
+        } });
+        await page.locator('#account-requests-count', { hasText: '2' }).waitFor();
+        await shot('row');
+        await modal.getByRole('button', { name: /^Deletion requests/ }).click();
+        await modal.getByText('Ana <b>').waitFor();
+        await shot();
+        assert.ok(await modal.getByRole('button', { name: 'Delete account' }).nth(1).isDisabled(), 'not while they own a shop');
+        page.once('dialog', dialog => dialog.dismiss());
+        await modal.getByRole('button', { name: 'Delete account' }).first().click();
+        assert.equal(waiting.length, 2);
+        page.once('dialog', dialog => dialog.accept());
+        await modal.getByRole('button', { name: 'Delete account' }).first().click();
+        await modal.getByText('The account is deleted.').waitFor();
+        page.once('dialog', dialog => dialog.accept('Hand over the shop first'));
+        await modal.getByRole('button', { name: 'Decline' }).click();
+        await modal.getByText('They’re told by email.').waitFor();
+        await done();
+    },
+    async shortcuts(browser, name) {
+        const { page, modal, shot, done } = await open(browser, name, { viewport: DESKTOP });
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/css/dark/index.css' })); });
+        await page.waitForTimeout(300);
+        await shot('dark');
+        await page.evaluate(() => Promise.all([import('/components/calendarView.js'), import('/components/notifications/openNotifications.js')]));
+        const onTop = selector => page.waitForFunction(each => { const box = document.querySelector(each)?.getBoundingClientRect(); return box?.width && document.elementFromPoint(box.left + box.width / 2, box.top + 30)?.closest(each); }, selector);
+        await modal.getByRole('button', { name: /Calendar/ }).click();
+        await onTop('dialog:has(#mycal-title)');
+        await page.keyboard.press('Escape');
+        await page.locator('#mycal-title').waitFor({ state: 'detached' });
+        assert.ok(await modal.isVisible(), 'closing it leads back to the account');
+        await modal.getByRole('button', { name: /^Notifications/ }).click();
+        await onTop('#notification-settings');
+        await page.keyboard.press('Escape');
+        await page.locator('#notification-settings').waitFor({ state: 'detached' });
+        assert.ok(await modal.isVisible());
+        await modal.getByRole('button', { name: /My Trips/ }).click();
+        await modal.waitFor({ state: 'hidden' });
+        await onTop('#wtf-plans-panel');
+        await done();
+    },
+    async deleted(browser, name) {
+        const { page, modal, done } = await open(browser, name, { profile: { name: '', deleted: true } });
+        await modal.waitFor({ state: 'hidden' });
+        assert.equal(await page.evaluate(() => localStorage.getItem('jwt')), null, 'signed out of an account that is gone');
         await done();
     },
     async photo(browser, name) {
         const { page, modal, photos, shot, done } = await open(browser, name, { viewport: DESKTOP });
         assert.equal(await headerIcon(page), 'Pat', 'a first name fits on a computer');
         assert.equal(await page.locator('#profile-avatar').innerText(), 'PD');
+        await shot('home');
+        await modal.getByRole('button', { name: 'Edit profile' }).click();
         assert.ok(!await page.getByRole('button', { name: 'Remove photo' }).isVisible());
         await shot('none');
         // A wide picture: red at the sides, green in the middle.
@@ -162,22 +245,23 @@ const scenarios = {
         // The address is known but the picture no longer loads.
         await page.waitForFunction(() => !document.querySelector('img.profile-photo'));
         assert.equal(await headerIcon(page), 'PD');
+        await modal.getByRole('button', { name: 'Edit profile' }).click();
         await modal.getByRole('button', { name: 'Add photo' }).waitFor();
         await done();
     },
-    async 'never-chose'(browser, name) {
-        const { page, modal, shot, done } = await open(browser, name, { viewport: DESKTOP, profile: { notificationFrequency: null }, passkey: true });
-        assert.equal(await page.getByLabel('Email updates').inputValue(), '');
-        await modal.getByText('A daily summary for now. How often do you want to hear about your trips?').waitFor();
+    async passkey(browser, name) {
+        const { modal, shot, done } = await open(browser, name, { viewport: DESKTOP, passkey: true });
+        await modal.getByRole('button', { name: /^Sign-in/ }).click();
         await modal.getByText('On for this device').waitFor();
         await shot();
         await done();
     },
     async 'failed-save'(browser, name) {
         const { page, modal, done } = await open(browser, name, { failSaves: true });
-        await page.getByLabel('Email updates').selectOption('None');
+        await page.getByRole('button', { name: 'Edit profile' }).click();
+        await page.locator('#edit-name-input').fill('Zoe Doe');
+        await page.keyboard.press('Enter');
         await modal.getByText('Could not save that.').waitFor();
-        assert.equal(await page.getByLabel('Email updates').inputValue(), 'Digest', 'goes back to what is saved');
         const png = await page.screenshot({ clip: { x: 0, y: 0, width: 20, height: 20 } });
         await page.locator('#profile-photo-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
         await modal.getByText('Your picture could not be saved.').waitFor();

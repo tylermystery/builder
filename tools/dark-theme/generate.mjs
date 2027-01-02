@@ -17,7 +17,7 @@ export const DARK = ':root[data-theme="dark"]';
 /** Pages with a generated dark stylesheet. partner.html and viewer.html are always dark;
     business-pages.css and the brand site carry their own dark colours. */
 export const PAGES = {
-    index: { html: 'index.html', css: ['css/debug-panel.css'] },
+    index: { html: 'index.html', css: ['css/debug-panel.css', 'css/plan-board.css', 'css/garden.css', 'css/sign-in-code.css'] },
     crm: { html: 'crm.html' },
     'crm-login': { html: 'crm-login.html' },
     dashboard: { html: 'dashboard.html' },
@@ -32,6 +32,10 @@ export const PAGES = {
     teammate: { html: 'teammate.html' },
     'terms-of-service': { html: 'terms-of-service.html' },
     'text-updates': { html: 'text-updates.html' },
+    delivery: { html: 'delivery.html' },
+    providers: { html: 'providers.html' },
+    'work-with-us': { html: 'work-with-us.html' },
+    'deliver-with-us': { html: 'deliver-with-us.html' },
 };
 
 // ---- Reading CSS --------------------------------------------------------------------

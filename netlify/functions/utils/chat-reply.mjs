@@ -5,7 +5,9 @@ import jwt from 'jsonwebtoken';
 import Pusher from 'pusher';
 import { handlePlanWrite } from '../plan-write.mjs';
 import { linkedPlans } from './plan-replay.mjs';
+import { markChatsRead, markVia } from './notification-settings.mjs';
 import { replyRecords } from './reply-address.mjs';
+import { signalPeople } from './user-signal.mjs';
 
 export const MOST_TEXT = 10000;
 export const hash = (...parts) => createHash('sha256').update(parts.join('\n')).digest('hex');
@@ -27,6 +29,12 @@ async function signalPlan(planId) {
     if (appId && key && secret && cluster) await new Pusher({ appId, key, secret, cluster, useTLS: true }).trigger(`presence-session-${planId}`, 'plan-refresh', {});
 }
 
+/** Whoever answers has read the chat up to what they answered. Later messages in it stay new. */
+async function readChat(userId, planId, chat) {
+    await markChatsRead(userId, planId, [chat]);
+    await signalPeople([userId], { read: { plan: planId, chats: [chat] } });
+}
+
 /** Emails and texts the people in the chat. */
 async function notifyThread(recordId, origin) {
     const done = await Promise.allSettled(['send-email-notification', 'send-notification'].map(async name => {
@@ -37,13 +45,13 @@ async function notifyThread(recordId, origin) {
     if (failed) throw failed.reason;
 }
 
-export function createChatReply({ records = replyRecords, load = airtable, savePlan = handlePlanWrite, signal = signalPlan, notify = notifyThread, now = Date.now } = {}) {
+export function createChatReply({ records = replyRecords, load = airtable, savePlan = handlePlanWrite, signal = signalPlan, mark = markVia, read = readChat, notify = notifyThread, now = Date.now } = {}) {
     /**
-     * `operation` is a hash that is the same whenever the same answer is delivered again, so it is posted once.
+     * `via` is 'email' or 'text'. `readAt` is when they were sent what they answered, if that is later than the message itself: a digest. `operation` is a hash that is the same whenever the same answer is delivered again, so it is posted once.
      * `later` takes work that needn't be waited for. Returns { planId, why }; `why` is set when it was not
      * posted. Throws when trying again may help.
      */
-    return async function post({ messageId, text, operation, user, store, origin, later }) {
+    return async function post({ messageId, text, via, operation, user, store, origin, later, readAt }) {
         const message = await load(`Messages/${messageId}`);
         const planId = linkedPlans('Messages', message)[0];
         if (!message || !planId || message.fields.IsDeleted) return { planId, why: 'gone' };
@@ -77,6 +85,8 @@ export function createChatReply({ records = replyRecords, load = airtable, saveP
         let first = false;
         await records.change(`handled/${operation}`, before => { first = !before; return before ? undefined : { at: new Date(now()).toISOString() }; });
         if (first && saved?.id) {
+            if (via) await mark(planId, saved.id, via).catch(error => console.error('chat-reply: posted, without how it came:', error?.message || error));
+            if (user) await read(user.id, planId, { id: root.id, at: readAt || message.createdTime }).catch(error => console.error('chat-reply: posted, but the chat still counts as unread:', error?.message || error));
             const announced = Promise.allSettled([signal(planId), notify(saved.id, origin)]).then(results => {
                 for (const { reason } of results) if (reason) console.error('chat-reply: posted, but not announced:', reason?.message || reason);
             });

@@ -325,8 +325,8 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
     const stage = record.collabStage || (record.catalogStatus === 'pending' ? 'suggested' : null);
     if (isPublicIdea && stage) {
         // Status and time are shown side by side, e.g. "💡 Recommended · 📅 Dec 4".
-        const statusLabels = { suggested: 'Suggested · awaiting review', recommended: '💡 Recommended', catalog: 'In catalog', declined: '' };
-        const status = { pending: 'suggested', recommended: 'recommended', published: 'catalog', rejected: 'declined' }[record.catalogStatus] || stage;
+        const statusLabels = { private: '🔒 Only you can see this', suggested: 'Suggested · awaiting review', recommended: '💡 Recommended', catalog: 'In catalog', declined: '' };
+        const status = { private: 'private', pending: 'suggested', recommended: 'recommended', published: 'catalog', rejected: 'declined' }[record.catalogStatus] || stage;
         let label = statusLabels[status] || '';
         if (record.deliveredAt) label += `${label ? ' · ' : ''}🎉 Delivered`;
         else if (record.scheduledFor) {
@@ -334,7 +334,7 @@ export async function createInteractiveCard(record, allRecords, imageCache) {
             try { date = new Date(record.scheduledFor).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch (_) {}
             label += `${label ? ' · ' : ''}📅 ${date}`;
         }
-        const cls = status === 'suggested' ? 'pending-review-badge'
+        const cls = status === 'suggested' || status === 'private' ? 'pending-review-badge'
             : record.deliveredAt ? 'public-idea-badge collab-stage-delivered'
             : record.scheduledFor ? 'public-idea-badge collab-stage-scheduled'
             : status === 'catalog' ? 'store-added-badge' : 'public-idea-badge collab-stage-recommended';

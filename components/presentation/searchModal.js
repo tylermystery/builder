@@ -13,6 +13,7 @@ import * as api from '../../api.js';
 import { getModalZIndex } from '../../config.js';
 import { updateUrl, getRecordPrice, parseOptions, flattenOptionGroups } from '../../utils.js';
 import { authHeader } from '../../utils/signedIn.js';
+import { aiAllowed, aiFetch, aiSearchInvite, loadAiChoice } from '../../utils/aiPermission.js';
 import { isFinishedEvent } from '../../utils/eventEnd.mjs';
 import { ageHidden } from '../../utils/ageCheck.js';
 import { log } from '../../utils/debug.js';
@@ -22,7 +23,7 @@ import { syncPlanState } from '../../utils/planStateSync.js';
 import { triggerSave } from '../../events.js';
 import { applyCloudinaryTransform } from '../../utils/imageOptimizer.js';
 import { showToast, updateCardIcon } from '../../ui.js';
-import { publishItemToPublicLayer, saveGeneratedImageToPublicLayer } from '../publicCatalog.js';
+import { saveGeneratedImageToPublicLayer } from '../publicCatalog.js';
 import { getKnownItemMaturity } from '../itemDraftPaper.js';
 import { refreshWtfFavorites } from '../wtfPlansPanel.js';
 import { blockIfCannotEditPlan } from '../../utils/planAccess.js';
@@ -355,6 +356,17 @@ async function performPresentationSearch(searchTerm) {
 
     const packagesFound = showPackages(searchTerm);
 
+    // AI gets the search only after a yes. Until then its place offers it.
+    await loadAiChoice();
+    if (signal.aborted) return;
+    if (!aiAllowed()) {
+        presentationSearchResults.append(
+            aiSearchInvite(() => performPresentationSearch(searchTerm)),
+            createPresentationManualAddOption(searchTerm)
+        );
+        return;
+    }
+
     // Show AI loading section
     const aiLoadingSection = document.createElement('div');
     aiLoadingSection.className = 'presentation-search-loading';
@@ -370,12 +382,12 @@ async function performPresentationSearch(searchTerm) {
 
     // Fetch AI results asynchronously — insert results before manual add section when ready
     try {
-        const response = await fetch('/api/ai/process-weblink', {
+        const response = await aiFetch('/api/ai/process-weblink', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ query: searchTerm }),
             signal: signal
-        });
+        }, { ask: false });
 
         if (!response.ok) {
             throw new Error(`API returned status ${response.status}`);
@@ -713,6 +725,7 @@ function createPresentationManualAddOption(searchTerm) {
                 <input type="text" class="presentation-manual-add-input" value="${searchTerm.replace(/"/g, '&quot;')}" placeholder="Item name">
                 <button class="presentation-manual-add-btn">Add to Plan</button>
             </div>
+            <p class="privacy-note">🔒 It stays in your plan unless you share it.</p>
         </div>
     `;
 
@@ -767,7 +780,8 @@ function createPresentationManualAddOption(searchTerm) {
                     Duration: null,
                     Capacity: null
                 },
-                isManual: true
+                isManual: true,
+                addedById: (state.session?.user?.isAuthenticated && state.session.user.id) || undefined
             };
 
             // Add to records
@@ -784,10 +798,6 @@ function createPresentationManualAddOption(searchTerm) {
 
             // Trigger save to persist changes
             await triggerSave();
-
-            // Publish-on-add: mirror this custom item into the public community
-            // layer so others can discover and react to it (signed-in users only).
-            publishItemToPublicLayer(manualRecord, 'custom');
 
             // Update the presentation view items list
             await _renderAllItems();
@@ -1052,7 +1062,7 @@ async function createPresentationResultCard(record, isAI = false) {
     const genInProgress = window._aiImageGenerationInProgress.has(record.id);
 
     // Making an image needs an account; visitors keep the placeholder.
-    if (state.session.user?.isAuthenticated && isAIDiscoveryItem && hasOnlyPlaceholderImage && hasNoCustomImagesForGen && !genAlreadyAttempted && !genInProgress) {
+    if (state.session.user?.isAuthenticated && aiAllowed() && isAIDiscoveryItem && hasOnlyPlaceholderImage && hasNoCustomImagesForGen && !genAlreadyAttempted && !genInProgress) {
         console.log('[AI IMAGE AUTO-GEN PRES] Queuing background AI image generation for:', record.fields?.Name);
         console.log('[AI IMAGE AUTO-GEN PRES] Conditions met:', {
             isAIDiscoveryItem,
@@ -1080,14 +1090,13 @@ async function createPresentationResultCard(record, isAI = false) {
                 };
 
                 console.log('[AI IMAGE AUTO-GEN PRES] Sending request for:', record.fields?.Name);
-                console.log('[AI IMAGE AUTO-GEN PRES] Payload:', JSON.stringify(genPayload));
                 const _fetchStart = Date.now();
 
-                const aiResp = await fetch('/api/generate-ai-image', {
+                const aiResp = await aiFetch('/api/generate-ai-image', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...authHeader() },
                     body: JSON.stringify(genPayload)
-                });
+                }, { ask: false });
                 const _fetchElapsed = Date.now() - _fetchStart;
 
                 console.log('[AI IMAGE AUTO-GEN PRES] Response received in', _fetchElapsed, 'ms');
@@ -1365,10 +1374,6 @@ async function handleQuickAdd(record, button, isAI) {
 
         // Sync plan state across all views
         syncPlanState('presentation', 'itemAdded', { recordId: record.id, itemName: record.fields.Name });
-
-        // Publish-on-add: mirror AI quick-add items into the public community
-        // layer so others can discover and react to them (signed-in users only).
-        if (isAI) publishItemToPublicLayer(record, 'ai');
 
         // Update button state
         button.classList.add('added');

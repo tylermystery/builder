@@ -79,7 +79,7 @@ export const activeTasks = tasks => tasks.filter(task => String(task.fields?.Sta
 
 /** The fields of a task's copy, not started and assigned only to people on the new plan. */
 export function duplicateTaskFields(task, planId, { dates, members }) {
-    const { Name, Description, DueDate, Assignee, Priority, Order, LinkedItem } = task.fields || {};
+    const { Name, Description, DueDate, DueTime, Assignee, Priority, Order, LinkedItem } = task.fields || {};
     const fields = { Name: Name || 'Untitled task', Status: 'pending', ProjectId: [planId] };
     if (Description) fields.Description = Description;
     if (Priority) fields.Priority = Priority;
@@ -89,5 +89,5 @@ export function duplicateTaskFields(task, planId, { dates, members }) {
     if (assignees.length) fields.Assignee = assignees;
     const itemId = LinkedItem?.[0];
     if (recordPattern.test(itemId || '')) fields.LinkedItem = [itemId];
-    return { fields, planOnlyItemId: planOnlyTaskItemId.test(itemId || '') ? itemId : null };
+    return { fields, planOnlyItemId: planOnlyTaskItemId.test(itemId || '') ? itemId : null, ...(fields.DueDate && DueTime && { dueTime: DueTime }) };
 }

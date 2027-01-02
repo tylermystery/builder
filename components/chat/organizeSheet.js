@@ -6,7 +6,8 @@ import * as api from '../../api.js';
 import { planHtml, planText } from '../../utils/planWording.js';
 import { fillPlanChoices } from '../../utils/recentPlans.js';
 import { loadTaskCollaborators, taskAssignmentRefs } from '../../utils/taskCollaborators.js';
-import { TASK_PRIORITIES, taskPriority } from '../../utils/taskPriority.js';
+import { PRIORITY_ORDER, taskPriority } from '../../utils/taskPriority.js';
+import { dueOf } from '../../utils/dueTime.mjs';
 import { TASK_WORDS } from '../../utils/statusWords.js';
 import { chosenTaskFields, quickDates, sameValue } from '../../utils/chatOrganize.mjs';
 import { placeSheet } from './placeSheet.js';
@@ -82,8 +83,8 @@ export function openOrganizeSheet({ text, hasPhoto = false, entries = [], itemId
                 <fieldset class="organize-row organize-task" data-part="task" hidden>
                     <legend>${allTasks ? 'Task' : `<label class="organize-switch"><input type="checkbox" name="makeTask" role="switch"><span class="organize-track" aria-hidden="true"></span><span>${writing || one ? 'Make it a task' : tasks.length ? 'Make the chats tasks too' : 'Make them tasks'}</span></label>`}</legend>
                     <div role="radiogroup" aria-label="Status"><span class="organize-label" aria-hidden="true">Status</span><div class="organize-chips">${chips('status', Object.entries(TASK_WORDS).map(([value, label]) => ({ value, label })))}</div></div>
-                    <div role="group" aria-label="Due date"><span class="organize-label" aria-hidden="true">Due</span><div class="organize-chips">${quickDates().map(({ label, value }) => `<button type="button" class="organize-chip" data-date="${value}" aria-pressed="false"><span>${label}</span></button>`).join('')}<input type="date" name="due" aria-label="Due date"></div></div>
-                    <div role="radiogroup" aria-label="Priority"><span class="organize-label" aria-hidden="true">Priority</span><div class="organize-chips">${chips('priority', [...TASK_PRIORITIES.map(({ id, label, icon }) => ({ value: id, label, icon })), { value: 'none', label: 'None' }])}</div></div>
+                    <div role="group" aria-label="Due date"><span class="organize-label" aria-hidden="true">Due</span><div class="organize-chips">${quickDates().map(({ label, value }) => `<button type="button" class="organize-chip" data-date="${value}" aria-pressed="false"><span>${label}</span></button>`).join('')}<input type="date" name="due" aria-label="Due date"><input type="time" name="time" aria-label="Time it is due, Pacific time (optional)" title="Time (optional, Pacific)"></div></div>
+                    <div role="radiogroup" aria-label="Priority"><span class="organize-label" aria-hidden="true">Priority</span><div class="organize-chips">${chips('priority', PRIORITY_ORDER.map(({ id, label, icon }) => ({ value: id || 'none', label, icon })))}</div></div>
                     <div role="group" aria-label="Who does it" data-part="who"><span class="organize-label" aria-hidden="true">Who</span><div class="organize-chips" data-people></div></div>
                 </fieldset>
             </div>
@@ -139,6 +140,7 @@ export function openOrganizeSheet({ text, hasPhoto = false, entries = [], itemId
     if (startStatus) pick('status', startStatus);
     if (startPriority) pick('priority', startPriority);
     field('due').value = sameValue(taskRecords.map(task => String(task.fields?.DueDate || '').slice(0, 10))) || '';
+    field('time').value = sameValue(taskRecords.map(task => dueOf(task).time || '')) || '';
     if (makeTask) makeTask.checked = asTask || focus === 'who';
 
     const audience = () => form.elements.audience.value;
@@ -185,7 +187,7 @@ export function openOrganizeSheet({ text, hasPhoto = false, entries = [], itemId
 
     function touch(name) {
         touched.add(name);
-        if (makeTask && ['status', 'due', 'priority', 'people'].includes(name) && !tasks.length) makeTask.checked = true;
+        if (makeTask && ['status', 'due', 'time', 'priority', 'people'].includes(name) && !tasks.length) makeTask.checked = true;
         update();
     }
 
@@ -228,6 +230,8 @@ export function openOrganizeSheet({ text, hasPhoto = false, entries = [], itemId
         part('task').classList.toggle('is-off', !taskOn());
         if (taskOn() && !tasks.length && !field('status').value) pick('status', 'pending');
         const due = field('due').value;
+        // Several tasks with their own dates can still get the same time.
+        field('time').disabled = !due && (touched.has('due') || !taskRecords.some(task => task.fields?.DueDate));
         dialog.querySelectorAll('[data-date]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.date === due)));
         const name = personSelect.selectedOptions[0]?.textContent;
         part('person').querySelector('.organize-note').textContent = !personSelect.value ? 'Only the two of you will see it.'
@@ -242,7 +246,7 @@ export function openOrganizeSheet({ text, hasPhoto = false, entries = [], itemId
     form.addEventListener('change', event => {
         status.textContent = '';
         const { name } = event.target;
-        if (name === 'status' || name === 'priority' || name === 'due') touch(name);
+        if (name === 'status' || name === 'priority' || name === 'due' || name === 'time') touch(name);
         if (event.target === where) {
             if (where.value === NEW_ITEM) {
                 const input = find('#organize-item-name');
@@ -277,7 +281,7 @@ export function openOrganizeSheet({ text, hasPhoto = false, entries = [], itemId
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (busy || !ready()) return;
-        const fields = taskOn() ? chosenTaskFields({ status: field('status').value, due: field('due').value, priority: field('priority').value }, touched) : {};
+        const fields = taskOn() ? chosenTaskFields({ status: field('status').value, due: field('due').value, time: field('time').value, priority: field('priority').value }, touched) : {};
         const moved = where.value !== startWhere || (writing && where.value !== REPLY);
         const choices = {
             text: writing ? textBox.value.trim() : undefined,

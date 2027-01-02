@@ -74,6 +74,19 @@ async function loadSelectedVersions(session, data) {
   return result.rows;
 }
 
+// The time of a due date is kept apart (task-due-times.mjs). Without it the email only says the day.
+async function withDueTimes(tasks) {
+  if (!tasks.some(task => task.fields?.DueDate)) return tasks;
+  try {
+    const { applyTaskDueTime, readTaskDueTimes } = await import('./task-due-times.mjs');
+    const times = await readTaskDueTimes(require('@netlify/database').getDatabase().pool, tasks.map(task => task.id));
+    return tasks.map(task => applyTaskDueTime(task, times.get(task.id)));
+  } catch (error) {
+    console.warn('Due times were left out of the snapshot:', error.message);
+    return tasks;
+  }
+}
+
 async function loadPlanSnapshot(sessionOrId, options = {}) {
   const fetcher = options.fetcher || fetch;
   const session = typeof sessionOrId === 'string' ? await airtable(`Sessions/${encodeURIComponent(sessionOrId)}`, {}, fetcher) : sessionOrId;
@@ -87,7 +100,7 @@ async function loadPlanSnapshot(sessionOrId, options = {}) {
   const included = { ...(data.ideasItems || data.favoritedItems || {}), ...data.lockedInItems };
   const records = new Map((options.itemRecords || []).map(record => [record.id, record]));
   const [tasks, versions] = await Promise.all([
-    loadTasks(session.id, fetcher),
+    loadTasks(session.id, fetcher).then(options.withDueTimes || withDueTimes),
     options.versions || loadSelectedVersions(session, data),
     // Bound concurrent item requests; a missing/deleted item remains visible by its saved name.
     (async () => {
@@ -144,11 +157,12 @@ async function loadPlanSnapshot(sessionOrId, options = {}) {
 
 const STATUS = { pending: 'To do', in_progress: 'In progress', blocked: 'Needs attention', completed: 'Done' };
 const money = value => `$${Number(value || 0).toFixed(2)}`;
+const timeOfDay = time => { const [hour, minute] = time.split(':').map(Number); return `${hour % 12 || 12}${minute ? `:${String(minute).padStart(2, '0')}` : ''} ${hour < 12 ? 'AM' : 'PM'}`; };
 function taskLines(task) {
   const f = task.fields || {};
   return [f.Name || 'Untitled task', `Status: ${STATUS[f.Status] || f.Status || 'To do'}`,
     f.Assignee ? `Assignee: ${Array.isArray(f.Assignee) ? f.Assignee.join(', ') : f.Assignee}` : '',
-    f.DueDate ? `Due: ${f.DueDate}` : '', f.Priority ? `Priority: ${f.Priority}` : '', f.Description || ''].filter(Boolean);
+    f.DueDate ? `Due: ${f.DueDate}${f.DueTime ? ` at ${timeOfDay(f.DueTime)} (Pacific time)` : ''}` : '', f.Priority ? `Priority: ${f.Priority}` : '', f.Description || ''].filter(Boolean);
 }
 function taskHtml(tasks) {
   if (!tasks.length) return '<p style="color:#666;font-size:13px">No tasks for this item.</p>';

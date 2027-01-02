@@ -43,6 +43,7 @@ Item Name: "${itemName}"
 Item Description: "${itemDescription || 'No description provided.'}"`;
 
     const aiResult = await generateText(prompt, {
+        publicContent: true, // items in a store's catalog
         caller: 'profile-item',
     });
 

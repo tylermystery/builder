@@ -3995,6 +3995,27 @@ body.plan-view-readonly #radial-menu-container {
 .ucp-msg.ucp-msg-resolved:hover {
     opacity: 0.85;
 }
+.ucp-unsent .ucp-msg-body,
+.ucp-unsent .ucp-reply-body { opacity: 0.7; }
+.ucp-unsent.is-failed .ucp-msg-body,
+.ucp-unsent.is-failed .ucp-reply-body { opacity: 1; }
+.ucp-unsent-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin-top: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #b42318;
+}
+.ucp-unsent-note .ucp-action-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: inherit;
+    text-decoration: underline;
+    color: inherit;
+}
 .ucp-resolved-badge {
     display: inline-block;
     margin-top: 4px;
@@ -5644,6 +5665,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/plan-guests.css">
     <link rel="stylesheet" href="/css/guest-page.css">
     <link rel="stylesheet" href="/css/event-header.css">
+    <link rel="stylesheet" href="/css/common-parts.css">
     <link rel="stylesheet" href="/css/store-style.css">
     <link rel="stylesheet" href="/css/item-window.css">
     <link rel="stylesheet" href="/css/full-view.css">
@@ -5651,6 +5673,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="stylesheet" href="/css/collage.css">
     <link rel="stylesheet" href="/css/chat-tools.css">
     <link rel="stylesheet" href="/css/my-calendar.css">
+    <link rel="stylesheet" href="/css/notifications.css">
     <link rel="stylesheet" href="/css/home-directory.css">
     </head>
 <body>
@@ -5762,6 +5785,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <div id="wtf-plans-panel" role="region" aria-label="Plans navigation" class="wtf-plans-panel" style="display: none;">
         <div class="wtf-plans-panel-header">
             <h3>🎯 WTF Plans</h3>
+            <button type="button" class="wtf-plans-calendar-btn" data-open-updates title="Everything new in your plans"><span aria-hidden="true">🔔</span> Updates<span class="updates-count" data-updates-count hidden></span></button>
             <button type="button" class="wtf-plans-calendar-btn" data-open-calendar title="Your tasks, event dates and RSVPs"><span aria-hidden="true">📅</span> Calendar</button>
             <button id="wtf-plans-panel-close" class="wtf-plans-panel-close-btn" aria-label="Close plans panel">&times;</button>
         </div>
@@ -5873,7 +5897,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <button type="submit" id="invite-send-btn" class="invite-send-btn">Send Invite</button>
                     <button type="button" id="invite-copy-link-btn" class="invite-copy-link-btn">Copy Link</button>
                 </div>
-                <p class="invite-link-note">Anyone who opens the copied link joins as a guest.</p>
+                <p class="invite-link-note" data-plan-text="Anyone who has the copied link can open this {plan}, as a guest.">Anyone who has the copied link can open this plan, as a guest.</p>
                 <div id="invite-status" class="invite-status" style="display: none;"></div>
             </form>
             <div class="invite-modal-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; border-top: 1px solid var(--store-line, var(--dk-l-eeeeee, #eee)); padding-top: 12px;">
@@ -5905,6 +5929,9 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
 
                         <!-- WTF Section -->
                         <div class="hamburger-section-label">My WTF</div>
+                        <button type="button" id="menu-updates-btn" class="hamburger-dropdown-item" data-open-updates>
+                            <span class="menu-item-icon" aria-hidden="true">🔔</span> Updates<span class="updates-count" data-updates-count hidden></span>
+                        </button>
                         <button id="menu-wtf-plans-btn" class="hamburger-dropdown-item" style="background-color: var(--store-panel-2, var(--dk-b-f0f7ff, #f0f7ff)); font-weight: 500;">
                             <span class="menu-item-icon">🎯</span> WTF Plans
                         </button>
@@ -5962,6 +5989,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <div id="header-right">
                 <button type="button" id="event-menu-btn" class="header-icon-btn" aria-label="More options" title="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="presentation-plan-menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
                 <button id="user-profile-button" class="header-icon-btn" aria-label="Sign in or view my account">&#128100;</button>
+                <span class="profile-news"><span class="updates-count" data-updates-count hidden></span></span>
         </div>
         </div>
         <!-- Marquee banner below header content (optional announcements) -->
@@ -6005,7 +6033,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <span class="hamburger-icon">&#9776;</span>
                         </button>
                         <div id="share-menu-dropdown" class="hamburger-dropdown plan-menu-dropdown" style="display: none;">
-                            <!-- Share & Collaborate Section -->
+                            <!-- This plan's own actions. What belongs to the person (their plans, updates, calendar) is behind their photo. -->
                             <div class="plan-menu-section-label">Share</div>
                             <button id="share-copy-link-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128279;</span> Copy Link
@@ -6013,14 +6041,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <button id="share-invite-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128236;</span> Invite Collaborator
                             </button>
-                            <button type="button" id="share-golive-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon">&#128249;</span> Go Live
-                            </button>
-                            <button type="button" id="plan-collage-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon" aria-hidden="true">&#128444;</span> Make a Collage
-                            </button>
                             <hr class="hamburger-dropdown-divider publish-divider" style="display: none;">
-                            <!-- Publish Section (conditionally visible) -->
+                            <!-- For people who may publish to the store -->
                             <div class="plan-menu-section-label publish-section-label" style="display: none;">Publish</div>
                             <button id="share-publish-btn" class="hamburger-dropdown-item publish-option" style="display: none;">
                                 <span class="menu-item-icon">&#127760;</span> Publish Event
@@ -6028,48 +6050,51 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                             <button id="share-update-published-btn" class="hamburger-dropdown-item update-published-option" style="display: none;">
                                 <span class="menu-item-icon">&#128260;</span> <span class="menu-item-label">Published Event &amp; Stores<small class="menu-item-note"></small></span>
                             </button>
-                            <button id="share-publish-package-btn" class="hamburger-dropdown-item publish-package-option" style="display: none;">
-                                <span class="menu-item-icon">&#128230;</span> Publish as Package
-                            </button>
-                            <button id="share-update-package-btn" class="hamburger-dropdown-item update-package-option" style="display: none;">
-                                <span class="menu-item-icon">&#128230;</span> Update Package
-                            </button>
                             <hr class="hamburger-dropdown-divider archive-divider">
-                            <!-- Archive Section -->
                             <div class="plan-menu-section-label">Manage</div>
-                            <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
-                                <span class="menu-item-icon" aria-hidden="true">&#128279;</span> <span data-plan-text="Add to another {plan}">Add to another plan</span>
-                            </button>
                             <button type="button" id="plan-duplicate-btn" class="hamburger-dropdown-item" style="display: none;">
                                 <span class="menu-item-icon" aria-hidden="true">&#128209;</span> <span data-plan-text="Duplicate {Plan}">Duplicate Plan</span>
-                            </button>
-                            <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
-                                <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
                             </button>
                             <button id="plan-archive-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon">&#128451;</span> <span class="plan-menu-label">Archive Plan</span>
                             </button>
-                            <button id="plan-leave-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
-                                <span class="menu-item-icon">&#128682;</span> <span data-plan-text="Leave {Plan}">Leave Plan</span>
-                            </button>
-                            <button id="plan-delete-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
-                                <span class="menu-item-icon">&#128465;</span> <span data-plan-text="Delete {Plan}">Delete Plan</span>
-                            </button>
                             <hr class="hamburger-dropdown-divider">
-                            <!-- Filled in by utils/celebrationSettings.js; hosts only -->
-                            <div data-celebration-settings="menu" role="group" aria-label="Games and animations" hidden></div>
-                            <!-- Plans Section -->
-                            <div class="plan-menu-section-label" data-plan-text="{Plans}">Plans</div>
-                            <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
-                                <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
-                            </button>
-                            <button id="plan-see-sessions-btn" class="hamburger-dropdown-item">
-                                <span class="menu-item-icon">&#128203;</span> <span data-plan-text="My {Plans}">My Plans</span>
-                            </button>
-                            <button type="button" id="plan-calendar-btn" class="hamburger-dropdown-item" data-open-calendar>
-                                <span class="menu-item-icon" aria-hidden="true">&#128197;</span> My Calendar
-                            </button>
-                            <hr class="hamburger-dropdown-divider">
+                            <details class="plan-menu-more">
+                                <summary>More</summary>
+                                <button id="plan-save-new-btn" class="hamburger-dropdown-item" title="Saves this plan and starts a fresh one" data-plan-title="Saves this {plan} and starts a fresh one">
+                                    <span class="menu-item-icon">&#10133;</span> <span data-plan-text="New {Plan}">New Plan</span>
+                                </button>
+                                <button type="button" id="share-golive-btn" class="hamburger-dropdown-item">
+                                    <span class="menu-item-icon">&#128249;</span> Go Live
+                                </button>
+                                <button type="button" id="plan-hire-btn" class="hamburger-dropdown-item">
+                                    <span class="menu-item-icon" aria-hidden="true">&#129309;</span> Hire a Host or Help
+                                </button>
+                                <button type="button" id="plan-collage-btn" class="hamburger-dropdown-item">
+                                    <span class="menu-item-icon" aria-hidden="true">&#128444;</span> Make a Collage
+                                </button>
+                                <button type="button" id="plan-link-package-btn" class="hamburger-dropdown-item" style="display: none;">
+                                    <span class="menu-item-icon" aria-hidden="true">&#128279;</span> <span data-plan-text="Add to another {plan}">Add to another plan</span>
+                                </button>
+                                <button id="share-publish-package-btn" class="hamburger-dropdown-item publish-package-option" style="display: none;">
+                                    <span class="menu-item-icon">&#128230;</span> Publish as Package
+                                </button>
+                                <button id="share-update-package-btn" class="hamburger-dropdown-item update-package-option" style="display: none;">
+                                    <span class="menu-item-icon">&#128230;</span> Update Package
+                                </button>
+                                <button id="plan-manual-payments-btn" class="hamburger-dropdown-item" style="display: none;">
+                                    <span class="menu-item-icon" aria-hidden="true">&#128181;</span> Manual Payments
+                                </button>
+                                <hr class="hamburger-dropdown-divider">
+                                <!-- Filled in by utils/celebrationSettings.js; hosts only -->
+                                <div data-celebration-settings="menu" role="group" aria-label="Games and animations" hidden></div>
+                                <button id="plan-leave-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
+                                    <span class="menu-item-icon">&#128682;</span> <span data-plan-text="Leave {Plan}">Leave Plan</span>
+                                </button>
+                                <button id="plan-delete-btn" class="hamburger-dropdown-item plan-menu-danger" style="display: none;">
+                                    <span class="menu-item-icon">&#128465;</span> <span data-plan-text="Delete {Plan}">Delete Plan</span>
+                                </button>
+                            </details>
                             <button type="button" id="plan-account-btn" class="hamburger-dropdown-item">
                                 <span class="menu-item-icon" aria-hidden="true">&#128100;</span> <span class="plan-menu-label">Sign in</span>
                             </button>
@@ -6969,9 +6994,17 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                         <div id="presentation-logo-container" class="presentation-logo-container" style="display:none;"></div>
                         <h1 id="presentation-shop-title" class="presentation-shop-title" style="display:none;"></h1>
                         </div>
-                        <p class="itinerary-accordion-summary" id="header-summary"></p>
+                        <!-- At a glance, for the people who work on it; each part opens its details (components/presentation/headerGlance.js) -->
+                        <div class="header-glance" id="header-summary" role="group" aria-label="At a glance">
+                            <button type="button" class="glance-part" data-opens="about" aria-expanded="false" aria-controls="header-details" title="Date and description"><span class="glance-icon" aria-hidden="true">&#128197;</span><span class="glance-text"></span></button>
+                            <span class="glance-people">
+                                <button type="button" class="glance-part" data-opens="people" aria-expanded="false" aria-controls="header-details" title="People and RSVPs"><span class="glance-text"></span></button>
+                                <button type="button" class="part-btn" id="glance-share-btn" title="Add people or share this plan" aria-label="Share"><span aria-hidden="true">+</span></button>
+                            </span>
+                            <button type="button" class="glance-part" data-opens="status" aria-expanded="false" aria-controls="header-details" title="What is left to do"><span class="glance-text"></span></button>
+                        </div>
                     </div>
-                    <div class="itinerary-accordion-content">
+                    <div class="itinerary-accordion-content" id="header-details">
                         <!-- Three parts, the same for guests and hosts: what it is, who's coming, tickets (css/event-header.css) -->
                         <div class="event-parts"><div class="event-grid">
                         <div class="event-about">
@@ -7062,6 +7095,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <span class="plan-readonly-text">&#128064; You're viewing this plan. Sign in to collaborate &mdash; add items, adjust tasks, react or chat.</span>
                     <button type="button" id="plan-readonly-signin" class="plan-readonly-signin">Sign in</button>
                 </div>
+                <!-- The group garden (components/garden/gardenPreview.js) -->
+                <div id="plan-garden-strip" hidden></div>
                 <!-- Add Item Section - Standalone add functionality -->
                 <section class="itinerary-section itinerary-add-section" data-section="add">
                     <button id="presentation-add-btn" class="presentation-add-item-btn" title="Add items to plan" aria-label="Add items to plan">
@@ -7342,7 +7377,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <svg class="ucp-icon-link" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
                     <svg class="ucp-icon-copied" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
                 </button>
-                <button id="ucp-fullscreen-btn" class="ucp-fullscreen-btn" title="Expand to full screen" aria-label="Toggle full screen">
+                <button type="button" id="ucp-notices-btn" class="ucp-copy-link-btn" title="Your notifications for these chats" aria-label="Your notifications for these chats"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2.3 2.3 0 0 0 4 0"/></svg></button>
+                <button id="ucp-fullscreen-btn" class="ucp-fullscreen-btn" title="Full screen" aria-label="Full screen">
                     <span id="ucp-fullscreen-icon">&#x26F6;</span>
                 </button>
                 <button id="ucp-close-btn" class="ucp-close-btn" title="Close panel" aria-label="Close chat panel">
@@ -7407,8 +7443,10 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 <img id="ucp-image-preview" src="" alt="Photo preview" class="chat-image-preview-thumb">
                 <button type="button" id="ucp-image-preview-cancel" class="chat-image-preview-cancel" title="Remove photo">&times;</button>
             </div>
+            <p id="ucp-hears-note" class="ucp-hears-note" aria-live="polite"></p>
             <form id="ucp-message-form" class="ucp-message-form">
                 <button type="button" id="ucp-attach-image-btn" class="chat-upload-plus-btn" title="Add photo or image" aria-label="Add photo">+</button>
+                <button type="button" id="ucp-urgent-btn" class="chat-upload-plus-btn ucp-urgent-btn" title="Urgent: everyone who gets notifications hears right away" aria-label="Mark as urgent" aria-pressed="false" hidden>!</button>
                 <button type="button" id="ucp-task-details-btn" class="chat-upload-plus-btn" title="Add with priority, due date and more" aria-label="Add a task with more details"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
                 <input type="file" id="ucp-image-file-input" accept="image/*" style="display: none;">
                 <textarea id="ucp-message-input" class="ucp-message-input" placeholder="Message the team..." rows="1" autocomplete="off" aria-label="Message" enterkeyhint="send"></textarea>
@@ -7457,134 +7495,243 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 <div class="sso-divider" id="signin-divider" hidden><span>or</span></div>
 
                 <div id="email-auth-section">
-                    <form id="signin-form">
-                        <label for="signin-email">Email</label>
-                        <input type="email" id="signin-email" class="account-input" autocomplete="email" placeholder="you@example.com" required>
-                        <button class="account-primary-btn" type="submit">Email me a sign-in code</button>
+                    <form id="signin-form" novalidate>
+                        <!-- Each person chooses; the last choice on this device is kept (chooseSignInBy in auth.js) -->
+                        <fieldset class="signin-by">
+                            <legend>Where should we send your code?</legend>
+                            <label><input type="radio" name="signin-by" value="email" checked><span>By email</span></label>
+                            <label><input type="radio" name="signin-by" value="phone"><span>By text</span></label>
+                        </fieldset>
+                        <div class="signin-to" data-by="email">
+                            <label for="signin-email">Email</label>
+                            <input type="email" id="signin-email" class="account-input" autocomplete="email" placeholder="you@example.com">
+                        </div>
+                        <div class="signin-to" data-by="phone" hidden>
+                            <label for="signin-phone">Mobile number</label>
+                            <input type="tel" id="signin-phone" class="account-input" autocomplete="tel" placeholder="(206) 555-0123" aria-describedby="signin-phone-note">
+                            <small id="signin-phone-note">US and Canada. We text a code only when you ask for one. Message and data rates may apply.</small>
+                        </div>
+                        <button class="account-primary-btn" type="submit" id="signin-send">Email me a sign-in code</button>
                     </form>
-                    <!-- Shown after the email is sent: paste the code, or open the link in the email -->
+                    <!-- Shown after the code is sent: pick the emojis or type the numbers, or open the link -->
                     <form id="signin-code-form" class="signin-code-form" hidden novalidate>
                         <p id="signin-code-intro" class="signin-code-intro"></p>
-                        <label for="signin-code">6-digit code</label>
-                        <input type="text" id="signin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456" aria-describedby="signin-message">
-                        <button class="account-primary-btn" type="submit">Sign in</button>
+                        <div id="signin-emojis" hidden></div>
+                        <div id="signin-digits" class="signin-to">
+                            <label for="signin-code">6-digit code</label>
+                            <input type="text" id="signin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456" aria-describedby="signin-message">
+                            <button class="account-primary-btn" type="submit">Sign in</button>
+                        </div>
                         <div class="signin-code-actions">
-                            <button type="button" id="signin-code-resend" class="auth-link-btn">Send a new email</button>
+                            <button type="button" id="signin-code-resend" class="auth-link-btn">Send a new code</button>
+                            <button type="button" id="signin-code-kind" class="auth-link-btn">Use numbers instead</button>
                             <button type="button" id="signin-code-change" class="auth-link-btn">Use a different email</button>
                         </div>
+                    </form>
+                    <!-- A confirmed number that no account signs in with yet -->
+                    <form id="signin-number-form" class="signin-code-form" hidden novalidate>
+                        <p class="signin-code-intro"><strong id="signin-number-title"></strong></p>
+                        <div class="signin-to" data-step="email">
+                            <label for="signin-number-email">What’s your email?</label>
+                            <input type="email" id="signin-number-email" class="account-input" autocomplete="email" placeholder="you@example.com">
+                            <small>Have an account already? Use its email, and your number will sign you in from now on. New here? It’s for receipts, invites and getting back in.</small>
+                            <button class="account-primary-btn" type="submit">Email me a code</button>
+                            <button type="button" class="auth-link-btn" data-go="name">Skip for now</button>
+                        </div>
+                        <div class="signin-to" data-step="name" hidden>
+                            <label for="signin-number-name">What’s your name?</label>
+                            <input type="text" id="signin-number-name" class="account-input" autocomplete="name" maxlength="60">
+                            <small>Without an email, this number is the only way into your account. You can add one any time.</small>
+                            <button class="account-primary-btn" type="submit">Create my account</button>
+                            <button type="button" class="auth-link-btn" data-go="email">Add my email instead</button>
+                        </div>
+                        <button type="button" class="auth-link-btn" data-go="back">Use a different number</button>
                     </form>
                     <p id="signin-message" class="account-message" role="status" aria-live="polite"></p>
                 </div>
 
-                <!-- DORMANT FEATURE: Phone/SMS Authentication - temporarily disabled until backend is fully operable
-                <details style="margin-bottom: 15px;">
-                    <summary style="cursor: pointer; padding: 10px; background: var(--store-panel-2, var(--dk-b-f5f5f5, #f5f5f5)); border-radius: 4px;">Sign In with Phone</summary>
-                    <div style="padding: 15px 0;">
-                        <form id="sms-signin-form">
-                            <div class="form-row">
-                                <label for="signin-phone">Phone Number (with country code)</label>
-                                <input type="tel" id="signin-phone" placeholder="+1234567890" autocomplete="tel">
-                            </div>
-                            <div class="form-row" style="margin-top: 15px;">
-                                <label style="display: flex; align-items: flex-start; cursor: pointer; font-size: 0.85em; line-height: 1.5;">
-                                    <input type="checkbox" id="sms-consent-checkbox" style="margin-right: 10px; margin-top: 4px; cursor: pointer; flex-shrink: 0;">
-                                    <span>I agree to receive automated transactional and operational communications (Email and SMS) from WTFun regarding my projects, task updates, and account security. Message/email frequency varies. For SMS, message and data rates may apply and you can reply STOP to opt-out. View our <a href="/privacy-policy.html" target="_blank" style="color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); text-decoration: underline;">Terms of Service</a>.</span>
-                                </label>
-                            </div>
-                            <button class="primary-action-btn" type="submit" style="background-color: #4CAF50;">Send SMS Code</button>
-                        </form>
-
-                        <div id="sms-verify-section" style="display: none; margin-top: 15px;">
-                            <div class="form-row">
-                                <label for="signin-otp">Enter 6-digit code</label>
-                                <input type="text" id="signin-otp" maxlength="6" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code">
-                            </div>
-                            <button class="primary-action-btn" id="verify-otp-btn" style="background-color: #4CAF50;">Verify Code</button>
-                            <button class="secondary-action-btn" id="resend-sms-btn" style="margin-top: 10px;">Resend Code</button>
-                        </div>
-                        <p id="sms-message" style="margin-top: 10px;"></p>
-                    </div>
-                </details>
-                END DORMANT FEATURE: Phone/SMS Authentication -->
-
-                <p class="signin-legal">By continuing, you agree to get emails about your account and projects from WTFun. You can change email updates in your account. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
+                <p class="signin-legal"><strong>What you write is used to run your <span data-plan-text="{plans}">plans</span>, and nothing else unless you say yes.</strong> By continuing, you agree to get emails about your account and projects from WTFun. You can change them any time under Notifications. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
             </div>
 
+            <!-- My account: a short first page, and the others opened from it (showAccountPage in auth.js) -->
             <div id="profile-view" style="display: none;">
                 <h3 id="account-title" class="visually-hidden">My account</h3>
-                <div class="account-header">
-                    <span class="account-avatar" id="profile-avatar" aria-hidden="true"></span>
-                    <div class="account-text">
-                        <div class="account-header-name" id="profile-name-row">
+                <div data-account-page="home">
+                    <div class="account-header">
+                        <span class="account-avatar" id="profile-avatar" aria-hidden="true"></span>
+                        <div class="account-text">
                             <span class="account-name" id="profile-name"></span>
-                            <button type="button" id="edit-name-btn" class="auth-link-btn" aria-label="Edit your name">Edit</button>
+                            <span class="account-email" id="profile-email"></span>
                         </div>
-                        <form id="edit-name-form" class="edit-name-form" hidden novalidate>
-                            <input type="text" id="edit-name-input" class="account-input" aria-label="Your name" autocomplete="name" maxlength="60">
-                            <button type="submit" class="account-small-btn is-primary">Save</button>
-                            <button type="button" id="edit-name-cancel" class="account-small-btn">Cancel</button>
-                        </form>
-                        <span class="account-email" id="profile-email"></span>
-                        <div class="profile-photo-actions">
-                            <button type="button" id="profile-photo-btn" class="auth-link-btn">Add photo</button>
-                            <button type="button" id="profile-photo-remove" class="auth-link-btn" hidden>Remove photo</button>
-                            <input type="file" id="profile-photo-input" accept="image/*" aria-label="Choose a profile photo" hidden>
+                        <button type="button" class="account-small-btn" data-account-open="profile">Edit<span class="visually-hidden"> profile</span></button>
+                    </div>
+                    <div class="account-shortcuts">
+                        <button type="button" id="account-plans-btn"><span aria-hidden="true">&#128203;</span><span data-plan-text="My {Plans}">My Plans</span></button>
+                        <button type="button" data-open-calendar><span aria-hidden="true">&#128197;</span><span>Calendar</span></button>
+                        <button type="button" data-open-updates><span aria-hidden="true">&#128276;</span><span>Updates</span><span class="updates-count" data-updates-count hidden></span></button>
+                    </div>
+                    <div class="account-rows">
+                        <button type="button" class="account-setting" id="notifications-row" data-open-notifications>
+                            <span class="account-setting-text">Notifications<small>Emails, texts and reminders</small></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="account-setting" data-account-open="appearance">
+                            <span class="account-setting-text">Appearance<small>Light, dark and background</small></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="account-setting" data-account-open="privacy">
+                            <span class="account-setting-text">Privacy<small>Who sees what, and what you allow</small></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="account-setting" data-account-open="security">
+                            <span class="account-setting-text">Sign-in &amp; security</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <a href="#" class="account-setting" id="owner-dashboard-link" style="display: none;">
+                            <span class="account-setting-text">Store dashboard</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </a>
+                        <!-- Platform publishers only (components/account/deletion.js) -->
+                        <button type="button" class="account-setting" id="account-requests-row" data-account-open="requests" hidden>
+                            <span class="account-setting-text">Deletion requests</span><span class="updates-count" id="account-requests-count" hidden></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                    </div>
+                    <div class="account-foot">
+                        <button type="button" data-account-open="switch">Switch account</button>
+                        <button type="button" id="signout-btn">Sign out</button>
+                    </div>
+                </div>
+
+                <div data-account-page="profile" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Your profile</h4>
+                    <div class="account-photo">
+                        <span class="account-avatar" id="profile-avatar-large" aria-hidden="true"></span>
+                        <button type="button" id="profile-photo-btn" class="account-small-btn">Add photo</button>
+                        <button type="button" id="profile-photo-remove" class="account-small-btn" hidden>Remove<span class="visually-hidden"> photo</span></button>
+                        <input type="file" id="profile-photo-input" accept="image/*" aria-label="Choose a profile photo" hidden>
+                    </div>
+                    <form id="edit-name-form" class="edit-name-form" novalidate>
+                        <label for="edit-name-input">Your name</label>
+                        <input type="text" id="edit-name-input" class="account-input" autocomplete="name" maxlength="60">
+                        <button type="submit" class="account-primary-btn">Save name</button>
+                    </form>
+                </div>
+
+                <div data-account-page="appearance" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Appearance</h4>
+                    <div class="account-rows">
+                        <div class="account-setting account-appearance" data-theme-picker></div>
+                        <button type="button" class="account-setting" id="bg-settings-trigger">
+                            <span class="account-setting-text">Background animation</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Switches: components/account/privacy.js. What it promises is also in privacy-policy.html. -->
+                <div data-account-page="privacy" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Privacy</h4>
+                    <div class="account-privacy">
+                        <p class="account-promise"><strong data-plan-text="What you write is used to run your {plans}. Nothing else, unless you say yes.">What you write is used to run your plans. Nothing else, unless you say yes.</strong> We don’t sell it, show ads or track you around the web.</p>
+
+                        <h5>What you allow</h5>
+                        <div class="account-rows">
+                            <label class="account-setting" for="privacy-ai">
+                                <span class="account-setting-text">AI help<small>When you use it, what you wrote goes to Google, OpenAI or Anthropic for an answer. They don’t use it to train their AI.</small></span>
+                                <input type="checkbox" role="switch" class="account-switch" id="privacy-ai">
+                            </label>
+                            <label class="account-setting" for="privacy-marketing">
+                                <span class="account-setting-text">Block all marketing email<small>Without this, only shops you said yes to can send it.</small></span>
+                                <input type="checkbox" role="switch" class="account-switch" id="privacy-marketing">
+                            </label>
+                            <div class="account-setting">
+                                <div class="account-setting-text">Sharing an idea<small data-plan-text="Ideas you add stay in your {plan}. To show one to the store, open it, then its menu, and choose “Share with the store”. You can take it back there too.">Ideas you add stay in your plan. To show one to the store, open it, then its menu, and choose “Share with the store”. You can take it back there too.</small></div>
+                            </div>
+                        </div>
+                        <p id="privacy-said" role="status"></p>
+
+                        <h5>Who can see what</h5>
+                        <dl>
+                            <dt data-plan-text="Your {plans}">Your plans</dt><dd>The people on each one, anyone who has its link, and the store it’s with.</dd>
+                            <dt>Chats and tasks</dt><dd data-plan-text="People who work on the {plan}, and the store, or our team when the store has no one answering chats. Guests don’t see private chats or tasks.">People who work on the plan, and the store, or our team when the store has no one answering chats. Guests don’t see private chats or tasks.</dd>
+                            <dt>Private messages</dt><dd>You and the person you write to.</dd>
+                            <dt>Community comments and reactions</dt><dd>Everyone, with your name.</dd>
+                        </dl>
+
+                        <h5>The rare exceptions</h5>
+                        <ul>
+                            <li>If you email a store that connected its inbox, AI helps that store sort its email, and the store may show a short quote without your name. Ask us and we’ll remove it.</li>
+                            <li>We hand over information when the law requires it.</li>
+                        </ul>
+
+                        <div class="account-rows">
+                            <a class="account-setting" href="mailto:support@whatthefun.wtf?subject=A%20copy%20of%20my%20data"><span class="account-setting-text">Ask for a copy of your data<small>Opens an email to support@whatthefun.wtf</small></span><span class="account-chevron" aria-hidden="true">›</span></a>
+                            <a class="account-setting" href="/privacy-policy.html" target="_blank" rel="noopener"><span class="account-setting-text">Full privacy policy</span><span class="account-chevron" aria-hidden="true">›</span></a>
+                            <button type="button" class="account-setting is-danger" data-account-open="delete"><span class="account-setting-text">Delete my account</span><span class="account-chevron" aria-hidden="true">›</span></button>
                         </div>
                     </div>
+                </div>
+
+                <div data-account-page="security" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Sign-in &amp; security</h4>
+                    <div class="account-rows">
+                        <div class="account-setting">
+                            <div class="account-setting-text">Email<small id="security-email"></small></div>
+                            <button type="button" id="security-email-add" class="account-small-btn" hidden>Add</button>
+                        </div>
+                        <div class="account-setting">
+                            <div class="account-setting-text">Text message<small id="security-phone">Get sign-in codes as a text</small></div>
+                            <button type="button" id="security-phone-remove" class="account-small-btn" aria-label="Remove your mobile number" hidden>Remove</button>
+                            <button type="button" id="security-phone-add" class="account-small-btn" hidden>Add</button>
+                        </div>
+                        <!-- Filled in by components/account/signInDetails.js -->
+                        <form id="signin-details-form" class="signin-details-form" hidden novalidate></form>
+                        <p id="signin-details-said" class="account-message" role="status"></p>
+                        <div class="account-setting" id="biometric-management-section" style="display: none;">
+                            <div class="account-setting-text">
+                                <span id="biometric-row-label">Passkey</span>
+                                <small id="biometric-status-text">Sign in without a code</small>
+                            </div>
+                            <button type="button" id="add-passkey-btn" class="account-small-btn">Set up</button>
+                        </div>
+                        <button type="button" class="account-setting is-danger" data-account-open="delete">
+                            <span class="account-setting-text">Delete my account</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div data-account-page="switch" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Switch account</h4>
+                    <ul class="account-list" id="account-switcher-list" aria-label="Other accounts on this device"></ul>
+                    <button type="button" id="add-account-btn" class="account-small-btn">+ Add another account</button>
+                </div>
+
+                <!-- Both filled in by components/account/deletion.js -->
+                <div data-account-page="delete" hidden>
+                    <button type="button" class="account-back" data-account-open="security"><span aria-hidden="true">‹</span> Sign-in &amp; security</button>
+                    <h4 tabindex="-1">Delete my account</h4>
+                    <div id="account-delete"></div>
+                </div>
+                <div data-account-page="requests" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Deletion requests</h4>
+                    <div id="account-requests"></div>
                 </div>
 
                 <p id="account-message" class="account-message" role="status" aria-live="polite"></p>
-
-                <div class="account-rows">
-                    <div class="account-setting" id="email-updates-row">
-                        <div class="account-setting-text">
-                            <label for="profile-notifications">Email updates</label>
-                            <small id="email-updates-hint"></small>
-                        </div>
-                        <select id="profile-notifications" aria-describedby="email-updates-hint" disabled>
-                            <option value="" hidden>Choose…</option>
-                            <option value="Real-Time">As they happen</option>
-                            <option value="Digest">Daily summary</option>
-                            <option value="None">Off</option>
-                        </select>
-                    </div>
-                    <a href="/text-updates.html" class="account-setting" id="text-updates-link">
-                        <span class="account-setting-text">Get chats by text</span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </a>
-                    <div class="account-setting" id="biometric-management-section" style="display: none;">
-                        <div class="account-setting-text">
-                            <span id="biometric-row-label">Passkey</span>
-                            <small id="biometric-status-text">Sign in without a code</small>
-                        </div>
-                        <button type="button" id="add-passkey-btn" class="account-small-btn">Set up</button>
-                    </div>
-                    <div class="account-setting account-appearance" data-theme-picker></div>
-                    <button type="button" class="account-setting" id="bg-settings-trigger">
-                        <span class="account-setting-text">Background animation</span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </button>
-                    <a href="#" class="account-setting" id="owner-dashboard-link" style="display: none;">
-                        <span class="account-setting-text">Store dashboard</span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </a>
-                    <details class="account-switcher" id="account-switcher">
-                        <summary class="account-setting">
-                            <span class="account-setting-text">Switch account</span>
-                            <span class="account-chevron" aria-hidden="true">›</span>
-                        </summary>
-                        <ul class="account-list" id="account-switcher-list" aria-label="Other accounts on this device"></ul>
-                        <button type="button" id="add-account-btn" class="auth-link-btn">+ Add another account</button>
-                    </details>
-                </div>
-
-                <button type="button" id="signout-btn" class="account-signout">Sign out</button>
             </div>
         </div>
     </div>
 
     <div class="footer-link">
-        <a href="/crm-login.html">Admin Dashboard</a>
+        <a href="/privacy-policy.html">Privacy</a><span class="footer-separator" aria-hidden="true">|</span><a href="/crm-login.html">Admin Dashboard</a>
         <span class="footer-separator" aria-hidden="true">|</span>
         <a href="/shops/" class="footer-platform">Explore WTFun</a>
     </div>
@@ -7667,6 +7814,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
          discovers them one import level at a time. tests/startup.test.mjs checks the list. -->
     <link rel="modulepreload" href="/utils/storeStyle.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/eventEnd.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/gardenLimits.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/ageCheck.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/ageGate.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/components/storeStyle.js" fetchpriority="low">
@@ -7681,6 +7829,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/filtering.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/debug.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/signedIn.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/aiPermission.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/arrival.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/earlyData.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/backgroundSway.mjs" fetchpriority="low">
@@ -7717,6 +7866,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/storeTaxonomy.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/projectTasks.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/taskPriority.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/dueTime.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/taskItemIds.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/openConversations.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/workDone.js" fetchpriority="low">
@@ -7798,6 +7948,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/presentation/guestPage.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/guestMenu.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/guestPage.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/eventPageDesign.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/guestPageData.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/guestBudget.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/ticketSales.js" fetchpriority="low">
@@ -7825,6 +7976,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/components/presentation/presState.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/headerSummary.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/headerEditing.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/presentation/headerGlance.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/openConversationBadges.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/planMenu.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/presentation/planPackages.js" fetchpriority="low">
@@ -7859,6 +8011,13 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/recentPlans.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/brandBar.js" fetchpriority="low">
     <link rel="modulepreload" href="/utils/shopLabel.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/notificationRules.mjs" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/notificationState.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/chatNews.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/notifications/readOnScreen.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/notifications/openNotifications.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/notifications/threadNotices.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/notifications/mentionPicker.js" fetchpriority="low">
     <script type="module" src="/main.js" onerror="window.__appBoot.finish()"></script>
     <!-- SortableJS and calendarExport will be loaded on-demand when needed -->
 

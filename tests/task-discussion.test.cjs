@@ -88,6 +88,7 @@ function harness(initial = [], user = { id: 'user-a', name: 'Collaborator' }) {
             return record.fields.Reactions;
         }
     } });
+    context.markReadOnScreen = () => {};
     vm.runInContext(source, context);
     vm.runInContext(fs.readFileSync('components/taskDiscussion.js', 'utf8').replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), context);
     context.container = container;
@@ -217,7 +218,7 @@ test('editing a converted chat keeps its persisted task and custom-item affiliat
 
 test('task thread placeholders skip notifications while normal chat keeps existing notification behavior', async () => {
     const source = fs.readFileSync('api.js', 'utf8');
-    const start = source.indexOf('export async function postChatMessage(');
+    const start = source.indexOf('function announceMessage(');
     const end = source.indexOf('export async function banUser', start);
     const calls = [];
     const context = vm.createContext({

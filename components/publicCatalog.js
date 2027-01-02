@@ -9,8 +9,8 @@
  *      default "Available" filter and surfaced via the "Public Ideas" filter (or
  *      "Show All"); the long-term plan is to merge them fully into the catalog.
  *
- *   2. Publishes newly added AI / custom items to the public layer on add
- *      (publish-on-add), for signed-in users.
+ *   2. Shares an idea with the store, or takes it back, when its author asks.
+ *      Ideas added to a plan stay in the plan until then.
  *
  *   3. Renders public reactions and comments for a public-idea item inside the
  *      detail modal, reusing the existing reaction emoji set and accordion look.
@@ -51,7 +51,7 @@ const communityRowByCatalogId = new Map();
 //   status — suggested / recommended / catalog / declined (idea vs catalog)
 //   time   — unscheduled / scheduled / delivered
 export function collabStatusOf(row) {
-    return ({ pending: 'suggested', rejected: 'declined', recommended: 'recommended', published: 'catalog' })[row?.catalogStatus] || 'none';
+    return ({ private: 'private', pending: 'suggested', rejected: 'declined', recommended: 'recommended', published: 'catalog' })[row?.catalogStatus] || 'none';
 }
 
 export function collabTimeOf(row) {
@@ -69,7 +69,7 @@ export function collabStageOf(row) {
 }
 
 export const COLLAB_STAGE_LABELS = {
-    suggested: 'Suggested', recommended: 'Recommended', catalog: 'In catalog',
+    private: 'Only you', suggested: 'Suggested', recommended: 'Recommended', catalog: 'In catalog',
     scheduled: 'Scheduled', delivered: 'Delivered', declined: 'Declined'
 };
 
@@ -316,7 +316,7 @@ function applyCurrentVariationToCatalogItem(row) {
 }
 
 // Inject (or refresh) a single public-layer row into the live catalog without
-// clearing the rest of the index. Used by publish-on-add so a freshly created
+// clearing the rest of the index. Used after sharing so a freshly shared
 // public idea appears immediately under the "Public Ideas" filter and its
 // reactions/comments panel can render right away — no page reload required.
 function injectOnePublicRow(row, storeId) {
@@ -398,10 +398,6 @@ function publishableImageUrl(record) {
     return fields.imageUrl || record?.publicImageUrl || generatedImageOf(record)?.url || null;
 }
 
-// Public row ids publish-on-add created, by the plan item they mirror, so an
-// image that arrives afterwards can find its row even before a reload.
-const mirroredRowIdByRecordId = new Map();
-
 function listHasImage(list) {
     return Array.isArray(list) && list.some(img => typeof img === 'string' ? !!img : !!img?.url);
 }
@@ -442,7 +438,7 @@ export async function saveGeneratedImageToPublicLayer(record, rowId = null) {
         if (!image) return null;
 
         const payload = { imageUrl: image.url, prompt: image.prompt || null };
-        const knownRowId = rowId ?? record.publicItemId ?? mirroredRowIdByRecordId.get(record.id) ?? null;
+        const knownRowId = rowId ?? record.publicItemId ?? null;
         if (knownRowId != null) {
             payload.publicItemId = knownRowId;
         } else {
@@ -467,51 +463,6 @@ export async function saveGeneratedImageToPublicLayer(record, rowId = null) {
     }
 }
 
-/**
- * Publish-on-add: when a signed-in user adds a new AI / custom / manual item, mirror
- * it into the public layer so others can discover, react to, and comment on it.
- * No-op for guests (the item still lives in their own plan) and for records that
- * are already public ideas. Fire-and-forget.
- */
-export async function publishItemToPublicLayer(record, source = 'custom') {
-    if (!canEditCatalogFromPage() || !record || isPublicIdeaRecord(record)) return;
-    if (!state.session?.user?.isAuthenticated) return;
-    try {
-        const fields = record.fields || {};
-        const storeId = state.ui.activeShopId;
-        const created = await api.createPublicItem({
-            storeId,
-            source,
-            name: fields.Name || 'Untitled item',
-            description: fields.Description || '',
-            imageUrl: publishableImageUrl(record),
-            price: fields.Price != null ? String(fields.Price) : null,
-            data: record,
-            originSessionId: state.session?.id || null,
-            originItemId: record.id || null
-        });
-        if (created) {
-            log('PublicCatalog', `Published item to public layer: ${record.id}`);
-            if (record.id) mirroredRowIdByRecordId.set(record.id, created.id);
-            // The item's AI image may have arrived while this row was being
-            // created; if the row went out without it, send it on now.
-            if (!created.imageUrl && generatedImageOf(record)) {
-                saveGeneratedImageToPublicLayer(record, created.id);
-            }
-            // Surface it in the catalog immediately (as a "Public Idea" record) and
-            // register it in the reactions index so its detail-modal panel works,
-            // then re-run the filter/render pipeline. Without this the new idea only
-            // appeared after a full page reload.
-            injectOnePublicRow(created, created.storeId || storeId);
-            if (typeof window.applyFiltersAndSort === 'function') {
-                window.applyFiltersAndSort(window.imageCache);
-            }
-        }
-    } catch (error) {
-        console.error('[PublicCatalog] publishItemToPublicLayer error:', error);
-    }
-}
-
 // --- Publisher: add an item to / remove it from the store catalog -----------
 //
 // Phase 1 of the catalog-contribution work. A user with publish permission on
@@ -531,30 +482,32 @@ export function canOfferCatalogPublish(record) {
     // Events keep their own dedicated publish/edit flow in the modal.
     if (record.fields?.['Item Type'] === 'Event') return false;
     if (!state.session?.user?.isAuthenticated) return false;
+    if (isSomeoneElsesPrivateIdea(record)) return false;
     return api.userHasPublishPermission();
 }
 
+// An idea another person added to the plan and has not shared is theirs to share.
+function isSomeoneElsesPrivateIdea(record) {
+    const author = record.publicAuthorId || record.addedById || null;
+    const shared = ['pending', 'recommended', 'published', 'rejected'].includes(record.catalogStatus);
+    return !!author && !shared && author !== currentUser().id;
+}
+
 // True when the record is currently part of the store catalog via the public layer.
-// Everyone else's version of the control above: a signed-in user without
-// publish permission may *suggest* that an item join the catalog. The
-// suggestion lands as a pending item that only its author and the store's
-// publishers can see until it is approved.
+// Sharing an idea from a plan. From most people it goes to the store as a suggestion
+// that only its author and the store's publishers can see until it is approved; from
+// the store's own people it joins the community ideas straight away.
 export function canOfferCatalogSuggestion(record) {
     if (!canEditCatalogFromPage() || !record || record.catalogReadOnly) return false;
     if (typeof record.id === 'string' && record.id.startsWith('rec')) return false;
     if (record.fields?.['Item Type'] === 'Event') return false;
     if (!state.session?.user?.isAuthenticated) return false;
-    if (api.userHasPublishPermission()) return false;
     if (record.catalogStatus === 'published') return false;
     // Only your own idea is yours to put forward — a suggestion makes the item
     // visible to its author and the store's publishers alone until it is
     // approved, so it must never be applied to someone else's visible idea.
-    const authorId = record.publicAuthorId || null;
+    const authorId = record.publicAuthorId || record.addedById || null;
     return !authorId || authorId === currentUser().id;
-}
-
-export function isRecordAwaitingCatalogReview(record) {
-    return !!(record && record.catalogStatus === 'pending');
 }
 
 export async function suggestRecordForCatalog(record) {
@@ -583,10 +536,10 @@ export async function suggestRecordForCatalog(record) {
         });
         if (!row) return { ok: false, error: 'Could not send the suggestion' };
 
-        const cached = publicIdeaIndex.get(publicRecordId(row));
-        if (cached) cached.catalogStatus = row.catalogStatus;
         record.publicItemId = row.id;
         record.catalogStatus = row.catalogStatus;
+
+        showStatusChange(row, storeId);
 
         log('PublicCatalog', `Suggested item ${record.id} for the store catalog`);
         return { ok: true, row };
@@ -594,6 +547,40 @@ export async function suggestRecordForCatalog(record) {
         console.error('[PublicCatalog] suggestRecordForCatalog error:', error);
         return { ok: false, error: 'Something went wrong' };
     }
+}
+
+// A plan's copy of an idea does not know it was shared on an earlier visit.
+export function recallSharing(record) {
+    if (!record || record.publicItemId != null || isPublicIdeaRecord(record)) return;
+    const row = [...publicIdeaIndex.values()].find(r => r.originItemId === record.id && r.authorId === currentUser().id);
+    if (!row) return;
+    record.publicItemId = row.id;
+    record.catalogStatus = row.catalogStatus;
+    record.publicAuthorId = row.authorId;
+}
+
+// Shared with the store or with everyone, and still its author's to take back.
+export function isRecordShared(record) {
+    return !!record && record.publicItemId != null && ['pending', 'recommended'].includes(record.catalogStatus);
+}
+
+export async function makeRecordPrivate(record) {
+    if (record?.publicItemId == null) return { ok: false, error: 'This idea is not shared.' };
+    const { item, error } = await api.unsharePublicItem(record.publicItemId);
+    if (!item) return { ok: false, error };
+    record.catalogStatus = item.catalogStatus;
+    showStatusChange(item, item.storeId);
+    return { ok: true, row: item };
+}
+
+// Redraw the catalog copy of an idea whose sharing changed, keeping its loaded feedback.
+function showStatusChange(row, storeId) {
+    const cached = publicIdeaIndex.get(publicRecordId(row));
+    injectOnePublicRow({
+        ...cached, ...row,
+        reactions: cached?.reactions || {}, comments: cached?.comments || [], variations: cached?.variations || []
+    }, row.storeId || storeId);
+    if (typeof window.applyFiltersAndSort === 'function') window.applyFiltersAndSort(window.imageCache);
 }
 
 export function isRecordInStoreCatalog(record) {
@@ -606,7 +593,7 @@ export function isRecordInStoreCatalog(record) {
  *
  * Publishing is idempotent: the server first looks for an existing public row by
  * id, then by origin identity (this session + the original item id), so an item
- * that publish-on-add already mirrored is promoted rather than duplicated.
+ * that was already shared is promoted rather than duplicated.
  */
 export async function setRecordCatalogMembership(record, publish) {
     if (!record) return { ok: false, error: 'No item' };
@@ -995,6 +982,12 @@ function buildComposer(section, record, row, me, opts, parentCommentId) {
     });
     composer.appendChild(ta);
     composer.appendChild(sendBtn);
+    if (parentCommentId == null) {
+        const note = document.createElement('p');
+        note.className = 'privacy-note';
+        note.textContent = '🌐 Everyone can see this, with your name.';
+        composer.appendChild(note);
+    }
     return composer;
 }
 

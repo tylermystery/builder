@@ -555,6 +555,9 @@ export function initializeShareMenu() {
         void showLinkPlanDialog([id], trigger);
     });
 
+    document.getElementById('plan-hire-btn')?.addEventListener('click', () => {
+        window.location.href = `/providers?plan=${encodeURIComponent(state.session.id)}`;
+    });
     document.getElementById('plan-collage-btn')?.addEventListener('click', () => {
         shareMenuDropdown.style.display = 'none';
         void openPlanCollage();
@@ -734,20 +737,6 @@ export function initializeShareMenu() {
         planSaveNewBtn.addEventListener('click', async () => {
             shareMenuDropdown.style.display = 'none';
             await handleSaveAndNew();
-        });
-    }
-
-    // My Plans handler - opens the WTF Plans panel (same list as the main menu)
-    const planSeeSessionsBtn = document.getElementById('plan-see-sessions-btn');
-    if (planSeeSessionsBtn) {
-        planSeeSessionsBtn.addEventListener('click', async () => {
-            shareMenuDropdown.style.display = 'none';
-            try {
-                const { showWtfPlansPanel } = await import('./wtfPlansPanel.js');
-                await showWtfPlansPanel();
-            } catch (error) {
-                console.error('Could not open My Plans:', error);
-            }
         });
     }
 
@@ -1387,24 +1376,28 @@ function updatePlanManageMenu() {
     if (deleteBtn) deleteBtn.style.display = isCreator ? '' : 'none';
     const collageBtn = document.getElementById('plan-collage-btn');
     if (collageBtn) collageBtn.style.display = hasPlan() && !cannotEditPlan() ? '' : 'none';
+    const hireBtn = document.getElementById('plan-hire-btn');
+    if (hireBtn) hireBtn.style.display = hasPlan() && !cannotEditPlan() ? '' : 'none';
     if (linkPackageBtn) linkPackageBtn.style.display = signedIn && !isPlanGuest() ? '' : 'none';
     // Owners and editors can duplicate; the server checks again.
     const duplicateBtn = document.getElementById('plan-duplicate-btn');
     if (duplicateBtn) duplicateBtn.style.display = isMember && !isPlanGuest() && !api.isViewer(state.permissions?.currentRole) ? '' : 'none';
     if (leaveBtn) leaveBtn.style.display = (isMember && !isCreator) ? '' : 'none';
 
-    const accountLabel = document.getElementById('plan-account-btn')?.querySelector('.plan-menu-label');
+    // Someone signed in has their account behind their photo. A guest's page has no photo, so theirs stays here (guestMenu.js).
+    const accountBtn = document.getElementById('plan-account-btn');
+    if (accountBtn) accountBtn.style.display = user.isAuthenticated && !isPlanGuest() ? 'none' : '';
+    const accountLabel = accountBtn?.querySelector('.plan-menu-label');
     if (accountLabel) accountLabel.textContent = user.isAuthenticated ? 'My account' : 'Sign in';
     // The presentation view copies this menu, so what guests can't use is hidden here and not only by CSS.
     const inviteBtn = document.getElementById('share-invite-btn');
     if (inviteBtn) inviteBtn.style.display = isPlanGuest() ? 'none' : '';
     needSignIn('plan-save-new-btn', !user.isAuthenticated);
-    needSignIn('plan-see-sessions-btn', !user.isAuthenticated);
     needSignIn('share-golive-btn', !user.isAuthenticated && !state.stream?.isActive);
 
     const canManagePayments = Boolean(manualPaymentStoreId());
     if (manualPaymentsBtn) manualPaymentsBtn.style.display = canManagePayments ? '' : 'none';
-    const anyManage = isMember || canManagePayments || !!(linkPackageBtn && signedIn);
+    const anyManage = isMember && !isPlanGuest();
     if (archiveDivider) archiveDivider.style.display = anyManage ? '' : 'none';
     if (manageLabel) manageLabel.style.display = anyManage ? '' : 'none';
 

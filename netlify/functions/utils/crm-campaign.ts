@@ -1,3 +1,5 @@
+import { mayGetMarketing } from "./marketing-permission.mjs";
+import { blocksMarketing } from "./privacy-choices.mjs";
 import sgMail from "@sendgrid/mail";
 import { and, count, eq, inArray, lte } from "drizzle-orm";
 import { db } from "../../../db/index.js";
@@ -42,7 +44,7 @@ function messageBodies(campaign: typeof crmCampaigns.$inferSelect, unsubscribe: 
   if (!address) throw new Error("CRM business mailing address is not configured");
   const reason =
     process.env.CRM_RELATIONSHIP_DISCLOSURE ||
-    "You are receiving this because you previously communicated with Tyler's Mystery Tours.";
+    "You are receiving this because you agreed to get email from Tyler's Mystery Tours.";
   const footer = `<hr style="border:0;border-top:1px solid #ddd;margin:28px 0 16px"><p style="font-size:12px;line-height:1.5;color:#666">${escapeHtml(reason)}<br>${escapeHtml(address)}<br><a href="${unsubscribe}">Unsubscribe from marketing email</a></p>`;
   const textFooter = `\n\n${reason}\n${address}\nUnsubscribe: ${unsubscribe}`;
   return {
@@ -70,8 +72,8 @@ async function sendRecipient(
   const eligible =
     contact &&
     contact.storeId === campaign.storeId &&
-    contact.relationshipState === "substantiated_relationship" &&
-    ["unconfirmed_relationship", "explicit_opt_in"].includes(contact.marketingPermission) &&
+    mayGetMarketing(contact) &&
+    !(await blocksMarketing(recipient.normalizedEmail)) &&
     !suppression;
   if (!eligible) {
     await db

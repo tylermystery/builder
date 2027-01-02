@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { itemVariations, publicItems } from "../../db/schema.js";
 import { applyVersionData } from "../../utils/catalogVersionData.mjs";
@@ -254,7 +254,8 @@ async function fetchPublicItem(itemId: string): Promise<PreviewItem | null> {
   const [row] = await db
     .select()
     .from(publicItems)
-    .where(and(condition, eq(publicItems.hidden, false)))
+    // A link preview is open to anyone, so only ideas open to anyone have one.
+    .where(and(condition, eq(publicItems.hidden, false), inArray(publicItems.catalogStatus, ["none", "recommended", "published"])))
     .limit(1);
   if (!row) return null;
 

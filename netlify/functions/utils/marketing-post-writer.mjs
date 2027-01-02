@@ -23,7 +23,7 @@ async function generatePosts(prompt, left) {
     } catch (error) {
         console.warn('[marketing-posts] Claude could not write this one.', { name: error?.name, status: error?.status });
     }
-    const result = await ai.generateText(prompt, { temperature: 0.8, maxTokens: 2000, maxRetries: 0, caller: 'marketing-posts' });
+    const result = await ai.generateText(prompt, { temperature: 0.8, maxTokens: 2000, maxRetries: 0, caller: 'marketing-posts', publicContent: true });
     try { return result.ok ? ai.parseJsonResponse(result.text) : null; } catch { return null; }
 }
 

@@ -21,15 +21,6 @@ const {
     AI_IMAGE_PROVIDER = 'auto'
 } = process.env;
 
-// Debug: Log API key availability at module load time (NEVER log actual key values)
-console.log('[ai-provider] Module loaded. API key status:', {
-    GEMINI_API_KEY: GEMINI_API_KEY ? `configured (${GEMINI_API_KEY.length} chars, starts with ${GEMINI_API_KEY.substring(0, 4)}...)` : 'NOT SET',
-    OPENAI_API_KEY: OPENAI_API_KEY ? `configured (${OPENAI_API_KEY.length} chars, starts with ${OPENAI_API_KEY.substring(0, 5)}...)` : 'NOT SET',
-    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY ? `configured (${ANTHROPIC_API_KEY.length} chars)` : 'NOT SET',
-    AI_TEXT_PROVIDER,
-    AI_IMAGE_PROVIDER,
-});
-
 // ---------------------------------------------------------------------------
 // Provider configuration
 // ---------------------------------------------------------------------------
@@ -426,7 +417,6 @@ async function requestGeminiImage(prompt, config, { baseUrl, apiKey, label }) {
 
     if (!response.ok) {
         const errorText = await response.text();
-        console.error(`[ai-provider] [${label}] ERROR response body:`, errorText.substring(0, 500));
         return { ok: false, status: response.status, errorText };
     }
 
@@ -464,7 +454,6 @@ async function callOpenAIImage(prompt, config) {
     console.log(`[ai-provider] [callOpenAIImage] Making request to ${OPENAI_IMAGE_MODEL} API`);
     console.log('[ai-provider] [callOpenAIImage] Prompt length:', prompt.length);
     console.log('[ai-provider] [callOpenAIImage] Config size:', config.size || '1024x1024');
-    console.log('[ai-provider] [callOpenAIImage] API key present:', !!OPENAI_API_KEY);
 
     // NOTE: gpt-image-1 models always return base64 and reject `response_format`.
     // Valid `quality` values are low | medium | high | auto (NOT dall-e's "standard").
@@ -493,7 +482,6 @@ async function callOpenAIImage(prompt, config) {
 
     if (!response.ok) {
         const errorText = await response.text();
-        console.error('[ai-provider] [callOpenAIImage] ERROR response body:', errorText.substring(0, 500));
         return { ok: false, status: response.status, errorText };
     }
 
@@ -518,6 +506,21 @@ const IMAGE_CALLERS = {
 // ---------------------------------------------------------------------------
 // Core: build provider chain
 // ---------------------------------------------------------------------------
+
+// What people typed or planned is private, and on its free plan Google may use what it is sent to
+// improve its products. So Gemini is used only once its key is known to be on a paid plan. Callers
+// that send nothing but what a store already publishes pass `publicContent: true`.
+async function withoutFreeGemini(chain, { publicContent = false } = {}) {
+    if (publicContent || !chain.includes('gemini')) return chain;
+    try {
+        const { requirePaidPlan } = await import('./private-ai.mjs');
+        await requirePaidPlan();
+        return chain;
+    } catch (error) {
+        console.warn('[ai-provider] Gemini is skipped for private text: its paid plan is not confirmed.', { code: error.code || null });
+        return chain.filter(key => key !== 'gemini');
+    }
+}
 
 function buildProviderChain(preference, providerMap, fallbackOrder) {
     console.log('[ai-provider] [buildProviderChain] preference:', preference, 'fallbackOrder:', fallbackOrder);
@@ -552,7 +555,7 @@ function buildProviderChain(preference, providerMap, fallbackOrder) {
  */
 async function generateText(prompt, config = {}) {
     const { maxRetries = 1, caller = 'unknown' } = config;
-    const chain = buildProviderChain(AI_TEXT_PROVIDER, TEXT_PROVIDERS, TEXT_FALLBACK_ORDER);
+    const chain = await withoutFreeGemini(buildProviderChain(AI_TEXT_PROVIDER, TEXT_PROVIDERS, TEXT_FALLBACK_ORDER), config);
 
     if (chain.length === 0) {
         return { ok: false, error: 'No AI text providers configured. Set at least one of: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY', quotaExhausted: false, provider: 'none' };
@@ -578,7 +581,7 @@ async function generateText(prompt, config = {}) {
 
                 // Non-OK result
                 const { status, errorText } = result;
-                console.error(`[ai-provider] [${caller}] ${providerName} returned ${status}: ${errorText?.substring(0, 200)}`);
+                console.error(`[ai-provider] [${caller}] ${providerName} returned ${status}`);
 
                 if (isQuotaError(providerKey, status, errorText || '')) {
                     console.warn(`[ai-provider] [${caller}] ${providerName} quota exhausted. Falling back.`);
@@ -636,7 +639,7 @@ async function generateText(prompt, config = {}) {
  */
 async function analyzeImage(prompt, base64ImageData, config = {}) {
     const { maxRetries = 1, caller = 'unknown' } = config;
-    const chain = buildProviderChain(AI_TEXT_PROVIDER, TEXT_PROVIDERS, TEXT_FALLBACK_ORDER);
+    const chain = await withoutFreeGemini(buildProviderChain(AI_TEXT_PROVIDER, TEXT_PROVIDERS, TEXT_FALLBACK_ORDER), config);
 
     if (chain.length === 0) {
         return { ok: false, error: 'No AI vision providers configured.', provider: 'none' };
@@ -662,7 +665,7 @@ async function analyzeImage(prompt, base64ImageData, config = {}) {
                 }
 
                 const { status, errorText } = result;
-                console.error(`[ai-provider] [${caller}] Vision ${providerName} returned ${status}: ${errorText?.substring(0, 200)}`);
+                console.error(`[ai-provider] [${caller}] Vision ${providerName} returned ${status}`);
 
                 if (isQuotaError(providerKey, status, errorText || '')) {
                     lastError = { status, errorText, provider: providerKey, quotaExhausted: true };
@@ -711,14 +714,11 @@ async function analyzeImage(prompt, base64ImageData, config = {}) {
 async function generateImage(prompt, config = {}) {
     const { maxRetries = 1, caller = 'unknown' } = config;
     console.log(`[ai-provider] [${caller}] ====== generateImage called ======`);
-    console.log(`[ai-provider] [${caller}] Prompt (first 200 chars):`, prompt.substring(0, 200));
-    console.log(`[ai-provider] [${caller}] Config:`, { ...config, maxRetries, caller });
 
-    const chain = buildProviderChain(AI_IMAGE_PROVIDER, IMAGE_PROVIDERS, IMAGE_FALLBACK_ORDER);
+    const chain = await withoutFreeGemini(buildProviderChain(AI_IMAGE_PROVIDER, IMAGE_PROVIDERS, IMAGE_FALLBACK_ORDER), config);
 
     if (chain.length === 0) {
         console.error(`[ai-provider] [${caller}] NO PROVIDERS AVAILABLE! AI_IMAGE_PROVIDER=${AI_IMAGE_PROVIDER}`);
-        console.error(`[ai-provider] [${caller}] GEMINI_API_KEY set: ${!!GEMINI_API_KEY}, OPENAI_API_KEY set: ${!!OPENAI_API_KEY}`);
         return { ok: false, error: 'No AI image providers configured. Set GEMINI_API_KEY or OPENAI_API_KEY.', provider: 'none' };
     }
 
@@ -746,7 +746,6 @@ async function generateImage(prompt, config = {}) {
 
                 const { status, errorText } = result;
                 console.error(`[ai-provider] [${caller}] Image gen ${providerName} FAILED in ${_attemptElapsed}ms - status ${status}`);
-                console.error(`[ai-provider] [${caller}] Image gen ${providerName} error: ${errorText?.substring(0, 300)}`);
 
                 if (isQuotaError(providerKey, status, errorText || '')) {
                     console.warn(`[ai-provider] [${caller}] QUOTA EXHAUSTED for ${providerName}. Skipping retries, falling back.`);
@@ -784,7 +783,6 @@ async function generateImage(prompt, config = {}) {
     }
 
     console.error(`[ai-provider] [${caller}] ====== ALL PROVIDERS FAILED ======`);
-    console.error(`[ai-provider] [${caller}] Last error:`, JSON.stringify(lastError));
 
     return {
         ok: false,

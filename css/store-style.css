@@ -73,9 +73,8 @@ html.store-styled .modal-accordion { background-color: var(--s-tint); }
 /* The plan view has white text over the background, so a palette is dimmed there just
    enough to read against, and its panels darken it further instead of shifting its hue. */
 html.store-styled .presentation-bg-canvas { filter: brightness(var(--store-plan-dim, 1)); }
-html.store-styled .itinerary-section.itinerary-section:not(.itinerary-add-section) { background-color: var(--store-plan-panel, rgba(20, 20, 40, 0.3)); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: calc(var(--s-panel-radius) + 4px); }
-html.store-styled #presentation-close-btn { color: rgba(255, 255, 255, 0.85); }
-html.store-styled .itinerary-section :is(.collab-board-title, .itinerary-accordion-summary, .collab-board-tagline, .collab-board-empty) { color: rgba(255, 255, 255, 0.92); }
+html.store-styled .itinerary-section.itinerary-section:not(.itinerary-add-section) { border-radius: calc(var(--s-panel-radius) + 4px); }
+html.store-styled .itinerary-section :is(.collab-board-title, .collab-board-tagline, .collab-board-empty) { color: rgba(255, 255, 255, 0.92); }
 html.store-styled .presentation-header { background-color: color-mix(in srgb, var(--s-strong) 78%, transparent); }
 
 /* Quiet buttons */

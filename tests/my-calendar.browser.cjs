@@ -29,7 +29,7 @@ async function run(browser, { name, options }) {
     const events = [{ id: 'recEventMarket11', fields: { Name: 'Night market', 'Item Type': 'Event', Status: 'Available', Date: '2027-01-23', Time: '6 - 10 pm', Stores: [FUN] } }, { id: 'recEventJazz1111', fields: { Name: 'Jazz on the pier', 'Item Type': 'Event', Status: 'Available', Date: '2027-01-29', Start_time: '7:00 PM', Duration: '2', Stores: [TREK], RSVPs: [ME] } }];
     const read = { plans: async () => [plan(BOAT, 'Boat day', FUN, '2027-01-16', { startTime: '11:00 AM', duration: '5', location: 'Pier 1' }), plan(PARTY, 'Jo’s birthday', FUN, '2027-01-20', { startTime: '10:00 PM', duration: '4' }), plan(CAMP, 'Winter camp', TREK, '')],
         plansById: async () => [], tasks: async (user, others) => structuredClone(tasks.filter(one => others || one.fields.Assignee.includes(user))), events: async () => events, stores: async () => [[FUN, 'Fun shop'], [TREK, 'Trek & trail']].map(([id, Name]) => ({ id, fields: { Name } })),
-        role: async (user, { id }) => (id === PARTY ? 'guest' : 'owner'), shared: async () => new Set(), rsvp: async () => ({ answers: {} }), orders: async () => [] };
+        role: async (user, { id }) => (id === PARTY ? 'guest' : 'owner'), shared: async () => new Set(), dueTimes: async wanted => new Map(tasks.filter(one => wanted.includes(one.id) && one.fields.DueTime).map(one => [one.id, one.fields.DueTime])), rsvp: async () => ({ answers: {} }), orders: async () => [] };
     const saved = new Map();
     const records = { read: async key => structuredClone(saved.get(key) ?? null), change: async (key, change) => { const next = await change(structuredClone(saved.get(key) ?? null)); if (next !== undefined) saved.set(key, structuredClone(next)); return saved.get(key) ?? null; } };
     const now = new Date('2027-01-13T17:00:00Z');
@@ -142,6 +142,20 @@ async function run(browser, { name, options }) {
     await calendar.locator('[data-undo]').click();
     await calendar.getByText('Undone.').waitFor();
     assert.deepEqual(writes.at(-1).fields, { DueDate: null });
+    // With a time, which is the plan's (Pacific) wherever it is read; undoing takes both back.
+    await entry('Write the invitation').first().click();
+    assert.ok(await sheet.locator('input[type="time"]').isDisabled(), 'a time is for a day');
+    await sheet.locator('input[type="date"]').fill('2027-01-19');
+    await sheet.locator('input[type="time"]').fill('15:30');
+    await shot('task-time');
+    await sheet.locator('[data-close]').click();
+    await calendar.getByText('is due Tue, Jan 19 at 3:30 PM PT').waitFor();
+    assert.deepEqual(writes.at(-1).fields, { DueDate: '2027-01-19', DueTime: '15:30' });
+    await dayCell('2027-01-19').locator('.mycal-num').click();
+    assert.match(await agenda.innerText(), /3:30[\s\S]*Write the invitation|Write the invitation[\s\S]*3:30/);
+    await calendar.locator('[data-undo]').click();
+    await calendar.getByText('Undone.').waitFor();
+    assert.deepEqual(writes.at(-1).fields, { DueDate: null, DueTime: null });
     await entry('Pay the deposit').first().click();
     await sheet.locator('[data-done]').click();
     await waitFor(async () => !(await trays.innerText()).includes('Pay the deposit'), 'done leaves the late ones');
@@ -229,9 +243,9 @@ async function run(browser, { name, options }) {
     // The button in the plans panel opens it too.
     await calendar.locator('[data-close]').click();
     await page.evaluate(() => { const panel = document.getElementById('wtf-plans-panel'); panel.style.display = 'flex'; panel.classList.add('open'); });
-    await page.locator('.wtf-plans-calendar-btn').waitFor();
+    await page.locator('.wtf-plans-calendar-btn[data-open-calendar]').waitFor();
     await shot('button');
-    await page.locator('.wtf-plans-calendar-btn').click();
+    await page.locator('.wtf-plans-calendar-btn[data-open-calendar]').click();
     await calendar.waitFor();
     assert.deepEqual(errors, []);
     await context.close();

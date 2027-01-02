@@ -8,7 +8,8 @@ import { showToast } from '../../ui.js';
 import { cannotEditPlan } from '../../utils/planAccess.js';
 import { getTaskInProject } from '../../utils/projectTasks.js';
 import { getTaskCollaboratorLabels } from '../../utils/taskCollaborators.js';
-import { TASK_PRIORITIES, taskPriority } from '../../utils/taskPriority.js';
+import { PRIORITY_ORDER, taskPriority } from '../../utils/taskPriority.js';
+import { dueWords, isTaskLate } from '../../utils/dueTime.mjs';
 import { broadcastTaskUpdated } from '../../utils/realtimeUpdates.js';
 import { TASK_WORDS } from '../../utils/statusWords.js';
 import { parentTaskId, subTaskProgress, subTasksByParent } from '../../utils/chatOrganize.mjs';
@@ -32,18 +33,6 @@ const saving = new Set();
 export function canChangeTasks() {
     return !cannotEditPlan() && (state.session?.isOwned === true ||
         (state.permissions?.isLoading === false && api.canEdit(state.permissions.currentRole)));
-}
-
-function dueParts(task) {
-    const [, y, m, d] = String(task.fields?.DueDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/) || [];
-    if (!y) return null;
-    const date = new Date(y, m - 1, d); // the day itself, whatever the time zone
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return {
-        text: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        overdue: date < today && !['completed', 'archived'].includes(statusOf(task).id)
-    };
 }
 
 // Worked out once for each list of tasks: saving a task makes a new list.
@@ -70,14 +59,14 @@ function lineHTML(taskId) {
     const priorityPill = canChangeTasks()
         ? `<button type="button" class="task-priority is-${priority?.id || 'none'}${busy ? ' is-saving' : ''}" data-task-priority-id="${esc(taskId)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(changePriority)}" title="${esc(changePriority)}">${priority ? `${priority.label}<span class="plan-status-caret" aria-hidden="true">▾</span>` : '<span aria-hidden="true">⚑</span>'}</button>`
         : priority ? `<span class="task-priority is-${priority.id}" title="Priority: ${priority.label}">${priority.label}</span>` : '';
-    const due = dueParts(task);
+    const due = dueWords(task), late = due && isTaskLate(task);
     const progress = subTaskProgress(subTasksOf(taskId));
     const parent = taskById(parentTaskId(task));
     const people = getTaskCollaboratorLabels(state.session.id, taskId);
     return `<button type="button" class="task-line-name" aria-label="Open task: ${esc(name)}" title="${esc(name)}">☑ <span>${esc(name)}</span></button>${pill}${priorityPill}`
         + (progress ? `<span class="task-line-progress${progress.done === progress.total ? ' is-all' : ''}" title="Sub-tasks done"><span class="task-line-meter" aria-hidden="true"><span style="width:${Math.round(progress.done / progress.total * 100)}%"></span></span>${progress.done} of ${progress.total} done</span>` : '')
         + (parent ? `<span class="task-line-parent">↳ Part of ${esc(parent.fields?.Name || 'another task')}</span>` : '')
-        + (due ? `<span class="task-line-due${due.overdue ? ' is-overdue' : ''}">${due.overdue ? 'Overdue' : 'Due'} ${due.text}</span>` : '')
+        + (due ? `<span class="task-line-due${late ? ' is-overdue' : ''}">${late ? 'Overdue' : 'Due'} ${due}</span>` : '')
         + (people.length ? `<span class="task-line-people">${people.map(esc).join(', ')}</span>` : '');
 }
 
@@ -169,7 +158,7 @@ function openTaskPriorityMenu(control) {
         control,
         find: findControl(control, `button.task-priority[data-task-priority-id="${CSS.escape(taskId)}"]`),
         label: `Priority of ${task?.fields?.Name || 'this task'}`,
-        sections: [{ label: 'Priority', visibleLabel: true, entries: [...TASK_PRIORITIES, { id: null, label: 'No priority', icon: '⚪' }].map(p => ({
+        sections: [{ label: 'Priority', visibleLabel: true, entries: PRIORITY_ORDER.map(p => ({
             icon: p.icon, text: p.label, checked: p.id === current, run: () => setTaskPriority(taskId, p.id)
         })) }]
     });

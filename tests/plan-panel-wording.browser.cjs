@@ -113,7 +113,9 @@ async function run(browser, { name, options, labels, word, words }) {
     await page.evaluate(async () => { document.getElementById('share-menu-btn').scrollIntoView({ block: 'center' }); });
     await page.locator('#share-menu-btn').click();
     const menu = await page.locator('#share-menu-dropdown').innerText();
-    assert.match(menu, new RegExp(`My ${words}`));
+    assert.match(menu, new RegExp(`Duplicate ${word}[\\s\\S]*Archive ${word}`));
+    await page.locator('#share-menu-dropdown .plan-menu-more > summary').click();
+    assert.match(await page.locator('#share-menu-dropdown').innerText(), new RegExp(`New ${word}`));
     assert.match(menu, new RegExp(`Archive ${word}`));
     if (word !== 'Plan') assert.doesNotMatch(menu, /\bplans?\b/i);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-menu.png` });

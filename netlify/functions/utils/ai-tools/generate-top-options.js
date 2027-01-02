@@ -10,7 +10,6 @@ const { generateText } = require('../ai-provider');
  * Generate top recommended options for an item using AI
  */
 async function generateTopOptionsWithAI(itemData) {
-    console.log(`[Debug] generateTopOptionsWithAI: Processing item: ${itemData.name}`);
 
     const prompt = `You are an expert at creating product variations and options for a catalog/menu system.
 
@@ -65,18 +64,15 @@ Generate options now:`;
         throw err;
     }
 
-    console.log(`[Debug] generateTopOptionsWithAI: Response from ${aiResult.providerName}`);
 
     // Clean up any markdown code blocks if present
     let optionsText = aiResult.text.replace(/```[\w]*\n?/g, '').trim();
 
-    console.log(`[Debug] generateTopOptionsWithAI: Generated options:\n${optionsText}`);
     return optionsText;
 }
 
 // Main Handler
 exports.handler = async (event) => {
-    console.log(`[Debug] generate-top-options handler invoked. Method: ${event.httpMethod}`);
 
     // Handle CORS preflight
     if (event.httpMethod === 'OPTIONS') {
@@ -111,7 +107,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[Debug] Processing item: ${name}`);
 
         const optionsString = await generateTopOptionsWithAI({ name, description, category, price, pricingType });
 
@@ -129,7 +124,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[ERROR] generate-top-options handler failed:', error.message, error.stack);
+        console.error('[ERROR] generate-top-options handler failed:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

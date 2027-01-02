@@ -87,10 +87,15 @@ async function loadReview() {
         </article>`).join('') : '<p class="crm-muted">No contact candidates are waiting for review.</p>';
 }
 
+const MARKETING = {
+    unconfirmed_relationship: 'No marketing: has not said yes', explicit_opt_in: 'Said yes to marketing', transactional_only: 'No marketing',
+    opted_out: 'Unsubscribed', complained: 'Reported as spam', hard_bounced: 'Address does not work'
+};
+
 async function loadContacts() {
     const payload = await api('/api/crm/contacts?status=substantiated_relationship');
     contactsContainer.innerHTML = payload.contacts.length ? payload.contacts.map((contact) => `
-        <article class="crm-row"><div><p class="crm-row-title">${escapeHtml(contact.displayName || contact.normalizedEmail)}</p><p class="crm-row-meta">${escapeHtml(contact.normalizedEmail)}${contact.company ? ` · ${escapeHtml(contact.company)}` : ''}</p><span class="crm-pill">${escapeHtml(contact.marketingPermission)}</span></div><time class="crm-row-meta">${contact.lastInteractionAt ? new Date(contact.lastInteractionAt).toLocaleDateString() : ''}</time></article>`).join('') : '<p class="crm-muted">Approved contacts appear here after review.</p>';
+        <article class="crm-row"><div><p class="crm-row-title">${escapeHtml(contact.displayName || contact.normalizedEmail)}</p><p class="crm-row-meta">${escapeHtml(contact.normalizedEmail)}${contact.company ? ` · ${escapeHtml(contact.company)}` : ''}</p><span class="crm-pill">${escapeHtml(MARKETING[contact.marketingPermission] || contact.marketingPermission)}</span>${contact.marketingPermission === 'unconfirmed_relationship' ? ` <button class="crm-action secondary" data-marketing-yes="${contact.id}" type="button">They said yes to marketing</button>` : ''}</div><time class="crm-row-meta">${contact.lastInteractionAt ? new Date(contact.lastInteractionAt).toLocaleDateString() : ''}</time></article>`).join('') : '<p class="crm-muted">Approved contacts appear here after review.</p>';
 }
 
 async function loadCampaigns() {
@@ -146,6 +151,18 @@ reviewContainer.addEventListener('click', async (event) => {
     } finally { button.disabled = false; }
 });
 
+contactsContainer.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-marketing-yes]');
+    if (!button) return;
+    const evidence = prompt('How and when did they say yes to marketing email? This is kept as your record.')?.trim();
+    if (!evidence) return;
+    button.disabled = true;
+    try {
+        await api(`/api/crm/contacts/${button.dataset.marketingYes}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketingPermission: 'explicit_opt_in', consentEvidence: evidence }) });
+        await loadContacts();
+    } catch (error) { button.disabled = false; setCampaignStatus(error.message, true); }
+});
+
 document.getElementById('crm-refresh-review').addEventListener('click', loadReview);
 document.getElementById('crm-refresh-contacts').addEventListener('click', loadContacts);
 
@@ -172,7 +189,7 @@ campaignsContainer.addEventListener('click', async (event) => {
             setCampaignStatus('A test message was sent only to the signed-in owner.');
         }
         if (approve) {
-            if (!confirm('Snapshot all currently eligible, non-suppressed contacts for this campaign?')) return;
+            if (!confirm('Use everyone who has said yes to marketing email, and has not unsubscribed, as the audience?')) return;
             const payload = await api(`/api/crm/campaigns/${approve.dataset.campaignApprove}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve' }) });
             setCampaignStatus(`${payload.recipients} eligible recipients were added to the immutable audience.`);
         }

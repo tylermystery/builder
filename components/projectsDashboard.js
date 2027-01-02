@@ -7,6 +7,7 @@ import { state, setState } from '../state.js';
 import { log } from '../utils/debug.js';
 import { initTaskManager } from './taskManager.js';
 import * as api from '../api.js';
+import { planNewsBadge } from './notifications/openNotifications.js';
 
 // Project type constants for filtering
 export const PROJECT_TYPES = {
@@ -332,7 +333,7 @@ function renderProjectNode(project, depth) {
         <span class="project-tree-expand ${hasChildren ? (isExpanded ? 'expanded' : '') : 'no-children'}">▶</span>
         <span class="project-tree-icon">${icon}</span>
         <span class="project-tree-name" title="${name}">${name}</span>
-        ${liveBadge}
+        ${liveBadge}${planNewsBadge(project.id)}
         <span class="project-tree-meta">${date || (itemCount ? `${itemCount} items` : '')}</span>
     `;
 

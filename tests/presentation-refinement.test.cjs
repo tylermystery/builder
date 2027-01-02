@@ -18,7 +18,7 @@ function loadModule(path, globals) {
 function element() {
     return {
         style: {}, value: '', children: [], classList: { add() {} },
-        setAttribute() {},
+        setAttribute() {}, querySelectorAll: () => [],
         appendChild(child) { this.children.push(child); },
         set innerHTML(value) { this.html = value; this.children = []; },
         get innerHTML() { return this.html; }
@@ -303,7 +303,8 @@ test('item chat shows linked community comments once and All restores hidden com
         findSharedComment: (_recordId, id) => comments.find(comment => comment.linkedMessageId === id),
         getOpenConversationCounts: () => ({ byItem: new Map() }),
         getTaskInProject: () => null,
-        getResolvedThreads: () => ({})
+        getResolvedThreads: () => ({}),
+        messageTags: () => '', withMentions: (text, format) => format(text), buildThreadBell: () => null, seesPlanNotices: () => false, markReadOnScreen: () => {}
     });
     run(`
         selectedItemId = 'item-a';

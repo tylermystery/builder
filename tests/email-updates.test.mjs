@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmailUpdatesHandler } from '../netlify/functions/email-updates.mjs';
-import { ASK_SINCE, frequencyOf, readUpdatesToken, updatesFooter, updatesUrl } from '../netlify/functions/utils/email-updates.mjs';
+import { ASK_SINCE, WHEN_OF, choiceOf, readUpdatesToken, updatesFooter, updatesUrl } from '../netlify/functions/utils/email-updates.mjs';
 import { sharedRecords } from '../netlify/functions/utils/shared-record.mjs';
 import { memoryBlobs } from './helpers/memory-blobs.mjs';
 
@@ -14,16 +14,12 @@ function world() {
     const users = { [old]: { createdTime: day(-90), fields: { Email: 'old@<mail>.test' } }, [early]: { createdTime: day(-90), fields: { Email: 'e@mail.test', NotificationFrequency: 'Real-Time' } },
         [fresh]: { createdTime: day(3), fields: { Email: 'new@mail.test', NotificationFrequency: 'Real-Time' } } };
     const handler = createEmailUpdatesHandler({ records: sharedRecords('x', memoryBlobs()), load: async id => users[id] ? { id, ...users[id] } : null,
-        save: async (id, choice) => { users[id].fields.NotificationFrequency = choice; }, authenticate: request => request.headers.get('x-user') ? { id: request.headers.get('x-user') } : null });
+        save: async ({ id }, choice) => { users[id].fields.NotificationFrequency = choice; },
+        read: async ({ fields }) => { const when = WHEN_OF[fields.NotificationFrequency] || 'daily'; return { when, choice: choiceOf(when) }; }, authenticate: request => request.headers.get('x-user') ? { id: request.headers.get('x-user') } : null });
     const app = async (user, body) => { const response = await handler(new Request('https://site.test/api/email-updates', { method: body ? 'POST' : 'GET', headers: user ? { 'x-user': user } : {}, ...(body && { body: JSON.stringify(body) }) })); return { status: response.status, ...await response.json() }; };
     const link = async (url, form) => { const response = await handler(new Request(url, form ? { method: 'POST', body: new URLSearchParams(form) } : {})); return { status: response.status, text: await response.text() }; };
     return { users, app, link };
 }
-
-test('an account that never chose gets the daily summary; a saved choice is kept', () => {
-    assert.equal(frequencyOf({ fields: {} }), 'Digest');
-    for (const choice of ['None', 'Real-Time']) assert.equal(frequencyOf({ fields: { NotificationFrequency: choice } }), choice);
-});
 
 test('the link in an email changes the setting of that person only, and only when a button is pressed', async () => {
     const { users, link } = world();

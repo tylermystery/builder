@@ -5,7 +5,7 @@ export const recordId = /^rec[A-Za-z0-9]{10,20}$/;
 export const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const planTables = {
     Sessions: ['Name', 'Items with Variations', 'Collaborators', 'Guest Count', 'Goals', 'Stores', 'Date', 'Archived', 'LinkedItem', 'LinkedPackage', 'LinkedEvent', 'Status', 'PaymentHistory', 'Payment History', 'Amount Received', 'StreamLink', 'StreamPlatform', 'StreamStatus', 'StreamMetadata', 'Stream_URL', 'Stream_Platform', 'Stream_Status', 'Agora_Channel', 'Stream_Start_Time', 'Stream_End_Time', 'IsTopLevel', 'ParentPlan'],
-    Tasks: ['Name', 'Description', 'Status', 'DueDate', 'Assignee', 'ProjectId', 'ParentTask', 'Priority', 'Order', 'LinkedItem', 'CreatedTime'],
+    Tasks: ['Name', 'Description', 'Status', 'DueDate', 'DueTime', 'Assignee', 'ProjectId', 'ParentTask', 'Priority', 'Order', 'LinkedItem', 'CreatedTime'],
     Messages: ['SessionID', 'SenderID', 'SenderName', 'Content', 'Item Link', 'Timestamp', 'IsDeleted', 'ParentMessageID', 'Reactions', 'EditedAt', 'IsAdmin', 'IsFlagged'],
     Collaborator_Permissions: ['ProjectId', 'UserId', 'Role']
 };

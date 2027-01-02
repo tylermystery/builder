@@ -84,7 +84,7 @@ test('new accounts start with email updates on; existing ones are untouched', as
     const { module, writes, fetch } = load(context, 'utils/email-sign-in.js');
     globalThis.fetch = fetch;
     await module.buildLoginPayload('new@example.test');
-    assert.deepEqual(writes.map(w => w.body.records[0].fields), [{ Email: 'new@example.test', Name: 'new', NotificationFrequency: 'Real-Time' }]);
+    assert.deepEqual(writes.map(w => w.body.records[0].fields), [{ Email: 'new@example.test', Name: 'new'}]);
 });
 
 test('a passkey can only be added by the signed-in account', async context => {

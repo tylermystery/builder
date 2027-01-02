@@ -53,6 +53,7 @@ Do NOT include markdown code blocks or any text before or after the JSON object.
 
     // Use multi-provider vision with fallback
     const aiResult = await analyzeImage(prompt, base64ImageData, {
+        publicContent: true, // photos in the shared library
         caller: 'process-image-ai',
         temperature: 0.5,
         maxTokens: 1024,

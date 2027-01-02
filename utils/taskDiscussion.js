@@ -7,6 +7,12 @@ export function taskMessageText(content = '') {
     return content.replace(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/, '').replace(/^\[(?:CHAT_TASK|TASK):[^\]]+\]\s*/, '');
 }
 
+/** A message's content once it belongs to a task, or (without one) no longer does. Its item is kept. */
+export function contentForTask(content, taskId) {
+    const item = String(content || '').match(/^\[PLAN_COMMENT:item:[^\]]+\]\s*/)?.[0] || '';
+    return `${item}${taskId ? `[CHAT_TASK:${taskId}] ` : ''}${taskMessageText(content || '')}`;
+}
+
 const taskRootText = task => `Task: ${task.fields?.Name || 'Untitled task'}`;
 
 /** Whether a message only holds a task's own thread, rather than being a chat someone wrote. */

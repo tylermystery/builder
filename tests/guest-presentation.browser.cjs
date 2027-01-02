@@ -58,6 +58,7 @@ async function run(browser, { who, options }) {
     const signedIn = who !== 'visitor';
     const shot = async part => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}-${part}.png` }); } };
 
+    if (!guest) await page.getByRole('button', { name: 'Show or hide the details' }).click();
     // The status line: what's left, and how much is settled. It is for the hosts.
     assert.equal(await page.locator('.plan-completion-status').isVisible(), !guest);
     await page.waitForFunction(() => /% done/.test(document.querySelector('.plan-completion-status').textContent));
@@ -93,8 +94,13 @@ async function run(browser, { who, options }) {
     await shot('menu');
     assert.equal(await option('Invite Collaborator').count(), guest ? 0 : 1);
     if (guest) assert.equal(await option(/New Plan|Go Live/).count(), 0);
-    else for (const text of ['New Plan', 'My Plans', 'Go Live', 'Copy Link']) assert.equal(await option(text).isDisabled(), false, text);
-    await option(signedIn ? 'My account' : 'Sign in').click();
+    else {
+        await menu.getByText('More', { exact: true }).click();
+        for (const text of ['New Plan', 'Go Live', 'Copy Link']) assert.equal(await option(text).isDisabled(), false, text);
+        assert.equal(await option(/My Plans|Updates|My Calendar|My account/).count(), 0, 'those are behind their photo');
+        await page.keyboard.press('Escape');
+    }
+    if (guest) await option(signedIn ? 'My account' : 'Sign in').click(); else await page.locator('#user-profile-button').click();
     await page.locator('#user-modal-overlay.active').waitFor();
     await page.waitForTimeout(400);
     assert.ok(await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#user-modal-overlay')), 'sign-in opens above the plan');

@@ -18,8 +18,8 @@ test('plans to move to are listed by last opened, then last edited, with archive
     assert.deepEqual(ids(groups.archived), ['archived']);
 });
 
-test('priority sorts high first and tasks without one last', () => {
+test('priority sorts high first and low last, with tasks nobody prioritized just before', () => {
     const task = Priority => ({ fields: { Priority } });
     const sorted = [task(undefined), task('low'), task('High'), task('medium'), task('someday')].sort((a, b) => priorityRank(a) - priorityRank(b));
-    assert.deepEqual(sorted.map(item => taskPriority(item)?.id || null), ['high', 'medium', 'low', null, null]);
+    assert.deepEqual(sorted.map(item => taskPriority(item)?.id || null), ['high', 'medium', null, null, 'low']);
 });

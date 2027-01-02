@@ -95,6 +95,7 @@ const checks = {
     },
     async 'the plan view of a draft: details save it and another open editor stays'({ page, writes, saves, saved }) {
         await page.evaluate(() => { const url = new URL(location.href); url.searchParams.set('view', 'present'); history.pushState({}, '', url); dispatchEvent(new PopStateEvent('popstate')); });
+        await page.locator('[data-opens="about"]').click();
         await page.locator('#summary-event-notes .event-edit-btn, [data-edit="goals"]').first().waitFor();
         assert.equal(writes.length, 0, 'the plan view alone saves nothing');
         const [notes, day] = [page.locator('.event-edit-btn').nth(1), page.locator('.event-edit-btn').nth(0)];

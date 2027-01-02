@@ -1,0 +1,30 @@
+/* Picking a sign-in code of three emojis (components/signInCode.js). Used on white and on store
+   colours, so lines and fills come from the text colour. */
+.sign-emoji { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.sign-emoji-slots { display: flex; justify-content: center; gap: 10px; }
+.sign-emoji-slot { display: grid; place-items: center; width: 54px; height: 54px; box-sizing: border-box; border: 2px dashed color-mix(in srgb, currentColor 35%, transparent); border-radius: 14px; font-size: 1.05rem; color: inherit; }
+.sign-emoji-slot.is-full { border-style: solid; font-size: 1.9rem; line-height: 1; }
+.sign-emoji-slot.is-new { animation: sign-emoji-land 0.22s ease-out; }
+.sign-emoji-mood { min-height: 1.5em; margin: 0; text-align: center; font-size: 0.95rem; line-height: 1.5; }
+.sign-emoji-grid { display: grid; margin-top: 8px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.sign-emoji-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 60px; margin: 0; padding: 6px 1px 5px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 12px; background: color-mix(in srgb, currentColor 4%, transparent); color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+.sign-emoji-tile:hover { background: color-mix(in srgb, currentColor 11%, transparent); }
+.sign-emoji-tile:focus-visible, .sign-emoji-undo:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sign-emoji-face { font-size: 1.65rem; line-height: 1.15; }
+.sign-emoji-name { max-width: 100%; font-size: 0.66rem; line-height: 1.15; text-align: center; }
+.sign-emoji-tile[aria-pressed="true"] { border: 2px solid currentColor; background: color-mix(in srgb, currentColor 14%, transparent); }
+.sign-emoji-tile[aria-pressed="true"]::after { content: attr(data-order); position: absolute; top: 3px; right: 5px; font-size: 0.72rem; font-weight: 700; }
+.sign-emoji-flash { position: absolute; z-index: 2; bottom: calc(100% - 5px); left: 50%; padding: 4px 9px; border-radius: 999px; background: #1e7e34; color: #ffffff; font-size: 0.78rem; font-weight: 700; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: sign-emoji-flash 1.4s ease-out both; }
+.sign-emoji-flash.is-even { background: #495057; }
+.sign-emoji-flash.is-low { background: #b02a37; }
+.sign-emoji-tile:nth-child(5n + 1) .sign-emoji-flash { left: 0; transform: none; }
+.sign-emoji-tile:nth-child(5n) .sign-emoji-flash { right: 0; left: auto; transform: none; }
+.sign-emoji-undo { align-self: center; min-height: 40px; padding: 4px 18px; border: 0; background: none; color: inherit; font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }
+.sign-emoji-undo:disabled { opacity: 0.45; cursor: default; }
+.sign-emoji.is-busy .sign-emoji-grid { opacity: 0.55; pointer-events: none; }
+.sign-emoji-slots.is-wrong { animation: sign-emoji-shake 0.35s; }
+@keyframes sign-emoji-land { from { transform: scale(0.5); } 70% { transform: scale(1.12); } }
+@keyframes sign-emoji-flash { 0% { opacity: 0; translate: 0 8px; } 15%, 70% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: 0 -14px; } }
+@keyframes sign-emoji-shake { 25% { transform: translateX(-7px); } 50% { transform: translateX(7px); } 75% { transform: translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .sign-emoji-slot.is-new, .sign-emoji-slots.is-wrong, .sign-emoji-flash { animation: none; } }
+.sign-emoji .visually-hidden { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }

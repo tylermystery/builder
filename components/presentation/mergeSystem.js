@@ -1,3 +1,4 @@
+import { aiFetch } from '../../utils/aiPermission.js';
 /**
  * Merge System
  * Manages the entire merge system: merge mode UI, targeting, merge operations
@@ -1394,11 +1395,11 @@ async function fetchMergeEstimationMulti(items) {
 // Helper to fetch a single estimation (legacy 2-item format, kept for backwards compat)
 async function fetchEstimation(item1, item2, mergeType) {
     try {
-        const response = await fetch('/api/ai/estimate-merge', {
+        const response = await aiFetch('/api/ai/estimate-merge', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ item1, item2, mergeType })
-        });
+        }, { ask: false });
 
         if (!response.ok) return null;
         return await response.json();
@@ -1411,11 +1412,11 @@ async function fetchEstimation(item1, item2, mergeType) {
 // Helper to fetch estimation for multiple items (2+)
 async function fetchEstimationMulti(items, mergeType) {
     try {
-        const response = await fetch('/api/ai/estimate-merge', {
+        const response = await aiFetch('/api/ai/estimate-merge', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ items, mergeType })
-        });
+        }, { ask: false }); // these run by themselves
 
         if (!response.ok) return null;
         return await response.json();

@@ -8,32 +8,14 @@
 // Texts are for people who are 21 or older. The date of birth is checked and not kept.
 import roster from './utils/plan-email-invites.mjs';
 import { isOldEnough, readBirthDate } from '../../utils/ageGate.mjs';
-import { CONSENT, WELCOME, cleanPhone, getsTexts, numberKey, personKey, sendText, textRecords, textsReady, twilio } from './utils/phone-texts.mjs';
+import { CONSENT, WELCOME, cleanPhone, createVerify, getsTexts, numberKey, personKey, sendText, textRecords, textsReady, twilio } from './utils/phone-texts.mjs';
 
-const VERIFY = 'https://verify.twilio.com/v2/Services';
 const HOUR = 3600000;
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
-const REASONS = { 60200: 'That number doesn’t look right. Check it and try again.', 60205: 'That looks like a landline. Use a mobile number.', 60203: 'Too many codes were sent to that number. Try again in 10 minutes.',
-    60202: 'Too many wrong codes. Ask for a new one in 10 minutes.', 60410: 'Codes can’t be sent to that number right now.' };
 
 export function createPhoneTextsHandler({ records = textRecords, authenticate = roster.getActor, call = twilio, ready = textsReady, now = Date.now } = {}) {
-    /** The Twilio service that sends codes. Made the first time one is needed, in each Twilio account we use. */
-    async function verifyService() {
-        const account = process.env.TWILIO_ACCOUNT_SID;
-        const known = await records.read('verify');
-        if (known?.sid && known.account === account) return known.sid;
-        const list = await call(`${VERIFY}?PageSize=50`);
-        if (!list.ok) throw new Error(`Verify services: ${list.status}`);
-        let sid = list.data.services?.find(each => each.friendly_name === 'WTFun')?.sid;
-        if (!sid) {
-            const made = await call(VERIFY, { FriendlyName: 'WTFun', CodeLength: '6' });
-            if (!made.ok) throw new Error(`Making the verify service: ${made.status}`);
-            sid = made.data.sid;
-        }
-        await records.change('verify', () => ({ sid, account }));
-        return sid;
-    }
+    const verify = createVerify({ records, call });
 
     /** Codes cost money, and a number may be someone else's: a few an hour for each person and number. */
     async function limit(key, most) {
@@ -61,14 +43,11 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
         if (consent !== true) fail(400, 'Tick the box to agree to texts first.');
         const number = cleanPhone(phone);
         if (!number) fail(400, 'Enter a US or Canadian mobile number with its area code.');
-        const sid = await verifyService();
+        await verify.service();
         await limit(`user-${actor.id}`, 5);
         await limit(numberKey(number).slice(7), 5);
-        const sent = await call(`${VERIFY}/${sid}/Verifications`, { To: number, Channel: 'sms' });
-        if (!sent.ok) {
-            console.error('phone-texts: code not sent, Twilio code', sent.data.code);
-            fail(sent.status === 429 ? 429 : 400, REASONS[sent.data.code] || 'The code couldn’t be sent. Please try again.');
-        }
+        const problem = await verify.send(number);
+        if (problem) fail(problem.status, problem.message);
         await records.change(`pending/${actor.id}`, () => ({ phone: number, at: now(), adultAt, consent: { at: new Date(now()).toISOString(), text: CONSENT } }));
         return { sent: true };
     }
@@ -77,8 +56,8 @@ export function createPhoneTextsHandler({ records = textRecords, authenticate = 
         const pending = await records.read(`pending/${actor.id}`);
         if (!pending?.adultAt || now() - pending.at > HOUR) fail(400, 'That code has expired. Ask for a new one.');
         if (!/^\d{6}$/.test(String(code || '').trim())) fail(400, 'Enter the 6 digits from the text.');
-        const checked = await call(`${VERIFY}/${await verifyService()}/VerificationCheck`, { To: pending.phone, Code: String(code).trim() });
-        if (checked.data.status !== 'approved') fail(400, REASONS[checked.data.code] || (checked.status === 404 ? 'That code has expired. Ask for a new one.' : 'That isn’t the code we sent. Check it and try again.'));
+        const wrong = await verify.check(pending.phone, String(code).trim());
+        if (wrong) fail(400, wrong);
         // One number belongs to one person: whoever proved it last.
         const before = await records.read(numberKey(pending.phone));
         if (before && before.userId !== actor.id) await records.change(personKey(before.userId), person => person?.phone === pending.phone ? { ...person, phone: null, on: false, chats: [] } : undefined);

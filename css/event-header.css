@@ -3,9 +3,6 @@
 .itinerary-header .itinerary-accordion-header { padding: 0; }
 #presentation-header.plan-context-bar { margin: 0; padding-right: 24px; } /* clear of the × in the corner */
 body.plan-guest #presentation-header.plan-context-bar { padding-right: 0; }
-.itinerary-header:not(.expanded) #presentation-header.plan-context-bar { padding-bottom: 0; border-bottom: 0; }
-.itinerary-header.expanded #header-summary { display: none; }
-button.itinerary-accordion-icon { width: 36px; height: 36px; padding: 0; border: 0; background: none; }
 button.itinerary-accordion-icon:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 
 .event-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; text-align: left; }

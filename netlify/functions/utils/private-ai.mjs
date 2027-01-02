@@ -33,7 +33,7 @@ async function gemini(model, body) {
 let plan = null;
 
 /** Rejects when the key is on Google's free tier. Sends nothing private to find out. */
-function requirePaidPlan() {
+export function requirePaidPlan() {
     if (plan && Date.now() < plan.until) return plan.check;
     const current = { until: Date.now() + CHECK_AGAIN.paid };
     current.check = gemini(PAID_ONLY_MODEL, { contents: [{ role: 'user', parts: [{ text: 'Hi' }] }], generationConfig: { maxOutputTokens: 1 } }).then(() => {}, error => {

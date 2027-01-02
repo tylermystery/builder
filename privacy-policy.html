@@ -136,6 +136,23 @@
             color: #667eea;
         }
 
+        .choice-btn {
+            min-height: 44px;
+            padding: 0 18px;
+            border: 1px solid #667eea;
+            border-radius: 10px;
+            background: #ffffff;
+            color: #4338ca;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .choice-btn:focus-visible {
+            outline: 3px solid #667eea;
+            outline-offset: 2px;
+        }
+
         .footer-links {
             margin-top: 40px;
             padding-top: 24px;
@@ -173,7 +190,20 @@
         <a href="/" class="back-link">&larr; Back to WTFun</a>
 
         <h1>Privacy Policy</h1>
-        <p class="last-updated">Last Updated: January 1, 2027</p>
+        <p class="last-updated">Last Updated: January 2, 2027</p>
+
+        <div class="highlight-section">
+            <h2 id="short">The short version</h2>
+            <p><strong>What you write is used to run your plans. Nothing else, unless you say yes.</strong></p>
+            <ul>
+                <li>We don’t sell your information, show ads, or track you around the web.</li>
+                <li>Ideas you add stay in your plan until someone shares them on purpose.</li>
+                <li>AI help is off until you turn it on.</li>
+                <li>Shops can send you marketing email only if you said yes to that shop.</li>
+                <li>You can change your mind at any time under <a href="/?account=privacy">Privacy in your account</a>.</li>
+            </ul>
+            <p>There are a few exceptions, all listed under <a href="#exceptions">When we use something without asking first</a>.</p>
+        </div>
 
         <p>WTFun ("we," "us," or "our") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our event planning and activity discovery platform.</p>
         <p>WTFun is run by UMW Community Collaborative, a 501(c)(7) non-profit also known as Union Machine Works, which is responsible for the information described here. Tyler’s Mystery Tours helped create WTFun in parallel with Union Machine Works, which brought in the creative art and collaborative side.</p>
@@ -184,47 +214,100 @@
         <p>We collect information you voluntarily provide when using our services, including:</p>
         <ul>
             <li>Account information (name, email address)</li>
-            <li>Phone number (when you opt-in to SMS notifications)</li>
-            <li>Event planning preferences and saved plans</li>
+            <li>Phone number (when you sign in with a text, or opt in to SMS notifications)</li>
+            <li>Your plans: what’s in them, chats, tasks, RSVPs, reactions and photos</li>
+            <li>Orders and payments. Card numbers go straight to Stripe; we never see them.</li>
             <li>Communications with us</li>
         </ul>
 
         <h3>Automatically Collected Information</h3>
-        <p>When you access our platform, we may automatically collect certain information, including:</p>
+        <p>Like any website, our servers receive your IP address and browser type with each request. We use them to keep the service working and safe, for example to limit how often a tool can be used. We don’t use them to work out where you are or to build a profile of you.</p>
+
+        <h2 id="who-sees">Who Can See What</h2>
         <ul>
-            <li>Device information and browser type</li>
-            <li>Usage data and interaction with our services</li>
-            <li>IP address and general location data</li>
+            <li><strong>Your plans:</strong> the people on the plan, anyone who has its link, and the store it’s with. Share the link only with people you want to see it.</li>
+            <li><strong>Chats and tasks:</strong> people who work on the plan, and the store. When a store has no one answering chats, our team gets a copy of new messages so someone can help. Guests don’t see private chats or tasks.</li>
+            <li><strong>Private messages:</strong> you and the person you write to.</li>
+            <li><strong>Community comments and reactions</strong> on a store’s items: everyone, with your name.</li>
+            <li><strong>Photos</strong> you add to an item or a plan: anyone who can see that item or plan, and anyone who has the photo’s own address.</li>
+        </ul>
+        <p>A few people on our team can look at a plan when something needs fixing, when you ask for help, or when the law requires it.</p>
+
+        <h2 id="ideas">Your Ideas</h2>
+        <p>Ideas you add to a plan stay in that plan. They reach the store’s list of ideas only when the person who added them chooses to share them with the store, or sends it a task as a suggestion. Your shared idea goes to the store first, which may show it to everyone. You can make it private again until the store puts it in its catalog; after that, ask the store or us to take it out.</p>
+        <p>Ideas used to be copied to the store’s list as they were added. In January 2027 we made those private too, except ones a store had already put in its catalog or on its schedule. A store can also add things from its own plans to its catalog itself.</p>
+
+        <h2 id="ai">AI Help</h2>
+        <p>Some tools use AI, such as AI search, suggested descriptions and AI images. They’re off until you turn them on. When you use one, or search with AI help on, what it needs (for example your search words, or an item’s name and description) goes to Google, OpenAI or Anthropic to get an answer. Once it’s on, a few small helpers also run by themselves, such as a picture for an item that has none, or a suggested name for your plan. We use these companies’ services on terms that don’t let them train their AI on what we send.</p>
+        <p>When a business asks for a draft page from its web address, or a store runs AI on its own catalog and photos, that isn’t covered by this switch.</p>
+        <div id="ai-choice" hidden>
+            <p role="status"></p>
+            <p><button type="button" class="choice-btn"></button></p>
+        </div>
+
+        <h2 id="marketing">Marketing Email</h2>
+        <p>A shop can send you marketing email through WTFun only if you said yes to that shop, and it has to record how you did. Having written to it or booked with it before isn’t a yes. Every marketing email has an unsubscribe link, and you can block all of them under <a href="/?account=privacy">Privacy in your account</a>. Emails about your own plans, orders and account aren’t marketing; you choose those under Notifications.</p>
+
+        <h2 id="exceptions">When We Use Something Without Asking First</h2>
+        <ul>
+            <li><strong>Emails you sent a store.</strong> A store can connect its own inbox. We then bring in its emails with clients for that store, and AI helps it sort them, find payments and find kind words. The store may show a short quote from an email, without your name unless you agree, on its items and in its posts. To have a quote removed, or not be quoted, write to us or the store.</li>
+            <li><strong>The law.</strong> We hand over information when a law or valid legal request requires it.</li>
+            <li><strong>Safety.</strong> We may look at what’s needed to stop fraud, abuse or unauthorized access.</li>
         </ul>
 
         <div class="highlight-section">
             <h2 id="texts">Mobile Terms & SMS Privacy</h2>
             <p>WTFun is committed to protecting your privacy. We collect your mobile phone number only when you voluntarily provide it to us (e.g., on our <a href="/text-updates.html">text updates page</a>) to receive new chat messages and replies, project updates, task notifications, and account security codes.</p>
+            <p><strong>Signing in with a text.</strong> If you choose to sign in with your mobile number, we text you a code each time you ask for one, and use the number for nothing else. It doesn’t sign you up for any other texts. We keep the number with your account until you remove it under Sign-in &amp; security or delete your account. Twilio sends our texts and sees the number. To stop people guessing codes, we keep a scrambled record of how often codes were asked for and entered from an address, number or connection.</p>
 
             <div class="important-notice">
                 <p><strong>No Mobile Information will be shared with third parties/affiliates for marketing/promotional purposes.</strong> All the above categories exclude text messaging originator opt-in data and consent; this information will not be shared with any third parties.</p>
             </div>
         </div>
 
+        <h2 id="delivery">Local Delivery</h2>
+        <p>When you order a delivery, the shop and the person who brings it see your name, phone number, address and delivery note. The person who brings it sees them only until the order is delivered. To find your address and estimate travel times, we send the address to the US Census Bureau’s address finder or OpenStreetMap, without your name or contact details.</p>
+        <p>If you deliver, customers see your first name, phone number and how you travel while you have their order, and the shop also sees your full name and email address. Sharing your location is optional and works only while you’re available and have the page open. We keep only your latest position, use it to match deliveries and estimate arrival times, and delete it when you stop sharing or turn off your availability. Customers and shops don’t see it. Approximate coordinates, with nothing that identifies you, are sent to OpenStreetMap’s routing service.</p>
+
+        <h2 id="providers">Service Providers You Hire, and Ratings</h2>
+        <p>If you apply to offer services, we keep your contact details, experience, the references you name, your signed agreement, and what licenses or insurance you have and when they end. We look at your ID and papers but don’t keep copies. Only our reviewers see your application and references. Your page shows your first name, the area you’re based in, your rate, the services you’re certified for, which papers we saw, and your ratings.</p>
+        <p>When you ask to hire someone, they see your first name and the job. Once it’s booked, you see each other’s full name, phone number and email address. If you rate someone, your stars and comment can be shown publicly without your name, though the person you rated may be able to tell who wrote it.</p>
+
         <h2>How We Use Your Information</h2>
         <p>We use the information we collect to:</p>
         <ul>
-            <li>Provide, maintain, and improve our services</li>
+            <li>Run your plans, orders and account, and fix what goes wrong</li>
             <li>Send transactional messages (account verification, security alerts)</li>
             <li>Send operational notifications (event updates, task reminders) if you opt-in</li>
             <li>Respond to your inquiries and provide customer support</li>
-            <li>Analyze usage patterns to improve our platform</li>
             <li>Protect against fraud and unauthorized access</li>
         </ul>
 
         <h2>Information Sharing</h2>
         <p>We do not sell your personal information. We may share your information only in the following circumstances:</p>
         <ul>
-            <li><strong>Service Providers:</strong> We may share information with third-party vendors who help us operate our platform (e.g., email delivery, cloud hosting)</li>
+            <li><strong>The store and people you plan with:</strong> as described under <a href="#who-sees">Who can see what</a></li>
+            <li><strong>Companies that run parts of WTFun for us:</strong> only what each needs, listed below</li>
             <li><strong>Legal Requirements:</strong> We may disclose information if required by law or in response to valid legal requests</li>
             <li><strong>Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets</li>
             <li><strong>With Your Consent:</strong> We may share information when you give us explicit permission</li>
         </ul>
+
+        <h3 id="companies">Companies that help run WTFun</h3>
+        <ul>
+            <li><strong>Netlify</strong> and <strong>Airtable:</strong> hosting, and where plans, chats, accounts and orders are kept</li>
+            <li><strong>Twilio</strong> and <strong>SendGrid:</strong> texts and emails</li>
+            <li><strong>Pusher:</strong> live updates while you plan together</li>
+            <li><strong>Cloudinary:</strong> photos</li>
+            <li><strong>Stripe:</strong> card payments</li>
+            <li><strong>Agora:</strong> live video</li>
+            <li><strong>Google:</strong> the inboxes stores connect, and fonts. Your browser asks Google for the fonts.</li>
+            <li><strong>Google, OpenAI and Anthropic:</strong> AI, as described under <a href="#ai">AI help</a> and <a href="#exceptions">the exceptions</a></li>
+            <li><strong>OpenStreetMap</strong> and the <strong>US Census Bureau:</strong> finding addresses and travel times for deliveries</li>
+            <li><strong>Buffer:</strong> only when a store uses it to publish its own posts</li>
+            <li><strong>jsDelivr</strong> and <strong>unpkg:</strong> send your browser some of the code our pages use</li>
+        </ul>
+        <p>If you use voice commands during live video, your browser turns your speech into text. Some browsers send the sound to their maker to do that.</p>
 
         <div class="important-notice">
             <p><strong>We do not sell, rent, or share your contact information (email or mobile phone number) with third parties for their marketing purposes.</strong> Contact information is used solely to provide project updates and account security features.</p>
@@ -236,20 +319,22 @@
         <h2>Your Rights and Choices</h2>
         <p>You have the following rights regarding your personal information:</p>
         <ul>
-            <li><strong>Access:</strong> Request a copy of your personal information</li>
+            <li><strong>Access:</strong> <a href="mailto:support@whatthefun.wtf?subject=A%20copy%20of%20my%20data">Ask for a copy of your data</a></li>
             <li><strong>Correction:</strong> Request correction of inaccurate information</li>
-            <li><strong>Deletion:</strong> Request deletion of your personal information</li>
+            <li><strong>Deletion:</strong> <a href="/?account=delete">Ask us to delete your account</a>. We delete your name, email, phone number, photo and passkeys. Plans, messages and orders stay, because other people are on them.</li>
             <li><strong>Opt-Out:</strong> Unsubscribe from marketing communications or SMS notifications</li>
         </ul>
 
         <h2 id="age">Age Checks</h2>
-        <p>Some listings, and our text messages, are for people 21 and over, so we ask for a date of birth first. We use it only to check your age and do not keep the date. Your browser, or your account if you sign up for texts, remembers only that you passed.</p>
+        <p>Some listings, and our texts about chats and tasks, are for people 21 and over, so we ask for a date of birth first. We use it only to check your age and do not keep the date. Your browser, or your account if you sign up for texts, remembers only that you passed.</p>
+        <p>People who work on a plan with you can see when you hear about its chats (for example “right away” or “daily digest”) and whether you answered by email or text. They don’t see your phone number or email address there, or whether your notifications come by email or text. Guests of the plan see none of this.</p>
+        <p>We keep how far you have read each chat, so that the numbers in the app and your digest match on all your devices. Other people on the plan don’t see it.</p>
 
         <h2>SMS Opt-Out</h2>
         <p>Message frequency varies with how active your plans are. Message and data rates may apply. You can cancel SMS messages at any time by texting "STOP" to the number from which you received the message. After you send "STOP," we will send you a confirmation message, and you will no longer receive SMS messages from us. For help with SMS, text "HELP" or contact us directly.</p>
 
         <h2>Cookies and Tracking</h2>
-        <p>We use cookies and similar technologies to enhance your experience, analyze usage, and deliver personalized content. You can control cookie settings through your browser preferences.</p>
+        <p>We don’t use advertising or analytics cookies, and no one tracks you here for other companies. Your browser keeps a few things so the site works: that you’re signed in, your name and email for next time, the shop you last visited, and choices such as dark mode and AI help. Stores connecting an inbox get one short-lived cookie that keeps the connection safe. Stripe may set its own cookies on payment pages to prevent fraud. You can clear all of this in your browser.</p>
 
         <h2>Children's Privacy</h2>
         <p>Our services are not directed to children under 13 years of age. We do not knowingly collect personal information from children under 13. If we learn we have collected such information, we will delete it promptly.</p>
@@ -267,5 +352,25 @@
         </div>
         <div class="theme-picker-foot" data-theme-picker></div>
     </div>
+    <script type="module">
+        // The AI choice, for people without an account too.
+        import { aiChoice, loadAiChoice, setAiChoice } from '/utils/aiPermission.js';
+        const box = document.getElementById('ai-choice');
+        const said = box.querySelector('[role="status"]');
+        const button = box.querySelector('button');
+        const draw = () => {
+            const on = aiChoice() === 'yes';
+            said.textContent = on ? 'AI help is on for you.' : 'AI help is off for you.';
+            button.textContent = on ? 'Turn off AI help' : 'Turn on AI help';
+        };
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            try { await setAiChoice(aiChoice() === 'yes' ? 'no' : 'yes'); draw(); } catch (error) { said.textContent = error.message; }
+            button.disabled = false;
+        });
+        await loadAiChoice({ fresh: true });
+        draw();
+        box.hidden = false;
+    </script>
 </body>
 </html>

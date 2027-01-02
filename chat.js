@@ -1981,7 +1981,7 @@ export async function initializeSessionChat() {
     sessionChatChannel = openPlanChannel(pusher, sessionId);
     bindPresenceEvents();
     bindLiveUpdates(sessionChatChannel);
-    for (const name of ['client-plan-roles', 'client-plan-rsvp', 'client-plan-games']) {
+    for (const name of ['client-plan-roles', 'client-plan-rsvp', 'client-plan-games', 'client-plan-garden']) {
         sessionChatChannel.bind(name, () => window.dispatchEvent(new CustomEvent(name.replace('client-', 'remote-'))));
     }
     // A collaborator saved the plan: bring this device up to date (see components/planSync.js).
@@ -2204,7 +2204,7 @@ export async function initializeSessionChat() {
     });
 }
 
-export async function sendMessage(message, recordId = null) {
+export async function sendMessage(message, recordId = null, { urgent = false, onSaved = null, quiet = false } = {}) {
     // The channel of a plan that has only just been saved is still connecting; the message is stored either way.
     if (!await api.ensurePlan()) throw new Error('The plan could not be saved.');
     currentUser = getSimpleUserIdentity();
@@ -2279,17 +2279,24 @@ export async function sendMessage(message, recordId = null) {
             }
         };
         sessionHistoryItems.push(messageData);
+        let shown = null;
 
         // Append to UI directly (without re-rendering entire list to avoid duplicates)
         if (historyFilters.chat) {
             const messagesList = document.getElementById('messages-list');
             if (messagesList) {
                 renderHistoryItem(messagesList, messageData);
+                shown = messagesList.lastElementChild;
             }
         }
 
         // Pass componentId to the API call
-        const newMessageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, message, componentId);
+        const newMessageId = await api.postChatMessage(sessionId, currentUser.id, currentUser.name, message, componentId, { urgent, onSaved, quiet });
+        if (!newMessageId) { // not sent, so nobody is told about it
+            sessionHistoryItems = sessionHistoryItems.filter(item => item !== messageData);
+            shown?.remove();
+            return null;
+        }
 
         // Update the message data and UI element with the real message ID
         if (newMessageId) {

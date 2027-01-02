@@ -4,6 +4,7 @@ import { isPlanGuest } from '../../utils/planAccess.js';
 import { loadPlanGames, planGameCount } from '../../utils/planGames.js';
 import { getPlanRsvpTasks } from '../../utils/planRsvps.js';
 import { DONE, IN_PROGRESS, TO_DO } from '../../utils/statusWords.js';
+import { setGlance } from './headerGlance.js';
 import { updateWhatsNext } from './whatsNext.js';
 import { calculatePlanCompletion, planDetailTasks, planStatusText } from '../../utils/planCompletion.js';
 
@@ -49,6 +50,10 @@ export function updateCompletionStatus() {
         progressEl.value = completion.done;
     }
 
+    const left = completion ? completion.total - completion.done : 0;
+    setGlance('status', `${completion?.total ? `<progress max="${completion.total}" value="${completion.done}" aria-hidden="true"></progress>` : ''}<span>${!completion ? pendingLabel : !completion.total ? 'Nothing to do yet' : left ? `${left} to do` : 'All done'}</span>`);
+
+    if (completion?.status === 'complete' && !guest) window.dispatchEvent?.(new CustomEvent('plan-complete')); // the garden blooms (components/garden/)
     updateWhatsNext(completion && !guest ? { itemIds, entries } : null);
 
     document.querySelectorAll('[data-completion-item-id]').forEach(badge => {

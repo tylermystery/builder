@@ -34,7 +34,6 @@ const AVAILABLE_TAGS = [
  * Categorize an item using AI to assign base categories and relevant tags
  */
 async function categorizeItemWithAI(itemData) {
-    console.log(`[Debug] categorizeItemWithAI: Categorizing item: ${itemData.name}`);
 
     const prompt = `You are an expert event planner and item classifier. Analyze the following item/service and:
 1. Assign it to one or more BASE CATEGORIES (must pick at least one)
@@ -89,7 +88,6 @@ Generate the categorization now:`;
         throw err;
     }
 
-    console.log(`[Debug] categorizeItemWithAI: Response from ${aiResult.providerName}`);
 
     const categorization = parseJsonResponse(aiResult.text);
 
@@ -126,13 +124,11 @@ Generate the categorization now:`;
         _aiProvider: aiResult.provider,
     };
 
-    console.log(`[Debug] categorizeItemWithAI: Assigned ${normalizedResult.baseCategories.length} categories and ${normalizedResult.tags.length} tags`);
     return normalizedResult;
 }
 
 // Main Handler
 exports.handler = async (event) => {
-    console.log(`[categorize-item] Handler invoked. Method: ${event.httpMethod}`);
 
     // Handle CORS preflight
     if (event.httpMethod === 'OPTIONS') {
@@ -167,7 +163,6 @@ exports.handler = async (event) => {
             };
         }
 
-        console.log(`[Debug] Categorizing item: ${name}`);
 
         const categorization = await categorizeItemWithAI({ name, description, category, price });
 
@@ -187,8 +182,7 @@ exports.handler = async (event) => {
         };
 
     } catch (error) {
-        console.error('[categorize-item] Handler FAILED:', error.name, error.message);
-        console.error('[categorize-item] Stack:', error.stack);
+        console.error('[categorize-item] Handler FAILED:', error.name);
         const statusCode = error.statusCode === 429 ? 429 : 500;
         const isQuota = error.quotaExhausted || false;
         return {

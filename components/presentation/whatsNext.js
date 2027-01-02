@@ -3,6 +3,7 @@
 import { state, getRecordById } from '../../state.js';
 import { PLAN_ITEM_STATUSES, getPlanItemStatus } from '../../utils/planItemStatus.js';
 import { IN_PROGRESS, NEEDS_ATTENTION } from '../../utils/statusWords.js';
+import { openHeader } from './headerGlance.js';
 import { showPeople } from './peopleList.js';
 
 const FIRST = 6; // the rest after "Show all"
@@ -26,7 +27,7 @@ function remaining({ itemIds, entries }) {
     for (const detail of of('tasks').filter(({ id }) => DETAILS[id])) {
         const filled = !!state.eventDetails.combined.get(detail.id);
         const place = detail.id === 'date' ? '#summary-event-date' : '#summary-event-notes';
-        rows.push({ text: DETAILS[detail.id][filled ? 'filled' : 'empty'], note: noted(detail.status), run: () => press(`${place} ${filled ? '.task-status-btn' : '.event-edit-btn'}`) });
+        rows.push({ text: DETAILS[detail.id][filled ? 'filled' : 'empty'], note: noted(detail.status), run: () => { openHeader('about'); press(`${place} ${filled ? '.task-status-btn' : '.event-edit-btn'}`); } });
     }
     for (const task of of('tasks').filter(({ id }) => !DETAILS[id])) {
         rows.push({ text: task.name, note: noted(task.status) || 'Task', run: async () => (await import('../collab/taskCard.js')).openTask(task.id) });
@@ -78,6 +79,9 @@ function draw(rows) {
 export function updateWhatsNext(left) {
     draw(left ? remaining(left) : []);
 }
+
+/** Shown with the plan's status, when someone goes there from the top of the plan. */
+export function openWhatsNext() { open = true; draw(actions); }
 
 /** Closed again for the next plan. */
 export function closeWhatsNext() { open = false; all = false; }

@@ -3,7 +3,9 @@ import { mountEmailPayments } from './components/emailPayments.js';
 import { mountEmailInsights } from './components/emailInsights.js';
 import { mountMarketingPosts } from './components/marketingPosts.js';
 import { mountChallengeIdeas } from './components/challengeIdeas.js';
+import { mountStoreDelivery } from './components/storeDelivery.js';
 import { mountStoreStripe } from './components/storeStripe.js';
+import { mountDefaultControl } from './components/notifications/defaultControl.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountBlankPlans } from './components/blankPlans.js';
 import { mountCatalogAttention } from './components/catalogAttention.js';
@@ -210,6 +212,7 @@ async function initializeDashboard() {
         let itemsHtml = items.map(item => `<div>${item.fields.Name}</div>`).join('');
         document.getElementById('item-list-container').innerHTML = `<ul>${itemsHtml}</ul>`;
 
+        mountDefaultControl(document.querySelector('[data-store-notifications]'), { scope: 'store-default', storeId: store.id });
         mountStoreSettings(document.querySelector('[data-store-settings]'), {
             storeId: store.id,
             onNameChange: name => {
@@ -228,6 +231,10 @@ async function initializeDashboard() {
         const paymentSection = document.getElementById('direct-payment-section');
         mountManualPayments(paymentSection.querySelector('[data-manual-payments]'), { storeId: store.id });
         paymentSection.hidden = false;
+        const deliverySection = document.getElementById('delivery');
+        deliverySection.hidden = false;
+        mountStoreDelivery(deliverySection.querySelector('[data-store-delivery]'), { storeId: store.id, storeAddress: store.fields?.['Location or service area'], items });
+        if (location.hash === '#delivery') deliverySection.scrollIntoView();
         const stripeSection = document.getElementById('store-stripe-section');
         stripeSection.hidden = false;
         mountStoreStripe(stripeSection.querySelector('[data-store-stripe]'), { storeId: store.id });

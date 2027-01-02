@@ -46,11 +46,11 @@ async function getOwnedStore(user) {
 
 export async function readTaskPlanAccess(user, planId, { pool, people = sharedPlanPeople } = {}) {
     pool ||= await openPool();
-    await people.sync(planId, pool); // guests, invitations and assignments from other releases
     const [plan, storeId, permissions, guestRoles] = await Promise.all([
         airtable(`Sessions/${planId}`), getOwnedStore(user),
         listRecords('Collaborator_Permissions', `FIND('${user.userId}', ARRAYJOIN({UserId}))`, ['UserId', 'ProjectId', 'Role']),
-        guestRoleRecords(user.userId, pool, people)
+        // after the guests, invitations and assignments from other releases are in
+        people.sync(planId, pool).then(() => guestRoleRecords(user.userId, pool, people))
     ]);
     return { plan, storeId, permissions: [...permissions.filter(row => row.fields?.UserId?.includes(user.userId)), ...guestRoles] };
 }
