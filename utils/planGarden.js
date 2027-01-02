@@ -31,8 +31,12 @@ async function ask(query, body) {
 }
 
 function learn(planId, { garden, mayTend }) {
+    const before = gardens.get(planId)?.garden;
     gardens.set(planId, { garden, mayTend });
     changed(planId);
+    // Reached since this device last looked, by anyone.
+    const reached = before ? Object.keys(garden.goals).filter(id => !before.goals[id]) : [];
+    if (reached.length) window.dispatchEvent(new CustomEvent('plan-garden-goal', { detail: { planId, goals: reached } }));
 }
 
 /** Read it again. Two at once share one request. */
@@ -65,6 +69,9 @@ async function send(planId, what, tries) {
 export const tendGarden = (what, planId = openPlan()) => send(planId, what, AGAIN_MS.slice(0, 1));
 /** A game was won: another turn for everyone. */
 export const winBonus = planId => send(planId, { act: 'bonus' }, AGAIN_MS);
+
+/** Everything on the plan is done. */
+export const finishGarden = planId => send(planId, { act: 'complete' }, AGAIN_MS);
 
 const again = planId => { if (gardens.has(planId)) loadGarden(planId).catch(error => console.warn('[Garden] Not read:', error?.message)); };
 window.addEventListener('remote-plan-garden', () => again(openPlan()));

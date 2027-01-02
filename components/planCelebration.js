@@ -2,6 +2,7 @@
 // plan is, and games to catch. The round button in the middle stops all of it; for a few seconds
 // after that it can be brought back. What a plan shows is up to its host (utils/celebrationSettings.js).
 import { getPlanCompletion } from './presentation/completionStatus.js';
+import { TASK_TURNS } from '../utils/gardenRules.mjs';
 import { celebrationEffect } from './celebrationEffects.js';
 import { animationsEnabled, gamesOffered, gardenOn, gameSeconds, peopleCounted, progressEnabled } from '../utils/celebrationSettings.js';
 import { state } from '../state.js';
@@ -65,7 +66,7 @@ function build() {
                 <span class="plan-celebration-counts"></span>
                 <span class="plan-celebration-streak"></span>
                 <span class="plan-celebration-hint" hidden></span>
-                <button type="button" class="plan-celebration-garden" aria-label="Your task added a turn. Tend the garden" hidden>🌱 +1 garden turn</button>
+                <button type="button" class="plan-celebration-garden" aria-label="Your task added ${TASK_TURNS} turns. Tend the garden" hidden>🌱 +${TASK_TURNS} garden turns</button>
             </div>
         </div>
         <button type="button" class="plan-celebration-stop" aria-label="Stop the celebration and games"><span aria-hidden="true">✕</span></button>`;

@@ -2,10 +2,13 @@
 // or answered since, by chat. Numbered, so one email can answer several of them (email-replies.mjs). When
 // everything was read, there is none. Runs daily; what waits for the weekly digest comes along on Mondays.
 // When each person last got either is kept in Blobs, like what they read (notification-settings.mjs).
+import { hasEnded } from '../../../utils/eventEnd.mjs';
+import { gardenLine } from '../../../utils/gardenRules.mjs';
 import { digestFor } from '../../../utils/notificationRules.mjs';
 import { updatesFooter } from './email-updates.mjs';
 import { aimedAt, answeredUntil, notificationRecords, readKey, readSettings, readUntil } from './notification-settings.mjs';
 import { textedPeople } from './phone-texts.mjs';
+import { sharedRecords } from './shared-record.mjs';
 import { newDigestId, repliesReady, replyAddress, replyRecords, REPLY_MARKER } from './reply-address.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -57,11 +60,13 @@ export function buildDigestEmail({ plans, replyTo, address, baseUrl, weekly = fa
             </div>${ends ? `<div><a href="${esc(chatUrl)}" style="color: #667eea; font-size: 13px;">Open this chat</a></div>` : ''}`;
         }).join('');
         if (more) texts.push(`…and ${more} earlier`);
+        if (plan.garden) texts.push(`🌱 ${plan.garden}`);
         texts.push(`View plan: ${url}`, '');
         return `<div style="margin-bottom: 20px; padding: 16px; background: #fff; border-radius: 10px; border: 1px solid #e9ecef;">
             <h3 style="margin: 0 0 8px 0; color: #333; font-size: 15px;">${esc(plan.name)}</h3>
             <p style="margin: 0 0 10px 0; color: #6c757d; font-size: 13px;">${many(plan.total, 'new message')}${more ? ` (the latest ${plan.messages.length} are below)` : ''}</p>
             ${messages}
+            ${plan.garden ? `<p style="margin: 12px 0 0; color: #2c6e35; font-size: 13px;">🌱 ${esc(plan.garden)}</p>` : ''}
             <a href="${esc(url)}" style="display: inline-block; margin-top: 10px; padding: 8px 16px; background: #667eea; color: white; text-decoration: none; border-radius: 6px; font-size: 13px; font-weight: 500;">View Plan</a>
         </div>`;
     }).join('');
@@ -92,16 +97,26 @@ export function buildDigestEmail({ plans, replyTo, address, baseUrl, weekly = fa
     };
 }
 
+/** One line about the plan's garden, in a digest that is sent anyway. Nothing once the event is over or the garden is off. */
+async function gardenNote(plan, readGarden, now) {
+    try {
+        const { eventDetails = {} } = JSON.parse(plan.fields['Items with Variations'] || '{}') || {};
+        if (eventDetails._celebration?.garden === false || hasEnded({ Date: plan.fields.Date || eventDetails.date, Start_time: eventDetails.startTime, End_time: eventDetails.endTime, Duration: eventDetails.duration }, new Date(now))) return '';
+        const garden = await readGarden(plan.id);
+        return garden ? gardenLine(garden, now) : '';
+    } catch (error) { console.error('[daily-digest] Garden left out:', error?.message || error); return ''; }
+}
+
 export const inChunks = async (ids, read) => { const found = []; for (let i = 0; i < ids.length; i += 50) found.push(...await read(`OR(${ids.slice(i, i + 50).map(id => `RECORD_ID()='${id}'`).join(',')})`)); return found; };
 
-export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, texted = textedPeople, settings: read = readSettings, notices = notificationRecords, now = Date.now() }) {
+export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds, readSharedIds }, messageText, send, baseUrl, records = replyRecords, texted = textedPeople, settings: read = readSettings, notices = notificationRecords, garden = planId => sharedRecords('plan-garden').read(planId), now = Date.now() }) {
     const isMonday = new Date(now).getUTCDay() === 1;
     // Read once for everyone. The time a record was made is used: most messages have no Timestamp.
     const messages = (await list('Messages', `AND(IS_AFTER(CREATED_TIME(), '${new Date(now - MOST_BACK_MS).toISOString()}'), {SenderID}!='system')`,
         ['Content', 'SenderName', 'SenderID', 'SessionID', 'ParentMessageID', 'IsDeleted']))
         .filter(({ fields, createdTime }) => !fields.IsDeleted && fields.Content && fields.SessionID?.length && Date.parse(createdTime) <= now)
         .sort((a, b) => a.createdTime.localeCompare(b.createdTime));
-    const plans = await inChunks([...new Set(messages.map(message => message.fields.SessionID[0]))], formula => list('Sessions', formula, ['Name', 'Collaborators', 'Stores']));
+    const plans = await inChunks([...new Set(messages.map(message => message.fields.SessionID[0]))], formula => list('Sessions', formula, ['Name', 'Collaborators', 'Stores', 'Date', 'Items with Variations']));
     const everyone = await inChunks([...new Set(plans.flatMap(plan => plan.fields.Collaborators || []))], formula => list('Users', formula, ['Name', 'Email', 'NotificationFrequency']));
     const people = new Map(everyone.map(user => [user.id, user]));
     const users = everyone.filter(user => user.fields.Email);
@@ -139,6 +154,8 @@ export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuest
     for (const message of messages) roots.set(message.id, await rootOf(message));
     const ofPlan = new Map(plans.map(plan => [plan.id, messages.filter(({ fields }) => fields.SessionID[0] === plan.id)]));
     const canReply = await repliesReady(records);
+    const gardens = new Map();
+    const gardenOf = plan => { if (!gardens.has(plan.id)) gardens.set(plan.id, gardenNote(plan, garden, now)); return gardens.get(plan.id); };
     let sent = 0, failed = 0;
     for (const user of users) {
         try {
@@ -179,7 +196,7 @@ export async function sendDailyDigests({ guests: { guestCanSeeMessage, readGuest
                 for (const message of found) told.add(kinds.get(message));
                 // The latest ones, by chat; the chats in the order of their first message here.
                 const latest = Map.groupBy(found.slice(-MOST_PER_PLAN), message => roots.get(message.id));
-                mine.push({ id: plan.id, name: plan.fields.Name || 'Unnamed Plan', total: found.length, messages: [...latest.values()].flat().map(message => {
+                mine.push({ id: plan.id, name: plan.fields.Name || 'Unnamed Plan', total: found.length, garden: await gardenOf(plan), messages: [...latest.values()].flat().map(message => {
                     const text = messageText(message.fields.Content), chat = roots.get(message.id);
                     const start = latest.get(chat)[0].id === chat ? '' : messageText(known.get(chat)?.fields?.Content || '').replace(/\s+/g, ' ').trim();
                     return { id: message.id, chat, about: start.length > MOST_ABOUT ? `${start.slice(0, MOST_ABOUT - 1).trimEnd()}…` : start, sender: message.fields.SenderName || 'Anonymous', text: text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}… (open the plan to read the rest)` : text };

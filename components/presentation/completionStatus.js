@@ -49,6 +49,7 @@ export function updateCompletionStatus() {
         progressEl.value = completion.done;
     }
 
+    if (completion?.status === 'complete' && !guest) window.dispatchEvent?.(new CustomEvent('plan-complete')); // the garden blooms (components/garden/)
     updateWhatsNext(completion && !guest ? { itemIds, entries } : null);
 
     document.querySelectorAll('[data-completion-item-id]').forEach(badge => {

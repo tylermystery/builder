@@ -7,10 +7,13 @@ import { listRecords } from './task-plan-access.mjs';
 
 export const gardenRecords = url => sharedRecords(catalogAccess(url, process.env.NETLIFY_DEV) === 'read-only' ? 'plan-garden-practice' : 'plan-garden');
 
+/** Whoever does something in a garden, by first name. */
+export const gardener = actor => (actor ? { id: actor.id, name: String(actor.name || '').trim().split(/\s+/)[0].slice(0, 30) || 'Someone' } : { id: 'guest', name: 'A guest' });
+
 const OPEN = ['pending', 'in_progress', 'blocked'];
 const statusOf = record => record?.fields?.Status || 'pending';
 
-/** A plan's first garden has a turn for every task that is done already. */
+/** A plan's first garden has the turns of every task that is done already. */
 export async function newGarden(planId, list = listRecords) {
     // Airtable can't pick them by plan (its formulas see a linked plan's name, not its id), so that is done here.
     const tasks = await list('Tasks', "{Status}='completed'", ['Status', 'ProjectId']);
@@ -19,7 +22,7 @@ export async function newGarden(planId, list = listRecords) {
 }
 
 /** After tasks were saved: `pairs` of { previous, current }. The task is saved already, so this never fails it. */
-export async function countSavedTasks(url, pairs, { recordsFor = gardenRecords } = {}) {
+export async function countSavedTasks(url, pairs, actor, { recordsFor = gardenRecords } = {}) {
     const plans = new Map();
     for (const { previous, current } of pairs) {
         const planId = current?.fields?.ProjectId?.[0];
@@ -32,7 +35,7 @@ export async function countSavedTasks(url, pairs, { recordsFor = gardenRecords }
     await Promise.all([...plans].map(async ([planId, change]) => {
         try {
             // A plan without a garden yet counts all its finished tasks when it gets one.
-            await recordsFor(url).change(planId, garden => (garden && countTasks(garden, change)) || undefined);
+            await recordsFor(url).change(planId, garden => (garden && countTasks(garden, change, { who: actor && gardener(actor) })) || undefined);
         } catch (error) { console.error('[plan-garden] Tasks not counted:', error?.name, error?.message); }
     }));
 }

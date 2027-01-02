@@ -176,6 +176,30 @@ test('the digest has what they weren’t told right away; the weekly one comes o
     assert.equal(sent.length, 2, 'once');
 });
 
+test('a digest has a line about the garden, and goes without it when there is nothing to say', async context => {
+    const now = Date.parse('2027-01-05T09:00:00Z');
+    let fields = {};
+    context.mock.method(globalThis, 'fetch', async url => {
+        const { pathname } = new URL(url);
+        return Response.json({ records: pathname.endsWith('/Messages') ? [note(chat, planA, zed, 'News', 2, now)] : pathname.endsWith('/Sessions') ? [{ id: planA, fields: { Name: 'Picnic', Collaborators: [ana], ...fields } }] : [{ id: ana, fields: { Name: 'Ana', Email: 'ana@x.test' } }] });
+    });
+    const digest = async garden => {
+        const sent = [], settings = fresh();
+        await sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds: async () => [], readSharedIds: async () => new Set() }, messageText: text => text, send: async mail => { sent.push(mail); }, baseUrl: 'https://x.test', records: fresh(), texted: async () => new Set(), settings: about => readSettings(about, settings), notices: settings, garden, now });
+        assert.equal(sent.length, 1);
+        assert.match(sent[0].text, /News/);
+        return ['text', 'html'].map(kind => sent[0][kind].includes('2 turns are waiting in the group garden.'));
+    };
+    const garden = async id => (id === planA ? { turns: 2, plants: [] } : null);
+    assert.deepEqual(await digest(garden), [true, true]);
+    assert.deepEqual(await digest(async () => null), [false, false]);
+    assert.deepEqual(await digest(async () => { throw new Error('down'); }), [false, false]);
+    fields = { 'Items with Variations': JSON.stringify({ eventDetails: { _celebration: { garden: false } } }) };
+    assert.deepEqual(await digest(garden), [false, false], 'turned off');
+    fields = { Date: '2027-01-03' };
+    assert.deepEqual(await digest(garden), [false, false], 'the event is over');
+});
+
 test('a text goes to who wants this message by text', async () => {
     const records = fresh();
     const root = note(chat, planA, zed, 'Hi @Gus', 0, Date.now());

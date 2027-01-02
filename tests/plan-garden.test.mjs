@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { createPlanGardenHandler } from '../netlify/functions/plan-garden.mjs';
 import { countSavedTasks, newGarden } from '../netlify/functions/utils/garden-store.mjs';
 import { sharedRecords } from '../netlify/functions/utils/shared-record.mjs';
-import { BONUSES_A_DAY, FULL, THIRSTY_AFTER, WEED_EVERY, addBonus, careFor, countTasks, emptyGarden, isThirsty, plotCount, tend, weedCount } from '../utils/gardenRules.mjs';
+import { FULL, MOST_BONUSES, THIRSTY_AFTER, WEED_EVERY, addBonus, careFor, countTasks, emptyGarden, finishPlan, gardenLine, gardenView, isThirsty, plotCount, tend, weedCount, withGoals } from '../utils/gardenRules.mjs';
 import { memoryBlobs } from './helpers/memory-blobs.mjs';
 
 const PLAN = 'recPlan1111111111', URL_ = new URL('https://site.test/api/plan-garden');
 const NOW = Date.parse('2027-01-02T12:00:00Z');
+const ANN = { id: 'recAnn', name: 'Ann' }, BO = { id: 'recBo', name: 'Bo' };
 const task = (id, Status = 'completed') => ({ id, fields: { Status, ProjectId: [PLAN] } });
 
 test('a plant grows with care, gets thirsty without losing anything, and one turn puts it right', () => {
     let garden = { ...emptyGarden(), turns: 50 };
-    const act = (what, now = NOW) => { const result = tend(garden, what, 'Ann', now); if (result.garden) garden = result.garden; return result.error; };
+    const act = (what, now = NOW) => { const result = tend(garden, what, ANN, { now }); if (result.garden) garden = result.garden; return result.error; };
     assert.equal(act({ act: 'plant', plot: 3, seed: 'tulip' }), undefined);
     assert.match(act({ act: 'plant', plot: 3, seed: 'daisy' }), /Someone just planted/);
     assert.match(act({ act: 'plant', plot: 99, seed: 'daisy' }), /Choose a place/);
@@ -34,11 +35,11 @@ test('a plant grows with care, gets thirsty without losing anything, and one tur
 });
 
 test('weeds come up slowly, and pulling one makes the smallest plant grow', () => {
-    let garden = tend({ ...emptyGarden(), turns: 9 }, { act: 'plant', plot: 0, seed: 'poppy' }, 'Ann', NOW).garden;
-    assert.match(tend(garden, { act: 'weed' }, 'Ann', NOW).error, /no weeds/);
+    let garden = tend({ ...emptyGarden(), turns: 9 }, { act: 'plant', plot: 0, seed: 'poppy' }, ANN, { now: NOW }).garden;
+    assert.match(tend(garden, { act: 'weed' }, ANN, { now: NOW }).error, /no weeds/);
     const later = NOW + WEED_EVERY * 20;
     assert.equal(weedCount(garden, later), 3);
-    garden = tend(garden, { act: 'weed' }, 'Ann', later).garden;
+    garden = tend(garden, { act: 'weed' }, ANN, { now: later }).garden;
     assert.deepEqual([weedCount(garden, later), garden.plants[0].growth], [2, 1]);
 });
 
@@ -46,30 +47,71 @@ test('there is always an empty place until the garden is as large as it gets', (
     assert.deepEqual([0, 11, 12, 15, 16, 48].map(count => plotCount(Array(count))), [12, 12, 16, 16, 20, 48]);
 });
 
-test('a finished task is one turn, once; opening it again takes back only an unused one', () => {
-    let garden = countTasks(emptyGarden(), { done: ['a', 'b'] }, NOW);
-    assert.equal(garden.turns, 2);
-    assert.equal(countTasks(garden, { done: ['a'] }), null);
+test('a finished task is two turns, once; opening it again takes back only unused ones', () => {
+    let garden = countTasks(emptyGarden(), { done: ['a', 'b'] }, { who: ANN, now: NOW });
+    assert.equal(garden.turns, 4);
+    assert.equal(countTasks(garden, { done: ['a'] }, { who: BO }), null, 'counted, and thanked for, already');
     garden = countTasks(garden, { open: ['a'] });
+    assert.deepEqual([garden.turns, gardenView(garden, { names: true }).people], [2, [{ name: 'Ann', tasks: 1 }]]);
+    garden = countTasks(garden, { done: ['a'] }, { who: BO, now: NOW });
+    assert.deepEqual([garden.turns, garden.finishers], [4, { b: 'recAnn', a: 'recBo' }]);
+    // One of its turns was used: what comes back is what was taken, however often.
+    garden = { ...garden, turns: 1 };
+    for (let i = 0; i < 3; i++) garden = countTasks(countTasks(garden, { open: ['a'] }), { done: ['a'] }, { who: BO });
     assert.equal(garden.turns, 1);
-    garden = countTasks({ ...garden, turns: 0 }, { done: ['a'] });
-    assert.equal(garden.turns, 1);
-    const used = { ...garden, turns: 0 };
-    assert.equal(countTasks(used, { open: ['a'] }), null);
-    assert.equal(countTasks(used, { done: ['a'] }), null, 'its turn was used already');
+    const old = { turns: 0, tasks: { a: 1 }, plants: [], log: [], ids: [], weededAt: null };
+    assert.equal(countTasks(old, { open: ['a'] }), null, 'a garden from before');
+    assert.equal(gardenView(old, { names: true }).turns, 0);
 });
 
-test('a day has room for plenty of game bonuses, not endless ones', () => {
-    let garden = emptyGarden();
-    for (let i = 0; i < BONUSES_A_DAY; i++) garden = addBonus(garden, 'Ann', NOW);
-    assert.equal(addBonus(garden, 'Ann', NOW), null);
-    assert.equal(addBonus(garden, 'Ann', NOW + 86400000).turns, BONUSES_A_DAY + 1);
+test('a day has no limit until the host sets one, each person for themselves, by the day in Pacific time', () => {
+    let garden = { ...emptyGarden(), turns: 99 };
+    for (let i = 0; i < 40; i++) garden = addBonus(garden, ANN, { now: NOW }).garden;
+    for (let plot = 0; plot < 12; plot++) garden = tend(garden, { act: 'plant', plot, seed: 'daisy' }, ANN, { now: NOW }).garden;
+    assert.match(addBonus(garden, ANN, { now: NOW, limit: 3 }).error, /All 3 of today’s game bonuses/);
+    assert.match(tend(garden, { act: 'feed', plot: 1 }, ANN, { now: NOW, limit: 1 }).error, /used your turn for today/);
+    assert.ok(addBonus(garden, BO, { now: NOW, limit: 3 }).garden && tend(garden, { act: 'feed', plot: 1 }, BO, { now: NOW, limit: 1 }).garden, 'someone else has their own');
+    assert.ok(addBonus(garden, ANN, { now: Date.parse('2027-01-03T07:59:00Z'), limit: 3 }).error, 'still the same evening');
+    assert.ok(addBonus(garden, ANN, { now: Date.parse('2027-01-03T08:00:00Z'), limit: 3 }).garden);
+    assert.ok(addBonus({ ...garden, today: { day: '2027-01-02', used: {}, won: { a: MOST_BONUSES } } }, ANN, { now: NOW }).error, 'a flood is stopped');
 });
 
-function setup({ plan = { id: PLAN, fields: {} }, tasks = [task('one'), task('two'), { id: 'other', fields: { Status: 'completed', ProjectId: ['recOther111111111'] } }] } = {}) {
+test('what the group reaches opens seeds, once, and nothing is ranked', () => {
+    let garden = { ...emptyGarden(), turns: 20 };
+    const act = (what, who = ANN) => { const result = tend(garden, what, who, { now: NOW }); if (result.garden) garden = result.garden; return result.error; };
+    assert.match(act({ act: 'plant', plot: 0, seed: 'bluebell' }), /Bluebell seeds come with a group goal: first bloom/);
+    act({ act: 'plant', plot: 0, seed: 'daisy' });
+    for (const who of [BO, ANN, BO, ANN, BO, ANN]) { garden.plants[0].wateredAt = NOW; act({ act: 'water', plot: 0 }, who); }
+    assert.deepEqual(garden.goals, { bloom: NOW });
+    assert.equal(act({ act: 'plant', plot: 1, seed: 'bluebell' }, { id: 'recCy', name: 'Cy' }), undefined);
+    assert.deepEqual(Object.keys(garden.goals), ['bloom', 'together']);
+    assert.equal(withGoals(garden), garden);
+    const view = gardenView(garden, { names: true, me: 'recBo', now: NOW });
+    assert.deepEqual(view.people.map(({ name }) => name), ['Ann', 'Bo', 'Cy']);
+    assert.deepEqual(view.people[1], { name: 'Bo', tasks: 0, water: 3, me: true });
+    assert.deepEqual([view.have.plants, view.today.used], [2, 3]);
+    assert.ok(!JSON.stringify(view).includes('recCy'), 'no ids');
+});
+
+test('everything done: the whole garden blooms, once', () => {
+    assert.equal(finishPlan(emptyGarden()), null, 'nothing to bloom yet');
+    const garden = tend({ ...emptyGarden(), turns: 3 }, { act: 'plant', plot: 0, seed: 'poppy' }, ANN, { now: NOW }).garden;
+    const bloomed = finishPlan(garden, NOW + WEED_EVERY * 3);
+    assert.deepEqual([bloomed.plants[0].growth, weedCount(bloomed, NOW + WEED_EVERY * 3), Object.keys(bloomed.goals).sort()], [FULL, 0, ['bloom', 'done']]);
+    assert.equal(finishPlan(bloomed), null);
+});
+
+test('the digest’s line says what the garden needs, or nothing', () => {
+    const plants = [0, 1, 2].map(plot => ({ plot, seed: 'daisy', growth: 2, wateredAt: NOW }));
+    const line = (turns, now = NOW) => gardenLine({ turns, plants }, now);
+    assert.equal(line(4, NOW + THIRSTY_AFTER), '3 plants are thirsty and 4 turns are waiting in the group garden.');
+    assert.deepEqual([line(1), line(0)], ['1 turn is waiting in the group garden.', '']);
+});
+
+function setup({ plan = { id: PLAN, fields: {} }, tasks = [task('one'), { id: 'other', fields: { Status: 'completed', ProjectId: ['recOther111111111'] } }] } = {}) {
     const blobs = memoryBlobs(), records = sharedRecords('garden', blobs);
     const handler = createPlanGardenHandler({
-        recordsFor: () => records, load: async id => (id === PLAN ? plan : null), start: id => newGarden(id, async () => tasks),
+        recordsFor: () => records, load: async id => (id === PLAN ? plan : null), start: id => newGarden(id, async () => tasks), readRole: async actor => (actor?.name === 'Gus' ? 'guest' : 'editor'), now: () => NOW,
         authenticate: request => { const name = request.headers.get('x-user'); return name ? { id: `rec${name}`, name } : null; }
     });
     const ask = async (user, body) => {
@@ -79,7 +121,7 @@ function setup({ plan = { id: PLAN, fields: {} }, tasks = [task('one'), task('tw
     return { ask, records, blobs };
 }
 
-test('the first garden has a turn for what is done already; people share one pot', async () => {
+test('the first garden has the turns of what is done already; people share one pot', async () => {
     const { ask } = setup();
     assert.equal((await ask('Ann')).garden.turns, 2);
     const both = await Promise.all(['Ann Lee', 'Bo', 'Cy'].map((name, plot) => ask(name, { id: `request-${plot}`, act: 'plant', plot, seed: 'daisy' })));
@@ -88,6 +130,24 @@ test('the first garden has a turn for what is done already; people share one pot
     assert.deepEqual([garden.turns, garden.plants.length], [0, 2]);
     assert.ok(!JSON.stringify(garden).includes('Lee'), 'first names only');
     assert.equal(garden.tasks, undefined);
+});
+
+test('limits are the plan’s own; only its people can finish it', async () => {
+    const limits = value => setup({ plan: { id: PLAN, fields: { 'Items with Variations': JSON.stringify({ eventDetails: { _celebration: value } }) } } });
+    const { ask, records } = limits({ bonusLimit: 1, turnLimit: 1 });
+    assert.equal((await ask(null, { id: 'request-1', act: 'bonus' })).status, 200);
+    const over = await ask(null, { id: 'request-2', act: 'bonus' });
+    assert.deepEqual([over.status, over.garden.turns, over.garden.today.won], [409, 3, 1]);
+    assert.equal((await ask('Ann', { id: 'request-3', act: 'plant', plot: 0, seed: 'daisy' })).garden.today.used, 1);
+    assert.match((await ask('Ann', { id: 'request-4', act: 'water', plot: 0 })).error, /used your turn/);
+    assert.equal((await ask('Gus', { id: 'request-5', act: 'complete' })).status, 403);
+    assert.equal((await ask(null, { id: 'request-5', act: 'complete' })).status, 401);
+    assert.equal((await ask('Ann', { id: 'request-5', act: 'complete' })).garden.plants[0].growth, FULL);
+    const finished = await records.read(PLAN);
+    await ask('Ann', { id: 'request-6', act: 'complete' });
+    assert.deepEqual(await records.read(PLAN), finished, 'once');
+    const odd = limits({ bonusLimit: 'x', turnLimit: -2 });
+    for (const id of ['request-1', 'request-2']) assert.equal((await odd.ask('Ann', { id, act: 'bonus' })).status, 200);
 });
 
 test('sent again it counts once; signed-out people can look and win, without names', async () => {
@@ -113,15 +173,18 @@ test('a garden that is turned off or archived, and other plans, are refused', as
 
 test('saving tasks adds and takes back turns, and can never fail the save', async () => {
     const { ask, records } = setup({ tasks: [] });
-    const save = (was, is) => countSavedTasks(URL_, [{ previous: was && task('one', was), current: task('one', is) }], { recordsFor: () => records });
+    const save = (was, is) => countSavedTasks(URL_, [{ previous: was && task('one', was), current: task('one', is) }], { id: 'recAnn', name: 'Ann Lee' }, { recordsFor: () => records });
     await save('pending', 'completed');
     assert.equal(await records.read(PLAN), null, 'counted when the garden is first opened');
     await ask('Ann');
     const turns = async () => (await records.read(PLAN)).turns;
-    await save('pending', 'completed'); assert.equal(await turns(), 1);
-    await save('completed', 'completed'); assert.equal(await turns(), 1);
-    await save('completed', 'archived'); assert.equal(await turns(), 1, 'put away, not undone');
+    await save('pending', 'completed'); assert.equal(await turns(), 2);
+    await save('completed', 'completed'); assert.equal(await turns(), 2);
+    await save('completed', 'archived'); assert.equal(await turns(), 2, 'put away, not undone');
     await save('completed', 'in_progress'); assert.equal(await turns(), 0);
-    await save(null, 'completed'); assert.equal(await turns(), 1);
-    await countSavedTasks(URL_, [{ previous: task('two', 'pending'), current: task('two') }], { recordsFor: () => ({ change: async () => { throw new Error('down'); } }) });
+    await save(null, 'completed'); assert.equal(await turns(), 2);
+    const { garden } = await ask('Bo');
+    assert.deepEqual([garden.people, garden.log.at(-1).who], [[{ name: 'Ann', tasks: 1 }], 'Ann']);
+    assert.deepEqual((await ask(null)).garden.people, []);
+    await countSavedTasks(URL_, [{ previous: task('two', 'pending'), current: task('two') }], null, { recordsFor: () => ({ change: async () => { throw new Error('down'); } }) });
 });

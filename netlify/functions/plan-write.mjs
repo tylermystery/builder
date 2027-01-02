@@ -562,7 +562,7 @@ export async function handlePlanWrite(request, pool, { storeId, edit, requireEdi
             [operationId, confirmedPlans, response.status, JSON.stringify(output)]);
         stage = 'history-commit';
         await client.query('COMMIT');
-        if (table === 'Tasks' && method !== 'DELETE') await countSavedTasks(new URL(request.url), pairs); // turns in the group garden
+        if (table === 'Tasks' && method !== 'DELETE') await countSavedTasks(new URL(request.url), pairs, actor); // turns in the group garden
         return json(response.status, reactionsOnly ? output : body);
     } catch (error) {
         logWriteFailure(stage, method, table, error);
