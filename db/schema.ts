@@ -1058,7 +1058,9 @@ export const emailSignInRequests = pgTable(
   {
     id: serial().primaryKey(),
     channelId: text("channel_id").notNull(),
-    email: text("email").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    codeKind: text("code_kind").notNull().default("digits"),
     tokenHash: text("token_hash").notNull(),
     codeHash: text("code_hash").notNull(),
     pollKeyHash: text("poll_key_hash").notNull(),

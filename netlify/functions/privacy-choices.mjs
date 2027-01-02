@@ -20,7 +20,7 @@ export function createPrivacyChoicesHandler({ records = privacyRecords, getUser 
             const chosen = Object.fromEntries(['ai', 'marketing'].filter(kind => sent?.[kind] !== undefined).map(kind => [kind, sent[kind]]));
             if (!Object.keys(chosen).length || Object.values(chosen).some(value => value !== 'yes' && value !== 'no')) return json(400, { error: 'Choose yes or no.' });
             if (chosen.marketing) {
-                if (!user.email) return json(409, { error: 'Sign in again to change this.' });
+                if (!user.email) return json(409, { error: 'Your account has no email, so there is none to send offers to. Add one under Sign-in & security first.' });
                 await blockMarketing(user.email, chosen.marketing === 'no', records);
             }
             return json(200, shown(await records.change(choiceKey(user.userId), record => ({ ...record, ...chosen, at: new Date().toISOString() }))));

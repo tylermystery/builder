@@ -111,7 +111,7 @@ const scenarios = {
             await page.keyboard.press('Escape');
         }
         await modal.getByRole('button', { name: 'Edit profile' }).click();
-        await modal.getByLabel('Your name').fill('Zoe Doe');
+        await modal.getByLabel('Your name', { exact: true }).fill('Zoe Doe');
         await shot('name');
         await page.keyboard.press('Enter');
         await modal.getByText('Name saved.').waitFor();

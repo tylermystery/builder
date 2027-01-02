@@ -70,6 +70,46 @@ export async function twilio(url, form) {
     return { ok: response.ok, status: response.status, data: await response.json().catch(() => ({})) };
 }
 
+const VERIFY = 'https://verify.twilio.com/v2/Services';
+const WHY = { 60200: 'That number doesn’t look right. Check it and try again.', 60205: 'That looks like a landline. Use a mobile number.', 60203: 'Too many codes were sent to that number. Try again in 10 minutes.',
+    60202: 'Too many wrong codes. Ask for a new one in 10 minutes.', 60410: 'Codes can’t be sent to that number right now.' };
+
+/** Six-digit codes through Twilio Verify, which makes, sends and checks them. */
+export function createVerify({ records = textRecords, call = twilio } = {}) {
+    /** The Twilio service that sends codes. Made the first time one is needed, in each Twilio account we use. */
+    async function service() {
+        const account = process.env.TWILIO_ACCOUNT_SID;
+        const known = await records.read('verify');
+        if (known?.sid && known.account === account) return known.sid;
+        const list = await call(`${VERIFY}?PageSize=50`);
+        if (!list.ok) throw new Error(`Verify services: ${list.status}`);
+        let sid = list.data.services?.find(each => each.friendly_name === 'WTFun')?.sid;
+        if (!sid) {
+            const made = await call(VERIFY, { FriendlyName: 'WTFun', CodeLength: '6' });
+            if (!made.ok) throw new Error(`Making the verify service: ${made.status}`);
+            sid = made.data.sid;
+        }
+        await records.change('verify', () => ({ sid, account }));
+        return sid;
+    }
+    return {
+        service,
+        /** Returns null once sent, or { status, message } to tell them. */
+        async send(phone) {
+            const sent = await call(`${VERIFY}/${await service()}/Verifications`, { To: phone, Channel: 'sms' });
+            if (sent.ok) return null;
+            console.error('phone-texts: code not sent, Twilio code', sent.data.code);
+            return { status: sent.status === 429 ? 429 : 400, message: WHY[sent.data.code] || 'The code couldn’t be sent. Please try again.' };
+        },
+        /** Returns null when it is right, or what to tell them. */
+        async check(phone, code) {
+            const checked = await call(`${VERIFY}/${await service()}/VerificationCheck`, { To: phone, Code: code });
+            if (checked.data.status === 'approved') return null;
+            return WHY[checked.data.code] || (checked.status === 404 ? 'That code has expired. Ask for a new one.' : 'That isn’t the code we sent. Check it and try again.');
+        }
+    };
+}
+
 /** The messaging service to send with, or null while the carriers would block it. Asked at most every 10 minutes, or 6 hours once approved. */
 export async function textsReady({ records = textRecords, call = twilio, now = Date.now() } = {}) {
     const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER } = process.env;

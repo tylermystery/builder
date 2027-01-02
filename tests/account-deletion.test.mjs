@@ -78,8 +78,8 @@ test('not from a preview, and not while someone owns a shop or is a platform pub
 test('deleting empties only what the record has, and the name and email go last', async () => {
     const done = [];
     const at = async (path, options) => { if (!options) return { fields: { Name: 'Ana', Email: 'a@x.test', Phone: '1', OwnedStore: [] } }; done.push([options.method, path, options.body && JSON.parse(options.body).fields]); return {}; };
-    await eraseAccount(ANA, { at, list: async (table, formula) => { assert.ok(formula.includes(ANA)); return [{ id: 'recKey' }]; }, removeTexts: async () => done.push(['texts']), removePhoto: async () => done.push(['photo']) });
-    assert.deepEqual(done, [['photo'], ['texts'], ['DELETE', 'Passkeys/recKey', undefined], ['PATCH', `Users/${ANA}`, { Email: null, Phone: null, Name: 'Deleted account' }]]);
+    await eraseAccount(ANA, { at, list: async (table, formula) => { assert.ok(formula.includes(ANA)); return [{ id: 'recKey' }]; }, removeTexts: async () => done.push(['texts']), removeNumber: async () => done.push(['sign-in number']), removePhoto: async () => done.push(['photo']) });
+    assert.deepEqual(done, [['photo'], ['texts'], ['sign-in number'], ['DELETE', 'Passkeys/recKey', undefined], ['PATCH', `Users/${ANA}`, { Email: null, Phone: null, Name: 'Deleted account' }]]);
 });
 
 test('emails are escaped and each goes to one person', () => {

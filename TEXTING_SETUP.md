@@ -1,4 +1,8 @@
-# Chats by text: setup
+# Texts: setup
+
+Two separate things are texted: **sign-in codes**, at the end of this page, and **chats**, which is everything before it.
+
+# Chats by text
 
 People sign up at `/text-updates.html`. Codes to confirm a number work as soon as this is published. Texts about chats start by themselves once steps 1 and 2 are done: the app asks Twilio every 10 minutes at most. Until then, everyone keeps getting email.
 
@@ -107,3 +111,47 @@ This is only a reminder, so please don't answer it. https://whatthefun.wtf/?sess
 ```
 
 Embedded links: yes. Phone numbers: no. Direct lending: no. Age-gated content: **yes**.
+
+# Sign-in codes by text
+
+Signing in with a 6-digit code by text needs no approval: it works as soon as this is published, through the same "WTFun" Verify service.
+
+Emojis and the link are our own wording, so carriers block them until a campaign for sign-in codes is approved. The app asks Twilio every hour and switches by itself. Until then, and whenever such a text isn't taken, people get the 6 digits.
+
+Register a **second** campaign rather than adding this to the one for chats. That one is age-gated, and anyone may sign in, so the app never sends sign-in codes with it.
+
+1. Make a new messaging service, for example "WTFun sign-in".
+2. Register a campaign for it with the same UMW Community Collaborative brand and the wording below.
+3. Buy or move a phone number into that service's Sender Pool. It must be another number than the one for chats. It doesn't go in any setting here: texts are sent with the service.
+
+The app recognizes the campaign by its use case (2FA), or by "sign-in code" in its description or samples.
+
+Use case: **2FA** (shown as "Two-Factor authentication"). If the brand's registration doesn't offer it, choose Low Volume Mixed with Account Notifications and keep the wording.
+
+**Description**
+
+```
+WTFun (https://whatthefun.wtf) is an event planning website run by UMW Community Collaborative, a non-profit also known as Union Machine Works. WTFun has no passwords. This campaign sends one-time sign-in codes to people who enter their own mobile number on our website and press a button to be texted a code. A code is three emojis, with their names in words, and a link to our own website that does the same. One message is sent for each request. We send no marketing or promotional messages with this campaign.
+```
+
+**How people opt in (message flow)**
+
+```
+The user opens https://whatthefun.wtf and presses the account button at the top, then chooses "By text" under "Where should we send your code?". They type their mobile number and press "Text me a sign-in code". Directly under the number it says: "US and Canada. We text a code only when you ask for one. Message and data rates may apply." Links to our Terms (https://whatthefun.wtf/terms-of-service.html) and Privacy Policy (https://whatthefun.wtf/privacy-policy.html) are on the same screen. Signed-in users can also add their number under Sign-in & security in their account, with the same wording. One text is sent for each press. Text is optional: the same screen offers email instead. Entering a number here does not sign the user up for any other texts. Mobile numbers and consent are not shared with third parties for marketing.
+```
+
+**Sample 1**
+
+```
+🚀🔥🎉 is your WTFun sign-in code (Rocket, Fire, Party). Or open https://whatthefun.wtf/.netlify/functions/auth-confirm?token=3f9c1a7b2e5d4c6f8a0b1d2e3f4a5b6c7d8e9f0a1b2c3d4e
+```
+
+**Sample 2**
+
+```
+🌮🦋🏆 is your WTFun sign-in code (Taco, Butterfly, Trophy).
+```
+
+Embedded links: yes. Phone numbers: no. Direct lending: no. Age-gated content: **no**.
+
+Cost: emojis make a text count as longer, so one with a link is billed as three or four texts, against one fee for each code through Verify.

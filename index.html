@@ -7495,55 +7495,60 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 <div class="sso-divider" id="signin-divider" hidden><span>or</span></div>
 
                 <div id="email-auth-section">
-                    <form id="signin-form">
-                        <label for="signin-email">Email</label>
-                        <input type="email" id="signin-email" class="account-input" autocomplete="email" placeholder="you@example.com" required>
-                        <button class="account-primary-btn" type="submit">Email me a sign-in code</button>
+                    <form id="signin-form" novalidate>
+                        <!-- Each person chooses; the last choice on this device is kept (chooseSignInBy in auth.js) -->
+                        <fieldset class="signin-by">
+                            <legend>Where should we send your code?</legend>
+                            <label><input type="radio" name="signin-by" value="email" checked><span>By email</span></label>
+                            <label><input type="radio" name="signin-by" value="phone"><span>By text</span></label>
+                        </fieldset>
+                        <div class="signin-to" data-by="email">
+                            <label for="signin-email">Email</label>
+                            <input type="email" id="signin-email" class="account-input" autocomplete="email" placeholder="you@example.com">
+                        </div>
+                        <div class="signin-to" data-by="phone" hidden>
+                            <label for="signin-phone">Mobile number</label>
+                            <input type="tel" id="signin-phone" class="account-input" autocomplete="tel" placeholder="(206) 555-0123" aria-describedby="signin-phone-note">
+                            <small id="signin-phone-note">US and Canada. We text a code only when you ask for one. Message and data rates may apply.</small>
+                        </div>
+                        <button class="account-primary-btn" type="submit" id="signin-send">Email me a sign-in code</button>
                     </form>
-                    <!-- Shown after the email is sent: paste the code, or open the link in the email -->
+                    <!-- Shown after the code is sent: pick the emojis or type the numbers, or open the link -->
                     <form id="signin-code-form" class="signin-code-form" hidden novalidate>
                         <p id="signin-code-intro" class="signin-code-intro"></p>
-                        <label for="signin-code">6-digit code</label>
-                        <input type="text" id="signin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456" aria-describedby="signin-message">
-                        <button class="account-primary-btn" type="submit">Sign in</button>
+                        <div id="signin-emojis" hidden></div>
+                        <div id="signin-digits" class="signin-to">
+                            <label for="signin-code">6-digit code</label>
+                            <input type="text" id="signin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456" aria-describedby="signin-message">
+                            <button class="account-primary-btn" type="submit">Sign in</button>
+                        </div>
                         <div class="signin-code-actions">
-                            <button type="button" id="signin-code-resend" class="auth-link-btn">Send a new email</button>
+                            <button type="button" id="signin-code-resend" class="auth-link-btn">Send a new code</button>
+                            <button type="button" id="signin-code-kind" class="auth-link-btn">Use numbers instead</button>
                             <button type="button" id="signin-code-change" class="auth-link-btn">Use a different email</button>
                         </div>
                     </form>
+                    <!-- A confirmed number that no account signs in with yet -->
+                    <form id="signin-number-form" class="signin-code-form" hidden novalidate>
+                        <p class="signin-code-intro"><strong id="signin-number-title"></strong></p>
+                        <div class="signin-to" data-step="email">
+                            <label for="signin-number-email">What’s your email?</label>
+                            <input type="email" id="signin-number-email" class="account-input" autocomplete="email" placeholder="you@example.com">
+                            <small>Have an account already? Use its email, and your number will sign you in from now on. New here? It’s for receipts, invites and getting back in.</small>
+                            <button class="account-primary-btn" type="submit">Email me a code</button>
+                            <button type="button" class="auth-link-btn" data-go="name">Skip for now</button>
+                        </div>
+                        <div class="signin-to" data-step="name" hidden>
+                            <label for="signin-number-name">What’s your name?</label>
+                            <input type="text" id="signin-number-name" class="account-input" autocomplete="name" maxlength="60">
+                            <small>Without an email, this number is the only way into your account. You can add one any time.</small>
+                            <button class="account-primary-btn" type="submit">Create my account</button>
+                            <button type="button" class="auth-link-btn" data-go="email">Add my email instead</button>
+                        </div>
+                        <button type="button" class="auth-link-btn" data-go="back">Use a different number</button>
+                    </form>
                     <p id="signin-message" class="account-message" role="status" aria-live="polite"></p>
                 </div>
-
-                <!-- DORMANT FEATURE: Phone/SMS Authentication - temporarily disabled until backend is fully operable
-                <details style="margin-bottom: 15px;">
-                    <summary style="cursor: pointer; padding: 10px; background: var(--store-panel-2, var(--dk-b-f5f5f5, #f5f5f5)); border-radius: 4px;">Sign In with Phone</summary>
-                    <div style="padding: 15px 0;">
-                        <form id="sms-signin-form">
-                            <div class="form-row">
-                                <label for="signin-phone">Phone Number (with country code)</label>
-                                <input type="tel" id="signin-phone" placeholder="+1234567890" autocomplete="tel">
-                            </div>
-                            <div class="form-row" style="margin-top: 15px;">
-                                <label style="display: flex; align-items: flex-start; cursor: pointer; font-size: 0.85em; line-height: 1.5;">
-                                    <input type="checkbox" id="sms-consent-checkbox" style="margin-right: 10px; margin-top: 4px; cursor: pointer; flex-shrink: 0;">
-                                    <span>I agree to receive automated transactional and operational communications (Email and SMS) from WTFun regarding my projects, task updates, and account security. Message/email frequency varies. For SMS, message and data rates may apply and you can reply STOP to opt-out. View our <a href="/privacy-policy.html" target="_blank" style="color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); text-decoration: underline;">Privacy Policy</a> and <a href="/terms-of-service.html" target="_blank" style="color: var(--store-primary-ink, var(--store-primary, var(--dk-t-007bff, #007bff))); text-decoration: underline;">Terms of Service</a>.</span>
-                                </label>
-                            </div>
-                            <button class="primary-action-btn" type="submit" style="background-color: #4CAF50;">Send SMS Code</button>
-                        </form>
-
-                        <div id="sms-verify-section" style="display: none; margin-top: 15px;">
-                            <div class="form-row">
-                                <label for="signin-otp">Enter 6-digit code</label>
-                                <input type="text" id="signin-otp" maxlength="6" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code">
-                            </div>
-                            <button class="primary-action-btn" id="verify-otp-btn" style="background-color: #4CAF50;">Verify Code</button>
-                            <button class="secondary-action-btn" id="resend-sms-btn" style="margin-top: 10px;">Resend Code</button>
-                        </div>
-                        <p id="sms-message" style="margin-top: 10px;"></p>
-                    </div>
-                </details>
-                END DORMANT FEATURE: Phone/SMS Authentication -->
 
                 <p class="signin-legal"><strong>What you write is used to run your <span data-plan-text="{plans}">plans</span>, and nothing else unless you say yes.</strong> By continuing, you agree to get emails about your account and projects from WTFun. You can change them any time under Notifications. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
             </div>
@@ -7677,7 +7682,16 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                     <div class="account-rows">
                         <div class="account-setting">
                             <div class="account-setting-text">Email<small id="security-email"></small></div>
+                            <button type="button" id="security-email-add" class="account-small-btn" hidden>Add</button>
                         </div>
+                        <div class="account-setting">
+                            <div class="account-setting-text">Text message<small id="security-phone">Get sign-in codes as a text</small></div>
+                            <button type="button" id="security-phone-remove" class="account-small-btn" aria-label="Remove your mobile number" hidden>Remove</button>
+                            <button type="button" id="security-phone-add" class="account-small-btn" hidden>Add</button>
+                        </div>
+                        <!-- Filled in by components/account/signInDetails.js -->
+                        <form id="signin-details-form" class="signin-details-form" hidden novalidate></form>
+                        <p id="signin-details-said" class="account-message" role="status"></p>
                         <div class="account-setting" id="biometric-management-section" style="display: none;">
                             <div class="account-setting-text">
                                 <span id="biometric-row-label">Passkey</span>

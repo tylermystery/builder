@@ -21,14 +21,16 @@ async function answers(browser, options) {
     const { page, shot, done } = await open(browser, { who: 'visitor', options, rsvps: true, answers: list });
     await place(page);
     const sent = [];
+    // Emojis on a computer, numbers on a phone.
+    const emojis = options.isMobile ? null : ['🚀', '🔥', '🎉', '🍕', ...'🌊🎲🏆💯🧊🦋🏀🔮🎸⚽🌻🎈🎁🎯🌮🍩'].map((emoji, at) => ({ emoji, name: ['Rocket', 'Fire', 'Party', 'Pizza'][at] || `Number ${at}` }));
     let failing = 1;
     let codes = 0;
-    await page.route('**/api/auth-start', route => route.fulfill({ json: { channelId: 'c1', pollKey: 'p1', sender: 'hi@example.test' } }));
+    await page.route('**/api/auth-start', route => route.fulfill({ json: { channelId: 'c1', pollKey: 'p1', sender: 'hi@example.test', ...(emojis && { kind: 'emoji', emojis }) } }));
     await page.route('**/api/auth-email', route => {
         const body = route.request().postDataJSON();
         if (body.action !== 'code') return route.fulfill({ json: { status: 'waiting' } });
         codes++;
-        if (body.code !== '123456') return route.fulfill({ status: 400, json: { status: 'wrong', error: 'That code isn’t right.' } });
+        if (body.code !== (emojis ? '🚀🔥🎉' : '123456')) return route.fulfill({ status: 400, json: { status: 'wrong', error: 'That code isn’t right.' } });
         return route.fulfill({ json: { status: 'ok', token: 'fixture', user: { id: 'recMe', name: 'Me', email: 'me@example.test' }, ownerData: {} } });
     });
     await page.route('**/api/plan-rsvp', route => {
@@ -57,13 +59,17 @@ async function answers(browser, options) {
     await popup.getByText('Enter an email to continue.').waitFor();
     await popup.getByLabel('Email').fill('me@example.test');
     await popup.getByRole('button', { name: 'Continue' }).click();
-    await popup.getByLabel('6-digit code').fill('111111');
+    const enter = async right => {
+        if (!emojis) { await popup.getByLabel('6-digit code').fill(right ? '123456' : '111111'); return; }
+        for (const name of ['Rocket', 'Fire', right ? 'Party' : 'Pizza']) await popup.getByRole('button', { name, exact: true }).click();
+    };
+    await enter(false);
     await popup.getByText('That code isn’t right.').waitFor();
     await shot('answer-code');
     // Closed and opened again, it still waits for the code.
     await page.keyboard.press('Escape');
     await buttons.getByRole('button', { name: 'Finish your RSVP' }).click();
-    await popup.getByLabel('6-digit code').fill('123456');
+    await enter(true);
     await popup.waitFor({ state: 'detached' });
     assert.equal(codes, 2);
     // It didn't get through: kept, said, and not celebrated.

@@ -36,23 +36,29 @@ function write(list, storage) {
     try { storage.setItem(KEY, JSON.stringify(list.slice(0, MAX_ACCOUNTS))); } catch { /* storage full or blocked */ }
 }
 
-export function rememberAccount({ id, email, name, token }, storage = localStorage) {
-    if (!id || !email) return;
-    const list = readAccounts(storage).filter(a => a.id !== id);
-    list.unshift({ id, email, name: name || email.split('@')[0], token: tokenIsValid(token) ? token : null, lastUsed: Date.now() });
+/** `phone`: its last digits, for an account that signs in by text and may have no email. */
+export function rememberAccount({ id, email, phone, name, token }, storage = localStorage) {
+    if (!id || !(email || phone || name)) return;
+    const before = readAccounts(storage);
+    phone ||= before.find(a => a.id === id)?.phone;
+    const list = before.filter(a => a.id !== id);
+    list.unshift({ id, email: email || '', ...(phone && { phone }), name: name || (email || '').split('@')[0], token: tokenIsValid(token) ? token : null, lastUsed: Date.now() });
     write(list, storage);
 }
 
 // Adds the token currently in use (from before accounts were tracked).
 export function rememberTokenAccount(token, storage = localStorage) {
     const payload = tokenIsValid(token) ? decodeToken(token) : null;
-    if (!payload?.userId || !payload.email) return;
+    if (!payload?.userId || !(payload.email || payload.name)) return;
     if (readAccounts(storage).some(a => a.id === payload.userId && a.token === token)) return;
     const existing = readAccounts(storage).find(a => a.id === payload.userId);
     const list = readAccounts(storage).filter(a => a.id !== payload.userId);
-    list.unshift({ id: payload.userId, email: payload.email, name: payload.name || payload.email.split('@')[0], token, lastUsed: existing?.lastUsed || Date.now() });
+    list.unshift({ id: payload.userId, email: payload.email || '', ...(existing?.phone && { phone: existing.phone }), name: payload.name || payload.email.split('@')[0], token, lastUsed: existing?.lastUsed || Date.now() });
     write(list, storage);
 }
+
+/** What tells an account apart from another with the same name. */
+export const contactOf = account => account.email || account.phone || 'No email';
 
 export function signOutAccount(id, storage = localStorage) {
     write(readAccounts(storage).map(a => (a.id === id ? { ...a, token: null } : a)), storage);

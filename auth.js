@@ -9,7 +9,7 @@ import * as backgroundEngine from './components/backgroundEngine.js';
 import { planText } from './utils/planWording.js';
 import { forgetCurrentPlan } from './utils/currentPlan.js';
 import { firstNameOf, initialsOf, profilePhotoUrl, removeProfilePhoto, saveProfilePhoto, showProfileIcon } from './utils/profilePhotos.js';
-import { readAccounts, rememberAccount, rememberTokenAccount, signOutAccount, removeAccount } from './utils/signInAccounts.js';
+import { contactOf, readAccounts, rememberAccount, rememberTokenAccount, signOutAccount, removeAccount } from './utils/signInAccounts.js';
 
 import fractalEffect from './components/effects/fractal.js';
 import fluidEffect from './components/effects/fluid.js';
@@ -38,11 +38,11 @@ const effects = [
 // Refactored function to handle a successful login from any method
 async function _handleSuccessfulLogin(payload, { associateSession = true } = {}) {
     console.log(`[LOGIN-ASSOC] ========== _handleSuccessfulLogin START ==========`);
-    console.log(`[LOGIN-ASSOC] User: ${payload.user?.email} (ID: ${payload.user?.id})`);
+    console.log(`[LOGIN-ASSOC] User ID: ${payload.user?.id}`);
     console.log(`[LOGIN-ASSOC] Current state.session.id: ${state.session.id}`);
-    log('Auth', `Login successful for user: ${payload.user?.email}`);
+    log('Auth', 'Login successful');
 
-    rememberAccount({ id: payload.user?.id, email: payload.user?.email, name: payload.user?.name, token: payload.token });
+    rememberAccount({ id: payload.user?.id, email: payload.user?.email, phone: payload.user?.signInPhone, name: payload.user?.name, token: payload.token });
     // Signing in to a second account while another is active switches to it.
     // Reload so nothing from the previous account (open plan, likes, cart) is
     // carried over or attached to the new one.
@@ -217,7 +217,7 @@ async function _handleSuccessfulLogin(payload, { associateSession = true } = {})
 /**
  * Show the user modal with optional specific view
  * @param {Object} options - Optional configuration
- * @param {string} options.section - Which section to show: 'phone' opens to phone sign-in for Twilio verification
+ * @param {string} options.section - 'phone' opens with signing in by text chosen
  */
 export function showUserModal(options = {}) {
     const user = state.session.user;
@@ -280,17 +280,10 @@ export function showUserModal(options = {}) {
 
         // An email sign-in in progress: offer the code entry straight away.
         const pendingEmail = readPendingEmailSignIn();
+        chooseSignInBy(options.section === 'phone' ? 'phone' : localStorage.getItem(SIGN_IN_BY_KEY) || 'email', { remember: false });
         showCodeForm(pendingEmail);
+        if (!pendingEmail && readConfirmedNumber()) showNumberForm();
         if (pendingEmail && !emailWait) waitForEmailSignIn(pendingEmail, showSigninMessage);
-
-        // If specific section requested, expand it (e.g., 'phone' for Twilio verification)
-        if (options.section === 'phone') {
-            const phoneDetails = signinView.querySelector('details');
-            if (phoneDetails) {
-                phoneDetails.open = true;
-                log('Auth', 'Opened phone sign-in section for direct link access');
-            }
-        }
     }
 
     // Populate Background Effects dropdown (only once)
@@ -339,6 +332,9 @@ export function showAccountPage(name, { focus = true } = {}) {
     box.scrollTop = 0;
     showAccountMessage('');
     if (name === 'profile') document.getElementById('edit-name-input').value = state.session.user.name || '';
+    if (name === 'security') {
+        import('./components/account/signInDetails.js').then(({ showSignInDetails }) => showSignInDetails()).catch(error => console.error('[Auth] Page not opened:', error));
+    }
     if (name === 'privacy') {
         import('./components/account/privacy.js').then(({ showPrivacyPage }) => showPrivacyPage()).catch(error => {
             console.error('[Auth] Page not opened:', error);
@@ -363,36 +359,55 @@ function hideUserModal() {
     document.body.classList.remove('modal-open');
 }
 
+const signInBy = () => signinForm.querySelector('[name="signin-by"]:checked')?.value || 'email';
+
+/** Codes by 'email' or to a 'phone'. The choice is kept on this device. */
+function chooseSignInBy(by, { remember = true } = {}) {
+    by = by === 'phone' ? 'phone' : 'email';
+    if (remember) localStorage.setItem(SIGN_IN_BY_KEY, by);
+    signinForm.querySelector(`[name="signin-by"][value="${by}"]`).checked = true;
+    signinForm.querySelectorAll('[data-by]').forEach(part => { part.hidden = part.dataset.by !== by; });
+    document.getElementById('signin-send').textContent = by === 'phone' ? 'Text me a sign-in code' : 'Email me a sign-in code';
+}
+
 async function handleSignIn(e) {
     e.preventDefault();
-    const email = signinEmailInput.value;
-    log('Auth', `Sign-in initiated for: ${email}`);
-    signinMessage.style.color = 'var(--dk-t-333333, #333)';
+    const by = signInBy();
+    const input = by === 'phone' ? document.getElementById('signin-phone') : signinEmailInput;
+    const to = input.value.trim();
+    if (!to || !input.checkValidity()) {
+        showSigninMessage(by === 'phone' ? 'Enter your mobile number with its area code.' : to ? 'Check the email address.' : 'Enter your email.');
+        input.focus();
+        return;
+    }
+    const button = document.getElementById('signin-send');
+    button.disabled = true;
     try {
-        await startEmailSignIn(email, {
-            onStatus: (msg, kind) => {
-                signinMessage.style.color = kind === 'error' ? 'var(--dk-t-dc3545, #dc3545)' : (kind === 'success' ? 'var(--dk-t-28a745, #28a745)' : 'var(--dk-t-333333, #333)');
-                signinMessage.textContent = msg;
-            },
-            onSent: () => { signinEmailInput.value = ''; },
-        });
+        await startSignIn({ [by]: to }, { onStatus: showSigninMessage, onSent: () => { input.value = ''; }, emojis: true });
     } catch (error) {
         console.error('[Auth] Sign-in error:', error);
-        log('Auth', `Sign-in failed: ${error.message}`);
-        signinMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        signinMessage.textContent = error.message || 'Unable to sign in. Please try again.';
+        showSigninMessage(error.message || 'Unable to sign in. Please try again.');
+    } finally {
+        button.disabled = false;
     }
 }
 
-// ---- Email sign-in (link + 6-digit code) ---------------------------------
+// ---- Signing in with a code (three emojis or six digits), or the link -------
 //
-// auth-start emails a link and a 6-digit code. This tab then waits for either:
+// auth-start emails or texts a code; emails also carry a link. This tab then waits
+// for either:
 //   - the link to be opened (on any device): a real-time Pusher message signs
 //     this tab in, and polling /api/auth-email backs that up, so a message
 //     missed while the tab was in the background (e.g. while reading email on
 //     a phone) no longer leaves the sign-in hanging; or
-//   - the code to be typed into the sign-in window.
+//   - the code to be entered in the sign-in window.
 // The pending request is kept in localStorage, so a reloaded tab still finishes.
+// The server decides between emojis and digits (`kind`); "Use numbers instead" is
+// kept on the device. A confirmed number without an account asks for an email first
+// (showNumberForm), and is attached once that is signed in.
+const SIGN_IN_BY_KEY = 'wtf.signInBy';
+const NUMBERS_KEY = 'wtf.signInNumbers';
+const CONFIRMED_NUMBER_KEY = 'wtf.confirmedNumber';
 const PENDING_EMAIL_KEY = 'wtf.pendingEmailSignIn';
 const POLL_INTERVAL_MS = 3000;
 let emailWait = null;
@@ -404,6 +419,30 @@ function readPendingEmailSignIn() {
         return pending;
     } catch {
         return null;
+    }
+}
+
+/** A number this device just confirmed, that no account signs in with: { proof, phone }, or null. */
+function readConfirmedNumber() {
+    try {
+        const number = JSON.parse(localStorage.getItem(CONFIRMED_NUMBER_KEY) || 'null');
+        return number?.proof && number.expiresAt > Date.now() ? number : null;
+    } catch {
+        return null;
+    }
+}
+const forgetConfirmedNumber = () => localStorage.removeItem(CONFIRMED_NUMBER_KEY);
+
+/** The number signs in to the account of the email they just signed in with. */
+async function attachNumber(proof, token) {
+    forgetConfirmedNumber();
+    try {
+        const response = await fetch('/api/sign-in-details', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ action: 'attach', proof }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error);
+        return 'Next time you can sign in with your number too.';
+    } catch (error) {
+        return `You’re signed in, but your number wasn’t added. ${error.message || 'Add it under Sign-in & security.'}`;
     }
 }
 
@@ -423,12 +462,20 @@ function stopEmailWait() {
 }
 
 async function finishEmailSignIn(wait, payload) {
-    if (!wait || wait.done || !payload?.token) return;
+    if (!wait || wait.done || !(payload?.token || payload?.newNumber)) return;
     wait.done = true;
     stopEmailWait();
     clearPendingEmailSignIn();
     showCodeForm(null);
+    if (payload.newNumber) {
+        localStorage.setItem(CONFIRMED_NUMBER_KEY, JSON.stringify({ ...payload.newNumber, expiresAt: Date.now() + 29 * 60 * 1000 }));
+        showNumberForm();
+        showSigninMessage('', 'info');
+        return;
+    }
+    const added = wait.attach ? await attachNumber(wait.attach, payload.token) : null;
     await _handleSuccessfulLogin(payload);
+    if (added) showToast(added, 6000, 'info');
     wait.onStatus?.('Signed in.', 'success');
 }
 
@@ -452,7 +499,7 @@ function waitForEmailSignIn(pending, onStatus = () => {}) {
             stopEmailWait();
             clearPendingEmailSignIn();
             showCodeForm(null);
-            onStatus('That sign-in email has expired. Send a new one to try again.', 'error');
+            onStatus('That sign-in code has expired. Ask for a new one.', 'error');
             return;
         }
         if (document.visibilityState === 'hidden') return;
@@ -470,7 +517,7 @@ function waitForEmailSignIn(pending, onStatus = () => {}) {
                 stopEmailWait();
                 clearPendingEmailSignIn();
                 showCodeForm(null);
-                if (data.status === 'expired') onStatus('That sign-in email has expired. Send a new one to try again.', 'error');
+                if (data.status === 'expired') onStatus('That sign-in code has expired. Ask for a new one.', 'error');
             }
         } catch { /* offline: try again on the next tick */ } finally {
             checking = false;
@@ -486,43 +533,67 @@ function waitForEmailSignIn(pending, onStatus = () => {}) {
 // checkout "create an account / sign in" option, the RSVP popup) can reuse it.
 // Works for both new accounts (created on confirm) and existing users.
 // @param {string} email
-// @param {{ onStatus?: (msg: string, kind?: 'info'|'success'|'error') => void, onSent?: () => void, storeId?: string }} [opts]
+// @param {{ onStatus?: (msg: string, kind?: 'info'|'success'|'error') => void, onSent?: (pending: object) => void, storeId?: string, emojis?: boolean }} [opts]
+//   `emojis` when what asks can show the picker (components/signInCode.js); otherwise the code is six digits.
 export async function startEmailSignIn(email, opts = {}) {
-    const onStatus = opts.onStatus || (() => {});
     if (!email) throw new Error('Email is required.');
+    return startSignIn({ email }, opts);
+}
+
+/** @param {{ email: string } | { phone: string }} to */
+async function startSignIn({ email, phone }, opts = {}) {
+    const onStatus = opts.onStatus || (() => {});
     const storeId = opts.storeId || state.ui.activeShopId || state.session.storeId || null;
 
-    log('Auth', 'startEmailSignIn');
-    localStorage.setItem('lastSignInEmail', email);
-    onStatus('Sending your sign-in email...', 'info');
+    log('Auth', `Sign-in code by ${phone ? 'text' : 'email'}`);
+    if (email) localStorage.setItem('lastSignInEmail', email);
+    onStatus(phone ? 'Sending your text...' : 'Sending your sign-in email...', 'info');
 
     const response = await fetch('/api/auth-start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email, siteUrl: window.location.origin, storeId }),
+        body: JSON.stringify({ ...(phone ? { phone } : { email }), emojis: Boolean(opts.emojis) && localStorage.getItem(NUMBERS_KEY) !== '1', siteUrl: window.location.origin, storeId }),
     });
     const data = await response.json().catch(() => ({}));
     log('Auth', `auth-start response status: ${response.status}`);
     if (!response.ok) {
-        throw new Error(data.error || 'Failed to send the sign-in email.');
+        throw new Error(data.error || 'Failed to send the sign-in code.');
     }
 
     const sender = data.sender || 'info@whatthefun.wtf';
     const pending = {
-        email,
+        ...(phone ? { phone, shownPhone: data.phone || phone, linked: Boolean(data.linked) } : { email, sender }),
         channelId: data.channelId,
         pollKey: data.pollKey,
         expiresAt: data.expiresAt || new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-        sender,
+        kind: data.kind || 'digits',
+        ...(data.emojis && { emojis: data.emojis }),
+        picker: Boolean(opts.emojis),
+        ...(opts.attach && { attach: opts.attach }),
     };
     if (pending.pollKey) {
         try { localStorage.setItem(PENDING_EMAIL_KEY, JSON.stringify(pending)); } catch { /* storage blocked */ }
     }
-    onStatus(`We emailed a sign-in code and link to ${email} from ${sender}. Enter the code here, or open the link. Check spam or promotions if it doesn’t arrive shortly.`, 'success');
-    if (opts.onSent) opts.onSent();
+    // A page with the picker says where the code went above it.
+    onStatus(phone ? 'Sent. It can take a minute.' : pending.picker ? `Sent from ${sender}. If it isn’t there in a minute, check spam or promotions.`
+        : `We emailed a sign-in code and link to ${email} from ${sender}. Enter the code here, or open the link. Check spam or promotions if it doesn’t arrive shortly.`, 'success');
+    if (opts.onSent) opts.onSent(pending);
     if (pending.pollKey) showCodeForm(pending);
     waitForEmailSignIn(pending, onStatus);
 }
+
+/** Another code for the same address; `numbers` changes what kind this device gets from now on. */
+export async function resendSignInCode({ numbers, onStatus, onSent } = {}) {
+    const pending = readPendingEmailSignIn();
+    const email = pending?.email || localStorage.getItem('lastSignInEmail');
+    if (!pending?.phone && !email) { showCodeForm(null); return; }
+    if (numbers === true) localStorage.setItem(NUMBERS_KEY, '1');
+    if (numbers === false) localStorage.removeItem(NUMBERS_KEY);
+    await startSignIn(pending?.phone ? { phone: pending.phone } : { email }, { onStatus, onSent, emojis: true, attach: pending?.attach });
+}
+/** What "Use numbers instead" says for this code, or null when there is nothing to choose. */
+export const otherCodeKind = pending => (pending.kind === 'emoji' ? { text: 'Use numbers instead', numbers: true }
+    : localStorage.getItem(NUMBERS_KEY) === '1' && pending.kind === 'digits' ? { text: 'Use emojis instead', numbers: false } : null);
 
 /** The email sign-in this device is waiting for, or null: { email }. */
 export const pendingEmailSignIn = () => readPendingEmailSignIn();
@@ -534,26 +605,26 @@ export function cancelEmailSignIn() {
     showCodeForm(null);
 }
 
-/** Sign in with the code from the email. Resolves to {} when signed in, or { error, ended }; `ended` when a new email is needed. */
+/** Sign in with the code. Resolves to {} when signed in, { newNumber } when the number needs an account, or { error, ended }; `ended` when a new code is needed. */
 export async function confirmEmailCode(code) {
     const pending = readPendingEmailSignIn();
     if (!pending) {
         showCodeForm(null);
-        return { error: 'That sign-in email has expired. Send a new one to try again.', ended: true };
+        return { error: 'That sign-in code has expired. Ask for a new one.', ended: true };
     }
-    const digits = String(code || '').replace(/\D/g, '');
-    if (digits.length !== 6) return { error: 'Enter the 6-digit code from the email.' };
+    const entered = pending.kind === 'emoji' ? String(code || '') : String(code || '').replace(/\D/g, '');
+    if (pending.kind !== 'emoji' && entered.length !== 6) return { error: `Enter the 6-digit code from the ${pending.phone ? 'text' : 'email'}.` };
     try {
         const response = await fetch('/api/auth-email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'code', channelId: pending.channelId, pollKey: pending.pollKey, code: digits }),
+            body: JSON.stringify({ action: 'code', channelId: pending.channelId, pollKey: pending.pollKey, code: entered }),
         });
         const data = await response.json().catch(() => null);
         if (response.ok && data?.status === 'ok') {
             const wait = emailWait && emailWait.channelId === pending.channelId ? emailWait : { ...pending, done: false };
             await finishEmailSignIn(wait, data);
-            return {};
+            return data.newNumber ? { newNumber: true } : {};
         }
         const ended = Boolean(data?.status && data.status !== 'wrong');
         if (ended) cancelEmailSignIn();
@@ -567,28 +638,107 @@ async function submitEmailCode(code) {
     const submitBtn = document.querySelector('#signin-code-form button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     showSigninMessage('Checking your code…', 'info');
-    const { error, ended } = await confirmEmailCode(code);
+    codeEntry?.busy(true);
+    const { error, ended, newNumber } = await confirmEmailCode(code);
     if (submitBtn) submitBtn.disabled = false;
+    codeEntry?.busy(false);
+    if (newNumber) return;
     if (!error) { showSigninMessage('Signed in.', 'success'); return; }
     showSigninMessage(error);
+    if (ended) {
+        if (readConfirmedNumber()) showNumberForm();
+        return;
+    }
+    if (codeEntry) { codeEntry.wrong(); return; }
     const input = document.getElementById('signin-code');
-    if (!ended && input) { input.select(); input.focus(); }
+    if (input) { input.select(); input.focus(); }
 }
 
-// Shows the code entry for a pending email sign-in (or the email form when null).
+let codeEntry = null; // the emoji picker, while it shows
+
+// Shows the code entry for a pending sign-in (or the first form when null).
 function showCodeForm(pending) {
     const codeForm = document.getElementById('signin-code-form');
     if (!codeForm || !signinForm) return;
+    document.getElementById('signin-number-form').hidden = true;
     codeForm.hidden = !pending;
     signinForm.hidden = !!pending;
     signinView.classList.toggle('is-code-step', !!pending);
+    const picker = document.getElementById('signin-emojis');
+    codeEntry = null;
+    picker.replaceChildren();
     if (!pending) return;
-    const intro = document.getElementById('signin-code-intro');
-    if (intro) intro.textContent = `Enter the 6-digit code we emailed to ${pending.email}, or open the link in that email.`;
+    const emoji = pending.kind === 'emoji';
+    const where = pending.phone ? `texted to ${pending.shownPhone}` : `emailed to ${pending.email}`;
+    const link = pending.phone ? (pending.linked ? ', or open the link in that text' : '') : ', or open the link in that email';
+    document.getElementById('signin-code-intro').textContent = `${emoji ? 'Pick the 3 emojis' : 'Enter the 6-digit code'} we ${where}${link}.`;
+    picker.hidden = !emoji;
+    document.getElementById('signin-digits').hidden = emoji;
+    const other = pending.picker ? otherCodeKind(pending) : null;
+    const kindButton = document.getElementById('signin-code-kind');
+    kindButton.hidden = !other;
+    if (other) kindButton.textContent = other.text;
+    document.getElementById('signin-code-change').textContent = pending.phone ? 'Use a different number' : 'Use a different email';
+    const open = () => userModalOverlay.classList.contains('active');
+    if (emoji) {
+        import('./components/signInCode.js').then(({ showCodeEntry }) => showCodeEntry(picker, pending, submitEmailCode)).then(entry => {
+            if (readPendingEmailSignIn()?.channelId !== pending.channelId) return;
+            codeEntry = entry;
+        }).catch(error => {
+            console.error('[Auth] Emoji picker not loaded:', error);
+            showSigninMessage('The emojis didn’t load. Use the link in your email, or choose “Use numbers instead”.');
+        });
+        return;
+    }
     const input = document.getElementById('signin-code');
-    if (input) {
-        input.value = '';
-        if (userModalOverlay.classList.contains('active')) setTimeout(() => input.focus(), 50);
+    input.value = '';
+    if (open()) setTimeout(() => input.focus(), 50);
+}
+
+// A number was confirmed, and no account signs in with it: ask for an email, or a name without one.
+function showNumberForm(step = 'email') {
+    const form = document.getElementById('signin-number-form');
+    const number = readConfirmedNumber();
+    if (!number) { showCodeForm(null); return; }
+    showCodeForm(null);
+    signinForm.hidden = true;
+    form.hidden = false;
+    signinView.classList.add('is-code-step');
+    document.getElementById('signin-number-title').textContent = `${number.phone} is confirmed. One more thing.`;
+    form.querySelectorAll('[data-step]').forEach(part => { part.hidden = part.dataset.step !== step; });
+    if (userModalOverlay.classList.contains('active')) setTimeout(() => form.querySelector(`[data-step="${step}"] input`).focus(), 50);
+}
+
+async function submitNumberForm(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const number = readConfirmedNumber();
+    if (!number) { showCodeForm(null); showSigninMessage('That took a while, so we need to check your number again.'); return; }
+    const part = form.querySelector('[data-step]:not([hidden])');
+    const input = part.querySelector('input');
+    const button = part.querySelector('[type="submit"]');
+    const value = input.value.trim();
+    const byEmail = part.dataset.step === 'email';
+    if (!value || !input.checkValidity()) { showSigninMessage(byEmail ? 'Enter your email.' : 'Enter a name.'); input.focus(); return; }
+    button.disabled = true;
+    try {
+        if (byEmail) {
+            await startSignIn({ email: value }, { onStatus: showSigninMessage, emojis: true, attach: number.proof });
+            return;
+        }
+        showSigninMessage('Making your account…', 'info');
+        const response = await fetch('/api/auth-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'new-account', proof: number.proof, name: value }) });
+        const data = await response.json().catch(() => null);
+        if (response.status === 410) { forgetConfirmedNumber(); showCodeForm(null); }
+        if (!response.ok || !data?.token) throw new Error(data?.error || 'Your account wasn’t made. Please try again.');
+        forgetConfirmedNumber();
+        showCodeForm(null);
+        showSigninMessage('', 'info');
+        await _handleSuccessfulLogin(data);
+    } catch (error) {
+        showSigninMessage(error.message || 'That didn’t work. Please try again.');
+    } finally {
+        button.disabled = false;
     }
 }
 
@@ -603,21 +753,21 @@ function accountRow(account, { onPick, onRemove }) {
     const avatar = document.createElement('span');
     avatar.className = 'account-avatar';
     avatar.setAttribute('aria-hidden', 'true');
-    showProfileIcon(avatar, account.id, account.name || account.email);
+    showProfileIcon(avatar, account.id, account.name || contactOf(account));
     const text = document.createElement('span');
     text.className = 'account-text';
     const name = document.createElement('span');
     name.className = 'account-name';
-    name.textContent = account.name || account.email;
+    name.textContent = account.name || contactOf(account);
     const email = document.createElement('span');
     email.className = 'account-email';
-    email.textContent = account.email;
+    email.textContent = contactOf(account);
     text.append(name, email);
     const status = document.createElement('span');
     status.className = `account-state${account.token ? '' : ' is-signed-out'}`;
     status.textContent = account.token ? 'Signed in' : 'Signed out';
     pick.append(avatar, text, status);
-    pick.setAttribute('aria-label', `${account.token ? 'Switch to' : 'Sign in as'} ${account.name || account.email} (${account.email})`);
+    pick.setAttribute('aria-label', `${account.token ? 'Switch to' : 'Sign in as'} ${account.name || contactOf(account)} (${contactOf(account)})`);
     pick.addEventListener('click', () => onPick(account));
     li.append(pick);
     if (onRemove) {
@@ -626,7 +776,7 @@ function accountRow(account, { onPick, onRemove }) {
         remove.className = 'account-remove';
         remove.textContent = '×';
         remove.title = 'Remove from this device';
-        remove.setAttribute('aria-label', `Remove ${account.email} from this device`);
+        remove.setAttribute('aria-label', `Remove ${account.email || account.name} from this device`);
         remove.addEventListener('click', () => onRemove(account));
         li.append(remove);
     }
@@ -637,11 +787,18 @@ function switchToAccount(account) {
     if (!account?.token) return;
     log('Auth', 'Switching account');
     localStorage.setItem('jwt', account.token);
-    localStorage.setItem('lastSignInEmail', account.email);
+    if (account.email) localStorage.setItem('lastSignInEmail', account.email);
     window.location.reload();
 }
 
 function pickSignedOutAccount(account) {
+    chooseSignInBy(account.email ? 'email' : 'phone', { remember: false });
+    if (!account.email) { // only the last digits of the number are kept here
+        showCodeForm(null);
+        document.getElementById('signin-phone').focus();
+        showSigninMessage(`Enter the number you sign in with${account.phone ? `, ${account.phone}` : ''}.`, 'info');
+        return;
+    }
     signinEmailInput.value = account.email;
     localStorage.setItem('lastSignInEmail', account.email);
     showCodeForm(null);
@@ -655,7 +812,7 @@ function renderAccountLists() {
     const currentId = state.session.user.isAuthenticated ? state.session.user.id : null;
     const accounts = readAccounts();
     const forget = account => {
-        if (!confirm(`Remove ${account.email} from this device? You can sign in again any time.`)) return;
+        if (!confirm(`Remove ${account.email || account.name} from this device? You can sign in again any time.`)) return;
         removeAccount(account.id);
         renderAccountLists();
     };
@@ -693,11 +850,12 @@ function startAddAccount(account = null) {
     refreshBiometricSectionVisibility();
     const pending = readPendingEmailSignIn();
     showCodeForm(pending);
-    if (account?.email) pickSignedOutAccount(account);
+    chooseSignInBy(localStorage.getItem(SIGN_IN_BY_KEY), { remember: false });
+    if (account?.id) pickSignedOutAccount(account);
     else if (!pending) {
         signinEmailInput.value = '';
         showSigninMessage('Sign in with another account. You’ll stay signed in to this one too.', 'info');
-        signinEmailInput.focus();
+        (signInBy() === 'phone' ? document.getElementById('signin-phone') : signinEmailInput).focus();
     }
 }
 
@@ -740,169 +898,6 @@ export function listenForEmailSignIn(channelId, opts = {}) {
     });
 }
 
-// SMS Authentication Handlers
-let currentSmsPhoneNumber = null;
-
-async function handleSmsSignIn(e) {
-    e.preventDefault();
-
-    const phoneInput = document.getElementById('signin-phone');
-    const smsMessage = document.getElementById('sms-message');
-    const consentCheckbox = document.getElementById('sms-consent-checkbox');
-
-    const phoneNumber = phoneInput.value.trim();
-
-    if (!phoneNumber) {
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = 'Please enter a phone number.';
-        return;
-    }
-
-    if (!consentCheckbox || !consentCheckbox.checked) {
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = 'Please agree to receive SMS messages by checking the consent box.';
-        return;
-    }
-
-    log('Auth', `SMS sign-in initiated for: ${phoneNumber}`);
-    currentSmsPhoneNumber = phoneNumber;
-
-    smsMessage.style.color = 'var(--dk-t-333333, #333)';
-    smsMessage.textContent = 'Sending SMS code...';
-
-    try {
-        const response = await fetch('/api/auth-sms-start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phoneNumber: phoneNumber }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to send SMS code.');
-        }
-
-        smsMessage.style.color = 'var(--dk-t-28a745, #28a745)';
-        smsMessage.textContent = `A 6-digit code has been sent to ${phoneNumber}. Check your messages!`;
-
-        // Hide phone form, show OTP verification form
-        const smsForm = document.getElementById('sms-signin-form');
-        const verifySection = document.getElementById('sms-verify-section');
-
-        smsForm.style.display = 'none';
-        verifySection.style.display = 'block';
-
-        // Focus on OTP input
-        const otpInput = document.getElementById('signin-otp');
-        otpInput.focus();
-
-        log('Auth', 'SMS code sent successfully');
-    } catch (error) {
-        console.error('[Auth] SMS sign-in error:', error.message);
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = error.message;
-    }
-}
-
-async function handleSmsVerify() {
-    const otpInput = document.getElementById('signin-otp');
-    const smsMessage = document.getElementById('sms-message');
-
-    const otpCode = otpInput.value.trim();
-
-    if (!otpCode || otpCode.length !== 6) {
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = 'Please enter a valid 6-digit code.';
-        return;
-    }
-
-    if (!currentSmsPhoneNumber) {
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = 'Phone number not found. Please start over.';
-        return;
-    }
-
-    log('Auth', `Verifying SMS code for: ${currentSmsPhoneNumber}`);
-
-    smsMessage.style.color = 'var(--dk-t-333333, #333)';
-    smsMessage.textContent = 'Verifying code...';
-
-    try {
-        const response = await fetch('/api/auth-sms-verify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                code: otpCode,
-                phoneNumber: currentSmsPhoneNumber
-            }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.error || 'Invalid code. Please try again.');
-        }
-
-        smsMessage.style.color = 'var(--dk-t-28a745, #28a745)';
-        smsMessage.textContent = 'Success! Signing you in...';
-
-        // Handle successful login
-        await _handleSuccessfulLogin(data);
-
-        // Reset SMS form
-        otpInput.value = '';
-        currentSmsPhoneNumber = null;
-        document.getElementById('sms-signin-form').style.display = 'block';
-        document.getElementById('sms-verify-section').style.display = 'none';
-        document.getElementById('signin-phone').value = '';
-
-        log('Auth', 'SMS authentication successful');
-    } catch (error) {
-        console.error('[Auth] SMS verification error:', error.message);
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = error.message;
-    }
-}
-
-async function handleResendSms() {
-    const smsMessage = document.getElementById('sms-message');
-
-    if (!currentSmsPhoneNumber) {
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = 'Phone number not found. Please start over.';
-        return;
-    }
-
-    log('Auth', `Resending SMS code to: ${currentSmsPhoneNumber}`);
-
-    smsMessage.style.color = 'var(--dk-t-333333, #333)';
-    smsMessage.textContent = 'Resending code...';
-
-    try {
-        const response = await fetch('/api/auth-sms-start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phoneNumber: currentSmsPhoneNumber }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to resend SMS code.');
-        }
-
-        smsMessage.style.color = 'var(--dk-t-28a745, #28a745)';
-        smsMessage.textContent = `New code sent to ${currentSmsPhoneNumber}!`;
-
-        log('Auth', 'SMS code resent successfully');
-    } catch (error) {
-        console.error('[Auth] Resend SMS error:', error.message);
-        smsMessage.style.color = 'var(--dk-t-dc3545, #dc3545)';
-        smsMessage.textContent = error.message;
-    }
-}
-
 // ---- My account: name and email updates ------------------------------------
 
 function showAccountMessage(text, kind = 'success') {
@@ -910,12 +905,21 @@ function showAccountMessage(text, kind = 'success') {
     accountMessage.style.color = kind === 'error' ? 'var(--store-bad-ink, var(--store-bad, var(--dk-t-b02a37, #b02a37)))' : 'var(--dk-t-1e7e34, #1e7e34)';
 }
 
+/** An email or number was added (components/account/signInDetails.js). A new email comes with a new token. */
+export function applySignInDetails({ email, phone, token }) {
+    const current = state.session.user;
+    setState({ session: { ...state.session, user: { ...current, email: email || current.email, signInPhone: phone || undefined } } });
+    if (token) localStorage.setItem('jwt', token);
+    rememberAccount({ id: current.id, email: email || current.email, phone, name: current.name, token: localStorage.getItem('jwt') });
+    renderProfileHeader();
+    updateBiometricManagementUI();
+}
+
 function renderProfileHeader() {
-    const { name, email } = state.session.user;
+    const { id, name, email, signInPhone } = state.session.user;
     const shownName = name || email || '';
     profileNameEl.textContent = shownName;
-    profileEmailEl.textContent = email || '';
-    document.getElementById('security-email').textContent = email ? `${email} gets your sign-in codes` : '';
+    profileEmailEl.textContent = email || signInPhone || readAccounts().find(account => account.id === id)?.phone || '';
     for (const id of ['profile-avatar', 'profile-avatar-large']) showProfileIcon(document.getElementById(id), state.session.user.id, shownName);
     renderPhotoButtons();
 }
@@ -975,7 +979,7 @@ function applyProfile({ user, token }) {
     // The sign-in token carries the name, so it is replaced along with it.
     if (token) {
         localStorage.setItem('jwt', token);
-        rememberAccount({ id: current.id, email: current.email, name: user.name, token });
+        rememberAccount({ id: current.id, email: current.email, phone: current.signInPhone, name: user.name, token });
     }
     if (!renamed) return;
     if (state.session.userProfiles?.has?.(current.id)) state.session.userProfiles.set(current.id, user.name);
@@ -1100,22 +1104,32 @@ export function setupAuthEventListeners() {
         if (codeInput.value !== digits) codeInput.value = digits;
         if (digits.length === 6) submitEmailCode(digits);
     });
-    document.getElementById('signin-code-resend')?.addEventListener('click', async () => {
-        const pending = readPendingEmailSignIn() || {};
-        const email = pending.email || localStorage.getItem('lastSignInEmail');
-        if (!email) { showCodeForm(null); return; }
-        try {
-            await startEmailSignIn(email, { onStatus: showSigninMessage });
-        } catch (error) {
-            showSigninMessage(error.message || 'Unable to send a new email. Please try again.');
-        }
+    const resend = numbers => resendSignInCode({ numbers, onStatus: showSigninMessage }).catch(error => showSigninMessage(error.message || 'Unable to send a new code. Please try again.'));
+    document.getElementById('signin-code-resend')?.addEventListener('click', () => resend());
+    document.getElementById('signin-code-kind')?.addEventListener('click', () => {
+        const other = otherCodeKind(readPendingEmailSignIn() || { kind: 'emoji' });
+        resend(other ? other.numbers : undefined);
     });
     document.getElementById('signin-code-change')?.addEventListener('click', () => {
-        stopEmailWait();
-        clearPendingEmailSignIn();
-        showCodeForm(null);
+        const pending = readPendingEmailSignIn();
+        cancelEmailSignIn();
         showSigninMessage('', 'info');
-        signinEmailInput.focus();
+        if (pending?.attach && readConfirmedNumber()) { showNumberForm(); return; }
+        chooseSignInBy(pending?.phone ? 'phone' : 'email', { remember: false });
+        (pending?.phone ? document.getElementById('signin-phone') : signinEmailInput).focus();
+    });
+    signinForm.querySelectorAll('[name="signin-by"]').forEach(choice => choice.addEventListener('change', () => { chooseSignInBy(choice.value); showSigninMessage('', 'info'); }));
+    const numberForm = document.getElementById('signin-number-form');
+    numberForm.addEventListener('submit', submitNumberForm);
+    numberForm.addEventListener('click', event => {
+        const go = event.target.closest('[data-go]')?.dataset.go;
+        if (!go) return;
+        showSigninMessage('', 'info');
+        if (go !== 'back') { showNumberForm(go); return; }
+        forgetConfirmedNumber();
+        showCodeForm(null);
+        chooseSignInBy('phone', { remember: false });
+        document.getElementById('signin-phone').focus();
     });
     document.getElementById('add-account-btn')?.addEventListener('click', () => startAddAccount());
     document.getElementById('signin-back-to-account')?.addEventListener('click', () => showUserModal());
@@ -1224,34 +1238,6 @@ export function setupAuthEventListeners() {
     document.addEventListener('requestSignIn', () => {
         showUserModal();
     });
-
-    // SMS Authentication Event Listeners
-    const smsSigninForm = document.getElementById('sms-signin-form');
-    const verifyOtpBtn = document.getElementById('verify-otp-btn');
-    const resendSmsBtn = document.getElementById('resend-sms-btn');
-
-    if (smsSigninForm) {
-        smsSigninForm.addEventListener('submit', handleSmsSignIn);
-    }
-
-    if (verifyOtpBtn) {
-        verifyOtpBtn.addEventListener('click', handleSmsVerify);
-    }
-
-    if (resendSmsBtn) {
-        resendSmsBtn.addEventListener('click', handleResendSms);
-    }
-
-    // Allow Enter key to submit OTP
-    const otpInput = document.getElementById('signin-otp');
-    if (otpInput) {
-        otpInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                handleSmsVerify();
-            }
-        });
-    }
 
     // Google sign-in (Netlify Identity)
     setupGoogleSignIn();
@@ -1889,7 +1875,7 @@ function updateBiometricManagementUI() {
     const row = document.getElementById('biometric-management-section');
     if (!row) return;
     isPlatformAuthenticatorAvailable().then(available => {
-        row.style.display = available ? 'flex' : 'none';
+        row.style.display = available && state.session.user.email ? 'flex' : 'none'; // passkeys are kept by email
         const hasPasskey = hasStoredPasskey(state.session.user.email || '');
         document.getElementById('biometric-row-label').textContent = passkeyName();
         document.getElementById('biometric-status-text').textContent = hasPasskey ? 'On for this device' : 'Sign in without a code';

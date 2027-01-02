@@ -6,6 +6,7 @@
 //
 // The Airtable record stays, emptied, because plans, messages and orders point to it.
 import { removePerson } from './phone-texts.mjs';
+import { signInNumbers } from './sign-in-numbers.mjs';
 import { createProfilePhotosHandler } from '../profile-photos.mjs';
 import { airtable, listRecords } from './task-plan-access.mjs';
 
@@ -16,9 +17,10 @@ const PERSONAL = ['Email', 'Phone', 'PhoneNumber', 'NotificationFrequency'];
 const fail = (status, message) => { throw Object.assign(new Error(message), { status, told: true }); };
 
 /** Everything that identifies someone. Safe to run again after a part of it failed: the name and email go last. */
-export async function eraseAccount(userId, { at = airtable, list = listRecords, removeTexts = removePerson, removePhoto = eraseProfilePhoto } = {}) {
+export async function eraseAccount(userId, { at = airtable, list = listRecords, removeTexts = removePerson, removeNumber = signInNumbers.forget, removePhoto = eraseProfilePhoto } = {}) {
     await removePhoto(userId);
     await removeTexts(userId);
+    await removeNumber(userId);
     for (const { id } of await list('Passkeys', `{UserId}='${userId}'`, ['UserId'])) await at(`Passkeys/${id}`, { method: 'DELETE' });
     const person = await at(`Users/${userId}`);
     if (!person) return;

@@ -408,6 +408,7 @@ export function createDeliveryDesk({
             const details = { name: need(input.name, 100, 'Enter your name.'), phone: phoneOf(input.phone), radius: decimal(input.radius, 0.5, MAX_RADIUS, `Enter a distance from 0.5 to ${MAX_RADIUS} miles.`) };
             const label = need(input.start, 200, 'Enter where you usually start from.');
             const start = before && before.start_label === label ? { lat: before.start_lat, lng: before.start_lng } : await lookUp(label);
+            if (!user.email) fail(400, 'Your account has no email yet. Add one under Sign-in & security first.');
             const email = emailOf(user.email);
             await query(`INSERT INTO delivery_providers (user_id, name, email, phone, mode, start_label, start_lat, start_lng, radius_miles) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email, phone = EXCLUDED.phone, mode = EXCLUDED.mode, start_label = EXCLUDED.start_label,
