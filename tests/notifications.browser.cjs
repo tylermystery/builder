@@ -1,4 +1,4 @@
-// Run against any static server on :8889. Notifications in the chats, their settings, and Updates. Uses the
+// Run against any static server on :8889. Notifications in the chats and their settings (Updates: chat-news.browser.cjs). Uses the
 // real /api/notifications with its storage in memory; everything else is fixtures.
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
 const fs = require('node:fs');
@@ -28,10 +28,6 @@ async function run(browser, name, { options, role = 'owner', dark = false, texts
         readRole: async () => role, readGuests: async () => [JO], loadStore: async () => ({ id: STORE, fields: { Name: 'Bodega', PublishPermission: [ME] } }), loadMessage: async key => messages.find(each => each.id === key),
         runsPlatform: async () => false, texts: async key => ({ on: texts && key === ME, ready: false }), saveFrequency: async (key, value) => { users[key].NotificationFrequency = value; }, asked: async () => {}, mayChangeShops: () => true
     });
-    const ago = hours => new Date(Date.now() - hours * 3600000).toISOString();
-    const updates = { plans: [
-        { id: PLAN, name: 'Boat day', chats: [{ id: BOAT, about: '', count: 2, mentioned: true, urgent: true, last: { from: 'Pat Lee', text: 'Can someone <b>book</b> the boats?', at: ago(2) } }, { id: REPLY, about: 'Snacks', count: 1, last: { from: 'Sam', text: 'Chips', at: ago(30) } }], chatCount: 2, forYou: 1, changes: [{ by: 'Sam', text: 'Created task “Cake”', at: ago(3) }], changeCount: 1, at: ago(2) },
-        { id: id('Other'), name: 'Winter trip', chats: [], chatCount: 0, forYou: 0, changes: [{ by: 'Jo', text: 'Updated the plan', at: ago(90) }], changeCount: 1, at: ago(90) }], chats: 2, forYou: 1 };
     await page.route('**/*', async route => {
         const request = route.request(), url = new URL(request.url());
         if (url.hostname !== 'localhost') return route.abort();
@@ -41,7 +37,7 @@ async function run(browser, name, { options, role = 'owner', dark = false, texts
             if (request.method() === 'POST') announced.push(request.postDataJSON());
             return route.fulfill({ status: answer.status, json: await answer.json() });
         }
-        if (url.pathname === '/api/updates') return route.fulfill({ json: url.searchParams.has('count') ? { chats: 2, forYou: 1 } : updates });
+        if (url.pathname === '/api/updates') return route.fulfill({ json: { plans: {}, chats: 0, forYou: 0 } });
         if (/^\/api\/send-/.test(url.pathname)) { announced.push(url.pathname); return route.fulfill({ json: {} }); }
         if (url.pathname.startsWith('/api/airtable-data/')) return route.fulfill({ json: { records: /Messages/.test(url.pathname) ? messages : [] } });
         if (url.pathname === '/api/plan-write') {
@@ -139,32 +135,12 @@ const journey = async ({ page, shot, fits, announced, saved, chat }) => {
     assert.equal(await line.innerText(), '');
 };
 
-const updatesJourney = async ({ page, shot, fits, announced }) => {
-    await page.evaluate(() => document.querySelector('#menu-updates-btn').click());
-    const dialog = page.locator('#plan-updates');
-    await dialog.getByText('1 chat needs you').waitFor();
-    await fits('#plan-updates');
-    await shot('updates');
-    const first = dialog.locator('.update-row').first();
-    assert.match(await first.innerText(), /Urgent.*Mentions you[\s\S]*Can someone <b>book<\/b> the boats/);
-    assert.equal(await first.getAttribute('href'), `/?session=${PLAN}&chat=all`);
-    await dialog.getByRole('button', { name: 'Mark Boat day read' }).click();
-    await dialog.getByText('Boat day is marked read.').waitFor();
-    assert.ok(announced.some(each => each.read === PLAN));
-    await dialog.getByRole('button', { name: 'Mark all read' }).click();
-    await dialog.getByText('You’re all caught up').waitFor();
-    assert.equal(await page.locator('#menu-updates-btn [data-updates-count]').evaluate(el => el.hidden), true);
-    await page.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached' });
-};
-
 (async () => {
     const browser = await chromium.launch();
     const phone = { viewport: { width: 360, height: 700 }, hasTouch: true }, desktop = { viewport: { width: 1280, height: 850 } };
     try {
         await Promise.all([run(browser, 'desktop', { options: desktop }, journey), run(browser, 'phone', { options: phone }, journey), run(browser, 'dark', { options: desktop, dark: true }, journey)]);
-        await Promise.all([run(browser, 'updates', { options: desktop }, updatesJourney), run(browser, 'updates-phone-dark', { options: phone, dark: true }, updatesJourney),
-            run(browser, 'guest', { options: phone, role: 'guest', texts: true }, async ({ page, shot, chat }) => {
+        await Promise.all([run(browser, 'guest', { options: phone, role: 'guest', texts: true }, async ({ page, shot, chat }) => {
                 await page.waitForTimeout(600);
                 assert.equal(await page.locator('.notice-via, .notice-tag, .notice-who').count(), 0, 'nothing about the others');
                 assert.ok(!await page.locator('#ucp-urgent-btn').isVisible());

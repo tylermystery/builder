@@ -2,7 +2,8 @@
 //
 // Kept in Blobs (`notifications`), which every release shares, like phone numbers and private messages:
 //   person/<user>   { account: { when, by, legacy }, plans: { <plan>: { when, by, threads: { <chat>: { when, by } } } } }
-//   read/<user>     { all, plans: { <plan>: when they last read its chats } }
+//   read/<user>     { all, plans: { <plan>: at }, chats: { <plan>: { <chat>: at } }, seen: { <plan>: at } }
+//                   how far they have read: everything, a plan, one chat; `seen` is for a plan's changes
 //   plan/<plan>     { when, urgent: [message], via: { <message>: 'email' | 'text' } }
 //   store/<store>   { when }      platform   { when }
 import { connectLambda, getStore } from 'netlify-blobs-conditional';
@@ -96,7 +97,52 @@ export const markUrgent = (planId, messageId, records = notificationRecords) => 
 export const markVia = (planId, messageId, via, records = notificationRecords) => records.change(planKey(planId), record =>
     record?.via?.[messageId] ? undefined : { ...record, via: Object.fromEntries([...Object.entries(record?.via || {}), [messageId, via]].slice(-MOST_MARKS)) });
 
-/** They have read a plan's chats, or everything. */
-export const markRead = (userId, planId, at = new Date().toISOString(), records = notificationRecords) => records.change(readKey(userId), record =>
-    planId ? { ...record, plans: { ...record?.plans, [planId]: at } } : { all: at, plans: {} });
-export const readUntil = (record, planId) => Math.max(Date.parse(record?.all) || 0, Date.parse(record?.plans?.[planId]) || 0);
+// What was read. A chat is read up to a moment; what is written after it is new again.
+const KEEP_CHATS_MS = 31 * 24 * 60 * 60 * 1000; // nothing older is ever listed as new
+const ms = at => Date.parse(at) || 0;
+/** Without what is too old to matter, or is covered by reading the whole plan or everything. */
+function tidyChats(chats, record, now) {
+    const kept = {};
+    for (const [plan, read] of Object.entries(chats || {})) {
+        const from = Math.max(now - KEEP_CHATS_MS, ms(record.all), ms(record.plans?.[plan]));
+        const left = Object.entries(read).filter(([, at]) => ms(at) > from);
+        if (left.length) kept[plan] = Object.fromEntries(left);
+    }
+    return kept;
+}
+const upTo = (at, now) => new Date(Math.min(now, ms(at) || now)).toISOString();
+const later = (a, b) => (ms(a) > ms(b) ? a : b);
+
+/** They have read all of a plan, or everything, up to `at`. */
+export const markRead = (userId, planId, at, records = notificationRecords, now = Date.now()) => records.change(readKey(userId), record => {
+    const next = { ...record };
+    const until = upTo(at, now);
+    if (planId) next.plans = { ...record?.plans, [planId]: later(record?.plans?.[planId], until) };
+    else {
+        next.all = later(record?.all, until);
+        for (const key of ['plans', 'seen']) next[key] = Object.fromEntries(Object.entries(record?.[key] || {}).filter(([, each]) => ms(each) > ms(next.all)));
+    }
+    return { ...next, chats: tidyChats(record?.chats, next, now) };
+});
+/** They have read these chats of a plan: [{ id, at }]. */
+export const markChatsRead = (userId, planId, chats, records = notificationRecords, now = Date.now()) => records.change(readKey(userId), record => {
+    const fresh = chats.map(({ id, at }) => [id, upTo(at, now)]).filter(([id, at]) => ms(at) > readUntil(record, planId, id));
+    if (!fresh.length) return undefined;
+    return { ...record, chats: tidyChats({ ...record?.chats, [planId]: { ...record?.chats?.[planId], ...Object.fromEntries(fresh) } }, record || {}, now) };
+});
+/** They have seen what changed in a plan. */
+export const markSeen = (userId, planId, records = notificationRecords, now = Date.now()) => records.change(readKey(userId), record => ({ ...record, seen: { ...record?.seen, [planId]: new Date(now).toISOString() } }));
+
+/** How far they have read a plan, or one of its chats. */
+export const readUntil = (record, planId, chatId = null) => Math.max(ms(record?.all), ms(record?.plans?.[planId]), chatId ? ms(record?.chats?.[planId]?.[chatId]) : 0);
+export const seenUntil = (record, planId) => Math.max(readUntil(record, planId), ms(record?.seen?.[planId]));
+/** Answering in the app means having read the chat up to there. Answers from an email or a text don't: those say themselves what was read (chat-reply.mjs). */
+export function answeredUntil(messages, userId, via, chatOf) {
+    const until = new Map();
+    for (const message of messages) {
+        if (message.fields.SenderID !== userId || via?.[message.id]) continue;
+        const chat = chatOf(message);
+        until.set(chat, Math.max(until.get(chat) || 0, ms(message.createdTime)));
+    }
+    return until;
+}

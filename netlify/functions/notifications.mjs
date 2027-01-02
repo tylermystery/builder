@@ -5,22 +5,26 @@
 //                             null for "as set one level up"; `keep: true` changes only how, for 'account'
 //                             scope 'plan-default' | 'store-default' | 'platform-default' { plan, store, when }
 //   POST { urgent: messageId }   mark a message you just sent as urgent, before it is announced (not guests)
-//   POST { read: planId }        you have read the plan's chats; { read: 'all' } everything
+//   POST { read: planId, at }    you have read the plan, up to then; { read: 'all', at } everything;
+//                                { read: { plan, chats: [{ id, at }] } } only these chats
+//   POST { seen: planId }        you have seen what changed in the plan
 //
 // People who work on a plan see when each of them is told about its chats, and how replies came in. Nobody
 // but the person sees whether that is by email or text. Guests see only their own.
 import roster from './utils/plan-email-invites.mjs';
 import { airtable, loadUser, saveFrequency } from './email-updates.mjs';
 import { markAsked } from './utils/email-updates.mjs';
-import { PLATFORM, markRead, markUrgent, notificationRecords, planKey, readSettings, saveAccountChoice, saveDefault, savePlanChoice, storeKey } from './utils/notification-settings.mjs';
+import { PLATFORM, markChatsRead, markRead, markSeen, markUrgent, notificationRecords, planKey, readSettings, saveAccountChoice, saveDefault, savePlanChoice, storeKey } from './utils/notification-settings.mjs';
 import newMessage from './utils/new-message.js';
 import { getsTexts, personKey as textKey, textRecords, textsReady } from './utils/phone-texts.mjs';
 import { readGuestIds, readPlan, readPlanRole } from './utils/plan-guests.mjs';
+import { signalPeople } from './utils/user-signal.mjs';
 import { directoryAccess, isWtfPublisher } from './utils/wtf-directory.mjs';
 import { isBy, isWhen } from '../../utils/notificationRules.mjs';
 
 const { getActor, getPlanTeam, isRecordId } = roster;
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const MOST_CHATS = 100;
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
 async function readRecords(table, ids, fields) {
@@ -39,7 +43,7 @@ export const live = {
     loadMessage: async id => (await readRecords('Messages', [id], ['SenderID', 'SessionID']))[0] || null,
     runsPlatform: actor => isWtfPublisher({ userId: actor.id, email: actor.email }),
     texts: async id => { const on = getsTexts(await textRecords.read(textKey(id))); return { on, ready: on && Boolean(await textsReady()) }; },
-    saveFrequency, asked: markAsked, records: notificationRecords,
+    saveFrequency, asked: markAsked, records: notificationRecords, signal: signalPeople,
     // Shops' and the platform's settings are changed on the live site only, like their other settings.
     mayChangeShops: request => directoryAccess(new URL(request.url)) !== 'read-only'
 };
@@ -122,11 +126,21 @@ export function createNotificationsHandler(overrides = {}) {
         return { ok: true };
     }
 
-    async function note(actor, { urgent, read } = {}) {
+    async function note(actor, { urgent, read, seen, at } = {}) {
         if (read === 'all' || isRecordId(read)) {
-            await markRead(actor.id, read === 'all' ? null : read, undefined, on.records);
+            const until = new Date(Math.min(Date.now(), Date.parse(at) || Date.now())).toISOString();
+            await markRead(actor.id, read === 'all' ? null : read, until, on.records);
+            await on.signal([actor.id], { read: { ...(read === 'all' ? { all: true } : { plan: read }), at: until } });
             return { ok: true };
         }
+        if (read && typeof read === 'object') {
+            const chats = (Array.isArray(read.chats) ? read.chats : []).slice(0, MOST_CHATS).filter(chat => isRecordId(chat?.id) && Date.parse(chat.at)).map(chat => ({ id: chat.id, at: new Date(Math.min(Date.now(), Date.parse(chat.at))).toISOString() }));
+            if (!isRecordId(read.plan) || !chats.length) fail(400, 'Unsupported change.');
+            await markChatsRead(actor.id, read.plan, chats, on.records);
+            await on.signal([actor.id], { read: { plan: read.plan, chats } });
+            return { ok: true };
+        }
+        if (isRecordId(seen)) { await markSeen(actor.id, seen, on.records); return { ok: true }; }
         if (!isRecordId(urgent)) fail(400, 'Unsupported change.');
         const message = await on.loadMessage(urgent);
         const planId = message?.fields?.SessionID?.[0];

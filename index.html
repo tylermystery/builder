@@ -5967,6 +5967,7 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
         <div id="header-right">
                 <button type="button" id="event-menu-btn" class="header-icon-btn" aria-label="More options" title="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="presentation-plan-menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
                 <button id="user-profile-button" class="header-icon-btn" aria-label="Sign in or view my account">&#128100;</button>
+                <span class="profile-news"><span class="updates-count" data-updates-count hidden></span></span>
         </div>
         </div>
         <!-- Marquee banner below header content (optional announcements) -->
@@ -7872,6 +7873,8 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
     <link rel="modulepreload" href="/utils/shopLabel.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/notificationRules.mjs" fetchpriority="low">
     <link rel="modulepreload" href="/utils/notificationState.js" fetchpriority="low">
+    <link rel="modulepreload" href="/utils/chatNews.js" fetchpriority="low">
+    <link rel="modulepreload" href="/components/notifications/readOnScreen.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/notifications/openNotifications.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/notifications/threadNotices.js" fetchpriority="low">
     <link rel="modulepreload" href="/components/notifications/mentionPicker.js" fetchpriority="low">

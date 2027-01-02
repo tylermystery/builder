@@ -39,6 +39,8 @@ import { loadPlanNotifications, planPeople, seesPlanNotices } from '../utils/not
 import { buildThreadBell, buildThreadNotices, composerNotice, messageTags, withMentions } from './notifications/threadNotices.js';
 import { openNotificationSettings } from './notifications/openNotifications.js';
 import { attachMentionPicker } from './notifications/mentionPicker.js';
+import { markReadOnScreen } from './notifications/readOnScreen.js';
+import { loadChatNews, planNews, readChats } from '../utils/chatNews.js';
 
 // ===== MODULE STATE =====
 let pendingUcpImage = null;
@@ -72,6 +74,8 @@ let doneShown = { ...DONE_SHOWN_DEFAULTS };
 let historyFilter = ''; // History: '' for every change, or one of HISTORY_FILTERS
 let isFullscreen = false; // v3.8: Full-screen mode state
 let newSinceTime = null; // Messages from others after this moment are highlighted as new (set on open)
+let newFrom = null; // for someone signed in: { openedAt, chats }, what was unread when the panel opened (utils/chatNews.js)
+let linkedMessage = null; // { sessionId, id } from a link to one message, until it is shown
 let scrollToNewOnOpen = false; // First chat render after opening jumps to the "New" divider
 // Item context for the Global tab. When set (panel opened for a specific item),
 // the Global tab shows that item's community thread; otherwise it shows the
@@ -137,8 +141,9 @@ const QUICK_REACTIONS = COLLAB_REACTIONS;
 //   done=show|hide     when that isn't the view's usual setting
 //   changes=<type>     history: one type of change
 //   chatItem=<id>      only what is about this item
+//   chatThread=<id>    go to this message (only followed, never written: see openLinkedMessage)
 const CHAT_URL_PARAM = 'chat';
-const CHAT_URL_PARAMS = [CHAT_URL_PARAM, 'done', 'changes', 'chatItem'];
+const CHAT_URL_PARAMS = [CHAT_URL_PARAM, 'done', 'changes', 'chatItem', 'chatThread'];
 const CHAT_URL_VIEWS = ['all', 'tasks', 'open', 'history', 'private'];
 
 function panelUrlParams() {
@@ -172,6 +177,7 @@ function applyPanelUrl(params) {
     if (view === 'all') sourceFilter = 'all';
     if (view === 'history') historyFilter = HISTORY_FILTERS[params.get('changes')] ? params.get('changes') : '';
     else if (view !== 'private') doneShown[view] = { show: true, hide: false }[params.get('done')] ?? DONE_SHOWN_DEFAULTS[view];
+    linkedMessage = params.get('chatThread') ? { sessionId: params.get('session') || state.session?.id || null, id: params.get('chatThread') } : null;
     linkedScope = { sessionId: params.get('session') || state.session?.id || null, itemId: params.get('chatItem') || null };
     validateItemScope();
     populateAttachSelect();
@@ -240,10 +246,34 @@ export async function syncUCPWithUrl(params, prepare, { allowClose = true } = {}
     if (panelOpen) {
         shouldScrollToBottom = true;
         renderContent();
+        void openLinkedMessage();
         return;
     }
     await showUnifiedChatPanel({ history: 'none' });
     renderContent();
+    void openLinkedMessage();
+}
+
+/** Go to one message of the open plan, from Updates or a notice. */
+export function openChatMessage(id) {
+    initializeUnifiedChatPanel();
+    linkedMessage = { sessionId: state.session?.id, id };
+    if (messagesSessionId === state.session?.id && lookupMessage(id)) return openLinkedMessage();
+    return panelOpen ? loadPanelData() : openUCPWorkspaceTab('all');
+}
+
+/** Follows a link to a message once the plan's chats are here. Opening it this way is reading the chat. */
+async function openLinkedMessage() {
+    if (!linkedMessage || isLoading || messagesSessionId !== state.session?.id || (linkedMessage.sessionId && linkedMessage.sessionId !== messagesSessionId)) return;
+    const { id } = linkedMessage;
+    linkedMessage = null;
+    const message = lookupMessage(id);
+    if (!message || !await revealMessage(id)) { showToast('That message isn’t here any more.', 3500, 'info'); return; }
+    writeChatUrl('replace');
+    const root = threadRoot(message);
+    readChats(messagesSessionId, [{ id: root.id, at: [root, ...(root.replies || [])].map(each => each.timestamp).sort().at(-1) }]);
+    const task = taskOfMessage(message) || taskOfMessage(root);
+    if (task) openTask(task.id); // what was written is in the task's discussion
 }
 
 // Only transient view preferences travel across a full session navigation.
@@ -449,6 +479,9 @@ export async function showUnifiedChatPanel(options = {}) {
     // Remember where this device last read up to, then mark everything read.
     const lastRead = getChatLastRead(state.session?.id);
     newSinceTime = lastRead ? new Date(lastRead).getTime() : null;
+    const followNews = () => { const chats = planNews(state.session?.id); newFrom = chats && { planId: state.session.id, openedAt: Date.now(), chats: structuredClone(chats) }; };
+    followNews();
+    void loadChatNews().then(() => { if (!newFrom && panelOpen) { followNews(); if (newFrom && ucpMessages.length) renderAround(); } });
     scrollToNewOnOpen = true;
     setChatPanelOpen(true);
     // Keep the current tab and item context when reopening this workspace rail.
@@ -787,6 +820,7 @@ async function loadPanelData({ draw = renderContent } = {}) {
 
         isLoading = false;
         draw();
+        void openLinkedMessage();
 
     } catch (error) {
         log('UCP', 'Error loading panel data:', error);
@@ -878,6 +912,7 @@ function buildThreads() {
     });
 
     topLevel.forEach(msg => {
+        msg.replies.forEach(reply => { reply.rootId = msg.id; });
         if (msg.replies.length > 0) {
             msg.replies.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
         }
@@ -1058,6 +1093,22 @@ function renderAround() {
 function renderContent() {
     drawContent();
     markPicked();
+    watchReading();
+}
+
+/** Chats are read when what others wrote in them has been on the screen. */
+function watchReading() {
+    const container = document.getElementById('ucp-content');
+    if (!container) return;
+    const planId = state.session?.id, me = getCurrentUser()?.id, seen = [];
+    if (currentFilter === 'all') for (const el of container.querySelectorAll('.ucp-msg-header, .ucp-reply-header')) {
+        const host = el.parentElement;
+        const message = host.dataset?.messageId && findMessageById(host.dataset.messageId);
+        // A chat that became a task only shows the task here.
+        if (!message || message.senderId === me || (taskOfMessage(message) && !message.isTaskOnly)) continue;
+        seen.push({ el, planId, chatId: message.rootId || message.id, at: message.timestamp });
+    }
+    markReadOnScreen(container, seen);
 }
 
 function drawContent() {
@@ -1176,10 +1227,14 @@ function drawContent() {
     }
 }
 
-/** A message from someone else that arrived after this device last read the chat. */
+/** A message from someone else that they hadn't read when they opened the panel; without an account, on this device. */
 function isNewMessage(message) {
-    if (newSinceTime === null || !message || message.isDeleted) return false;
-    if (message.senderId === getCurrentUser()?.id) return false;
+    if (!message || message.isDeleted || message.senderId === getCurrentUser()?.id) return false;
+    if (newFrom?.planId === state.session?.id) {
+        const since = newFrom.chats[message.rootId || message.id]?.since;
+        return new Date(message.timestamp).getTime() > (since ? Date.parse(since) : newFrom.openedAt);
+    }
+    if (newSinceTime === null) return false;
     return new Date(message.timestamp).getTime() > newSinceTime;
 }
 

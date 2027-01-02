@@ -88,6 +88,7 @@ function harness(initial = [], user = { id: 'user-a', name: 'Collaborator' }) {
             return record.fields.Reactions;
         }
     } });
+    context.markReadOnScreen = () => {};
     vm.runInContext(source, context);
     vm.runInContext(fs.readFileSync('components/taskDiscussion.js', 'utf8').replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), context);
     context.container = container;

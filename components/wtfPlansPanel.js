@@ -17,6 +17,7 @@ import { registerSyncCallback, getPlanSummary } from '../utils/planStateSync.js'
 import { getOpenConversationSnapshot, readSavedOpenConversations, describeOpenCounts } from '../utils/openConversations.js';
 import { RECENT_PLANS_KEY, getRecentPlanIds } from '../utils/recentPlans.js';
 import { isPlanDataBlank, isSavedPlanBlank } from '../utils/planBlank.js';
+import { planNewsBadge } from './notifications/openNotifications.js';
 import { showLinkPlanDialog } from './linkPlanDialog.js';
 import { applyDiscount, packageDiscounts } from '../utils/packageInstances.mjs';
 
@@ -1255,7 +1256,7 @@ function createWtfPlanItem(item) {
         <span class="wtf-plans-item-check" aria-hidden="true">✓</span>
         <div class="wtf-plans-item-icon">${item.icon}</div>
         <div class="wtf-plans-item-content">
-            <div class="wtf-plans-item-name">${escapeHtml(item.name)}${currentBadge}</div>
+            <div class="wtf-plans-item-name">${escapeHtml(item.name)}${currentBadge}${planNewsBadge(item.id)}</div>
             <div class="wtf-plans-item-preview">${escapeHtml(preview)}</div>
         </div>
         ${openBadge}

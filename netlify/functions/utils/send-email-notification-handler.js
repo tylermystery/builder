@@ -63,6 +63,18 @@ async function loadTexted(userIds) {
   }
 }
 
+/** Tells their open apps, for the numbers and Updates there. Says who wrote and where, not what. */
+async function signalNews({ listeners, aimed, isUrgent, message, root, planName, sender }) {
+  try {
+    const { signalPeople } = await import('./user-signal.mjs');
+    const plan = message.fields.SessionID[0], chat = root.id, at = message.createdTime;
+    const news = { plan, planName, chat, message: message.id, from: message.fields.SenderName || 'Someone', at };
+    const ids = forYou => listeners.filter(user => aimed.has(user.id) === forYou).map(user => user.id);
+    await Promise.all([signalPeople(ids(true), { news: { ...news, forYou: true, ...(isUrgent && { urgent: true }) } }), signalPeople(ids(false), { news }),
+      sender && signalPeople([sender], { read: { plan, chats: [{ id: chat, at }] } })]);
+  } catch (error) { console.error('Send-email-notification: open apps were not told:', error.message); }
+}
+
 /** How each recipient can answer by email, or null while that isn't set up (reply-address.mjs). */
 async function loadReplies() {
   try {
@@ -141,7 +153,7 @@ exports.handler = async (event) => {
     // Users with 'Digest' preference will receive notifications via the daily digest function instead
     const template = NOTIFICATION_TEMPLATES[type];
     const baseUrl = SITE_URL || URL;
-    const viewPlanUrl = `${baseUrl}/?session=${sessionId}`;
+    const viewPlanUrl = `${baseUrl}/?session=${sessionId}&chat=all&chatThread=${recordId}`; // opening it there is reading it
 
     // Guests hear only about conversations they can see.
     const guests = new Set(users.length ? await readGuestIds(sessionId) : []);
@@ -155,6 +167,8 @@ exports.handler = async (event) => {
     const isUrgent = settings.urgent.has(message.id);
     const { root, writers } = message.fields.ParentMessageID && listeners.length ? await (await import('./chat-writers.mjs')).chatWriters(message, sessionId, readPath) : { root: message, writers: new Set() };
     const choices = new Map(listeners.map(user => [user.id, settings.choice(user, { threadId: root.id, texts: texted.has(user.id) })]));
+    // In the app it is new for all of them, however they hear about it; whoever answered here has read the chat.
+    const signalled = signalNews({ listeners, aimed, isUrgent, message, root, planName: sessionName, sender: users.some(user => user.id === SenderID) && !settings.via[message.id] ? SenderID : null });
     const hears = (user, about) => tellNow(choices.get(user.id), { direct: aimed.has(user.id), ...about });
     const recipients = listeners.filter(user => user.fields.Email && choices.get(user.id).by !== 'text' && hears(user, { isReply, isWriter: writers.has(user.id) }));
     // The store's default chat email is its default collaborator: it hears about
@@ -202,7 +216,7 @@ exports.handler = async (event) => {
       });
     });
 
-    await Promise.all(notificationsToSend);
+    await Promise.all([signalled, ...notificationsToSend]);
 
     const usedStoreDefault = recipients.some(user => user.isStoreDefault);
     console.log(`[send-email-notification] Sent ${notificationsToSend.length} ${type} notifications for session ${sessionId}${usedStoreDefault ? ' (store default chat email)' : ''}`);

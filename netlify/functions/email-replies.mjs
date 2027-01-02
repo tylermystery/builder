@@ -94,8 +94,8 @@ const WHY = {
 };
 
 export function createEmailRepliesHandler({ records = replyRecords, load = airtable, findUser = findUserByEmail, storeSettings = emailConfig.fetchStoreEmailSettings,
-    savePlan, signal, notify, send = sendMail, now = Date.now } = {}) {
-    const post = createChatReply({ records, load, savePlan, signal, notify, now });
+    savePlan, read, signal, notify, send = sendMail, now = Date.now } = {}) {
+    const post = createChatReply({ records, load, savePlan, read, signal, notify, now });
 
     /** Tells the person whose email it was, at the address we have for them, never at the one that wrote. */
     async function tell(email, parts, { posted = 0, origin }) {
@@ -142,10 +142,11 @@ export function createEmailRepliesHandler({ records = replyRecords, load = airta
         const files = Object.values(parse(fields['attachment-info'], {})).filter(file => !file?.['content-id']).length;
         if (!text) return refuse(Number(fields.attachments) ? 'attachment' : 'empty');
 
-        let answers = [{ messageId: address.id, text }], left = '';
+        let answers = [{ messageId: address.id, text }], left = '', readAt;
         if (address.kind === 'd') {
             const digest = await records.read(`digest/${address.id}`);
             if (digest?.userId !== address.userId) return refuse('expired', { written: text });
+            readAt = digest.at;
             const numbered = numberedAnswers(text, digest.messages.length);
             if (numbered.answers.length) {
                 left = numbered.left;
@@ -158,7 +159,7 @@ export function createEmailRepliesHandler({ records = replyRecords, load = airta
         const mailId = header(fields, 'message-id') || hash(header(fields, 'date'), text);
         const failed = [];
         for (const answer of answers) {
-            const { planId, why } = await post({ ...answer, via: 'email', operation: hash('email-reply', address.kind, address.userId || '', address.id, answer.messageId, mailId), user, store, origin });
+            const { planId, why } = await post({ ...answer, via: 'email', operation: hash('email-reply', address.kind, address.userId || '', address.id, answer.messageId, mailId), user, store, origin, readAt });
             if (why) failed.push({ why, planId, text: answer.text });
         }
         const posted = answers.length - failed.length;

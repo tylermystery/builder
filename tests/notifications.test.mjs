@@ -161,7 +161,7 @@ test('the digest has what they weren’t told right away; the weekly one comes o
             : [{ id: ana, fields: { Name: 'Ana', Email: 'ana@x.test' } }, { id: gus, fields: { Name: 'Gus', Email: 'gus@x.test', NotificationFrequency: 'Real-Time' } }] });
     });
     const sent = [], records = fresh();
-    const run = () => sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds: async () => [], readSharedIds: async () => new Set() }, messageText: text => text, send: async mail => { sent.push(mail); }, baseUrl: 'https://x.test', records, texted: async () => new Set(), settings: about => readSettings(about, settings), now });
+    const run = () => sendDailyDigests({ guests: { guestCanSeeMessage, readGuestIds: async () => [], readSharedIds: async () => new Set() }, messageText: text => text, send: async mail => { sent.push(mail); }, baseUrl: 'https://x.test', records, texted: async () => new Set(), settings: about => readSettings(about, settings), notices: settings, now });
     await run();
     assert.deepEqual(sent.map(({ to }) => to), ['ana@x.test'], 'who hears everything right away gets none');
     assert.match(sent[0].text, /Plain news/);
@@ -208,7 +208,8 @@ test('Updates lists what is new in every plan, what needs you first, and nothing
     assert.deepEqual(found.plans.map(({ name, chatCount, changeCount, forYou }) => [name, chatCount, changeCount, forYou]), [['Working', 1, 1, 1], ['Guesting', 1, 0, 0]]);
     assert.deepEqual([found.plans[0].chats[0].about, found.plans[0].chats[0].mentioned, found.plans[0].changes[0].text], ['Start', true, 'Created task “Cake”']);
     assert.doesNotMatch(JSON.stringify(found), /Secret|Mine|Left/);
-    assert.deepEqual(await get('?count=1'), { chats: 2, forYou: 1 });
+    const { plans: counted, ...totals } = await get("?count=1");
+    assert.deepEqual([totals.chats, totals.forYou, Object.values(counted).map(chats => Object.keys(chats).length)], [2, 1, [1, 1]]);
     await records.change(`read/${ana}`, () => ({ plans: { [planB]: new Date(now - 60000).toISOString() } }));
     assert.deepEqual((await get()).plans.map(({ name }) => name), ['Guesting']);
     await records.change(`read/${ana}`, () => ({ all: new Date(now).toISOString() }));

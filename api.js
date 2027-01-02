@@ -292,6 +292,11 @@ export async function fetchChatParticipation(userId) {
     return result;
 }
 
+/** They answered or reacted in a chat, so they have read it up to there (utils/chatNews.js). */
+function noteChatJoined(planId, chatId, at) {
+    try { if (planId && chatId && at) globalThis.dispatchEvent?.(new CustomEvent('chat-joined', { detail: { planId, chatId, at } })); } catch { /* non-browser */ }
+}
+
 /**
  * The signed-in user just sent a message in a plan. Make sure they are on the plan's
  * Collaborators (in case joining on open failed) and tell the plan list right away.
@@ -3601,6 +3606,7 @@ export async function toggleMessageReaction(messageId, userId, emoji, add = true
 
         log('API', `Reaction ${emoji} ${add ? 'added to' : 'removed from'} message ${messageId}`);
         announceLive({ type: 'reactions', id: messageId, reactions });
+        if (add) noteChatJoined(record.fields.SessionID?.[0], record.fields.ParentMessageID || messageId, record.createdTime);
         return reactions;
     } catch (error) {
         log('API', `Error toggling reaction: ${error.message}`);
@@ -3668,6 +3674,7 @@ export async function postReplyMessage(parentMessageId, sessionId, itemId, sende
         log('API', `Reply posted successfully with ID: ${result.records[0].id}`);
         announceLive({ type: 'message', sessionId, record: { ...result.records[0], fields: { ...fields, ...result.records[0].fields } } });
         notePlanParticipation(sessionId, senderId);
+        noteChatJoined(sessionId, parentMessageId, result.records[0].createdTime);
         if (urgent) await markUrgent(result.records[0].id);
         // Emails or texts the people in this chat. Not waited for: the reply is saved either way.
         for (const path of ['/api/send-email-notification', '/api/send-notification']) {

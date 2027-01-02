@@ -6,9 +6,9 @@
  * floating 💬 button; the "last read" moment lets the panel draw a "New"
  * divider and highlight the messages that arrived since then.
  *
- * Read state is kept in localStorage (one timestamp per plan), so it is
- * deliberately device-local. The server only keeps when a plan was last read
- * at all, for the Updates window.
+ * This is kept in localStorage (one timestamp per plan), so it is device-local.
+ * For someone signed in, the badge shows the number of chats they haven't read
+ * on any device instead (utils/chatNews.js).
  */
 
 const STORAGE_PREFIX = 'wtf-chat-last-read:';
@@ -18,7 +18,8 @@ let myId = null;
 let unreadIds = new Set();
 let notedIds = new Set(); // the same message can be announced more than once
 let panelOpen = false;
-let toldServer = null; // the plan whose chats the server knows were read during this visit
+let toldServer = null; // the plan whose changes the server knows were seen during this visit
+let planNews = null; // signed in: how many of the plan's chats have something new, on every device
 let privateUnread = 0; // private messages are counted by the server, for every device
 
 function storageKey(id) {
@@ -54,17 +55,18 @@ function isChatRecord(fields) {
 }
 
 function renderBadges() {
-    const count = unreadIds.size + privateUnread;
+    const count = (planNews ?? unreadIds.size) + privateUnread;
+    const what = planNews === null ? 'message' : 'chat';
     const text = count > 99 ? '99+' : String(count);
     const label = count > 0
-        ? `Open conversations (${count} new message${count === 1 ? '' : 's'})`
+        ? `Open conversations (${count} new ${what}${count === 1 ? '' : 's'})`
         : 'Open conversations';
 
     const badge = document.getElementById('chat-unread-badge');
     if (badge) {
         // The button's aria-label is owned by the workspace toggle; the badge
         // carries its own screen-reader text.
-        badge.innerHTML = `${text}<span class="visually-hidden"> new message${count === 1 ? '' : 's'}</span>`;
+        badge.innerHTML = `${text}<span class="visually-hidden"> new ${what}${count === 1 ? '' : 's'}</span>`;
         badge.hidden = count === 0;
     }
     const toggle = document.getElementById('chat-toggle-button');
@@ -124,7 +126,6 @@ export function noteIncomingChat(message) {
         notedIds.add(message.id);
     }
     if (canSeePanel()) {
-        toldServer = null;
         markChatRead();
         return;
     }
@@ -135,7 +136,7 @@ export function noteIncomingChat(message) {
 /** Mark everything in the plan's chat as read on this device. */
 export function markChatRead() {
     if (sessionId) setLastRead(sessionId, new Date().toISOString());
-    if (sessionId && (unreadIds.size || toldServer !== sessionId)) {
+    if (sessionId && toldServer !== sessionId) {
         toldServer = sessionId;
         window.dispatchEvent(new CustomEvent('plan-chat-read', { detail: { planId: sessionId } })); // components/notifications/openNotifications.js
     }
@@ -159,6 +160,13 @@ export function setChatPanelOpen(open) {
 export function setPrivateUnread(count) {
     if (count === privateUnread) return;
     privateUnread = count;
+    renderBadges();
+}
+
+/** How many of the plan's chats have something new, or null when only this device knows (utils/chatNews.js). */
+export function setPlanNews(count) {
+    if (count === planNews) return;
+    planNews = count;
     renderBadges();
 }
 

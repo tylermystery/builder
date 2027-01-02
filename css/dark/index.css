@@ -3271,16 +3271,23 @@ html[data-theme="dark"][data-store-frames="floating"] #detail-modal-overlay[data
 [data-theme="dark"] .notices-link{border:0;background:none;color:var(--store-ink, #c4b7ff);text-decoration:underline}
 [data-theme="dark"] .notices-btn{border:1px solid var(--store-line, #574d6a);background:var(--store-panel, #1b1d22);color:var(--store-ink, #dbd4fe)}
 [data-theme="dark"] .updates-bar{background:var(--store-panel-2, #26242a)}
+[data-theme="dark"] .updates-views button{border:1px solid transparent;background:none;color:inherit}
+[data-theme="dark"] .updates-views button[aria-pressed="true"]{border-color:var(--store-line, #574d6a);background:var(--store-panel, #1b1d22)}
 [data-theme="dark"] .updates-none{color:var(--store-muted, #bfb7d2)}
 [data-theme="dark"] .update-plan-head h3{color:inherit}
 [data-theme="dark"] .update-plan-head h3 a{text-decoration:none}
 [data-theme="dark"] .update-plan-head h3 a:hover{text-decoration:underline}
-[data-theme="dark"] .update-row{border:1px solid var(--store-line, #474152);background:var(--store-panel, #1b1d22);color:inherit;text-decoration:none}
+[data-theme="dark"] .update-row{border:1px solid var(--store-line, #474152);background:var(--store-panel, #1b1d22);color:inherit}
 [data-theme="dark"] .update-row:hover{border-color:#8056cf}
 [data-theme="dark"] .update-row.is-for-you{background:var(--store-panel-2, #2a2630)}
+[data-theme="dark"] .update-row .update-main{color:inherit;text-decoration:none}
+[data-theme="dark"] .update-reply textarea{border:1px solid var(--store-line, #5b5070);background:var(--store-panel, #1b1d22);color:inherit}
 [data-theme="dark"] .update-row small,[data-theme="dark"] .update-plan li small{color:var(--store-muted, #bfb7d2)}
 [data-theme="dark"] .updates-count{background:#625b73;color:#fff}
 [data-theme="dark"] .updates-count.is-for-you{background:#b3261e}
+[data-theme="dark"] #news-notice{border:1px solid var(--store-line, #574d6a);background:var(--store-panel, #1b1d22);color:var(--store-ink, #dbd4fe);box-shadow:0 10px 34px rgba(33, 24, 61, 0.3)}
+[data-theme="dark"] .news-notice-open{border:0;background:none;color:inherit}
+[data-theme="dark"] #news-notice button:focus-visible{outline:2px solid #8b6ee1;outline-offset:-2px}
 [data-theme="dark"] .notice-tag{background:#5835a3;color:#fff}
 [data-theme="dark"] .notice-tag.is-urgent{background:#b3261e}
 [data-theme="dark"] .notice-via{color:var(--store-muted, #bfb7d2)}
