@@ -61,6 +61,7 @@ exports.handleStripeWebhook = async (request) => {
   console.log(`[stripe-webhook] Received event: ${type}, id: ${stripeEvent.id}`);
 
   try {
+    if (await handleDeliveryEvent(type, data.object)) return Response.json({ received: true });
     if (await handleTicketEvent(type, data.object)) return Response.json({ received: true });
     switch (type) {
       case 'payment_intent.succeeded':
@@ -99,6 +100,16 @@ async function handleTicketEvent(type, object) {
   const { createTicketOffice } = await import('./event-ticket-orders.mjs');
   const office = createTicketOffice({ loadPlan: getSessionRecord, loadStore: getStoreRecord });
   await office.fromStripe({ source: 'site', stripe }, intentId);
+  return true;
+}
+
+/** So do local deliveries (delivery-desk.mjs). */
+async function handleDeliveryEvent(type, object) {
+  if (!TICKET_EVENTS.includes(type)) return false;
+  const intentId = type === 'charge.refunded' ? object.payment_intent : object.id;
+  if (!object.metadata?.deliveryOrderId || !intentId) return false;
+  const { createDeliveryDesk } = await import('./delivery-desk.mjs');
+  await createDeliveryDesk({ live: true }).fromStripe({ source: 'site', stripe }, intentId);
   return true;
 }
 

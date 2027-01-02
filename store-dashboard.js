@@ -3,6 +3,7 @@ import { mountEmailPayments } from './components/emailPayments.js';
 import { mountEmailInsights } from './components/emailInsights.js';
 import { mountMarketingPosts } from './components/marketingPosts.js';
 import { mountChallengeIdeas } from './components/challengeIdeas.js';
+import { mountStoreDelivery } from './components/storeDelivery.js';
 import { mountStoreStripe } from './components/storeStripe.js';
 import { mountStoreSettings } from './components/storeSettingsEditor.js';
 import { mountBlankPlans } from './components/blankPlans.js';
@@ -228,6 +229,10 @@ async function initializeDashboard() {
         const paymentSection = document.getElementById('direct-payment-section');
         mountManualPayments(paymentSection.querySelector('[data-manual-payments]'), { storeId: store.id });
         paymentSection.hidden = false;
+        const deliverySection = document.getElementById('delivery');
+        deliverySection.hidden = false;
+        mountStoreDelivery(deliverySection.querySelector('[data-store-delivery]'), { storeId: store.id, storeAddress: store.fields?.['Location or service area'], items });
+        if (location.hash === '#delivery') deliverySection.scrollIntoView();
         const stripeSection = document.getElementById('store-stripe-section');
         stripeSection.hidden = false;
         mountStoreStripe(stripeSection.querySelector('[data-store-stripe]'), { storeId: store.id });

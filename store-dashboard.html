@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/css/quote-arranger.css">
     <link rel="stylesheet" href="/css/store-style-editor.css">
     <link rel="stylesheet" href="/css/store-organizer.css">
+    <link rel="stylesheet" href="/css/store-delivery.css">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f6fa; color: #333; padding: 20px; }
@@ -135,6 +136,12 @@
                 <h3>Organize Items</h3>
                 <p class="status-msg settings-intro">Select items, then add or remove a category or tag on all of them at once. Each change is saved as a new version of the item.</p>
                 <div data-store-organizer></div>
+            </div>
+
+            <div class="dashboard-section" id="delivery" hidden>
+                <h3>Local Delivery</h3>
+                <p class="status-msg settings-intro">Sell for delivery nearby. People who signed up to deliver pick orders up from you.</p>
+                <div data-store-delivery></div>
             </div>
 
             <div class="dashboard-section" id="direct-payment-section" hidden>

@@ -97,6 +97,16 @@
 [data-theme="dark"] .organizer-tree li{border-bottom:1px solid #3b3d42}
 [data-theme="dark"] .attention-list li + li{border-top:1px solid #3b3d42}
 [data-theme="dark"] .attention-list a{color:#adb0fe}
+[data-theme="dark"] .store-delivery-status{color:#7fcc90}
+[data-theme="dark"] .store-delivery-status.is-error{color:#fe9c8d}
+[data-theme="dark"] .store-delivery-row{border:1px solid #404348;background:#1d1f24}
+[data-theme="dark"] .store-delivery-row.is-new{border-color:#764ba2}
+[data-theme="dark"] .store-delivery-row p{color:#bec1c7}
+[data-theme="dark"] .store-delivery select,[data-theme="dark"] .store-delivery input:not([type=checkbox]),[data-theme="dark"] .store-delivery textarea{border:1px solid #4c4e56;background:#1b1d22;color:#ced2d8}
+[data-theme="dark"] .store-delivery-grid label{color:#c6c9cf}
+[data-theme="dark"] .store-delivery small{color:#b5b5c1}
+[data-theme="dark"] .store-delivery-item{border-bottom:1px solid #3d3f44}
+[data-theme="dark"] .store-delivery-item label{color:#bec1c7}
 [data-theme="dark"] body{background:#14161a;color:#ced2d8}
 [data-theme="dark"] header h1{color:#ced2d8}
 [data-theme="dark"] h2{color:#c6c9cf}

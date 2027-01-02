@@ -32,6 +32,8 @@ export const PAGES = {
     teammate: { html: 'teammate.html' },
     'terms-of-service': { html: 'terms-of-service.html' },
     'text-updates': { html: 'text-updates.html' },
+    delivery: { html: 'delivery.html' },
+    'deliver-with-us': { html: 'deliver-with-us.html' },
 };
 
 // ---- Reading CSS --------------------------------------------------------------------
