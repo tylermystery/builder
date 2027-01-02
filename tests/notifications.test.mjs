@@ -215,3 +215,18 @@ test('Updates lists what is new in every plan, what needs you first, and nothing
     await records.change(`read/${ana}`, () => ({ all: new Date(now).toISOString() }));
     assert.deepEqual((await get()).plans, []);
 });
+
+test('reminders before tasks can be turned off, and come by text only after a separate yes', async () => {
+    const { ask, records } = world({ texts: [ana] });
+    const tasks = async who => (await ask(who)).account.tasks;
+    assert.deepEqual(await tasks(gus), { on: true, text: false });
+    const first = await tasks(ana);
+    assert.deepEqual([first.on, first.text], [true, false], 'the yes to texts from chats isn’t one for these');
+    assert.match(first.consent, /reminding me before tasks/);
+    assert.equal((await ask(ana, 'PUT', { scope: 'tasks', text: true })).status, 200);
+    assert.equal((await records.read(`person/${ana}`)).tasks.text.said, first.consent, 'what was agreed to is kept');
+    assert.equal((await ask(ana, 'PUT', { scope: 'tasks', remind: false })).status, 200);
+    assert.equal((await tasks(ana)).on, false);
+    assert.equal((await ask(gus, 'PUT', { scope: 'tasks', text: true })).status, 400, 'a number comes first');
+    assert.equal((await ask(ana, 'PUT', { scope: 'tasks' })).status, 400);
+});

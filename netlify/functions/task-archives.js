@@ -3,6 +3,7 @@ import { appendPlanRecords } from './utils/plan-replay.mjs';
 import { withPlanHistory } from './plan-write.mjs';
 import { airtable, canEditPlan, getUser, readTaskPlanAccess } from './task-move.js';
 import { isRecordId } from './utils/plan-packages.mjs';
+import { readTaskDueTimes } from './utils/task-due-times.mjs';
 import { readTaskItemLinks } from './utils/task-item-links.mjs';
 
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -17,8 +18,9 @@ export function createTaskArchivesHandler({ getPool = () => getDatabase().pool, 
                 if (!ids.length || ids.length > 80 || !ids.every(isRecordId)) return json(400, { error: 'Invalid task list.' });
                 const pool = getPool();
                 const { rows } = await pool.query('SELECT task_id FROM task_archives WHERE task_id = ANY($1::text[])', [ids]);
-                const itemLinks = params.get('includeItemLinks') === '1' ? Object.fromEntries(await readTaskItemLinks(pool, ids)) : undefined;
-                return json(200, { archived: rows.map(row => row.task_id), itemLinks });
+                const more = params.get('includeItemLinks') === '1' ? await Promise.all([readTaskItemLinks(pool, ids), readTaskDueTimes(pool, ids)]) : [];
+                const [itemLinks, dueTimes] = more.map(found => Object.fromEntries(found));
+                return json(200, { archived: rows.map(row => row.task_id), itemLinks, dueTimes });
             }
             if (request.method !== 'PUT') return json(405, { error: 'Method not allowed.' });
             const user = authenticate(request);

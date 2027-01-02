@@ -98,6 +98,14 @@ const journey = async ({ page, shot, fits, announced, saved, chat }) => {
     await pick('thread', 'app');
     await page.waitForFunction(() => document.querySelector('#notification-settings [data-scope="thread"] [data-when]')?.value === 'app');
     assert.equal(saved.get(`person/${ME}`).plans[PLAN].threads[BOAT].when, 'app');
+    const remind = dialog.getByLabel('Remind me an hour before a task is due');
+    assert.ok(await remind.isChecked());
+    await remind.scrollIntoViewIfNeeded();
+    await shot('tasks');
+    await remind.uncheck();
+    await dialog.locator('.notices-status', { hasText: 'Saved.' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-tasks="remind"]')?.checked === false && !document.querySelector('[data-tasks="remind"]').disabled);
+    assert.equal(saved.get(`person/${ME}`).tasks.remind, 'off');
     await dialog.getByText('Defaults for people who haven’t chosen').click();
     await dialog.getByLabel('On this plan').selectOption('all');
     await dialog.locator('.notices-status', { hasText: 'keeps their choice' }).waitFor();

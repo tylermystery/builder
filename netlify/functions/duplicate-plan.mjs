@@ -15,6 +15,7 @@ import { sharedPackageLinks } from './utils/shared-package-links.mjs';
 import { addGuests, readGuestIds } from './utils/plan-guests.mjs';
 import { uuid } from './utils/plan-replay.mjs';
 import { readHistoryAccess, withPlanHistory } from './plan-write.mjs';
+import { applyTaskDueTime, readTaskDueTimes, saveTaskDueTime } from './utils/task-due-times.mjs';
 import { activeTasks, duplicatePlanData, duplicateTaskFields, hasPlanDates, planPeople } from './utils/plan-duplicate-data.mjs';
 
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -72,8 +73,9 @@ async function copyTasks(tasks, copyId, options, pool, load) {
         for (let start = 0; start < parents.length; start += 10) {
             await load('Tasks', { method: 'PATCH', body: JSON.stringify({ records: parents.slice(start, start + 10) }) });
         }
-        for (const [index, { planOnlyItemId }] of prepared.entries()) {
+        for (const [index, { planOnlyItemId, fields, dueTime }] of prepared.entries()) {
             if (planOnlyItemId) await saveTaskItemLink(pool, created[index].id, planOnlyItemId);
+            if (dueTime) await saveTaskDueTime(pool, created[index].id, { fields: { ...fields, DueTime: dueTime } });
         }
         return { created: created.length, complete: true };
     } catch (error) {
@@ -203,7 +205,8 @@ export function createDuplicatePlanHandler({ getPool = () => getDatabase().pool,
             const names = new Map(joining.map(person => [person.id, users.get(person.id).Name || data.userProfiles?.[person.id] || 'Collaborator']));
             let tasks = input.tasks === true ? activeTasks(await listPlanRecords('Tasks', planId)) : [];
             const itemLinks = await readTaskItemLinks(pool, tasks.map(task => task.id));
-            tasks = tasks.map(task => applyTaskItemLink(task, itemLinks.get(task.id)));
+            const dueTimes = await readTaskDueTimes(pool, tasks.map(task => task.id));
+            tasks = tasks.map(task => applyTaskDueTime(applyTaskItemLink(task, itemLinks.get(task.id)), dueTimes.get(task.id)));
 
             const copyData = duplicatePlanData(data, { name, actor, ...options });
             const fields = { Name: name, 'Items with Variations': JSON.stringify(copyData, null, 2), Collaborators: [actor.id] };

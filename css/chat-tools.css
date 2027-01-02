@@ -52,7 +52,7 @@
 .organize-chip:is([aria-pressed="true"], :has(input:checked)) > span { border-color: #5835a3; background: #5835a3; color: #fff; }
 .organize-chip:has(input:disabled) { opacity: 0.45; }
 .organize-chip:is(:focus-visible, :has(input:focus-visible)) > span { outline: 2px solid #5835a3; outline-offset: 2px; }
-.organize-sheet input[type="date"] { box-sizing: border-box; min-height: 36px; padding: 4px 10px; border: 1px solid var(--store-line, #cfc4e6); border-radius: 999px; background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 0.84rem; }
+.organize-sheet :is(input[type="date"], input[type="time"]) { box-sizing: border-box; min-height: 36px; padding: 4px 10px; border: 1px solid var(--store-line, #cfc4e6); border-radius: 999px; background: var(--store-panel, #fff); color: inherit; font: inherit; font-size: 0.84rem; }
 .organize-switch { display: inline-flex; align-items: center; gap: 9px; min-height: 32px; font-size: 0.95rem; cursor: pointer; }
 .organize-switch input { position: absolute; opacity: 0; }
 .organize-track { position: relative; width: 42px; height: 24px; border-radius: 12px; background: #8f86a3; transition: background 0.15s; }
@@ -64,7 +64,8 @@
 .organize-status { flex: 1; min-width: 0; margin: 0; font-size: 0.84rem; overflow-wrap: anywhere; }
 .organize-go { min-height: 44px; max-width: 70%; padding: 8px 20px; border: 0; border-radius: 999px; background: linear-gradient(135deg, #7c5cd6, #5835a3); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .organize-go:disabled { opacity: 0.5; cursor: not-allowed; }
-.organize-sheet :is(button, select, textarea, input[type="text"], input[type="date"]):focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
+.organize-sheet input[type="time"]:disabled { opacity: 0.45; }
+.organize-sheet :is(button, select, textarea, input[type="text"], input[type="date"], input[type="time"]):focus-visible { outline: 2px solid #5835a3; outline-offset: 2px; }
 
 /* Merging */
 .merge-lead { margin: 0 0 10px; font-size: 0.9rem; }

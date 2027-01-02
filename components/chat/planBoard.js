@@ -1,19 +1,28 @@
 // The organizing board: several plans side by side over the whole screen, each with its tasks and chats.
 // Dragging a card onto another puts it under that one; dropping it between cards moves it there, in the same
-// plan or another. On a phone one plan shows at a time and “Move to…” does the same. Loaded when first opened.
+// plan or another. Tasks are grouped by priority, so a drop in another group changes that, and a drop on one of the
+// plan's items links it. Each column can show everything, only tasks, only what is open, or what belongs to one
+// item. On a phone one plan shows at a time and “Move to…” does the same. Loaded when first opened.
 //
 // The rules are in utils/chatBoard.mjs and what is saved in boardActions.js. A drop shows straight away and is
 // saved in turn; afterwards the plans it touched are read again.
-import { state } from '../../state.js';
+import { getRecordById, state } from '../../state.js';
 import { planText } from '../../utils/planWording.js';
 import { fetchTaskMoveDestinations } from '../../api.js';
 import { fillPlanChoices } from '../../utils/recentPlans.js';
 import { getTaskCollaboratorLabels } from '../../utils/taskCollaborators.js';
 import { readChats } from '../../utils/chatNews.js';
-import { applyDrop, cardFor, dropDone, dropHint, matchesSearch, messageText, planCards, planDrop } from '../../utils/chatBoard.mjs';
-import { missingPeople, openPlanNow, readPlan, saveDone, saveDrop, sendReply } from './boardActions.js';
+import { dueWords, isTaskLate } from '../../utils/dueTime.mjs';
+import { PRIORITY_ORDER, taskPriority } from '../../utils/taskPriority.js';
+import { applyDrop, cardFor, dropDone, dropHint, isAbout, itemCounts, matchesSearch, messageText, planCards, planDrop } from '../../utils/chatBoard.mjs';
+import { TASK_STATUSES, taskStatusLabel } from '../collab/taskCard.js';
+import { openStatusMenu } from '../collab/statusMenu.js';
+import { itemName, missingPeople, openPlanNow, readPlan, saveDone, saveDrop, saveTaskFields, sendReply } from './boardActions.js';
 
 const PLANS_KEY = 'wtfBoardPlans';
+const VIEWS_KEY = 'wtfBoardViews';
+const ITEMS_KEY = 'wtfBoardItems';
+const VIEWS = { all: 'All', tasks: 'Tasks', open: 'Open' };
 const MOST_PLANS = 6;
 const MOST_UNDO = 20;
 const DRAG_FROM = 6;
@@ -38,9 +47,11 @@ function el(tag, props = {}, ...children) {
 const button = (className, label, props = {}, ...children) => el('button', { type: 'button', class: className, 'aria-label': label, title: label, ...props }, ...children);
 const savedPlans = () => { try { const ids = JSON.parse(localStorage.getItem(PLANS_KEY) || '[]'); return Array.isArray(ids) ? ids.filter(id => /^rec\w+$/.test(id)) : []; } catch { return []; } };
 const rememberPlans = () => { try { localStorage.setItem(PLANS_KEY, JSON.stringify(board.columns.filter(id => id !== board.openId))); } catch { /* chosen again next time */ } };
-const shortDate = value => { const [y, m, d] = String(value).slice(0, 10).split('-').map(Number); return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
-const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
-const STATUS = { in_progress: 'In progress', blocked: 'Blocked', archived: 'Archived' };
+const savedViews = () => { try { const views = JSON.parse(localStorage.getItem(VIEWS_KEY) || '{}'); return new Map(Object.entries(views || {}).filter(([, view]) => VIEWS[view])); } catch { return new Map(); } };
+const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* as usual next time */ } };
+/** What a column shows: one of VIEWS, and only what belongs to an item (null: to none; undefined: everything). */
+const viewOf = planId => board.views.get(planId) || 'all';
+const itemOf = planId => board.onItem.get(planId);
 const people = card => (card.taskId ? getTaskCollaboratorLabels(card.planId, card.taskId) : []);
 const isNew = id => String(id || '').startsWith('new:');
 
@@ -171,6 +182,8 @@ async function drop(op) {
         if (!choice) { say('Nothing was moved.'); draw(); return; }
         answer = { choice: missing.length ? choice : undefined, agreed: missing.map(person => person.label) };
     }
+    // What was just moved into a column must not be hidden there.
+    if (op.entries.some(entry => entry.crossing) && itemOf(op.to) !== (op.item ? op.item.id : undefined)) board.onItem.delete(op.to);
     const text = dropDone(op);
     say(text, { busy: true });
     const plans = [...new Set([op.to, ...op.entries.map(entry => entry.planId)])];
@@ -239,13 +252,18 @@ function openMove(items, trigger) {
     plan.value = here;
     const target = () => {
         const [kind, key] = [where.value.slice(0, 1), where.value.slice(2)];
-        return kind === 'u' ? { planId: plan.value, under: key } : { planId: plan.value, section: kind === 't' ? 'tasks' : 'chats' };
+        return kind === 'u' ? { planId: plan.value, under: key } : kind === 'i' ? { planId: plan.value, item: key || null } : { planId: plan.value, section: kind === 't' ? 'tasks' : 'chats' };
     };
     const check = () => {
         const op = where.value ? planDrop(shown(), items, target()) : null;
         go.disabled = !op || cards.some(isLocked);
         note.textContent = op ? `${dropHint(op)}.` : where.value ? 'It is there already.' : '';
         return op;
+    };
+    const onItems = ({ items }) => {
+        const group = el('optgroup', { label: 'With an item' });
+        group.append(...items.map(item => new Option(item.name, `i:${item.id}`)), ...(cards.some(card => card.itemId) ? [new Option('No item', 'i:')] : []));
+        return group.children.length ? [group] : [];
     };
     const places = async () => {
         const id = plan.value;
@@ -262,8 +280,8 @@ function openMove(items, trigger) {
         const may = card => !isLocked(card) && planDrop(shown(), items, { planId: id, under: card.key });
         const all = tasks.flatMap(card => [card, ...card.subTasks]);
         const group = (label, list) => { const shownCards = list.filter(card => !card.done && may(card)); if (!shownCards.length) return []; const g = el('optgroup', { label }); g.append(...shownCards.map(card => new Option(card.name, `u:${card.key}`))); return [g]; };
-        where.replaceChildren(new Option('By itself', 'c:'), ...(cards.some(card => card.kind === 'chat') ? [new Option('As a task', 't:')] : []), ...group('Under a task', all), ...group('Under a chat', chats));
-        const first = [...where.options].find(option => { where.value = option.value; return planDrop(shown(), items, target()); });
+        where.replaceChildren(new Option('By itself', 'c:'), ...(cards.some(card => card.kind === 'chat') ? [new Option('As a task', 't:')] : []), ...group('Under a task', all), ...group('Under a chat', chats), ...onItems(shown().get(id)));
+        const first = [...where.options].filter(option => !option.value.startsWith('i:')).find(option => { where.value = option.value; return planDrop(shown(), items, target()); });
         if (first) where.value = first.value;
         check();
     };
@@ -332,9 +350,11 @@ function placeAt(x, y) {
     const column = over?.closest('.board-column');
     const planId = column?.dataset.column;
     if (!planId || !drag.plans.has(planId)) return null;
-    const list = column.querySelector('.board-list');
+    const chip = over.closest('[data-item]');
+    if (chip && !over.closest('[data-card]')) return { target: { planId, item: chip.dataset.item || null }, element: chip };
+    if (over.closest('.board-items-toggle')) { column.querySelector('.board-items').classList.remove('is-closed'); return null; } // opens while something is held over it
     const element = over.closest('[data-card]');
-    const width = list.getBoundingClientRect();
+    const groupOf = each => { const group = each.closest('.board-group'); return group ? { priority: group.dataset.priority || null } : {}; };
     if (element) {
         const card = findCard(planId, element.dataset.card, drag.plans);
         if (!card || isLocked(card)) return null;
@@ -350,18 +370,20 @@ function placeAt(x, y) {
             const inside = element.parentElement.closest('[data-card]');
             const siblings = [...element.parentElement.children].filter(child => child.dataset.card);
             const next = before ? element : siblings[siblings.indexOf(element) + 1];
-            return { target: { planId, section: 'tasks', parent: inside ? inside.dataset.card.slice(5) : null, before: next ? next.dataset.card.slice(5) : null }, line };
+            return { target: { planId, section: 'tasks', parent: inside ? inside.dataset.card.slice(5) : null, before: next ? next.dataset.card.slice(5) : null, ...(!inside && groupOf(element)) }, line };
         }
         return { target: { planId, under: card.key }, element };
     }
-    const section = over.closest('.board-section')?.dataset.section;
+    const section = over.closest('.board-section')?.dataset.section || (column.querySelector('[data-section="chats"]') ? 'chats' : 'tasks');
     if (section !== 'tasks') return { target: { planId, section: 'chats' }, section: 'chats' };
-    // Between two tasks, or above the first or below the last.
-    const rows = [...column.querySelectorAll('.board-section[data-section="tasks"] > .board-cards > [data-card]')];
+    // Between two tasks of a group, or above its first or below its last.
+    const group = over.closest('.board-group');
+    if (!group) return { target: { planId, section: 'tasks', parent: null, before: null }, section: 'tasks' };
+    const rows = [...group.querySelectorAll(':scope > .board-cards > [data-card]')];
     const next = rows.find(row => { const box = row.getBoundingClientRect(); return y < box.top + box.height / 2; });
     const near = next || rows.at(-1);
     const box = near?.getBoundingClientRect();
-    return { target: { planId, section: 'tasks', parent: null, before: next ? next.dataset.card.slice(5) : null }, line: box && { left: box.left, width: box.width, top: next ? box.top - 4 : box.bottom + 3 }, section: box ? null : 'tasks', width };
+    return { target: { planId, section: 'tasks', parent: null, before: next ? next.dataset.card.slice(5) : null, ...groupOf(group) }, line: box && { left: box.left, width: box.width, top: next ? box.top - 4 : box.bottom + 3 }, element: box ? null : group };
 }
 
 function aim() {
@@ -374,7 +396,7 @@ function aim() {
     drag.hint.textContent = drag.op ? dropHint(drag.op) : '';
     drag.ghost.classList.toggle('is-merging', !!drag.op?.under);
     if (!drag.op) return;
-    if (drag.op.under) { place.element.classList.add('is-target'); return; }
+    if (place.element) { place.element.classList.add('is-target'); return; }
     if (place.line) {
         drag.line.hidden = false;
         Object.assign(drag.line.style, { left: `${place.line.left}px`, width: `${place.line.width}px`, top: `${place.line.top}px` });
@@ -480,27 +502,95 @@ function buildCard(card, level = 0) {
     const open = board.open.has(id);
     const picked = board.picked.has(id);
     const anyPicked = board.picked.size > 0;
-    const due = card.task?.fields?.DueDate;
     const who = people(card);
-    const meta = el('span', { class: 'board-meta' },
-        card.kind === 'chat' ? el('span', { textContent: card.senderName }) : STATUS[card.task.fields?.Status] ? el('span', { class: `board-status is-${card.task.fields.Status}`, textContent: STATUS[card.task.fields.Status] }) : null,
-        due ? el('span', { class: !card.done && String(due).slice(0, 10) < today() ? 'is-late' : '', textContent: `Due ${shortDate(due)}` }) : null,
-        /^high$/i.test(card.task?.fields?.Priority || '') ? el('span', { class: 'is-high', textContent: 'High priority' }) : null,
+    const due = card.task && dueWords(card.task), late = due && isTaskLate(card.task);
+    const said = [
+        card.kind === 'chat' ? el('span', { textContent: card.senderName }) : null,
+        due ? el('span', { class: late ? 'is-late' : '', textContent: `${late ? 'Overdue' : 'Due'} ${due}` }) : null,
         who.length ? el('span', { textContent: who.length > 2 ? `${who[0]} and ${who.length - 1} others` : who.join(' and ') }) : null,
         card.progress ? el('span', { textContent: `${card.progress.done} of ${card.progress.total} done` }) : null,
         card.replyCount ? el('span', { textContent: `${card.replyCount} ${card.replyCount === 1 ? 'reply' : 'replies'}` }) : null,
-        card.guests ? el('span', { class: 'board-guests', textContent: 'Guests can see' }) : null);
-    const main = button('board-open', `${card.name}. ${open ? 'Close' : 'Open'} the conversation`, { 'aria-expanded': String(open), title: '', onclick: event => press(event, card, id) }, el('span', { class: 'board-name', textContent: card.kind === 'chat' ? card.text || card.name : card.name }), meta);
+        card.guests ? el('span', { class: 'board-guests', textContent: 'Guests can see' }) : null].filter(Boolean);
+    const main = button('board-open', `${card.name}. ${open ? 'Close' : 'Open'} the conversation`, { 'aria-expanded': String(open), title: '', onclick: event => press(event, card, id) }, el('span', { class: 'board-name', textContent: card.kind === 'chat' ? card.text || card.name : card.name }),
+        said.length ? el('span', { class: 'board-meta' }, said) : null);
+    const about = card.itemId && buildItemLabel(card);
+    const controls = card.task || about ? el('div', { class: 'board-controls' }, card.task ? [buildMenu(card, 'status', locked), buildMenu(card, 'priority', locked)] : null, about) : null;
     const pick = el('input', { type: 'checkbox', class: 'board-pick', checked: picked, disabled: locked, 'aria-label': `Select “${card.name}”`, title: 'Select', onchange: () => togglePick(card, id) });
     const article = el('article', { class: `board-card is-${card.kind}${card.done ? ' is-done' : ''}${picked ? ' is-picked' : ''}${locked ? ' is-saving' : ''}${anyPicked ? ' can-pick' : ''}`, data: { card: card.key, plan: card.planId } },
         el('div', { class: 'board-row' },
             button('board-grip', 'Drag to move or merge', { tabIndex: -1 }, '⠿'),
             button('board-check', card.done ? `Open “${card.name}” again` : `Finish “${card.name}”`, { disabled: locked, role: 'checkbox', 'aria-checked': String(card.done), onclick: () => finish(card) }, card.done ? '✓' : ''),
-            main, pick, button('board-move', `Move “${card.name}”…`, { title: 'Move to…', disabled: locked, onclick: event => openMove([{ planId: card.planId, key: card.key }], event.currentTarget) }, 'Move…')));
+            el('div', { class: 'board-main' }, main, controls), pick, button('board-move', `Move “${card.name}”…`, { title: 'Move to…', disabled: locked, onclick: event => openMove([{ planId: card.planId, key: card.key }], event.currentTarget) }, 'Move…')));
     if (open) article.append(buildTalk(card, locked));
-    const subs = card.subTasks.filter(sub => board.finished || !sub.done);
+    const subs = card.subTasks.filter(sub => !sub.done || showsDone(card.planId, 'tasks') || card.done);
     if (subs.length && level < 6) article.append(el('div', { class: 'board-subs' }, subs.map(sub => buildCard(sub, level + 1))));
     return article;
+}
+
+const showsDone = (planId, section) => viewOf(planId) !== 'open' && board.doneShown.has(`${planId} ${section}`);
+
+/** “📎 Kayaks” on a card: opens the item. In another plan it opens there, in its own tab, so the board stays. */
+function buildItemLabel(card) {
+    const plan = shown().get(card.planId);
+    const name = itemName(plan, card.itemId) || 'An item';
+    const props = { class: 'board-about', title: `Open ${name}`, 'aria-label': `About ${name}. Open it`, data: { part: 'item' } };
+    const words = [el('span', { 'aria-hidden': 'true', textContent: '📎' }), el('span', { class: 'board-about-name', textContent: name })];
+    if (card.planId !== board.openId) {
+        const url = new URL(planLink(card.planId));
+        url.searchParams.delete('chat');
+        url.searchParams.set('openItem', card.itemId);
+        return el('a', { ...props, href: url.href, target: '_blank', rel: 'noopener', onclick: event => { if (Date.now() < (board.swallow || 0)) event.preventDefault(); } }, words);
+    }
+    return el('button', { type: 'button', ...props, onclick: () => void openItem(card.itemId) }, words);
+}
+
+async function openItem(itemId) {
+    if (Date.now() < (board.swallow || 0)) return;
+    const record = getRecordById(itemId);
+    if (!record) { say(planText('This item is no longer in the {plan}.')); return; }
+    board.dialog.close();
+    await (await import('../modal.js')).showDetailModal(record);
+}
+
+/** The status or priority of a task, which is also the menu that changes it, as in the chat panel. */
+function buildMenu(card, part, locked) {
+    const isStatus = part === 'status';
+    const now = isStatus ? (TASK_STATUSES.find(each => each.id === card.task.fields?.Status) || TASK_STATUSES[0]).id : taskPriority(card.task)?.id || null;
+    const word = isStatus ? (now === 'archived' ? 'Archived' : taskStatusLabel(card.task)) : PRIORITY_ORDER.find(each => each.id === now).label;
+    const says = `${isStatus ? 'Status' : 'Priority'}: ${word}. Change it for “${card.name}”`;
+    return button(`board-set is-${part} is-${now || 'none'}`, says, { disabled: locked, 'aria-haspopup': 'menu', 'aria-expanded': 'false', data: { part }, onclick: event => openTaskMenu(card, part, now, event.currentTarget) },
+        !isStatus && !now ? el('span', { 'aria-hidden': 'true', textContent: '⚑' }) : word, el('span', { class: 'board-caret', 'aria-hidden': 'true', textContent: '▾' }));
+}
+
+function openTaskMenu(card, part, now, control) {
+    if (Date.now() < (board.swallow || 0)) return;
+    const signedIn = board.user?.isAuthenticated !== false;
+    const entries = (part === 'status' ? TASK_STATUSES : PRIORITY_ORDER).map(({ id, label, icon }) => ({
+        icon, text: label, checked: id === now, note: part === 'status' && !signedIn && id !== now && [id, now].includes('archived') ? 'Sign in to do this' : '',
+        run: () => { if (board && id !== now) setTask(card, part === 'status' ? { Status: id } : { Priority: id }, `“${card.name.slice(0, 44)}” is now: ${id === 'archived' ? 'Archived' : label}.`); }
+    }));
+    openStatusMenu({ control, find: () => board && cardElement(card)?.querySelector(`:scope > .board-row [data-part="${part}"]`), label: `${part === 'status' ? 'Status' : 'Priority'} of ${card.name}`,
+        sections: [{ label: part === 'status' ? 'Status' : 'Priority', visibleLabel: part !== 'status', entries }] });
+}
+
+/** Change a task where it is. Shows at once, like everything here. */
+function setTask(card, fields, text) {
+    const mine = board;
+    say(text, { busy: true });
+    void enqueue({
+        plans: [card.planId], keys: new Set([card.key]),
+        apply: plans => {
+            const plan = plans.get(card.planId);
+            return plan ? new Map(plans).set(card.planId, { ...plan, tasks: plan.tasks.map(task => (task.id === card.taskId ? { ...task, fields: { ...task.fields, ...fields } } : task)) }) : plans;
+        },
+        async run() {
+            const undo = await saveTaskFields(card, fields);
+            if (board !== mine) return;
+            keepUndo(text, undo);
+            board.undo.at(-1).plans = [card.planId];
+            say(text);
+        }
+    });
 }
 
 function press(event, card, id) {
@@ -548,29 +638,73 @@ function finish(card) {
     });
 }
 
+/** The plan's items with how much is open for each: to drop things on, or to see only what belongs to one. */
+function buildItems(plan, name) {
+    const counts = itemCounts(plan);
+    if (!plan.items.length && ![...counts.keys()].some(Boolean)) return null;
+    const on = itemOf(plan.id);
+    const chip = (id, label) => {
+        const count = counts.get(id) || 0, chosen = on === id;
+        return el('button', { type: 'button', class: `board-item${id === null ? ' is-none' : ''}`, 'aria-pressed': String(chosen), 'aria-label': `${label}, ${count} open. ${chosen ? 'Show everything again' : 'Show only these'}`, title: chosen ? 'Show everything again' : label, data: { item: id || '' },
+            onclick: () => { if (Date.now() < (board.swallow || 0)) return; if (chosen) board.onItem.delete(plan.id); else board.onItem.set(plan.id, id); draw(); } },
+            el('span', { class: 'board-item-name', textContent: label }), count ? el('small', { textContent: count }) : null);
+    };
+    const closed = board.itemsClosed;
+    const list = el('div', { class: 'board-item-list', role: 'group', 'aria-label': `Items in ${name}` }, plan.items.map(item => chip(item.id, item.name)), chip(null, 'No item'));
+    // The one that is shown stays in sight when the rest is put away.
+    return el('div', { class: `board-items${closed ? ' is-closed' : ''}${on === undefined ? '' : ' is-on'}` },
+        el('button', { type: 'button', class: 'board-items-toggle', 'aria-expanded': String(!closed), title: 'Drop a chat or task on an item to link it',
+            onclick: () => { board.itemsClosed = !closed; keep(ITEMS_KEY, closed ? 'open' : 'closed'); draw(); } }, 'Items ', el('small', { textContent: plan.items.length }), el('span', { class: 'board-caret', 'aria-hidden': 'true', textContent: closed ? '▸' : '▾' })), list);
+}
+
+/** One of a column's two parts. What is finished is folded away at its end, unless the column only shows what is open. */
+function buildSection(plan, name, section, { view, item }) {
+    const title = section === 'tasks' ? 'Tasks' : 'Chats';
+    const cards = planCards(plan)[section];
+    const fits = card => (item === undefined || isAbout(card, item)) && matchesSearch(card, board.search, people);
+    const open = cards.filter(card => !card.done && fits(card)), done = cards.filter(card => card.done && fits(card));
+    const inner = section === 'tasks' ? cards.flatMap(card => card.subTasks).filter(sub => sub.done && fits(sub)).length : 0;
+    const box = el('section', { class: 'board-section', data: { section }, 'aria-label': `${title} in ${name}` }, el('h4', { textContent: title }));
+    const list = each => el('div', { class: 'board-cards' }, each.map(card => buildCard(card)));
+    if (section === 'tasks' && (open.length || (cards.length && !board.search && item === undefined))) {
+        for (const { id, label, icon } of PRIORITY_ORDER) {
+            const mine = open.filter(card => (taskPriority(card.task)?.id || null) === id);
+            box.append(el('div', { class: `board-group${mine.length ? '' : ' is-empty'}`, role: 'group', 'aria-label': `${label}, ${mine.length}`, data: { priority: id || '' } },
+                el('h5', {}, el('span', { 'aria-hidden': 'true', textContent: icon }), ` ${label} `, mine.length ? el('small', { textContent: mine.length }) : null), list(mine)));
+        }
+    } else box.append(list(open));
+    if (!open.length && !(section === 'tasks' && box.querySelector('.board-group'))) {
+        box.append(el('p', { class: 'board-quiet', textContent: board.search || item !== undefined ? 'Nothing found.' : cards.length ? 'All finished.' : section === 'tasks' ? 'Drop a chat here to make it a task.' : 'No chats.' }));
+    }
+    if (view !== 'open' && done.length + inner) {
+        const key = `${plan.id} ${section}`, shows = board.doneShown.has(key);
+        box.append(el('button', { type: 'button', class: 'board-done', 'aria-expanded': String(shows), textContent: `${shows ? '▾' : '▸'} ${done.length + inner} finished`, onclick: () => { if (shows) board.doneShown.delete(key); else board.doneShown.add(key); draw(); } }),
+            shows && done.length ? el('div', { class: 'board-finished-cards' }, done.map(card => buildCard(card))) : '');
+    }
+    return box;
+}
+
 function buildColumn(planId, plans) {
     const plan = plans.get(planId);
     const name = plan?.name || board.names.get(planId) || planText('{Plan}');
     const list = el('div', { class: 'board-list', tabIndex: -1 });
+    const view = viewOf(planId);
     let count = '';
     if (plan) {
-        const { tasks, chats } = planCards(plan);
-        const shows = card => (board.finished || !card.done) && matchesSearch(card, board.search, people);
-        const openCount = [...planCards(plan).byKey.values()].filter(card => !card.done).length;
-        count = `${openCount} open`;
-        for (const [section, title, cards, none] of [['tasks', 'Tasks', tasks, 'Drop a chat here to make it a task.'], ['chats', 'Chats', chats, 'No chats.']]) {
-            const visible = cards.filter(shows);
-            list.append(el('section', { class: 'board-section', data: { section }, 'aria-label': `${title} in ${name}` }, el('h4', { textContent: title }), el('div', { class: 'board-cards' }, visible.map(card => buildCard(card))),
-                visible.length ? null : el('p', { class: 'board-quiet', textContent: board.search ? 'Nothing found.' : cards.length ? 'All finished.' : none })));
-        }
+        count = `${[...planCards(plan).byKey.values()].filter(card => !card.done).length} open`;
+        for (const section of view === 'tasks' ? ['tasks'] : ['tasks', 'chats']) list.append(buildSection(plan, name, section, { view, item: itemOf(planId) }));
     } else if (board.problems.has(planId)) {
         list.append(el('div', { class: 'board-quiet' }, el('p', { textContent: board.problems.get(planId) }), el('button', { type: 'button', class: 'board-other', textContent: 'Try again', onclick: () => loadPlan(planId) })));
     } else list.append(el('p', { class: 'board-quiet', role: 'status', textContent: 'Loading…' }));
     const isOpen = planId === board.openId;
+    const choose = el('select', { class: 'board-view', 'aria-label': `What to show of ${name}`, title: 'Choose what to show', data: { part: 'view' } });
+    choose.append(...Object.entries(VIEWS).map(([value, label]) => new Option(label, value)));
+    choose.value = view;
+    choose.addEventListener('change', () => { board.views.set(planId, choose.value); keep(VIEWS_KEY, JSON.stringify(Object.fromEntries([...board.views].filter(([, each]) => each !== 'all').slice(-50)))); draw(); });
     return el('section', { class: `board-column${planId === board.current ? ' is-current' : ''}`, data: { column: planId }, 'aria-label': name },
-        el('header', {}, el('h3', { textContent: name, title: name }), el('span', { class: 'board-count', textContent: isOpen ? [count, planText('current {plan}')].filter(Boolean).join(', ') : count }),
-            isOpen ? null : el('a', { class: 'board-go-to', href: planLink(planId), textContent: 'Open', title: `Open ${name}` }),
-            isOpen ? null : button('board-remove', `Take ${name} off the board`, { onclick: () => removeColumn(planId) }, '×')), list);
+        el('header', {}, el('h3', { textContent: name, title: name }), el('span', { class: 'board-count', textContent: isOpen ? [count, planText('current {plan}')].filter(Boolean).join(', ') : count }), choose,
+            isOpen ? null : el('a', { class: 'board-go-to', href: planLink(planId), textContent: 'Open', title: `Open ${name}`, 'aria-label': `Open ${name}` }),
+            isOpen ? null : button('board-remove', `Take ${name} off the board`, { onclick: () => removeColumn(planId) }, '×')), plan ? buildItems(plan, name) : null, list);
 }
 
 function planLink(planId) {
@@ -579,6 +713,9 @@ function planLink(planId) {
     url.searchParams.set('chat', 'all');
     return url.href;
 }
+
+/** Which control of its card or column this is, to find it again after drawing. */
+const partOf = element => [element.dataset.part || element.classList[0], element.dataset.item, element.closest('.board-section')?.dataset.section].join(' ');
 
 function draw() {
     if (!board || drag?.on) return;
@@ -590,7 +727,7 @@ function draw() {
     const active = document.activeElement;
     const focus = board.dialog.contains(active) && active.closest('.board-column') ? {
         draft: active.dataset.draft, at: active.dataset.draft ? [active.selectionStart, active.selectionEnd] : null,
-        card: active.closest('[data-card]')?.dataset.card, plan: active.closest('.board-column').dataset.column, part: active.className
+        card: active.closest('[data-card]')?.dataset.card, plan: active.closest('.board-column').dataset.column, part: partOf(active)
     } : null;
     columns.replaceChildren(...board.columns.map(id => buildColumn(id, plans)), buildAdd());
     for (const column of columns.querySelectorAll('.board-column')) column.querySelector('.board-list').scrollTop = scroll.get(column.dataset.column) || 0;
@@ -601,7 +738,9 @@ function draw() {
         input?.focus({ preventScroll: true });
         input?.setSelectionRange(...focus.at);
     } else if (focus?.card) {
-        [...(cardElement({ planId: focus.plan, key: focus.card })?.querySelectorAll(':scope > .board-row > *') || [])].find(each => each.className === focus.part)?.focus({ preventScroll: true });
+        [...(cardElement({ planId: focus.plan, key: focus.card })?.querySelectorAll(':scope > .board-row :is(button, input, a)') || [])].find(each => partOf(each) === focus.part)?.focus({ preventScroll: true });
+    } else if (focus) {
+        [...columns.querySelector(`.board-column[data-column="${CSS.escape(focus.plan)}"]`)?.querySelectorAll('button, select') || []].find(each => !each.closest('[data-card]') && partOf(each) === focus.part)?.focus({ preventScroll: true });
     }
     tabs.replaceChildren(...board.columns.map(id => el('button', { type: 'button', role: 'tab', 'aria-selected': String(id === board.current), textContent: plans.get(id)?.name || board.names.get(id) || planText('{Plan}'), onclick: () => { board.current = id; draw(); } })),
         el('button', { type: 'button', role: 'tab', class: 'board-tab-add', 'aria-selected': String(board.current === 'add'), 'aria-label': planText('Add a {plan}'), textContent: '+', onclick: () => { board.current = 'add'; draw(); } }));
@@ -671,12 +810,11 @@ export function openPlanBoard({ user, onClose } = {}) {
         <header class="board-top">
             <h2 id="plan-board-title">Organize</h2>
             <input type="search" class="board-search" placeholder="Search" aria-label="Search chats and tasks">
-            <label class="board-finished"><input type="checkbox"> Finished</label>
             <button type="button" class="board-refresh" aria-label="Read everything again" title="Read everything again">↻</button>
             <button type="button" class="board-close" aria-label="Close" title="Close">×</button>
         </header>
         <div class="board-tabs" role="tablist"></div>
-        <p class="board-help">Drag a card onto another to put it under that one, or between cards to move it there.</p>
+        <p class="board-help">Drag a card onto another to put it under that one, between cards to move it there, or onto an item to link it.</p>
         <div class="board-columns"></div>
         <footer class="board-bar" hidden>
             <span class="board-busy" aria-hidden="true" hidden></span><span role="status"></span><button type="button" class="board-undo">Undo</button>
@@ -687,7 +825,7 @@ export function openPlanBoard({ user, onClose } = {}) {
     const columns = [openId, ...savedPlans().filter(id => id !== openId)].slice(0, user?.isAuthenticated === false ? 1 : MOST_PLANS);
     board = {
         dialog, user, openId, onSaved: onClose, current: openId, columns, plans: new Map(), names: new Map(), loading: new Set(), problems: new Map(), ops: [], running: 0, queue: Promise.resolve(),
-        undo: [], undoing: false, picked: new Map(), open: new Set(), drafts: new Map(), sending: new Set(), search: '', finished: false, note: { text: '' }, choices: null, choicesProblem: '',
+        undo: [], undoing: false, picked: new Map(), open: new Set(), drafts: new Map(), sending: new Set(), search: '', views: savedViews(), onItem: new Map(), doneShown: new Set(), itemsClosed: (() => { try { return localStorage.getItem(ITEMS_KEY) === 'closed'; } catch { return false; } })(), note: { text: '' }, choices: null, choicesProblem: '',
         parts: { columns: dialog.querySelector('.board-columns'), tabs: dialog.querySelector('.board-tabs'), bar: dialog.querySelector('.board-bar') }
     };
     const mine = board;
@@ -696,7 +834,6 @@ export function openPlanBoard({ user, onClose } = {}) {
     if (now) { board.plans.set(openId, now); board.names.set(openId, now.name); }
 
     dialog.querySelector('.board-search').addEventListener('input', event => { board.search = event.target.value; draw(); });
-    dialog.querySelector('.board-finished input').addEventListener('change', event => { board.finished = event.target.checked; draw(); });
     dialog.querySelector('.board-refresh').addEventListener('click', () => refresh());
     dialog.querySelector('.board-close').addEventListener('click', () => dialog.close());
     dialog.querySelector('.board-undo').addEventListener('click', undoLast);
@@ -706,7 +843,7 @@ export function openPlanBoard({ user, onClose } = {}) {
         const grip = event.target.closest('.board-grip');
         // A finger scrolls the list, so it drags by the handle. A mouse drags the whole card, but selects what was said.
         if (grip) { event.preventDefault(); startDrag(event, grip); return; }
-        if (event.pointerType !== 'touch' && !event.target.closest('.board-talk, .board-check, .board-pick, .board-move, a')) { const row = event.target.closest('.board-row'); if (row) startDrag(event, row); }
+        if (event.pointerType !== 'touch' && !event.target.closest('.board-talk, .board-check, .board-pick, .board-move')) { const row = event.target.closest('.board-row'); if (row) startDrag(event, row); }
     });
     dialog.addEventListener('dragstart', event => event.preventDefault());
     dialog.addEventListener('keydown', event => {

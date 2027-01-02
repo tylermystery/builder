@@ -11,6 +11,7 @@ import { airtable, canEditPlan, getPlanMessages, getUser, readTaskPlanAccess, se
 import { listRecords } from './utils/task-plan-access.mjs';
 import { loadTaskCollaborators, readTaskAssignments, saveTaskAssignments, matchMovedCollaborators, splitAssignmentRefs, taskAssigneeIds, sameIds } from './utils/task-collaborators.mjs';
 import { readTaskItemLinks, applyTaskItemLink } from './utils/task-item-links.mjs';
+import { applyTaskDueTime, readTaskDueTimes } from './utils/task-due-times.mjs';
 import { appendPlanRecords, buildPlanChanges } from './utils/plan-replay.mjs';
 import { ensureBaseline } from './plan-write.mjs';
 import { itemInPlanData, moveItemData, selectItemConversation } from './utils/item-move-data.mjs';
@@ -20,7 +21,7 @@ const recordPattern = /^rec[A-Za-z0-9]{10,20}$/;
 const itemPattern = /^[\w:-]{1,200}$/;
 const isRecordId = value => typeof value === 'string' && recordPattern.test(value);
 const json = (status, data) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
-const taskFields = ['Name', 'Status', 'ProjectId', 'LinkedItem', 'Assignee'];
+const taskFields = ['Name', 'Status', 'DueDate', 'ProjectId', 'LinkedItem', 'Assignee'];
 const messageFields = ['SessionID', 'ParentMessageID', 'Item Link', 'Content'];
 
 class MoveError extends Error {
@@ -249,10 +250,12 @@ export async function handleItemMove(request) {
         const savedTaskById = new Map(savedTasks.map(task => [task.id, task]));
         const savedMessageById = new Map(savedMessages.map(record => [record.id, record]));
         const messagePairs = gathered.movingMessages.map(previous => ({ previous, current: savedMessageById.get(previous.id) || { ...previous, fields: { ...previous.fields, SessionID: [destinationPlanId] } } }));
+        const dueTimes = await readTaskDueTimes(client, gathered.movingTasks.map(task => task.id));
         const taskPairs = gathered.movingTasks.map(previous => {
             const link = gathered.taskItemLinks.get(previous.id);
             const current = savedTaskById.get(previous.id) || { ...previous, fields: { ...previous.fields, ProjectId: [destinationPlanId] } };
-            return { previous: applyTaskItemLink(previous, link), current: applyTaskItemLink(current, link) };
+            const whole = task => applyTaskDueTime(applyTaskItemLink(task, link), dueTimes.get(task.id));
+            return { previous: whole(previous), current: whole(current) };
         });
         for (const [planId, outgoing] of [[sourcePlanId, true], [destinationPlanId, false]]) {
             const sessionPair = outgoing ? { previous: source, current: savedSource } : { previous: destination, current: savedDestination };

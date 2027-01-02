@@ -279,6 +279,44 @@ test('organizing a task persists plan-only links without sending them to Airtabl
     assert.equal(itemLinks.has(taskId), false);
 });
 
+test('a due time is kept apart from Airtable, keeps when the day changes and goes with the date', async (context) => {
+    let task = { id: taskId, fields: { Name: 'Pick up ice', ProjectId: [planId], DueDate: '2027-01-08' } };
+    const times = new Map(), entries = [], sent = [];
+    const query = async (sql, params) => {
+        if (sql.startsWith('SELECT 1 FROM plan_replay_events')) return { rows: [{}] };
+        if (sql.startsWith('SELECT task_id, due_time')) return { rows: params[0].filter(id => times.has(id)).map(id => ({ task_id: id, due_time: times.get(id).time })) };
+        if (sql.startsWith('INSERT INTO task_due_times')) times.set(params[0], { date: params[1], time: params[2] });
+        if (sql.startsWith('DELETE FROM task_due_times')) times.delete(params[0]);
+        if (sql.startsWith('INSERT INTO plan_replay_events')) entries.push(...JSON.parse(params[6]));
+        return { rows: [] };
+    };
+    const pool = { connect: async () => ({ query, release() {} }), query };
+    context.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+        if (url.endsWith(`/Sessions/${planId}`)) return Response.json({ id: planId, fields: {} });
+        if (options.method === 'PATCH') {
+            const { fields } = JSON.parse(options.body);
+            sent.push(fields);
+            task = { ...task, fields: Object.fromEntries(Object.entries({ ...task.fields, ...fields }).filter(([, value]) => value !== null)) };
+        }
+        return Response.json(task);
+    });
+    const save = async (fields, suffix) => {
+        const response = await handlePlanWrite(new Request('https://example.test/api/plan-write', { method: 'PATCH', body: JSON.stringify({ table: 'Tasks', record: taskId,
+            operationId: `877caea7-011c-4412-affa-7e38f675d82${suffix}`, data: { fields } }) }), pool);
+        return { status: response.status, ...(await response.json()).fields };
+    };
+    assert.equal((await save({ DueTime: '15:30' }, 0)).DueTime, '15:30');
+    assert.deepEqual(sent[0], {}, 'Airtable has no such field');
+    assert.deepEqual([entries[0].before.fields.DueTime, entries[0].after.fields.DueTime], [undefined, '15:30']);
+    assert.equal((await save({ DueDate: '2027-01-09' }, 1)).DueTime, '15:30');
+    assert.deepEqual(times.get(taskId), { date: '2027-01-09', time: '15:30' });
+    assert.equal((await save({ Name: 'Pick up more ice' }, 2)).DueTime, '15:30');
+    for (const [index, bad] of ['3pm', '25:00', '9:00', 930].entries()) assert.equal((await save({ DueTime: bad }, 5 + index)).status, 400);
+    assert.equal((await save({ DueDate: null }, 3)).DueTime, undefined);
+    assert.equal(times.size, 0);
+    assert.equal((await save({ DueTime: '10:00' }, 4)).DueTime, undefined, 'a time needs a date');
+});
+
 test('saves a task priority the base has not used before, and only that', async (context) => {
     const query = async sql => ({ rows: sql.startsWith('SELECT 1 FROM plan_replay_events') ? [{}] : [] });
     const pool = { connect: async () => ({ query, release() {} }), query };

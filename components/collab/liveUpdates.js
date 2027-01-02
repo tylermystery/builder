@@ -106,7 +106,7 @@ export function cleanChange(change, plan = planId()) {
         const { task } = change;
         const f = task?.fields;
         if (!isId(task?.id) || !isObject(f) || !Array.isArray(f.ProjectId) || !f.ProjectId.includes(plan)) return null;
-        const text = ['Name', 'Description', 'Status', 'DueDate', 'Priority'].every(key => f[key] == null || typeof f[key] === 'string');
+        const text = ['Name', 'Description', 'Status', 'DueDate', 'DueTime', 'Priority'].every(key => f[key] == null || typeof f[key] === 'string');
         const lists = ['LinkedItem', 'Assignee', 'ParentTask'].every(key => f[key] == null || Array.isArray(f[key]) || typeof f[key] === 'string');
         return text && lists ? { type, id: task.id, task: { id: task.id, createdTime: task.createdTime, fields: { ...f } } } : null;
     }

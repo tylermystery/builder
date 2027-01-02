@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const SHOTS = process.env.CONVERSATION_SHOTS;
 const rec = name => `rec${name}${'0'.repeat(14 - name.length)}`;
-const A = rec('PlanA'), B = rec('PlanB'), C = rec('PlanC'), ME = rec('Me'), SAM = rec('Sam');
+const A = rec('PlanA'), B = rec('PlanB'), C = rec('PlanC'), ME = rec('Me'), SAM = rec('Sam'), KAYAKS = rec('Kayaks'), BANDITEM = rec('Bander');
 
 async function run(browser, { name, options, dark }) {
     const context = await browser.newContext(options);
@@ -20,14 +20,15 @@ async function run(browser, { name, options, dark }) {
     const task = (id, plan, Name, Order, extra = {}) => ({ id: rec(id), createdTime: at(0), fields: { Name, Status: 'pending', ProjectId: [plan], Order, ...extra } });
     const messages = [
         message('Boat', A, 'Can someone book the boats?', 1), message('BoatRe', A, 'I can do it', 2, { ParentMessageID: rec('Boat') }), message('Lunch', A, 'What about lunch?', 3),
-        message('Cups', A, 'We need cups', 4), message('Flowers', B, 'Which flowers?', 1), message('Cake', B, 'Cake tasting on Friday', 2)
+        message('Cups', A, 'We need cups', 4, { 'Item Link': [KAYAKS] }), message('Flowers', B, 'Which flowers?', 1), message('Cake', B, 'Cake tasting on Friday', 2)
     ];
     const tasks = [
-        task('Captain', A, 'Book the captain', 1, { DueDate: '2026-12-01', Priority: 'High' }), task('Call', A, 'Call the marina', 2, { ParentTask: [rec('Captain')], Assignee: [SAM] }), task('Ice', A, 'Buy ice', 3), task('Pack', A, 'Pack snacks', 4, { Assignee: [SAM] }),
+        task('Captain', A, 'Book the captain', 1, { DueDate: '2026-12-01', Priority: 'High' }), task('Call', A, 'Call the marina', 2, { ParentTask: [rec('Captain')], Assignee: [SAM] }), task('Ice', A, 'Buy ice', 3), task('Pack', A, 'Pack snacks', 4, { Assignee: [SAM], Priority: 'low' }),
         task('Invites', B, 'Send the invites', 1), task('Band', B, 'Hire the band', 2)
     ];
     const plans = { [A]: { Name: 'Beach day', Collaborators: [ME, SAM] }, [B]: { Name: 'Garden wedding', Collaborators: [ME] }, [C]: { Name: 'Company picnic', Collaborators: [ME] } };
     const details = { [A]: {}, [B]: {}, [C]: {} };
+    const items = { [B]: { lockedInItems: { [BANDITEM]: {} }, ideasItems: { 'manual-cake': {} }, aiRecords: { 'manual-cake': { fields: { Name: 'Wedding cake' } } } } };
     const shared = { [A]: [], [B]: [rec('Flowers')], [C]: [] };
     const calls = [];
     let made = 0, failMoves = false;
@@ -44,7 +45,8 @@ async function run(browser, { name, options, dark }) {
             const wanted = url.searchParams.get('filterByFormula') || '';
             if (/Messages/.test(url.pathname)) return json({ records: messages.filter(m => wanted.includes(m.fields.SessionID[0])) });
             if (/Tasks/.test(url.pathname)) return json({ records: tasks.filter(t => wanted.includes(t.fields.ProjectId[0])) });
-            if (/Sessions/.test(url.pathname)) return json({ records: Object.keys(plans).filter(id => wanted.includes(id)).map(id => ({ id, fields: { ...plans[id], 'Items with Variations': JSON.stringify({ eventDetails: details[id] }) } })) });
+            if (/Sessions/.test(url.pathname)) return json({ records: Object.keys(plans).filter(id => wanted.includes(id)).map(id => ({ id, fields: { ...plans[id], 'Items with Variations': JSON.stringify({ ...items[id], eventDetails: details[id] }) } })) });
+            if (/tblUA4uuS8IYlhKpD/.test(url.pathname)) return json({ records: [{ id: BANDITEM, fields: { Name: 'The Merry Band' } }].filter(item => wanted.includes(item.id)) });
             return json({ records: [] });
         }
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
@@ -90,6 +92,7 @@ async function run(browser, { name, options, dark }) {
             for (const id of body.messageIds) if (body.done) list[id] = { at: at(9) }; else delete list[id];
             return json({ ok: true });
         }
+        if (url.pathname === '/api/task-archives') return json({ archived: [], itemLinks: {}, dueTimes: { [rec('Captain')]: '15:30' } });
         if (url.pathname === '/api/plan-access') return json({ role: 'owner', canManage: true, guests: [], members: plans[body.sessionId].Collaborators, shared: shared[body.sessionId] });
         if (url.pathname === '/api/task-collaborators') {
             if (request.method() === 'PUT') { byId(body.taskId).fields.Assignee = body.refs.map(ref => ref.slice(5)); calls.push({ assign: body }); return json({ refs: body.refs, assignee: byId(body.taskId).fields.Assignee, pending: [] }); }
@@ -99,7 +102,7 @@ async function run(browser, { name, options, dark }) {
         return route.continue();
     });
     await page.goto('http://localhost:8889/');
-    await page.evaluate(async ({ A, ME, dark }) => {
+    await page.evaluate(async ({ A, ME, KAYAKS, dark }) => {
         document.getElementById('loading-message').hidden = true;
         document.querySelectorAll('link[as="style"]').forEach(l => { l.rel = 'stylesheet'; });
         if (dark) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/css/dark/index.css' }));
@@ -111,12 +114,16 @@ async function run(browser, { name, options, dark }) {
         state.permissions = { ...state.permissions, currentRole: 'Owner', isLoading: false };
         state.planAccess = { planId: A, userId: ME, role: 'owner', guests: new Set(), shared: new Set() };
         state.eventDetails.combined.set('eventName', 'Beach day');
+        const kayaks = { id: KAYAKS, fields: { Name: 'Kayaks' } };
+        state.records.all = [kayaks, { id: 'manual-tent', fields: { Name: 'Big tent' } }];
+        state.cart.lockedItems.set(KAYAKS, {});
+        state.cart.items.set('manual-tent', {});
         const api = await import('/api.js');
         (await import('/utils/openConversations.js')).initOpenConversations({ fetchChatMessages: api.fetchChatMessages, triggerSave: () => {} });
         const panel = await import('/components/unifiedChatPanel.js');
         panel.setUCPGetCurrentUser(getCurrentUser);
         panel.openUCPWorkspaceTab();
-    }, { A, ME, dark });
+    }, { A, ME, KAYAKS, dark });
     await page.locator(`#ucp-content [data-message-id="${rec('Boat')}"]`).first().waitFor();
 
     const board = page.locator('#plan-board');
@@ -124,7 +131,19 @@ async function run(browser, { name, options, dark }) {
     const card = (plan, key) => column(plan).locator(`[data-card="${key}"]`).first();
     const row = (plan, key) => card(plan, key).locator('> .board-row');
     const t = id => `task:${rec(id)}`;
-    const names = (plan, section) => column(plan).locator(`.board-section[data-section="${section}"] > .board-cards > .board-card > .board-row .board-name`).allTextContents();
+    const names = (plan, section) => column(plan).locator(`.board-section[data-section="${section}"] > ${section === 'tasks' ? '.board-group > ' : ''}.board-cards > .board-card > .board-row .board-name`).allTextContents();
+    const group = (plan, priority) => column(plan).locator(`.board-group[data-priority="${priority}"]`);
+    const choose = async (plan, key, part, word) => { await row(plan, key).locator(`[data-part="${part}"]`).click(); await page.locator('.plan-status-menu button', { hasText: word }).click(); };
+    /** Where something is once it stays there: the plans are drawn again after each change is saved. */
+    const boxOf = async target => {
+        for (let last = null, i = 0; i < 60; i += 1) {
+            const box = await target.boundingBox();
+            if (box && JSON.stringify(box) === JSON.stringify(last)) return box;
+            last = box;
+            await page.waitForTimeout(60);
+        }
+        return assert.fail('it never stays in one place');
+    };
     const status = board.locator('.board-bar [role="status"]');
     const undo = board.locator('.board-undo');
     const saved = async text => { await status.filter({ hasText: text }).waitFor(); await page.waitForFunction(() => !document.querySelector('.board-undo').disabled && !document.querySelector('.is-saving')); await page.waitForTimeout(150); };
@@ -142,6 +161,23 @@ async function run(browser, { name, options, dark }) {
         // ----- A phone: one plan at a time, and Move to… instead of dragging across.
         assert.ok(await board.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'nothing is wider than the phone');
         await shot('start');
+        // What it is, and how much it matters, is changed by its menus; the column's view is chosen per plan.
+        await choose(A, t('Ice'), 'priority', 'High');
+        await saved('“Buy ice” is now: High.');
+        assert.equal(byId(rec('Ice')).fields.Priority, 'high');
+        assert.deepEqual(await names(A, 'tasks'), ['Book the captain', 'Buy ice', 'Pack snacks']);
+        await undone();
+        await column(A).locator('.board-view').selectOption('tasks');
+        assert.equal(await column(A).locator('[data-section="chats"]').count(), 0);
+        await column(A).locator('.board-view').selectOption('all');
+        await card(A, t('Ice')).locator('.board-move').click();
+        await board.locator('.board-sheet #board-move-where').selectOption({ label: 'Kayaks' });
+        assert.equal(await board.locator('.board-sheet-note').textContent(), 'Put with “Kayaks”.');
+        await board.locator('.board-sheet .board-go').click();
+        await saved('Put “Buy ice” with “Kayaks”.');
+        assert.deepEqual(byId(rec('Ice')).fields.LinkedItem, [KAYAKS]);
+        await undone();
+        assert.deepEqual(byId(rec('Ice')).fields.LinkedItem, []);
         await card(A, rec('Lunch')).locator('.board-move').click();
         const sheet = board.locator('.board-sheet');
         await sheet.locator('#board-move-plan').selectOption({ label: 'Garden wedding' });
@@ -159,15 +195,18 @@ async function run(browser, { name, options, dark }) {
         assert.equal(byId(rec('Lunch')).fields.SessionID[0], A);
         await board.locator('.board-tabs button', { hasText: 'Beach day' }).click();
         // The handle drags with a finger, in the plan that is shown.
-        const from = await row(A, t('Pack')).locator('.board-grip').boundingBox(), to = await row(A, t('Captain')).boundingBox();
+        await page.waitForFunction(() => !document.querySelector('#plan-board .is-saving'));
+        await page.waitForTimeout(300); // the plans are read again after undoing
+        await row(A, t('Pack')).locator('.board-grip').waitFor();
+        const from = await boxOf(row(A, t('Pack')).locator('.board-grip')), to = await boxOf(row(A, t('Captain')));
         const touch = async (type, x, y) => page.evaluate(({ type, x, y }) => (type === 'pointerdown' ? document.elementFromPoint(x, y) : window).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y })), { type, x, y });
         await touch('pointerdown', from.x + 8, from.y + 12);
         await touch('pointermove', from.x + 8, from.y - 12);
         await touch('pointermove', to.x + 90, to.y + 3);
         await touch('pointerup', to.x + 90, to.y + 3);
-        await saved('Moved “Pack snacks”');
+        await saved('Changed “Pack snacks” to: High priority.');
         assert.deepEqual(await names(A, 'tasks'), ['Pack snacks', 'Book the captain', 'Buy ice']);
-        await card(A, rec('Boat')).locator('> .board-row > .board-open').click();
+        await card(A, rec('Boat')).locator('> .board-row .board-open').click();
         await card(A, rec('Boat')).locator('.board-talk li').nth(1).waitFor();
         await shot('conversation');
     } else {
@@ -176,7 +215,8 @@ async function run(browser, { name, options, dark }) {
         await card(B, t('Invites')).waitFor();
         await shot('two-plans');
         const dragTo = async (from, x, y, { look } = {}) => {
-            const box = await from.boundingBox();
+            const box = await boxOf(from);
+            assert.ok(box.y + box.height < 860 && y < 860, 'both are on the screen');
             await page.mouse.move(box.x + 120, box.y + box.height / 2);
             await page.mouse.down();
             await page.mouse.move(box.x + 130, box.y + box.height / 2 + 8, { steps: 3 });
@@ -186,8 +226,8 @@ async function run(browser, { name, options, dark }) {
             await page.mouse.up();
             return hint;
         };
-        const middle = async target => { const box = await target.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
-        const topEdge = async target => { const box = await target.boundingBox(); return [box.x + box.width / 2, box.y + 2]; };
+        const middle = async target => { const box = await boxOf(target); return [box.x + box.width / 2, box.y + box.height / 2]; };
+        const topEdge = async target => { const box = await boxOf(target); return [box.x + box.width / 2, box.y + 2]; };
 
         // ----- Merging in the same plan: a chat under a chat.
         assert.equal(await dragTo(row(A, rec('Cups')), ...await middle(row(A, rec('Lunch')))), 'Put under “What about lunch?”');
@@ -231,9 +271,74 @@ async function run(browser, { name, options, dark }) {
 
         // ----- Order in the same plan, without a question.
         await dragTo(row(A, t('Pack')), ...await topEdge(row(A, t('Captain'))), { look: 'between' });
-        await saved('Moved “Pack snacks”.');
+        await saved('Changed “Pack snacks” to: High priority.');
         assert.deepEqual(await names(A, 'tasks'), ['Pack snacks', 'Book the captain', 'Buy ice']);
+        assert.equal(byId(rec('Pack')).fields.Priority, 'high');
         await undone();
+        assert.equal(byId(rec('Pack')).fields.Priority, 'low');
+
+        // ----- A group without tasks takes them too, also from another plan, and a chat becomes a task there.
+        assert.equal(await dragTo(row(A, t('Captain')), ...await middle(group(A, 'medium')), { look: 'priority' }), 'Change to: Medium priority');
+        await saved('Changed “Book the captain” to: Medium priority.');
+        assert.equal(byId(rec('Captain')).fields.Priority, 'medium');
+        await undone();
+        assert.equal(byId(rec('Captain')).fields.Priority, 'High');
+        assert.equal(await dragTo(row(A, rec('Lunch')), ...await middle(group(B, 'high'))), 'Move to Garden wedding and make it a task, high priority');
+        await saved('Made “What about lunch?” a task in Garden wedding.');
+        assert.deepEqual([tasks.at(-1).fields.Name, tasks.at(-1).fields.Priority, tasks.at(-1).fields.ProjectId[0]], ['What about lunch?', 'high', B]);
+        await undone();
+
+        // ----- Status and priority from the card, in any plan. Done goes under “finished”.
+        await choose(B, t('Band'), 'status', 'Needs attention');
+        await saved('“Hire the band” is now: Needs attention.');
+        assert.equal(byId(rec('Band')).fields.Status, 'blocked');
+        await choose(B, t('Band'), 'priority', 'Low');
+        await saved('“Hire the band” is now: Low.');
+        assert.equal(byId(rec('Band')).fields.Priority, 'low');
+        await shot('menus');
+        await undone(); await undone();
+        assert.deepEqual([byId(rec('Band')).fields.Status, byId(rec('Band')).fields.Priority], ['pending', undefined]);
+
+        // ----- Items: what belongs to one, dropping on one, and on one of another plan.
+        const chip = (plan, name) => column(plan).locator('.board-item', { hasText: name });
+        assert.deepEqual(await column(B).locator('.board-item-name').allTextContents(), ['The Merry Band', 'Wedding cake', 'No item']);
+        assert.equal(await row(A, rec('Cups')).locator('.board-about').textContent(), '📎Kayaks');
+        assert.equal(await chip(A, 'Kayaks').textContent(), 'Kayaks1');
+        assert.equal(await dragTo(row(A, t('Ice')), ...await middle(chip(A, 'Big tent')), { look: 'item' }), 'Put with “Big tent”');
+        await saved('Put “Buy ice” with “Big tent”.');
+        assert.deepEqual(byId(rec('Ice')).fields.LinkedItem, ['manual-tent']);
+        await chip(A, 'Big tent').click();
+        assert.deepEqual([await names(A, 'tasks'), await names(A, 'chats')], [['Buy ice'], []]);
+        await shot('one-item');
+        await chip(A, 'Big tent').click();
+        await undone();
+        assert.deepEqual(byId(rec('Ice')).fields.LinkedItem, []);
+        assert.equal(await dragTo(row(A, rec('Lunch')), ...await middle(chip(B, 'Wedding cake'))), 'Move to Garden wedding, about “Wedding cake”');
+        await saved('Moved “What about lunch?” to Garden wedding, about “Wedding cake”.');
+        assert.match(byId(rec('Lunch')).fields.Content, /^\[PLAN_COMMENT:item:manual-cake\]/);
+        assert.match(await row(B, rec('Lunch')).locator('a.board-about').getAttribute('href'), /session=recPlanB\w+&openItem=manual-cake$/);
+        await undone();
+        assert.equal(await dragTo(row(A, rec('Cups')), ...await middle(chip(A, 'No item'))), 'Take off its item');
+        await saved('Took “We need cups” off its item.');
+        assert.equal(byId(rec('Cups')).fields['Item Link'], undefined);
+        await undone();
+        assert.deepEqual(byId(rec('Cups')).fields['Item Link'], [KAYAKS]);
+        // Put away, they open again for something that is held over them.
+        await column(A).locator('.board-items-toggle').click();
+        assert.ok(!await chip(A, 'Kayaks').isVisible());
+        const toggle = await middle(column(A).locator('.board-items-toggle')), ice = await boxOf(row(A, t('Ice')));
+        await page.mouse.move(ice.x + 120, ice.y + 12); await page.mouse.down(); await page.mouse.move(...toggle, { steps: 6 });
+        await chip(A, 'Kayaks').waitFor();
+        await page.keyboard.press('Escape'); await page.mouse.up();
+        await column(A).locator('.board-items-toggle').click();
+        assert.match(await row(A, t('Captain')).textContent(), /Overdue Dec 1, 3:30 PM/);
+
+        // ----- What each column shows is chosen by itself, and remembered.
+        await column(B).locator('.board-view').selectOption('tasks');
+        assert.equal(await column(B).locator('[data-section="chats"]').count(), 0);
+        assert.equal(await column(A).locator('[data-section="chats"]').count(), 1);
+        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('wtfBoardViews'))), { [B]: 'tasks' });
+        await column(B).locator('.board-view').selectOption('all');
 
         // ----- Guests can see the chat it goes under, so that is asked first.
         await dragTo(row(A, rec('Lunch')), ...await middle(row(B, rec('Flowers'))));
@@ -284,9 +389,11 @@ async function run(browser, { name, options, dark }) {
         await saved('Finished “Cake tasting');
         assert.ok(details[B]._resolvedChatThreads[rec('Cake')]);
         assert.equal(await card(B, rec('Cake')).count(), 0);
-        await board.locator('.board-finished input').check();
+        await column(B).locator('.board-done', { hasText: '1 finished' }).click();
         await card(B, rec('Cake')).waitFor();
-        await board.locator('.board-finished input').uncheck();
+        await column(B).locator('.board-view').selectOption('open');
+        assert.equal(await card(B, rec('Cake')).count() + await column(B).locator('.board-done').count(), 0, 'Open has nothing finished');
+        await column(B).locator('.board-view').selectOption('all');
 
         // ----- When it can't be saved it goes back, and says so.
         failMoves = true;
@@ -296,7 +403,7 @@ async function run(browser, { name, options, dark }) {
         failMoves = false;
 
         // ----- Escape puts down what is held, then closes. Search. The plan beside it is remembered.
-        const held = await row(A, t('Ice')).boundingBox();
+        const held = await boxOf(row(A, t('Ice')));
         await page.mouse.move(held.x + 120, held.y + 12); await page.mouse.down(); await page.mouse.move(held.x + 400, held.y + 80, { steps: 4 });
         await page.keyboard.press('Escape');
         await page.mouse.up();
@@ -309,7 +416,10 @@ async function run(browser, { name, options, dark }) {
         await board.waitFor({ state: 'detached' });
         await page.locator('#ucp-fullscreen-btn').click();
         await card(B, t('Invites')).waitFor();
-        await board.locator('.board-close').click();
+
+        // ----- The item of a card in this plan opens over the plan.
+        await row(A, rec('Cups')).locator('.board-about').click();
+        await board.waitFor({ state: 'detached' });
 
         // ----- Guests and live streams keep the full-screen chat.
         await page.evaluate(async () => { (await import('/state.js')).state.stream.isActive = true; });

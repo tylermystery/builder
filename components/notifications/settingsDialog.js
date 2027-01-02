@@ -48,6 +48,11 @@ export function openNotificationSettings({ planId = state.session?.id || null, c
         ].join('');
         // The closest setting first.
         body.replaceChildren(...[...body.children].filter(each => each.tagName === 'FIELDSET').reverse(), ...[...body.children].filter(each => each.tagName !== 'FIELDSET'));
+        const { tasks } = account;
+        if (tasks) body.insertAdjacentHTML('beforeend', `<fieldset class="notices-tasks"><legend>Your tasks</legend>
+            <label class="notices-check"><input type="checkbox" data-tasks="remind"${tasks.on ? ' checked' : ''}><span>Remind me an hour before a task is due</span></label>
+            <p class="notices-about">For tasks given to you that have a time. By email${tasks.text && tasks.on && account.now.by !== 'email' ? ', or by text as you chose above' : ''}.</p>
+            ${tasks.consent && tasks.on && account.now.by !== 'email' ? `<label class="notices-check"><input type="checkbox" data-tasks="text"${tasks.text ? ' checked' : ''}><span>${esc(tasks.consent)}</span></label>` : ''}</fieldset>`);
         const defaults = [
             plan?.maySetDefault && buildDefaultControl({ scope: 'plan-default', planId, label: planText('On this {plan}'), value: plan.default, onSaved: saved }),
             store?.maySetDefault && buildDefaultControl({ scope: 'store-default', storeId: store.id, label: planText(`On every {plan} of ${store.name}`), value: store.default, onSaved: saved }),
@@ -77,7 +82,17 @@ export function openNotificationSettings({ planId = state.session?.id || null, c
         } catch (error) { if (!data) body.innerHTML = `<p>${esc(error.message)}</p>`; }
     }
 
+    async function saveTasks(input) {
+        const which = input.dataset.tasks;
+        status.textContent = 'Saving…';
+        input.disabled = true;
+        try { await notificationsRequest('PUT', { scope: 'tasks', [which]: input.checked }); status.textContent = 'Saved.'; } catch (error) { status.textContent = error.message; }
+        await load();
+        body.querySelector(`[data-tasks="${which}"]`)?.focus();
+    }
+
     body.addEventListener('change', async event => {
+        if (event.target.dataset.tasks) { await saveTasks(event.target); return; }
         const box = event.target.closest('[data-scope]');
         if (!box) return;
         const when = box.querySelector('[data-when]').value, by = box.querySelector('[data-by]');

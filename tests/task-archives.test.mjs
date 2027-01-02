@@ -50,13 +50,13 @@ test('archive writes require sign-in, edit access and a matching plan', async ()
     assert.deepEqual(await read(), { archived: [] });
 });
 
-test('task metadata reads return plan-only item links with archive state when requested', async () => {
+test('task metadata reads return plan-only item links and due times with archive state when requested', async () => {
     const itemId = 'manual-presentation-123';
     const handler = createTaskArchivesHandler({ getPool: () => ({ query: async (sql, params) => {
         assert.deepEqual(params, [[taskId]]);
-        return { rows: [sql.includes('task_plan_item_links') ? { task_id: taskId, item_id: itemId } : { task_id: taskId }] };
+        return { rows: [sql.includes('task_plan_item_links') ? { task_id: taskId, item_id: itemId } : sql.includes('task_due_times') ? { task_id: taskId, due_time: '15:30' } : { task_id: taskId }] };
     } }) });
     const result = await handler(new Request(`https://example.test/api/task-archives?taskId=${taskId}&includeItemLinks=1`));
     assert.equal(result.status, 200);
-    assert.deepEqual(await result.json(), { archived: [taskId], itemLinks: { [taskId]: itemId } });
+    assert.deepEqual(await result.json(), { archived: [taskId], itemLinks: { [taskId]: itemId }, dueTimes: { [taskId]: '15:30' } });
 });

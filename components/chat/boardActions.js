@@ -3,7 +3,7 @@
 //
 // Across plans a chat or task is moved first, by the same services as “Move to another plan”, and merged once
 // it is there. If something can't be saved, what was done so far stays and can be undone.
-import { state } from '../../state.js';
+import { getRecordById, state } from '../../state.js';
 import * as api from '../../api.js';
 import { planText } from '../../utils/planWording.js';
 import { broadcastTaskCreated, broadcastTaskDeleted, broadcastTaskMoved, broadcastTaskUpdated } from '../../utils/realtimeUpdates.js';
@@ -14,12 +14,29 @@ import { loadTaskCollaborators, saveTaskCollaborators, taskAssignmentRefs } from
 import { knownPlanAccess } from '../../utils/planAccess.js';
 import { readPlanAccess } from '../../utils/planRole.js';
 import { parentTaskId, taskNameFor } from '../../utils/chatOrganize.mjs';
+import { changesPriority, savedItems } from '../../utils/chatBoard.mjs';
 import { CONSTANTS } from '../../config.js';
 
 const isOpen = planId => planId === state.session.id;
 const taskOf = id => state.tasks.all.get(id);
 
 // ===== Reading =====
+
+const itemNames = new Map(); // of items in other plans that this page hasn't loaded
+const nameOf = id => getRecordById(id)?.fields?.Name || itemNames.get(id) || null;
+const named = items => items.map(({ id, name }) => ({ id, name: name || nameOf(id) || 'Unnamed item' }));
+
+/** The items of a plan that isn't open, with the names of catalog items looked up. Without names it still works. */
+async function readItems(data, tasks, messages) {
+    const items = savedItems(data, nameOf);
+    const about = [...tasks.map(task => task.fields?.LinkedItem?.[0]), ...messages.map(record => record.fields?.['Item Link']?.[0])];
+    const unknown = [...new Set([...items.filter(item => !item.name).map(item => item.id), ...about])].filter(id => id?.startsWith('rec') && !nameOf(id));
+    for (let start = 0; start < unknown.length; start += 50) for (const record of await api.fetchGhostItems(unknown.slice(start, start + 50))) itemNames.set(record.id, record.fields?.Name || 'Unnamed item');
+    return named(items);
+}
+
+/** What an item is called, also one that left the plan; null when this page can't tell. */
+export const itemName = (plan, id) => plan.items.find(item => item.id === id)?.name || nameOf(id);
 
 /** The open plan as this page has it, or null until its chats and tasks are here. */
 export function openPlanNow() {
@@ -30,7 +47,8 @@ export function openPlanNow() {
     return {
         id, name: details.get(CONSTANTS.DETAIL_TYPES.EVENT_NAME) || planText('Untitled {plan}'), messages: getPlanMessages(),
         tasks: (state.tasks.byProject.get(id) || []).map(task => taskOf(task.id) || task),
-        links: details.get('_commentTaskLinks') || {}, resolved: getResolvedThreads(), shared: access?.shared || null
+        links: details.get('_commentTaskLinks') || {}, resolved: getResolvedThreads(), shared: access?.shared || null,
+        items: named([...new Set([...state.cart.lockedItems.keys(), ...state.cart.items.keys()])].filter(each => !state.session.archivedItems?.has(each)).map(each => ({ id: each })))
     };
 }
 
@@ -46,10 +64,12 @@ export async function readPlan(planId) {
         api.fetchChatMessages(planId, { throwOnError: true }), tasks(), readPlanAccess(planId), api.fetchSessionsByIds([planId]), people
     ]);
     if (!record) throw new Error(planText('This {plan} could not be read.'));
-    const details = JSON.parse(record.fields?.['Items with Variations'] || '{}')?.eventDetails || {};
+    const data = JSON.parse(record.fields?.['Items with Variations'] || '{}') || {};
+    const details = data.eventDetails || {};
     return {
         id: planId, name: record.fields?.Name || planText('Untitled {plan}'), messages, tasks: list,
-        links: details._commentTaskLinks || {}, resolved: details._resolvedChatThreads || {}, shared: access.shared ? new Set(access.shared) : null
+        links: details._commentTaskLinks || {}, resolved: details._resolvedChatThreads || {}, shared: access.shared ? new Set(access.shared) : null,
+        items: await readItems(data, list, messages)
     };
 }
 
@@ -103,6 +123,27 @@ async function setParent(taskId, parentId, undo) {
     undo.push(() => changeTask(taskId, { ParentTask: before }));
 }
 
+async function setPriority(taskId, priority, undo) {
+    const before = taskOf(taskId)?.fields?.Priority || null;
+    await changeTask(taskId, { Priority: priority });
+    undo.push(() => changeTask(taskId, { Priority: before }));
+}
+
+/** Put a chat or task with an item, or with none. The chat a task was made from says where it belongs too. */
+async function setItem(entry, itemId, undo) {
+    // What came from another plan has no item there, and loses it again on the way back.
+    const keep = back => { if (!entry.crossing) undo.push(back); };
+    if (entry.taskId) {
+        const before = taskOf(entry.taskId)?.fields?.LinkedItem?.[0] || null;
+        if (entry.crossing ? itemId : before !== itemId) await changeTask(entry.taskId, { LinkedItem: itemId });
+        keep(() => changeTask(entry.taskId, { LinkedItem: before }));
+    }
+    if (entry.messageId && (entry.crossing ? itemId : entry.messageItemId !== itemId)) {
+        await api.moveChatToItem(entry.messageId, itemId);
+        keep(() => api.moveChatToItem(entry.messageId, entry.messageItemId || null));
+    }
+}
+
 async function saveOrders(orders, undo) {
     if (!orders.length) return;
     const before = orders.map(({ taskId }) => ({ taskId, order: taskOf(taskId)?.fields?.Order ?? null }));
@@ -115,10 +156,10 @@ async function saveOrders(orders, undo) {
     undo.push(() => save(before));
 }
 
-async function taskFromChat(entry, planId, undo, { status = 'pending', parent = null, order } = {}) {
+async function taskFromChat(entry, planId, undo, { status = 'pending', parent = null, order, priority } = {}) {
     const long = entry.text.length > 100 || entry.text.includes('\n');
     const task = await api.createTask(planId, { Name: taskNameFor(entry.text) || 'Photo from the chat', Description: long ? entry.text : '', Status: status,
-        LinkedItem: entry.crossing ? null : entry.itemId, ParentTask: parent, ...(order !== undefined && { Order: order }) });
+        LinkedItem: entry.crossing ? null : entry.itemId, ParentTask: parent, ...(order !== undefined && { Order: order }), ...(priority && { Priority: priority }) });
     if (!task) throw new Error('The task couldn’t be made. Please try again.');
     const remove = async () => {
         if (!await api.deleteTask(task.id)) throw new Error('The task could not be removed.');
@@ -189,12 +230,17 @@ export async function saveDrop(op, user, people = {}, progress = () => {}) {
             }
             if (entry.crossing && entry.kind === 'chat') await moveChat(entry, op.to, user, undo);
             else if (entry.crossing) for (const id of entry.takes) await moveTask(id, entry.planId, op.to, people, undo);
-            if (!op.merge) {
+            if (op.item) {
+                if (entry.crossing && entry.taskId) await setParent(entry.taskId, null, undo);
+                await setItem(entry, op.item.id, undo);
+            } else if (!op.merge) {
                 const order = id => op.orders.find(each => each.taskId === id)?.order;
-                if (entry.taskId) await setParent(entry.taskId, op.place.parent, undo);
-                else if (op.makeTasks) {
+                if (entry.taskId) {
+                    await setParent(entry.taskId, op.place.parent, undo);
+                    if (changesPriority(op, entry)) await setPriority(entry.taskId, op.priority, undo);
+                } else if (op.makeTasks) {
                     const id = `new:${entry.messageId}`;
-                    made.set(id, await taskFromChat(entry, op.to, undo, { status: entry.done ? 'completed' : 'pending', parent: op.place.parent, order: order(id) }));
+                    made.set(id, await taskFromChat(entry, op.to, undo, { status: entry.done ? 'completed' : 'pending', parent: op.place.parent, order: order(id), priority: op.priority }));
                 }
             } else if (entry.kind === 'task') await setParent(entry.taskId, under, undo);
             else {
@@ -225,6 +271,13 @@ export async function saveDone(card, done, user) {
     const before = card.task.fields?.Status || 'pending';
     await changeTask(card.taskId, { Status: done ? 'completed' : 'pending' });
     return () => runBack([() => changeTask(card.taskId, { Status: before })]);
+}
+
+/** Change a task's status or priority. Returns how to undo it. */
+export async function saveTaskFields(card, fields) {
+    const before = Object.fromEntries(Object.keys(fields).map(key => [key, taskOf(card.taskId)?.fields?.[key] ?? card.task.fields?.[key] ?? (key === 'Status' ? 'pending' : null)]));
+    await changeTask(card.taskId, fields);
+    return () => runBack([() => changeTask(card.taskId, before)]);
 }
 
 /** Write in a card's conversation. Starts a task's conversation when it has none. */

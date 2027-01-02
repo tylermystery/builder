@@ -1,12 +1,13 @@
 // The rules of the organizing board, without the page: the cards of each plan, what a drop does,
 // and how the board looks once it is saved. The screen is components/chat/planBoard.js.
 //
-// A plan on the board: { id, name, messages, tasks, links, resolved, shared }
+// A plan on the board: { id, name, messages, tasks, links, resolved, shared, items }
 //   links: message id → the task made from it; resolved: message id → finished; shared: Set of the
-//   chats and tasks its guests can see, or null when there is nothing to keep from anyone
+//   chats and tasks its guests can see, or null when there is nothing to keep from anyone; items: [{ id, name }]
 // A card is an entry as in chatOrganize.mjs, with what the board shows. A reply can be picked up too:
 // its key is `reply:<message id>`.
 import { isAbove, nestedTasks, parentTaskId, planMerge, subTaskProgress, subTasksByParent, taskNameFor } from './chatOrganize.mjs';
+import { NOT_PRIORITIZED, PRIORITY_ORDER, priorityRank, taskPriority } from './taskPriority.js';
 import { getTaskDiscussion, isTaskRoot, taskMessageId, taskMessageText } from './taskDiscussion.js';
 
 const ITEM_PREFIX = /^\[PLAN_COMMENT:item:([^\]]+)\]\s*/;
@@ -21,10 +22,21 @@ const nameOf = text => taskNameFor(text).replace(/^https?:\/\/\S+$/, 'Photo or l
 const order = task => (Number.isFinite(task.fields?.Order) ? task.fields.Order : Infinity);
 const byOrder = (a, b) => (order(a) === order(b) ? String(a.createdTime || '').localeCompare(String(b.createdTime || '')) : order(a) - order(b));
 
+/** Tasks of their own are in groups by priority, as in the chat panel; each group is in the order people gave it. */
+const byPriority = (a, b) => priorityRank(a) - priorityRank(b) || byOrder(a, b);
+const priorityOf = task => taskPriority(task)?.id || null;
+const priorityWords = id => (id ? `${PRIORITY_ORDER.find(each => each.id === id).label} priority` : NOT_PRIORITIZED.label);
+
+/** A message about another item, or none. Items of this plan only are named in the text (api.moveChatToItem does the same). */
+function aboutItem(record, itemId) {
+    const text = String(record.fields.Content || '').replace(ITEM_PREFIX, ''), linked = itemId?.startsWith('rec');
+    return { 'Item Link': linked ? [itemId] : null, Content: itemId && !linked ? `[PLAN_COMMENT:item:${itemId}] ${text}` : text };
+}
+
 // A plan on the board is never changed, only replaced, so its cards are worked out once.
 const worked = new WeakMap();
 
-/** A plan's cards: { tasks, chats, byKey }. Tasks in the plan's order with their sub-tasks inside; chats latest first. */
+/** A plan's cards: { tasks, chats, byKey }. Tasks by priority and then the plan's order, with their sub-tasks inside; chats latest first. */
 export function planCards(plan) {
     if (!worked.has(plan)) worked.set(plan, makeCards(plan));
     return worked.get(plan);
@@ -51,7 +63,7 @@ function makeCards(plan) {
         const card = {
             key: `task:${task.id}`, kind: 'task', planId: plan.id, name: task.fields?.Name || 'Untitled task', text: (written && messageText(written)) || task.fields?.Name || '',
             senderName: written?.fields.SenderName || '', messageId: written && !written.fields.ParentMessageID ? written.id : null, rootId: root?.id || null,
-            taskId: task.id, task, parentTaskId: parentTaskId(task), itemId: task.fields?.LinkedItem?.[0] || itemOf(written), done: isDone(task),
+            taskId: task.id, task, parentTaskId: parentTaskId(task), itemId: task.fields?.LinkedItem?.[0] || itemOf(written), messageItemId: itemOf(written), done: isDone(task),
             guests: sees(task.id) || talk.roots.some(record => sees(record.id)), shared: false,
             talk: talk.messages.filter(record => !record.fields.IsDeleted && !isTaskRoot(record.fields.Content)), replyCount: talk.replyCount, subTasks: [], progress: null
         };
@@ -64,9 +76,9 @@ function makeCards(plan) {
     for (const [parent, children] of subTasksByParent(plan.tasks)) cards.get(parent).progress = subTaskProgress(children);
     const inside = new Set();
     for (const [parent, children] of nested) {
-        cards.get(parent).subTasks = [...children].sort(byOrder).map(child => { inside.add(child.id); return cards.get(child.id); });
+        cards.get(parent).subTasks = [...children].sort(byPriority).map(child => { inside.add(child.id); return cards.get(child.id); });
     }
-    const tasks = [...plan.tasks].sort(byOrder).filter(task => !inside.has(task.id)).map(task => cards.get(task.id));
+    const tasks = [...plan.tasks].sort(byPriority).filter(task => !inside.has(task.id)).map(task => cards.get(task.id));
 
     const replies = new Map();
     for (const record of messages) {
@@ -79,7 +91,7 @@ function makeCards(plan) {
         const under = (replies.get(record.id) || []).filter(reply => !reply.fields.IsDeleted).sort(byTime);
         const card = {
             key: record.id, kind: 'chat', planId: plan.id, name: nameOf(messageText(record)), text: messageText(record), senderName: record.fields.SenderName || 'Anonymous',
-            messageId: record.id, rootId: record.id, taskId: null, task: null, parentTaskId: null, itemId: itemOf(record), done: !!plan.resolved?.[record.id],
+            messageId: record.id, rootId: record.id, taskId: null, task: null, parentTaskId: null, itemId: itemOf(record), messageItemId: itemOf(record), done: !!plan.resolved?.[record.id],
             guests: sees(record.id), shared: false, talk: [record, ...under], replyCount: under.length, subTasks: [], latest: at(under.at(-1) || record)
         };
         byKey.set(card.key, card);
@@ -97,7 +109,7 @@ export function cardFor(plan, key, cards = planCards(plan)) {
     if (!record?.fields?.ParentMessageID || !home || taskMessageId(record.fields.Content) || plan.links?.[id]) return null;
     return {
         key, kind: 'chat', planId: plan.id, name: nameOf(messageText(record)), text: messageText(record), senderName: record.fields.SenderName || 'Anonymous', messageId: id, rootId: id,
-        taskId: null, task: null, parentTaskId: null, itemId: itemOf(record), done: false, guests: home.guests, shared: false,
+        taskId: null, task: null, parentTaskId: null, itemId: itemOf(record), messageItemId: itemOf(record), done: false, guests: home.guests, shared: false,
         replyOf: record.fields.ParentMessageID, homeKey: home.key, talk: [record], replyCount: 0, subTasks: []
     };
 }
@@ -127,12 +139,26 @@ export function orderChanges(siblings, ids, beforeId = null) {
     return wanted.filter(([id, value]) => known.get(id) !== value).map(([taskId, value]) => ({ taskId, order: value }));
 }
 
+/** Whether a drop gives this one another priority. */
+export const changesPriority = (op, entry) => op.priority !== undefined && (entry.task ? priorityOf(entry.task) : null) !== op.priority;
+
+/** The priority something needs to be listed just before `beforeId`, or last: its own when that fits there, else its neighbour's. */
+function priorityAt(level, entries, beforeId) {
+    const rest = level.filter(task => !entries.some(entry => entry.taskId === task.id));
+    const index = beforeId ? rest.findIndex(task => task.id === beforeId) : rest.length;
+    const next = rest[index], previous = rest[(index < 0 ? rest.length : index) - 1];
+    const fits = entry => { const rank = priorityRank(entry.task); return (!previous || priorityRank(previous) <= rank) && (!next || rank <= priorityRank(next)); };
+    if ((!next && !previous) || entries.every(fits)) return undefined;
+    return priorityOf(next || previous);
+}
+
 /**
  * What dropping does, or null when it would change nothing or can't be done.
  * @param {Map<string, object>} plans the plans on the board
  * @param {{ planId: string, key: string }[]} items what is being dragged
  * @param {{ planId: string, under?: string, section?: 'tasks'|'chats', parent?: string|null, before?: string|null }} target
- *   on a card: `under` is its key; between cards: the section, the task it is inside of, and the task it goes before
+ *   on a card: `under` is its key; between cards: the section, the task it is inside of, the task it goes before, and
+ *   the `priority` of the group it is in (null: not prioritized; left out: each keeps its own); on an item: `item` is its id, or null for none
  */
 export function planDrop(plans, items, target) {
     const destination = plans.get(target.planId);
@@ -146,9 +172,15 @@ export function planDrop(plans, items, target) {
         : !entry.taskId || !entries.some(other => other.taskId && other !== entry && other.planId === entry.planId && isAbove(other.taskId, entry.taskId, parentIn(plans.get(entry.planId))))));
     if (!entries.length) return null;
     const parentOf = parentIn(destination);
-    const op = { to: destination.id, toName: destination.name, under: null, merge: null, place: null, makeTasks: false, orders: [] };
+    const op = { to: destination.id, toName: destination.name, under: null, merge: null, place: null, item: undefined, priority: undefined, makeTasks: false, orders: [] };
 
-    if (target.under) {
+    if (target.item !== undefined) {
+        op.item = target.item === null ? { id: null, name: '' } : destination.items?.find(item => item.id === target.item);
+        if (!op.item) return null;
+        entries = entries.filter(entry => entry.planId !== destination.id || entry.itemId !== op.item.id);
+        if (!entries.length) return null;
+        op.place = { parent: null }; // only for what comes from another plan: here a sub-task stays where it is
+    } else if (target.under) {
         const top = inPlan(destination.id).byKey.get(target.under);
         if (!top || entries.some(entry => entry.key === top.key || (entry.taskId && top.taskId && isAbove(entry.taskId, top.taskId, parentOf)))) return null;
         entries = entries.filter(entry => !(entry.planId === destination.id && (entry.replyOf ? entry.homeKey === top.key : entry.taskId && top.taskId && entry.parentTaskId === top.taskId)));
@@ -163,11 +195,15 @@ export function planDrop(plans, items, target) {
         op.place = { parent };
         if (!op.makeTasks) entries = entries.filter(entry => entry.kind === 'task' || entry.replyOf || entry.planId !== destination.id);
         const staying = tasks.every(entry => entry.planId === destination.id && (entry.parentTaskId || null) === parent);
-        const siblings = [...destination.tasks].sort(byOrder).filter(task => (parent ? parentOf(task.id) === parent : inPlan(destination.id).tasks.some(card => card.taskId === task.id)));
+        const level = [...destination.tasks].sort(byPriority).filter(task => (parent ? parentOf(task.id) === parent : inPlan(destination.id).tasks.some(card => card.taskId === task.id)));
         const ids = target.section === 'tasks' ? entries.map(entry => entry.taskId || `new:${entry.messageId}`) : tasks.filter(entry => entry.planId !== destination.id || entry.parentTaskId).map(entry => entry.taskId);
+        if (target.section === 'tasks') op.priority = target.priority !== undefined ? target.priority : parent || target.before ? priorityAt(level, entries, target.before) : undefined;
+        // The order only counts among tasks of the same priority.
+        const rank = op.priority === undefined ? entries[0]?.task && priorityOf(entries[0].task) : op.priority;
+        const siblings = level.filter(task => priorityOf(task) === (rank || null));
         op.orders = ids.length ? orderChanges(siblings, ids, target.section === 'tasks' ? target.before : null) : [];
         if (target.section === 'chats') entries = entries.filter(entry => entry.kind === 'chat' || ids.includes(entry.taskId));
-        if (!entries.length || (staying && !op.orders.length && entries.every(entry => entry.kind === 'task'))) return null;
+        if (!entries.length || (staying && !op.orders.length && entries.every(entry => entry.kind === 'task' && !changesPriority(op, entry)))) return null;
     }
     op.entries = entries.map(entry => ({ ...entry, crossing: entry.planId !== destination.id, takes: entry.taskId ? taskFamily(plans.get(entry.planId).tasks, entry.taskId) : [] }));
     // Replies are seen by everyone who sees the chat they are in.
@@ -185,23 +221,32 @@ const counted = entries => {
 export function dropHint(op) {
     const crossing = op.entries.some(entry => entry.crossing);
     const many = op.entries.length > 1;
+    if (op.item) {
+        if (!op.item.id) return crossing ? `Move to ${op.toName}` : 'Take off its item';
+        return `${crossing ? `Move to ${op.toName}, about` : 'Put with'} ${quoted(op.item.name)}`;
+    }
+    const given = op.entries.some(entry => changesPriority(op, entry)) ? priorityWords(op.priority) : '';
+    const also = given && !(op.entries.every(entry => !entry.task) && !op.priority) ? `, ${given[0].toLowerCase()}${given.slice(1)}` : '';
     if (op.under) {
         const becomes = op.merge.becomeTasks.length ? ', which becomes a task' : '';
         return `${crossing ? `Move to ${op.toName}, under` : 'Put under'} ${quoted(op.under.name)}${becomes}`;
     }
-    if (op.makeTasks) return `${crossing ? `Move to ${op.toName} and make` : 'Make'} ${many ? 'tasks' : 'it a task'}`;
-    if (crossing) return `Move to ${op.toName}`;
+    if (op.makeTasks) return `${crossing ? `Move to ${op.toName} and make` : 'Make'} ${many ? 'tasks' : 'it a task'}${also}`;
+    if (crossing) return `Move to ${op.toName}${also}`;
     if (op.entries.every(entry => entry.replyOf)) return many ? 'Make these their own chats' : 'Make it its own chat';
-    if (op.place.parent) return 'Move here';
-    return op.entries.some(entry => entry.parentTaskId) ? (many ? 'Make these their own tasks' : 'Make it its own task') : 'Move here';
+    const out = !op.place.parent && op.entries.some(entry => entry.parentTaskId);
+    return out ? `${many ? 'Make these their own tasks' : 'Make it its own task'}${also}` : given ? `Change to: ${given}` : 'Move here';
 }
 
 /** What happened, for the bar with Undo. */
 export function dropDone(op) {
     const what = op.entries.length === 1 ? quoted(op.entries[0].name) : counted(op.entries);
     const crossing = op.entries.some(entry => entry.crossing);
+    if (op.item && !op.item.id && !crossing) return `Took ${what} off ${op.entries.length === 1 ? 'its item' : 'their items'}.`;
+    if (op.item?.id) return `${crossing ? `Moved ${what} to ${op.toName}, about` : `Put ${what} with`} ${quoted(op.item.name)}.`;
     if (op.under) return `${crossing ? `Moved ${what} to ${op.toName}, under` : `Put ${what} under`} ${quoted(op.under.name)}.`;
     if (op.makeTasks) return `Made ${what} ${op.entries.length === 1 ? 'a task' : 'tasks'}${crossing ? ` in ${op.toName}` : ''}.`;
+    if (!crossing && op.entries.some(entry => entry.task && changesPriority(op, entry))) return `Changed ${what} to: ${priorityWords(op.priority)}.`;
     return crossing ? `Moved ${what} to ${op.toName}.` : `Moved ${what}.`;
 }
 
@@ -261,10 +306,16 @@ export function applyDrop(plans, op) {
             }
             change(destination.messages, entry.messageId, { ParentMessageID: root });
         }
+    } else if (op.item) {
+        for (const entry of op.entries) {
+            if (entry.taskId) change(destination.tasks, entry.taskId, { LinkedItem: op.item.id ? [op.item.id] : [], ...(entry.crossing && { ParentTask: null }) });
+            const record = entry.messageId && destination.messages.find(each => each.id === entry.messageId);
+            if (record) change(destination.messages, record.id, aboutItem(record, op.item.id));
+        }
     } else {
         for (const entry of op.entries) {
             const id = entry.taskId || (op.makeTasks ? makeTask(entry, entry.done ? 'completed' : 'pending') : null);
-            if (id) change(destination.tasks, id, { ParentTask: op.place.parent ? [op.place.parent] : null });
+            if (id) change(destination.tasks, id, { ParentTask: op.place.parent ? [op.place.parent] : null, ...(changesPriority(op, entry) && { Priority: op.priority }) });
         }
         for (const { taskId, order: value } of op.orders) change(destination.tasks, taskId, { Order: value });
     }
@@ -276,4 +327,21 @@ export function matchesSearch(card, text, people = () => []) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const said = [card.name, card.text, card.senderName, ...people(card), ...card.talk.map(record => `${record.fields.SenderName || ''} ${messageText(record)}`)].join(' ').toLowerCase();
     return words.every(word => said.includes(word)) || card.subTasks.some(each => matchesSearch(each, text, people));
+}
+
+/** Whether a card belongs to an item (null: to none), itself or something in it. */
+export const isAbout = (card, itemId) => (itemId === null ? !card.itemId : card.itemId === itemId) || (itemId !== null && card.subTasks.some(each => isAbout(each, itemId)));
+
+/** How many open chats and tasks each item has: a Map of item id (null: none) → count. */
+export function itemCounts(plan) {
+    const counts = new Map();
+    for (const card of planCards(plan).byKey.values()) if (!card.done) counts.set(card.itemId, (counts.get(card.itemId) || 0) + 1);
+    return counts;
+}
+
+/** The items of a saved plan, confirmed ones first: [{ id, name }], the name null where the plan doesn't say. */
+export function savedItems(data, nameOf = () => null) {
+    const hidden = new Set(data?.archivedItems || []);
+    const ids = [...new Set([...Object.keys(data?.lockedInItems || {}), ...Object.keys(data?.ideasItems || {})])].filter(id => !hidden.has(id));
+    return ids.map(id => ({ id, name: data.aiRecords?.[id]?.fields?.Name || nameOf(id) || null }));
 }

@@ -26,7 +26,7 @@ function sources(extra = {}) {
         events: async () => [event('recEventMaybe111', { RSVPMaybe: [ME], Start_time: '7:00 PM', End_time: '9:00 PM' }), event('recEventPublic11'), event('recEventDraft111', { Status: 'Draft' }), event('recEventNo111111', { RSVPNo: [ME], Stores: [] })],
         stores: async () => [{ id: STORE, fields: { Name: 'Fun shop' } }],
         role: async (user, { id }) => { asked.push(id); return id === HOSTED ? 'owner' : 'guest'; },
-        shared: async () => new Set(['shared']), rsvp: async () => ({ answers: {} }), orders: async () => [], ...extra };
+        shared: async () => new Set(['shared']), dueTimes: async () => new Map([['mine', '15:30'], ['undated', '09:00']]), rsvp: async () => ({ answers: {} }), orders: async () => [], ...extra };
 }
 const gather = (prefs, extra) => gatherCalendar(ME, cleanPrefs(prefs), { read: sources(extra), now: NOW });
 const names = (entries, kind) => entries.filter(entry => entry.kind === kind).map(entry => entry.title).sort();
@@ -42,6 +42,7 @@ test('your calendar has your tasks, plans and RSVPs, and nothing private from wh
     const boat = entries.find(({ id }) => id === HOSTED);
     assert.deepEqual([boat.start, boat.minutes, boat.where], [17 * 60, 180, 'Pier 1']);
     assert.equal(entries.find(({ id }) => id === 'shared').canEdit, false);
+    assert.deepEqual(['mine', 'shared', 'undated'].map(wanted => entries.find(({ id }) => id === wanted).start), [15 * 60 + 30, null, null], 'a time needs a date');
 });
 
 test('everyone’s tasks come only when asked for, and only from your plans', async () => {
@@ -94,6 +95,12 @@ test('times as people write them', () => {
     assert.equal(momentOf('2027-01-20', 1020).toISOString(), '2027-01-21T01:00:00.000Z');
     assert.equal(momentOf('2027-07-20', 1020).toISOString(), '2027-07-21T00:00:00.000Z');
     assert.equal(momentOf('2027-03-14', 600).toISOString(), '2027-03-14T17:00:00.000Z', 'the day clocks change');
+});
+
+test('a task with a time is at that time for half an hour, and doesn’t make anyone look busy', () => {
+    const file = calendarFile([{ kind: 'task', id: 't', title: 'Pick up ice', date: '2027-01-20', start: 930, minutes: 0, status: 'pending', planId: HOSTED, planName: 'Boat day' }], { origin: 'https://whatthefun.wtf', now: NOW });
+    assert.match(file, /DTSTART:20270120T233000Z\r\nDTEND:20270121T000000Z/);
+    assert.match(file, /TRANSP:TRANSPARENT/);
 });
 
 test('the file is a calendar other apps can read, whatever names hold', async () => {

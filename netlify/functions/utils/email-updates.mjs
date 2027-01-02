@@ -20,6 +20,9 @@ const sign = userId => createHmac('sha256', process.env.JWT_SECRET).update(`emai
 /** Opens the page where this person can change their setting without signing in. It can do nothing else. */
 export const updatesUrl = (baseUrl, userId) => `${baseUrl}/api/email-updates?t=${userId}.${sign(userId)}`;
 
+/** The same page, about reminders of tasks only. */
+export const tasksUrl = (baseUrl, userId) => `${updatesUrl(baseUrl, userId)}&for=tasks`;
+
 export function readUpdatesToken(token) {
     const [userId, signature = ''] = String(token || '').split('.');
     if (!process.env.JWT_SECRET || !/^rec[A-Za-z0-9]{10,20}$/.test(userId)) return null;

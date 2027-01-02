@@ -5221,7 +5221,7 @@ export const TASK_STATUS = {
 
 async function applyTaskMetadata(tasks) {
     const ids = tasks.map(task => task.id).filter(id => /^rec[A-Za-z0-9]{10,20}$/.test(id));
-    const itemLinks = new Map();
+    const itemLinks = new Map(), dueTimes = new Map();
     for (let offset = 0; offset < ids.length; offset += 80) {
         const params = new URLSearchParams(ids.slice(offset, offset + 80).map(id => ['taskId', id]));
         params.set('includeItemLinks', '1');
@@ -5229,11 +5229,12 @@ async function applyTaskMetadata(tasks) {
         if (!response.ok) throw new Error('Unable to load task metadata');
         const data = await response.json();
         for (const [id, itemId] of Object.entries(data.itemLinks || {})) itemLinks.set(id, itemId);
+        for (const [id, time] of Object.entries(data.dueTimes || {})) dueTimes.set(id, time);
     }
-    // Archived is the task's own Status in Airtable; only plan-only item links come from here.
+    // Archived is the task's own Status in Airtable; only plan-only item links and due times come from here.
     return tasks.map(task => {
-        const itemId = itemLinks.get(task.id);
-        return itemId ? { ...task, fields: { ...task.fields, LinkedItem: [itemId] } } : task;
+        const itemId = itemLinks.get(task.id), time = task.fields?.DueDate && dueTimes.get(task.id);
+        return itemId || time ? { ...task, fields: { ...task.fields, ...(itemId && { LinkedItem: [itemId] }), ...(time && { DueTime: time }) } } : task;
     });
 }
 
@@ -5398,6 +5399,7 @@ export async function createTask(projectId, taskData) {
     }
     if (taskData.DueDate) {
         fields.DueDate = taskData.DueDate;
+        if (taskData.DueTime) fields.DueTime = taskData.DueTime;
     }
     if (taskData.Assignee) {
         fields.Assignee = taskData.Assignee;
@@ -5482,6 +5484,9 @@ export async function updateTask(taskId, taskData) {
     }
     if (taskData.DueDate !== undefined) {
         fields.DueDate = taskData.DueDate || null;
+    }
+    if (taskData.DueTime !== undefined) {
+        fields.DueTime = taskData.DueTime || null; // 'HH:MM', or null for any time that day
     }
     if (taskData.Assignee !== undefined) {
         fields.Assignee = taskData.Assignee || null;

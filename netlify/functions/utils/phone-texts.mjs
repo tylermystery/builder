@@ -106,6 +106,22 @@ export async function sendText(userId, phone, body, { service, records = textRec
     return false;
 }
 
+/** What a person agrees to, separately, to also get reminders of their tasks by text. */
+export const TASK_CONSENT = 'I agree to also receive text messages from WTFun reminding me before tasks given to me are due. Message frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help.';
+
+/** A reminder (task-reminders.mjs), within the same number of texts a day as chats. */
+export async function textReminder(userId, body, { service, records = textRecords, call = twilio, now = Date.now() }) {
+    let phone = null;
+    await records.change(personKey(userId), person => {
+        phone = null;
+        const day = new Date(now).toISOString().slice(0, 10), count = person?.sent?.day === day ? person.sent.count : 0;
+        if (!getsTexts(person) || count >= MOST_A_DAY) return undefined;
+        phone = person.phone;
+        return { ...person, sent: { day, count: count + 1 } };
+    });
+    return phone ? sendText(userId, phone, body, { service, records, call }) : false;
+}
+
 /** Tells someone about a chat message. Each chat keeps its number while it is recent, so "2: yes" reaches the right one. */
 export async function textAboutChat(userId, { chat, planId, planName, messageId, sender, text }, { service, records = textRecords, call = twilio, now = Date.now() }) {
     const links = await linksAllowed({ records });

@@ -16,7 +16,8 @@ import { showDetailModal } from './modal.js';
 import { setRecordCatalogMembership, suggestRecordForCatalog } from './publicCatalog.js';
 import { fillPlanChoices } from '../utils/recentPlans.js';
 import { planHtml, planText } from '../utils/planWording.js';
-import { TASK_PRIORITIES, taskPriority } from '../utils/taskPriority.js';
+import { PRIORITY_ORDER, taskPriority } from '../utils/taskPriority.js';
+import { dueOf, timeWords } from '../utils/dueTime.mjs';
 import { getTaskCatalogItem } from '../utils/wtfPlatform.js';
 import { mountTaskDiscussion } from './taskDiscussion.js';
 import { getCurrentUser } from '../chat.js';
@@ -389,7 +390,8 @@ function renderTaskCard(task) {
     const fields = task.fields || {};
     const name = fields.Name || 'Untitled Task';
     const status = fields.Status || api.TASK_STATUS.PENDING;
-    const dueDate = fields.DueDate ? formatDate(fields.DueDate) : '';
+    const time = dueOf(task).time;
+    const dueDate = fields.DueDate ? formatDate(fields.DueDate) + (time ? `, ${timeWords(fields.DueDate, time)}` : '') : '';
     const collaborators = getTaskCollaboratorLabels(currentProjectId, task.id);
     const isCompleted = status === api.TASK_STATUS.COMPLETED;
     const isArchived = status === 'archived';
@@ -792,6 +794,8 @@ export function showTaskModal(task = null, projectId = null, messageId = null, {
                             <label for="task-due-date">Due Date</label>
                             <input type="date" id="task-due-date" name="dueDate"
                                    value="${fields.DueDate || ''}">
+                            <label for="task-due-time" class="task-due-time-label">Time (optional, Pacific)</label>
+                            <input type="time" id="task-due-time" name="dueTime" value="${dueOf(task).time || ''}"${fields.DueDate ? '' : ' disabled'}>
                         </div>
                     </div>
                     <div class="task-form-group">
@@ -977,6 +981,10 @@ export function showTaskModal(task = null, projectId = null, messageId = null, {
         statusSelect.addEventListener('change', updateIndicator);
     }
 
+    // A time is for a day, so it waits for the date.
+    const [dueDate, dueTime] = ['#task-due-date', '#task-due-time'].map(selector => form.querySelector(selector));
+    const allowTime = () => { dueTime.disabled = !dueDate.value; };
+    ['input', 'change'].forEach(name => dueDate.addEventListener(name, allowTime));
     if (isEditing) followTaskInForm(form, task);
 
     // Show modal with animation
@@ -997,8 +1005,8 @@ function priorityOptions(task) {
     const saved = task?.fields?.Priority || '';
     // The saved value is kept as it is unless someone chooses another.
     const other = saved && !current ? `<option value="${escapeHtml(saved)}" selected>${escapeHtml(saved)}</option>` : '';
-    return `<option value="">No priority</option>${other}` + TASK_PRIORITIES.map(priority =>
-        `<option value="${priority.id}" ${priority === current ? 'selected' : ''}>${priority.label}</option>`).join('');
+    return other + PRIORITY_ORDER.map(({ id, label }) =>
+        `<option value="${id || ''}" ${!other && id === (current?.id || null) ? 'selected' : ''}>${label}</option>`).join('');
 }
 
 function chooseOrganize(form, value) {
@@ -1329,7 +1337,7 @@ function buildPlanItemsOptions(selectedItemId = '') {
  * the parts this person hasn't touched follow. What they have written stays.
  */
 function followTaskInForm(form, task) {
-    const inputs = { Name: '#task-name', Description: '#task-description', Status: '#task-status', DueDate: '#task-due-date', Priority: '#task-priority' };
+    const inputs = { Name: '#task-name', Description: '#task-description', Status: '#task-status', DueDate: '#task-due-date', DueTime: '#task-due-time', Priority: '#task-priority' };
     const valueOf = (from, field) => from?.fields?.[field] || (field === 'Status' ? api.TASK_STATUS.PENDING : '');
     let known = task;
     const follow = () => {
@@ -1357,6 +1365,7 @@ function getTaskFormData(form, picker) {
         Description: formData.get('description')?.trim(),
         Status: formData.get('status'),
         DueDate: formData.get('dueDate') || null,
+        DueTime: (formData.get('dueDate') && formData.get('dueTime')) || null,
         Priority: formData.get('priority') || null,
         LinkedItem: linkedItemValue || null
     };

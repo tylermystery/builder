@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { applyDrop, cardFor, dropDone, dropHint, matchesSearch, orderChanges, planCards, planDrop } from '../utils/chatBoard.mjs';
+import { applyDrop, cardFor, dropDone, dropHint, isAbout, itemCounts, matchesSearch, orderChanges, planCards, planDrop, savedItems } from '../utils/chatBoard.mjs';
 import { contentForTask } from '../utils/taskDiscussion.js';
 import { createChatFinishedHandler, withFinishedChats } from '../netlify/functions/chat-finished.mjs';
 
@@ -73,6 +73,64 @@ test('dropping between cards moves: order, out of a task, into another plan, and
     assert.deepEqual(names(planCards(applyDrop(plans, made).get('B')).tasks), ['Lunch ideas', 'Send invites', 'Hire band']);
     const chat = planDrop(plans, [item('A', 'boats')], { planId: 'B', section: 'chats' });
     assert.deepEqual(names(planCards(applyDrop(plans, chat).get('B')).chats), ['Who books the boats?', 'Cake tasting', 'Flowers?']);
+});
+
+test('tasks are grouped by priority with “Not prioritized” before low, and a drop in a group sets it', () => {
+    const plans = two();
+    const of = (id, tasks) => plans.set(id, { ...plans.get(id), tasks });
+    of('A', [task('t1', 'Low one', 1, { Priority: 'low' }), task('t2', 'Nobody said', 2), task('t3', 'High one', 9, { Priority: 'High' }), task('t4', 'Medium one', 3, { Priority: 'medium' }), task('t5', 'High two', 10, { Priority: 'high' })]);
+    assert.deepEqual(names(planCards(plans.get('A')).tasks), ['High one', 'High two', 'Medium one', 'Nobody said', 'Low one']);
+    const up = planDrop(plans, [item('A', 'task:t1')], { planId: 'A', section: 'tasks', parent: null, before: 't5', priority: 'high' });
+    assert.equal(dropHint(up), 'Change to: High priority');
+    assert.equal(dropDone(up), 'Changed “Low one” to: High priority.');
+    assert.deepEqual(names(planCards(applyDrop(plans, up).get('A')).tasks), ['High one', 'Low one', 'High two', 'Medium one', 'Nobody said']);
+    const empty = planDrop(plans, [item('A', 'task:t3')], { planId: 'A', section: 'tasks', parent: null, before: null, priority: null });
+    assert.equal(dropHint(empty), 'Change to: Not prioritized');
+    assert.deepEqual(names(planCards(applyDrop(plans, empty).get('A')).tasks), ['High two', 'Medium one', 'Nobody said', 'High one', 'Low one']);
+    assert.equal(planDrop(plans, [item('A', 'task:t5')], { planId: 'A', section: 'tasks', parent: null, before: null, priority: 'high' }), null, 'it is there already');
+    const across = planDrop(plans, [item('A', 'task:t2'), item('A', 'boats')], { planId: 'B', section: 'tasks', parent: null, before: null, priority: 'low' });
+    assert.equal(dropHint(across), 'Move to Wedding and make tasks, low priority');
+    assert.deepEqual(planCards(applyDrop(plans, across).get('B')).tasks.slice(-2).map(card => [card.name, card.task.fields.Priority]), [['Nobody said', 'low'], ['Who books the boats?', 'low']]);
+    const kept = planDrop(plans, [item('A', 'task:t3')], { planId: 'B', section: 'tasks' });
+    assert.equal(dropHint(kept), 'Move to Wedding');
+    assert.equal(planCards(applyDrop(plans, kept).get('B')).tasks[0].name, 'High one', 'without a group it keeps its own');
+});
+
+test('sub-tasks keep their priority when it fits where they are put', () => {
+    const plans = two();
+    plans.set('A', { ...plans.get('A'), tasks: [task('t1', 'Top', 1), ...[['a', 'high'], ['b', 'medium'], ['c', 'medium'], ['d', 'low']].map(([id, Priority], n) => task(id, id, n + 1, { Priority, ParentTask: ['t1'] }))] });
+    const subs = op => planCards(applyDrop(plans, op).get('A')).tasks[0].subTasks.map(card => `${card.name}:${card.task.fields.Priority}`).join(' ');
+    const put = (id, before) => planDrop(plans, [item('A', `task:${id}`)], { planId: 'A', section: 'tasks', parent: 't1', before });
+    assert.equal(subs(put('c', 'b')), 'a:high c:medium b:medium d:low');
+    assert.equal(subs(put('d', 'b')), 'a:high d:medium b:medium c:medium');
+    assert.equal(subs(put('b', 'd')), 'a:high c:medium b:medium d:low');
+});
+
+test('dropping on one of the plan’s items links it, with the chat it was made from, and moves it there first', () => {
+    const plans = two();
+    plans.set('A', { ...plans.get('A'), items: [{ id: 'recKayaks11111', name: 'Kayaks' }, { id: 'manual-1', name: 'Cake' }] });
+    plans.set('B', { ...plans.get('B'), items: [{ id: 'recBand1111111', name: 'The band' }] });
+    const chat = planDrop(plans, [item('A', 'lunch')], { planId: 'A', item: 'manual-1' });
+    assert.equal(dropHint(chat), 'Put with “Cake”');
+    let after = applyDrop(plans, chat);
+    assert.match(after.get('A').messages.find(m => m.id === 'lunch').fields.Content, /^\[PLAN_COMMENT:item:manual-1\] Lunch ideas$/);
+    assert.equal(planCards(after.get('A')).byKey.get('lunch').itemId, 'manual-1');
+    assert.equal(planDrop(after, [item('A', 'lunch')], { planId: 'A', item: 'manual-1' }), null, 'it is there already');
+    const off = planDrop(after, [item('A', 'lunch')], { planId: 'A', item: null });
+    assert.deepEqual([dropHint(off), dropDone(off)], ['Take off its item', 'Took “Lunch ideas” off its item.']);
+    assert.equal(planCards(applyDrop(after, off).get('A')).byKey.get('lunch').itemId, null);
+    after = applyDrop(plans, planDrop(plans, [item('A', 'task:t3')], { planId: 'A', item: 'recKayaks11111' }));
+    assert.deepEqual(after.get('A').messages.find(m => m.id === 'late').fields['Item Link'], ['recKayaks11111'], 'the chat it was made from too');
+    const sub = applyDrop(plans, planDrop(plans, [item('A', 'task:t2')], { planId: 'A', item: 'recKayaks11111' })).get('A');
+    assert.deepEqual(sub.tasks.find(each => each.id === 't2').fields.ParentTask, ['t1'], 'a sub-task stays where it is');
+    assert.deepEqual([isAbout(planCards(sub).tasks[0], 'recKayaks11111'), isAbout(planCards(sub).tasks[1], 'recKayaks11111')], [true, false]);
+    assert.deepEqual([itemCounts(sub).get('recKayaks11111'), itemCounts(sub).get(null)], [1, 5]);
+    const across = planDrop(plans, [item('A', 'task:t3')], { planId: 'B', item: 'recBand1111111' });
+    assert.equal(dropDone(across), 'Moved “Buy ice” to Wedding, about “The band”.');
+    assert.equal(planCards(applyDrop(plans, across).get('B')).byKey.get('task:t3').itemId, 'recBand1111111');
+    assert.equal(planDrop(plans, [item('A', 'lunch')], { planId: 'B', item: 'manual-1' }), null, 'not an item of that plan');
+    assert.deepEqual(savedItems({ lockedInItems: { a: {}, x: {} }, ideasItems: { 'manual-1': {}, a: {} }, archivedItems: ['x'], aiRecords: { 'manual-1': { fields: { Name: 'Cake' } } } }, id => (id === 'a' ? 'Boat' : null)),
+        [{ id: 'a', name: 'Boat' }, { id: 'manual-1', name: 'Cake' }]);
 });
 
 test('a finished chat stays finished in the plan it moves to', () => {

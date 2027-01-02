@@ -3,6 +3,7 @@
 //   GET ?plan=ID&store=ID     everything the settings window and the chats show; both are optional
 //   PUT { scope, ... }        scope 'account' | 'plan' | 'thread' { plan, thread, when, by }: their own choice,
 //                             null for "as set one level up"; `keep: true` changes only how, for 'account'
+//                             scope 'tasks' { remind | text }: reminders before their tasks are due, and whether by text too
 //                             scope 'plan-default' | 'store-default' | 'platform-default' { plan, store, when }
 //   POST { urgent: messageId }   mark a message you just sent as urgent, before it is announced (not guests)
 //   POST { read: planId, at }    you have read the plan, up to then; { read: 'all', at } everything;
@@ -14,9 +15,9 @@
 import roster from './utils/plan-email-invites.mjs';
 import { airtable, loadUser, saveFrequency } from './email-updates.mjs';
 import { markAsked } from './utils/email-updates.mjs';
-import { PLATFORM, markChatsRead, markRead, markSeen, markUrgent, notificationRecords, planKey, readSettings, saveAccountChoice, saveDefault, savePlanChoice, storeKey } from './utils/notification-settings.mjs';
+import { PLATFORM, markChatsRead, markRead, markSeen, markUrgent, notificationRecords, planKey, readSettings, saveAccountChoice, saveDefault, savePlanChoice, saveTaskReminders, storeKey, taskReminders } from './utils/notification-settings.mjs';
 import newMessage from './utils/new-message.js';
-import { getsTexts, personKey as textKey, textRecords, textsReady } from './utils/phone-texts.mjs';
+import { TASK_CONSENT, getsTexts, personKey as textKey, textRecords, textsReady } from './utils/phone-texts.mjs';
 import { readGuestIds, readPlan, readPlanRole } from './utils/plan-guests.mjs';
 import { signalPeople } from './utils/user-signal.mjs';
 import { directoryAccess, isWtfPublisher } from './utils/wtf-directory.mjs';
@@ -85,8 +86,9 @@ export function createNotificationsHandler(overrides = {}) {
             const chats = Object.keys(settings.people.get(person.id)?.plans?.[planId]?.threads || {});
             return { id: person.id, name: person.fields?.Name || 'Someone', guest: guests.includes(person.id), ...of(), chats: Object.fromEntries(chats.map(id => [id, of({ threadId: id })])) };
         }) : [];
+        const now = told(user, { general: true });
         return {
-            account: { mine: settings.account(user) || {}, now: told(user, { general: true }), texts },
+            account: { mine: settings.account(user) || {}, now, texts, tasks: { ...taskReminders(mine, now), ...(texts.on && { consent: TASK_CONSENT }) } },
             plan: access && { id: planId, name: access.plan.fields?.Name || '', onPlan, works: access.works, mine: own ? { when: own.when, by: own.by } : {}, now: told(user), threads: own?.threads || {},
                 default: settings.planDefault, maySetDefault: access.manages },
             store: storeId && store && { id: storeId, name: store.fields?.Name || 'The store', default: settings.storeDefault, maySetDefault: publishes(store, actor) && maySet },
@@ -96,7 +98,13 @@ export function createNotificationsHandler(overrides = {}) {
         };
     }
 
-    async function save(actor, { scope, plan: planId, thread, store: storeId, when = null, by = null, keep = false } = {}, request) {
+    async function save(actor, { scope, plan: planId, thread, store: storeId, when = null, by = null, keep = false, remind, text } = {}, request) {
+        if (scope === 'tasks') {
+            if (![remind, text].some(value => typeof value === 'boolean')) fail(400, 'Unsupported change.');
+            if (text === true && !(await on.texts(actor.id)).on) fail(400, 'Confirm your number first to get texts.');
+            await saveTaskReminders(actor.id, { ...(typeof remind === 'boolean' && { remind }), ...(typeof text === 'boolean' && { text: text ? TASK_CONSENT : null }) }, on.records);
+            return { ok: true };
+        }
         if (when !== null && !isWhen(when)) fail(400, 'Choose when you want to hear about it.');
         if (by !== null && !isBy(by)) fail(400, 'Choose email, text or both.');
         if (by && by !== 'email' && !(await on.texts(actor.id)).on) fail(400, 'Confirm your number first to get texts.');

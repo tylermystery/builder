@@ -1,7 +1,7 @@
 // Everyone's notification choices, and plans', stores' and the platform's defaults (rules: utils/notificationRules.mjs).
 //
 // Kept in Blobs (`notifications`), which every release shares, like phone numbers and private messages:
-//   person/<user>   { account: { when, by, legacy }, plans: { <plan>: { when, by, threads: { <chat>: { when, by } } } } }
+//   person/<user>   { account: { when, by, legacy }, tasks: { remind: 'on' | 'off', text: { at, said } }, plans: { <plan>: { when, by, threads: { <chat>: { when, by } } } } }
 //   read/<user>     { all, plans: { <plan>: at }, chats: { <plan>: { <chat>: at } }, seen: { <plan>: at } }
 //                   how far they have read: everything, a plan, one chat; `seen` is for a plan's changes
 //   plan/<plan>     { when, urgent: [message], via: { <message>: 'email' | 'text' } }
@@ -49,6 +49,16 @@ export async function readSettings({ planId, storeId, userIds = [] }, records = 
         account: user => current(byId.get(user.id)?.account, user.fields?.NotificationFrequency)
     };
 }
+
+/**
+ * Reminders before someone's tasks are due: { on, text }. On unless they turned them, or everything by email, off.
+ * `text`: they also agreed to get these by text, which signing up for chats doesn't cover.
+ */
+export const taskReminders = (person, { when }) => ({ on: person?.tasks?.remind ? person.tasks.remind === 'on' : when !== 'app', text: Boolean(person?.tasks?.text?.at) });
+/** Saves `remind` (true or false) or `text` (what they agreed to, or null). What isn't given stays. */
+export const saveTaskReminders = (userId, { remind, text }, records = notificationRecords) => records.change(personKey(userId), record => ({ ...record, tasks: {
+    ...record?.tasks, ...(remind !== undefined && { remind: remind ? 'on' : 'off' }), ...(text !== undefined && { text: text ? { at: new Date().toISOString(), said: text } : null })
+} }));
 
 /** People on the plan as mentionsIn() wants them. */
 export const namesOf = users => users.map(user => ({ id: user.id, name: user.fields?.Name || '' }));

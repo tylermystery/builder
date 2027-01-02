@@ -9786,7 +9786,7 @@ details.ucp-tasks-group[open] > summary::after {
 }
 
 .task-form-group input[type="text"],
-.task-form-group input[type="date"],
+.task-form-group :is(input[type="date"], input[type="time"]),
 .task-form-group textarea,
 .task-form-group select {
     width: 100%;
@@ -9798,6 +9798,9 @@ details.ucp-tasks-group[open] > summary::after {
     background-color: var(--store-panel, #fff);
     transition: border-color 0.2s, box-shadow 0.2s;
 }
+
+.task-form-group .task-due-time-label { margin-top: 10px; }
+.task-form-group input[type="time"]:disabled { opacity: 0.5; }
 
 .task-form-group input:focus,
 .task-form-group textarea:focus,

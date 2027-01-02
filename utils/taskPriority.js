@@ -4,6 +4,10 @@ export const TASK_PRIORITIES = [
     { id: 'medium', label: 'Medium', icon: '🟠' },
     { id: 'low', label: 'Low', icon: '🔵' }
 ];
+/** A task nobody has decided about. It isn't last: that would say it matters less than what was decided to be low. */
+export const NOT_PRIORITIZED = { id: null, label: 'Not prioritized', icon: '⚪' };
+/** Every choice, in the order tasks are listed in. */
+export const PRIORITY_ORDER = [TASK_PRIORITIES[0], TASK_PRIORITIES[1], NOT_PRIORITIZED, TASK_PRIORITIES[2]];
 
 /** The task's priority, or null. */
 export function taskPriority(task) {
@@ -11,8 +15,7 @@ export function taskPriority(task) {
     return TASK_PRIORITIES.find(priority => priority.id === saved) || null;
 }
 
-/** Sort order: high first, no priority last. */
+/** Sort order: high, medium, not prioritized, low. */
 export function priorityRank(task) {
-    const at = TASK_PRIORITIES.indexOf(taskPriority(task));
-    return at < 0 ? TASK_PRIORITIES.length : at;
+    return PRIORITY_ORDER.indexOf(taskPriority(task) || NOT_PRIORITIZED);
 }

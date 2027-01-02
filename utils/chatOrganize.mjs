@@ -4,6 +4,7 @@
 // An entry is a chat or a task someone picked:
 //   { key, kind: 'chat' | 'task', name, messageId, taskId, parentTaskId, done, guests, shared }
 // messageId is the chat's first message, or the one a task was made from (null when there is none).
+import { isDueTime } from './dueTime.mjs';
 
 export const MOST_PICKED = 50;
 
@@ -139,6 +140,8 @@ export function chosenTaskFields(choices, touched) {
     const fields = {};
     if (touched.has('status') && STATUSES.includes(choices.status)) fields.Status = choices.status;
     if (touched.has('due')) fields.DueDate = /^\d{4}-\d{2}-\d{2}$/.test(choices.due || '') ? choices.due : null;
+    // A new date keeps each task's time, so the time is only saved when it was chosen too.
+    if (touched.has('time')) fields.DueTime = isDueTime(choices.time) ? choices.time : null;
     if (touched.has('priority')) fields.Priority = ['high', 'medium', 'low'].includes(choices.priority) ? choices.priority : null;
     return fields;
 }

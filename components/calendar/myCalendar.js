@@ -3,6 +3,7 @@
 // (utils/calendarEntries.mjs). Signed-out visitors see the open store's public events.
 import { showUserModal } from '../../auth.js';
 import { planText } from '../../utils/planWording.js';
+import { isLate as isPast, minutesInto, timeWords } from '../../utils/dueTime.mjs';
 import { shortTimeRange } from '../../utils/itemTimes.mjs';
 import { ALL_STORES, NO_STORE, addDays, entryPath, isShown, lastDay, subscribedEntries } from '../../utils/calendarEntries.mjs';
 import { TASK_WORDS } from '../../utils/statusWords.js';
@@ -23,6 +24,7 @@ const longDay = day => say(day, { weekday: 'long', month: 'long', day: 'numeric'
 const weekStart = day => addDays(day, -asDate(day).getDay());
 const clock = minutes => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, '0')}`;
 const timeOf = entry => (entry.start === null ? '' : shortTimeRange(clock(entry.start), clock(entry.start + entry.minutes)));
+const timeIn = entry => (entry.start === null || entry.start === undefined ? null : clock(entry.start).padStart(5, '0'));
 const colourOf = entry => { let sum = 0; for (const letter of entry.planId || entry.storeId || entry.id) sum = (sum * 31 + letter.charCodeAt(0)) % 9973; return sum % COLOURS; };
 const keyOf = entry => `${entry.kind}:${entry.id}`;
 
@@ -73,7 +75,7 @@ export function openMyCalendar({ trigger } = {}) {
     }
 
     // ----- Pieces
-    const isLate = entry => entry.kind === 'task' && !entry.done && entry.date && entry.date < today;
+    const isLate = entry => entry.kind === 'task' && !entry.done && isPast(entry.date, timeIn(entry));
     const label = entry => [KIND[entry.kind], entry.title, timeOf(entry), entry.planName !== entry.title && entry.planName, entry.kind === 'task' ? STATUS[entry.status] : ANSWER[entry.answer] || (entry.kind === 'rsvp' ? 'Not answered' : ''), isLate(entry) && 'Overdue'].filter(Boolean).join(', ');
     const classes = entry => `mycal-c${colourOf(entry)} is-${entry.kind}${entry.done ? ' is-done' : ''}${isLate(entry) ? ' is-late' : ''}`;
     const icon = entry => (entry.kind === 'task' && entry.done ? '☑' : ICON[entry.kind]);
@@ -209,9 +211,13 @@ export function openMyCalendar({ trigger } = {}) {
     }
 
     async function setTask(entry, fields, text, { undoable = true } = {}) {
-        const before = { date: entry.date, status: entry.status, done: entry.done };
-        const back = { ...(Object.hasOwn(fields, 'DueDate') && { DueDate: before.date }), ...(fields.Status && { Status: before.status }) };
+        const before = { date: entry.date, start: entry.start, status: entry.status, done: entry.done };
+        const [dated, timed] = ['DueDate', 'DueTime'].map(key => Object.hasOwn(fields, key));
+        const time = timeIn(entry); // goes with the date when that is taken away
+        const back = { ...(dated && { DueDate: before.date }), ...((timed || (dated && time)) && { DueTime: time }), ...(fields.Status && { Status: before.status }) };
         if (Object.hasOwn(fields, 'DueDate')) entry.date = fields.DueDate;
+        if (Object.hasOwn(fields, 'DueTime')) entry.start = minutesInto(fields.DueTime);
+        if (!entry.date) entry.start = null; // a time is for a day
         if (fields.Status) Object.assign(entry, { status: fields.Status, done: fields.Status === 'completed' });
         draw();
         try {
@@ -219,7 +225,12 @@ export function openMyCalendar({ trigger } = {}) {
             tell(text, undoable ? () => setTask(entry, back, 'Undone.', { undoable: false }) : null);
         } catch (error) { Object.assign(entry, before); draw(); tell(error.message); }
     }
-    const moveTo = (entry, date) => { if (entry.date !== date) void setTask(entry, { DueDate: date }, date ? `“${entry.title}” is due ${say(date, { weekday: 'short', month: 'short', day: 'numeric' })}.` : `“${entry.title}” has no date now.`); };
+    /** Another day keeps the time, unless a time is given too. */
+    const moveTo = (entry, date, time = timeIn(entry)) => {
+        if (entry.date === date && timeIn(entry) === time) return;
+        const fields = { ...(entry.date !== date && { DueDate: date }), ...(timeIn(entry) !== time && { DueTime: time }) };
+        void setTask(entry, fields, date ? `“${entry.title}” is due ${say(date, { weekday: 'short', month: 'short', day: 'numeric' })}${time ? ` at ${timeWords(date, time)}` : ''}.` : `“${entry.title}” has no date now.`);
+    };
 
     function openEntry(entry) {
         const sheet = document.createElement('dialog');
@@ -230,14 +241,15 @@ export function openMyCalendar({ trigger } = {}) {
             <p class="mycal-kind">${[KIND[entry.kind], entry.planName !== entry.title && entry.planName, entry.storeName].filter(Boolean).map(esc).join(' · ')}</p>
             ${entry.date && !(isTask && entry.canEdit) ? `<p>${esc(longDay(entry.date))}${timeOf(entry) ? `, ${esc(timeOf(entry))}` : ''}</p>` : ''}${entry.where ? `<p>📍 ${esc(entry.where)}</p>` : ''}
             <p>${esc(isTask ? [STATUS[entry.status], entry.priority && `${entry.priority[0].toUpperCase()}${entry.priority.slice(1)} priority`, isLate(entry) && 'Overdue'].filter(Boolean).join(' · ') : ANSWER[entry.answer] || (entry.kind === 'rsvp' ? 'You haven’t answered yet' : ''))}</p>
-            ${isTask && entry.canEdit ? `<label class="mycal-date">Due <input type="date" value="${entry.date || ''}"></label>` : ''}
+            ${isTask && entry.canEdit ? `<div class="mycal-date"><label>Due <input type="date" value="${entry.date || ''}"></label><label>Time <input type="time" value="${timeIn(entry) || ''}"${entry.date ? '' : ' disabled'} title="Optional, Pacific time"></label></div>` : ''}
             <div class="mycal-row">${isTask && entry.canEdit ? `<button type="button" class="mycal-btn" data-done>${entry.done ? '↺ Open again' : '✓ Mark done'}</button>` : ''}<a class="mycal-main-btn" href="${esc(entryPath(entry))}">${entry.kind === 'store' || !entry.planId ? 'See the event' : planText(isTask ? 'Open in its {plan}' : entry.kind === 'rsvp' ? 'Open the event' : 'Open the {plan}')}</a></div>`;
         sheet.addEventListener('click', event => {
             if (event.target === sheet || event.target.closest('[data-close]')) sheet.close();
             if (event.target.closest('[data-done]')) { sheet.close(); void setTask(entry, { Status: entry.done ? 'pending' : 'completed' }, entry.done ? `“${entry.title}” is open again.` : `“${entry.title}” is done.`); }
         });
         // Typing a date passes through others, so it is saved when the sheet closes.
-        sheet.addEventListener('close', () => { const input = sheet.querySelector('input[type="date"]'); const date = input?.value || null; sheet.remove(); if (input && input.validity.valid && date !== entry.date) moveTo(entry, date); }, { once: true });
+        sheet.addEventListener('close', () => { const [input, clockInput] = ['date', 'time'].map(type => sheet.querySelector(`input[type="${type}"]`)); const date = input?.value || null; sheet.remove(); if (input && input.validity.valid && clockInput.validity.valid) moveTo(entry, date, (date && clockInput.value) || null); }, { once: true });
+        sheet.querySelector('input[type="date"]')?.addEventListener('input', event => { sheet.querySelector('input[type="time"]').disabled = !event.target.value; });
         document.body.append(sheet);
         sheet.showModal();
     }

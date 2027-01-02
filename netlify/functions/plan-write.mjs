@@ -6,8 +6,10 @@ import { readTaskPlanAccess } from './utils/task-plan-access.mjs';
 import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRecord, recordId, uuid } from './utils/plan-replay.mjs';
 import { sharedPlanPeople } from './utils/shared-plan-people.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
+import { applyTaskDueTime, readTaskDueTimes, saveTaskDueTime } from './utils/task-due-times.mjs';
 import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readPlanRole, readSharedIds, setShared } from './utils/plan-guests.mjs';
 import { guestRoleOf, planRecordForGuest } from '../../utils/guestPageData.mjs';
+import { isDueTime } from '../../utils/dueTime.mjs';
 import { planOnlyTaskItemId } from '../../utils/taskItemIds.mjs';
 
 const { getActor, getPlanTeam } = invites;
@@ -17,7 +19,8 @@ const json = (status, data) => Response.json(data, { status, headers: noCache })
 const validId = (value) => typeof value === 'string' && recordId.test(value);
 const rowsOf = (result) => result?.records || (result?.id ? [result] : []);
 const validFields = (table, fields) => fields && typeof fields === 'object' && !Array.isArray(fields) &&
-    Object.keys(fields).every(key => planTables[table].includes(key) && key !== 'Agora_Token');
+    Object.keys(fields).every(key => planTables[table].includes(key) && key !== 'Agora_Token') &&
+    (table !== 'Tasks' || fields.DueTime == null || isDueTime(fields.DueTime));
 const planData = (plan) => {
     try { return JSON.parse(plan?.fields?.['Items with Variations'] || '{}') || {}; } catch { return {}; }
 };
@@ -85,9 +88,9 @@ export async function ensureBaseline(client, planId, plan) {
     const related = await Promise.all(tables.map(table => listLinked(table, planId)));
     const records = [{ table: 'Sessions', id: planId, after: projectRecord('Sessions', plan, planId) }];
     const taskIds = related[0].map(row => row.id);
-    const itemLinks = await readTaskItemLinks(client, taskIds);
+    const [itemLinks, dueTimes] = [await readTaskItemLinks(client, taskIds), await readTaskDueTimes(client, taskIds)];
     related.forEach((rows, index) => rows.forEach(row => records.push({ table: tables[index], id: row.id,
-        after: projectRecord(tables[index], index === 0 ? applyTaskItemLink(row, itemLinks.get(row.id)) : row, planId) })));
+        after: projectRecord(tables[index], index === 0 ? applyTaskDueTime(applyTaskItemLink(row, itemLinks.get(row.id)), dueTimes.get(row.id)) : row, planId) })));
     const native = await Promise.all([
         client.query('SELECT task_id AS id FROM task_archives WHERE task_id = ANY($1::text[])', [taskIds]),
         client.query('SELECT task_id AS id, assignees FROM task_collaborator_assignments WHERE plan_id = $1', [planId]),
@@ -167,12 +170,14 @@ export async function journalTaskMove({ source, destination, task, messageIds, a
         if (!moved) return null;
         const itemLinks = await readTaskItemLinks(client, [task.id]);
         if (itemLinks.has(task.id)) await saveTaskItemLink(client, task.id, null);
+        const dueTime = (await readTaskDueTimes(client, [task.id])).get(task.id);
+        moved = applyTaskDueTime(moved, dueTime);
         const currentMessages = await Promise.all(messageIds.map(id => read(`Messages/${id}`)));
         const pairs = previousMessages.map((previous, index) => ({ previous, current: currentMessages[index] }));
         const archive = (await client.query('SELECT 1 FROM task_archives WHERE task_id = $1', [task.id])).rows.length > 0;
         for (const id of planIds) {
             const outgoing = id === source.id;
-            const { records } = buildPlanChanges('Tasks', [{ previous: applyTaskItemLink(latestTask, itemLinks.get(task.id)), current: moved }], id);
+            const { records } = buildPlanChanges('Tasks', [{ previous: applyTaskDueTime(applyTaskItemLink(latestTask, itemLinks.get(task.id)), dueTime), current: moved }], id);
             records.push(...buildPlanChanges('Messages', pairs, id).records);
             const assignment = refs => refs.length ? { id: task.id, fields: { id: task.id, assignees: refs } } : null;
             if (outgoing ? beforeAssignments.length : afterAssignments.length) records.push({ table: 'TaskAssignments', id: task.id,
@@ -448,13 +453,17 @@ export async function handlePlanWrite(request, pool, { storeId, edit, requireEdi
         stage = 'history-baseline';
         for (const [planId, { plan }] of accesses) await ensureBaseline(client, planId, plan);
         const itemLinks = table === 'Tasks' ? await readTaskItemLinks(client, previous.filter(Boolean).map(row => row.id)) : new Map();
+        const dueTimes = table === 'Tasks' ? await readTaskDueTimes(client, previous.filter(Boolean).map(row => row.id)) : new Map();
         const planOnlyLinks = entries.map(entry => {
             const id = entry.fields?.LinkedItem?.[0];
             return table === 'Tasks' && Array.isArray(entry.fields?.LinkedItem) && entry.fields.LinkedItem.length === 1 &&
                 typeof id === 'string' && planOnlyTaskItemId.test(id) ? id : null;
         });
-        const upstreamEntries = entries.map((entry, index) => planOnlyLinks[index]
-            ? { ...entry, fields: { ...entry.fields, LinkedItem: [] } } : entry);
+        const upstreamEntries = entries.map((entry, index) => {
+            if (table !== 'Tasks' || !entry.fields) return entry;
+            const { DueTime, ...fields } = entry.fields; // kept here (task-due-times.mjs)
+            return { ...entry, fields: { ...fields, ...(planOnlyLinks[index] && { LinkedItem: [] }) } };
+        });
         stage = 'operation-journal';
         await pool.query(`INSERT INTO plan_replay_operations (id, fingerprint, plan_ids, outcome) VALUES ($1, $2, $3, 'pending')`, [operationId, fingerprint, planIds]);
         const query = !record && method === 'DELETE' ? `?${new URLSearchParams(entries.map(entry => ['records[]', entry.id]))}` : '';
@@ -505,11 +514,19 @@ export async function handlePlanWrite(request, pool, { storeId, edit, requireEdi
         const pairs = [];
         for (const [index, entry] of entries.entries()) {
             const row = method === 'DELETE' ? null : entry.id ? byId.get(entry.id) : returned[index];
-            const before = applyTaskItemLink(previous[index], itemLinks.get(entry.id));
+            const hadTime = dueTimes.get(entry.id);
+            const before = applyTaskDueTime(applyTaskItemLink(previous[index], itemLinks.get(entry.id)), hadTime);
             const writesLink = table === 'Tasks' && (method === 'DELETE' || Object.hasOwn(entry.fields, 'LinkedItem') || Object.hasOwn(entry.fields, 'ProjectId'));
             const itemId = writesLink ? planOnlyLinks[index] : itemLinks.get(entry.id);
             if (writesLink && (itemId || itemLinks.has(entry.id))) await saveTaskItemLink(client, row?.id || entry.id, itemId);
-            pairs.push({ previous: before, current: applyTaskItemLink(row, itemId) });
+            let current = applyTaskItemLink(row, itemId);
+            if (table === 'Tasks') {
+                // A new date keeps the time; a task without a date has none.
+                const time = entry.fields && Object.hasOwn(entry.fields, 'DueTime') ? entry.fields.DueTime : hadTime;
+                current = applyTaskDueTime(current, time);
+                if (hadTime || current?.fields?.DueTime) await saveTaskDueTime(client, row?.id || entry.id, current);
+            }
+            pairs.push({ previous: before, current });
         }
         for (const { current } of method === 'POST' && table === 'Messages' ? pairs : []) {
             const planId = linkedPlans(table, current)[0];
