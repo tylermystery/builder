@@ -3,7 +3,8 @@
 // after that it can be brought back. What a plan shows is up to its host (utils/celebrationSettings.js).
 import { getPlanCompletion } from './presentation/completionStatus.js';
 import { celebrationEffect } from './celebrationEffects.js';
-import { animationsEnabled, gamesOffered, gameSeconds, peopleCounted, progressEnabled } from '../utils/celebrationSettings.js';
+import { animationsEnabled, gamesOffered, gardenOn, gameSeconds, peopleCounted, progressEnabled } from '../utils/celebrationSettings.js';
+import { state } from '../state.js';
 import { loadPlanGames } from '../utils/planGames.js';
 import { isPlanGuest } from '../utils/planAccess.js';
 import { goingCount, rsvpsKnown } from '../utils/planRsvps.js';
@@ -64,10 +65,17 @@ function build() {
                 <span class="plan-celebration-counts"></span>
                 <span class="plan-celebration-streak"></span>
                 <span class="plan-celebration-hint" hidden></span>
+                <button type="button" class="plan-celebration-garden" aria-label="Your task added a turn. Tend the garden" hidden>🌱 +1 garden turn</button>
             </div>
         </div>
         <button type="button" class="plan-celebration-stop" aria-label="Stop the celebration and games"><span aria-hidden="true">✕</span></button>`;
     keepToItself(layer.querySelector('.plan-celebration-shield'));
+    const garden = layer.querySelector('.plan-celebration-garden');
+    keepToItself(garden);
+    garden.addEventListener('click', () => {
+        finish();
+        import('./garden/gardenPreview.js').then(({ openGarden }) => openGarden()).catch(error => console.warn('[Garden] Not opened:', error?.message));
+    });
     const stop = layer.querySelector('.plan-celebration-stop');
     keepToItself(stop);
     stop.addEventListener('click', () => { finish(); offerUndo(); });
@@ -338,10 +346,13 @@ export function celebrate(what, { resumed = false } = {}) {
 
     const hint = layer.querySelector('.plan-celebration-hint');
     hint.hidden = !game;
-    hint.textContent = `Catch a ${lengthText(gameSeconds())} game!`;
+    const garden = gardenOn() && /^rec/.test(state.session?.id || '');
+    const earned = garden && progress && kind === 'task' && how === 'completed';
+    hint.textContent = garden ? `🎁 Game bonus: catch a ${lengthText(gameSeconds())} game` : `Catch a ${lengthText(gameSeconds())} game!`;
+    layer.querySelector('.plan-celebration-garden').hidden = !earned;
     layer.querySelectorAll('.plan-celebration-catch').forEach(piece => piece.remove()); // thrown again below
     // Something that takes over the screen has to be stoppable, even inside an open window.
-    const inWay = game || (motion && !still);
+    const inWay = game || earned || (motion && !still);
     raise(layer, inWay);
     layer.classList.toggle('is-covering', motion && !still);
     layer.querySelector('.plan-celebration-stop').hidden = !inWay;
@@ -363,7 +374,7 @@ export function celebrate(what, { resumed = false } = {}) {
     const cheers = allDone ? FINALE : CHEERS[how === 'archived' ? 'archived' : guest && answer && answer !== 'no' ? 'guest' : kind] || CHEERS.task;
     const count = quick ? 25 : innerWidth < 700 ? 45 : 85;
     const offered = still ? timing.stillShown : timing.delay + timing.gap * (CATCHES.length - 1) + timing.flight + timing.shown + 500;
-    const lasts = Math.max(game ? offered : 0, allDone ? FINALE_MS : quick ? 1800 : SHOWN_MS);
+    const lasts = Math.max(game || earned ? offered : 0, allDone ? FINALE_MS : quick ? 1800 : SHOWN_MS);
     if (!motion) {
         cancelAnimationFrame(frame);
         particles = [];

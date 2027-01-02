@@ -17,7 +17,7 @@ export const DARK = ':root[data-theme="dark"]';
 /** Pages with a generated dark stylesheet. partner.html and viewer.html are always dark;
     business-pages.css and the brand site carry their own dark colours. */
 export const PAGES = {
-    index: { html: 'index.html', css: ['css/debug-panel.css', 'css/plan-board.css'] },
+    index: { html: 'index.html', css: ['css/debug-panel.css', 'css/plan-board.css', 'css/garden.css'] },
     crm: { html: 'crm.html' },
     'crm-login': { html: 'crm-login.html' },
     dashboard: { html: 'dashboard.html' },

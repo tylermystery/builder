@@ -21,3 +21,11 @@ html[data-theme="dark"]:not(.store-styled) :is(.grouping-carousel-section,.itine
 [data-theme="dark"] .guest-page-kind{border-color:rgba(255,255,255,.45)}
 [data-theme="dark"] button.guest-page-kind:is(:hover,:focus-visible){border-color:#fff;outline-color:#fff}
 [data-theme="dark"] .guest-page-kind.is-gone{border-color:rgba(255,255,255,.3)}
+/* The group garden at dusk, with the same plants */
+[data-theme="dark"] .garden-scene{background:linear-gradient(#1b2547 0,#4a4a73 var(--sky, 88px),#3f6a33 calc(var(--sky, 88px) + 2px),#2c4f28 100%)}
+[data-theme="dark"] .garden-plot:hover,[data-theme="dark"] .garden-weed:hover{background-color:rgba(255,255,255,.1)}
+[data-theme="dark"] .garden-plot:hover{background-image:linear-gradient(transparent 62%,#8a5a34 62%,#714626)}
+[data-theme="dark"] :is(.garden-plot,.garden-weed)[aria-pressed="true"]{box-shadow:0 0 0 3px #1b2547,0 0 0 6px #b8e6a0}
+[data-theme="dark"] .garden-strip-open{border-bottom-color:#5d3b21;background:linear-gradient(#1b2547,#3c4a5a);color:#e6f3e4}
+[data-theme="dark"] .garden-strip-open:hover{background:linear-gradient(#232f58,#465669)}
+[data-theme="dark"] .garden-strip-open:focus-visible{outline-color:#fff}

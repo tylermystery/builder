@@ -1981,7 +1981,7 @@ export async function initializeSessionChat() {
     sessionChatChannel = openPlanChannel(pusher, sessionId);
     bindPresenceEvents();
     bindLiveUpdates(sessionChatChannel);
-    for (const name of ['client-plan-roles', 'client-plan-rsvp', 'client-plan-games']) {
+    for (const name of ['client-plan-roles', 'client-plan-rsvp', 'client-plan-games', 'client-plan-garden']) {
         sessionChatChannel.bind(name, () => window.dispatchEvent(new CustomEvent(name.replace('client-', 'remote-'))));
     }
     // A collaborator saved the plan: bring this device up to date (see components/planSync.js).

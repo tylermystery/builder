@@ -482,6 +482,9 @@ body.workspace-ready .presentation-search-content {
 .plan-celebration-words > :empty { display: none; }
 .plan-celebration-hint { font-size: 0.88rem; font-weight: 700; }
 .plan-celebration-hint[hidden] { display: none; }
+.plan-celebration-garden { justify-self: start; min-height: 44px; margin-top: 4px; padding: 6px 16px; border: 0; border-radius: 999px; background: #2c6e35; color: #fff; font: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; pointer-events: auto; }
+.plan-celebration-garden[hidden] { display: none; }
+.plan-celebration-garden:focus-visible { outline: 3px solid #1c5fb8; outline-offset: 2px; }
 /* Confetti that opens into a button for a few seconds (components/planCelebration.js). */
 .plan-celebration-catch { position: absolute; transform: translate(-50%, -50%); }
 .plan-celebration-catch button { position: relative; display: grid; place-items: center; width: clamp(88px, 11vmin, 124px); height: clamp(88px, 11vmin, 124px); padding: 6px 6px 12px; overflow: hidden; border: 4px solid #fff; border-radius: 32% 38% 34% 40%; background: radial-gradient(circle at 50% 45%, #5a2bd0, #1a0f3d 75%); color: #ffd23f; box-shadow: 0 0 0 5px #ff4fa3, 0 0 0 10px #ffd23f, 0 0 0 14px #19c3d6, 0 12px 34px rgba(20, 10, 60, 0.6); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
@@ -517,7 +520,8 @@ body.workspace-ready .presentation-search-content {
 .task-game .task-game-how { color: var(--store-muted, #5f5f6b); font-size: 0.9rem; line-height: 1.4; }
 .task-game-board { display: grid; gap: 0.6rem; margin-top: 0.9rem; }
 .task-game .task-game-status { min-height: 1.5em; margin-top: 0.75rem; font-weight: 650; line-height: 1.5; text-align: center; }
-.task-game-actions { display: flex; justify-content: center; gap: 0.6rem; min-height: 44px; margin-top: 0.5rem; }
+.task-game .task-game-bonus { margin-top: 0.3rem; font-weight: 650; text-align: center; }
+.task-game-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; min-height: 44px; margin-top: 0.5rem; }
 .task-game-actions button { padding: 0.4rem 1.1rem; }
 .task-game .is-main { border-color: #5835a3; background: #5835a3; color: #fff; }
 .task-game .task-game-offer { margin-top: 0.6rem; color: var(--store-muted, #5f5f6b); font-size: 0.82rem; line-height: 1.4; text-align: center; }
@@ -554,6 +558,7 @@ body.workspace-ready .presentation-search-content {
     .plan-celebration-card.is-finale .plan-celebration-ring { animation: plan-celebration-beat 0.7s ease-in-out infinite alternate; }
     .game-glyph { animation: game-glyph-glow 4s linear infinite; }
 }
+@media (max-height: 420px) { .plan-celebration-words:has(.plan-celebration-garden:not([hidden])) :is(.plan-celebration-name, .plan-celebration-streak) { display: none; } .plan-celebration-garden { min-height: 36px; margin-top: 2px; padding-block: 3px; } }
 @media (max-height: 559px) { .plan-celebration-card { bottom: calc(50% + 42px); max-width: calc(100vw - 260px); padding: 8px 14px; } .plan-celebration-ring { width: 72px; height: 72px; } .plan-celebration-ring strong { font-size: 1rem; } }
 @keyframes plan-celebration-in { from { opacity: 0; transform: translate(-50%, 30%) scale(0.5) rotate(-6deg); } }
 @keyframes game-glyph-glow { to { filter: hue-rotate(360deg); } }

@@ -589,6 +589,7 @@ export async function showPresentationView(listType, startRecordId = null) {
     collaboratorsModule.renderCollaborators();
     void refreshPlanInviteRoster();
     renderGuestPanel();
+    import('./garden/gardenPreview.js').then(({ showGardenPreview }) => showGardenPreview()).catch(error => console.warn('[Garden] Not shown:', error?.message));
     await rsvpSection.renderRsvpSection();
     await itemRendering.renderAllItems();
 

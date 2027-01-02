@@ -7,6 +7,7 @@ import { appendPlanRecords, buildPlanChanges, linkedPlans, planTables, projectRe
 import { sharedPlanPeople } from './utils/shared-plan-people.mjs';
 import { applyTaskItemLink, readTaskItemLinks, saveTaskItemLink } from './utils/task-item-links.mjs';
 import { applyTaskDueTime, readTaskDueTimes, saveTaskDueTime } from './utils/task-due-times.mjs';
+import { countSavedTasks } from './utils/garden-store.mjs';
 import { addGuests, guestCanSeeMessage, hasEditorInvite, isOpenPlan, isStorePublisher, readPlanRole, readSharedIds, setShared } from './utils/plan-guests.mjs';
 import { guestRoleOf, planRecordForGuest } from '../../utils/guestPageData.mjs';
 import { isDueTime } from '../../utils/dueTime.mjs';
@@ -561,6 +562,7 @@ export async function handlePlanWrite(request, pool, { storeId, edit, requireEdi
             [operationId, confirmedPlans, response.status, JSON.stringify(output)]);
         stage = 'history-commit';
         await client.query('COMMIT');
+        if (table === 'Tasks' && method !== 'DELETE') await countSavedTasks(new URL(request.url), pairs); // turns in the group garden
         return json(response.status, reactionsOnly ? output : body);
     } catch (error) {
         logWriteFailure(stage, method, table, error);

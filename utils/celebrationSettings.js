@@ -2,9 +2,11 @@
 // progress pop-up. A host chooses once for everyone on the plan, so it is saved with the plan's
 // details under `_celebration`. Only what differs from the defaults is kept:
 //
-//   { games: false, animations: false, progress: false, people: false, seconds: 120 }   (seconds 0: no time limit)
+//   { games: false, animations: false, progress: false, people: false, garden: false, seconds: 120 }   (seconds 0: no time limit)
 //
 // `people`: each person's RSVP is a piece of the plan (utils/planRsvps.js), and answering offers a game.
+//
+// `garden`: the group garden (components/garden/), where finished tasks and won games are turns.
 //
 // Any <div data-celebration-settings> becomes the controls, for the open plan. Guests don't get them.
 import { state } from '../state.js';
@@ -13,7 +15,7 @@ import { cannotEditPlan } from './planAccess.js';
 export const SETTINGS_KEY = '_celebration';
 export const DEFAULT_SECONDS = 60;
 export const GAME_LENGTHS = [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [180, '3 minutes'], [300, '5 minutes'], [0, 'No time limit']];
-const SWITCHES = [['games', 'Quick games'], ['animations', 'Celebration animations'], ['progress', 'Progress pop-up'], ['people', 'Count each person’s RSVP']];
+const SWITCHES = [['games', 'Quick games'], ['animations', 'Celebration animations'], ['progress', 'Progress pop-up'], ['people', 'Count each person’s RSVP'], ['garden', 'Group garden']];
 
 const saved = () => {
     const value = state.eventDetails?.combined?.get(SETTINGS_KEY);
@@ -23,6 +25,7 @@ export const gamesOffered = () => saved().games !== false;
 export const animationsEnabled = () => saved().animations !== false;
 export const progressEnabled = () => saved().progress !== false;
 export const peopleCounted = () => saved().people !== false;
+export const gardenOn = () => saved().garden !== false;
 export function gameSeconds() {
     const { seconds } = saved();
     return GAME_LENGTHS.some(([length]) => length === seconds) ? seconds : DEFAULT_SECONDS;
@@ -54,7 +57,7 @@ function build(place) {
 export function syncControls() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
     const allowed = canChangeCelebration();
-    const values = { games: gamesOffered(), animations: animationsEnabled(), progress: progressEnabled(), people: peopleCounted(), seconds: gameSeconds() };
+    const values = { games: gamesOffered(), animations: animationsEnabled(), progress: progressEnabled(), people: peopleCounted(), garden: gardenOn(), seconds: gameSeconds() };
     document.querySelectorAll('[data-celebration-settings]').forEach(place => {
         if (!place.firstElementChild) build(place);
         place.hidden = !allowed;

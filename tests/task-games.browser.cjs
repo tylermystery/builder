@@ -518,7 +518,7 @@ async function run(browser, { name, options }) {
     await page.evaluate(() => { const list = document.querySelector('[data-celebration-key="seconds"]'); list.value = '120'; list.dispatchEvent(new Event('change', { bubbles: true })); });
     assert.deepEqual(await kept(), { seconds: 120 });
     await done();
-    await hint.getByText('Catch a 2-minute game!').waitFor();
+    await hint.getByText(/catch a 2-minute game/i).waitFor();
     await page.locator('.plan-celebration-stop').click();
     await open('trivia');
     assert.match(await game.locator('.task-game-timer').innerText(), /^(2:00|1:5\d)$/);

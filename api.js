@@ -2942,6 +2942,12 @@ function announceLive(change) {
     globalThis.dispatchEvent?.(new CustomEvent('plan-live-change', { detail: change }));
 }
 
+// Finished tasks are turns in the plan's garden, counted where they are saved (utils/planGarden.js).
+function announceGarden(task, before) {
+    const planId = task.fields?.ProjectId?.[0];
+    if (planId && (before === 'completed') !== (task.fields.Status === 'completed')) globalThis.dispatchEvent?.(new CustomEvent('plan-garden-saved', { detail: { planId, tasks: true } }));
+}
+
 /**
  * Fallback function to fetch all messages and filter client-side by SessionID
  * Used when the server-side filter doesn't work (e.g., SessionID_Rollup field doesn't exist)
@@ -5442,6 +5448,7 @@ export async function createTask(projectId, taskData) {
         // Publish saved tasks before returning so every creation path refreshes task views.
         upsertProjectTask(data, projectId);
         announceLive({ type: 'task', task: data });
+        announceGarden(data, 'pending');
         scheduleAtmosphereRefresh('task-created');
         recordTaskHistory(projectId, `Added the task “${taskHistoryName(data)}”`, data);
         return data;
@@ -5529,6 +5536,7 @@ export async function updateTask(taskId, taskData) {
         scheduleAtmosphereRefresh('task-updated');
         const previousStatus = previousTask?.fields?.Status || 'pending';
         const nextStatus = data.fields?.Status || 'pending';
+        announceGarden(data, previousStatus);
         recordTaskHistory(
             data.fields?.ProjectId?.[0] || state.session?.id,
             previousStatus !== nextStatus
