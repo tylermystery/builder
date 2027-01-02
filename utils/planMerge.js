@@ -257,6 +257,7 @@ export function describePlanChanges(before, after, nameOf = id => id) {
         const others = page => Object.fromEntries(Object.entries(page.tickets || {}).filter(([id]) => id !== 'general'));
         if (!deepEqual(others(bg), others(ag))) push('guests', 'Changed the ticket types');
         if ((bg.style || '') !== (ag.style || '') || (bg.sway || '') !== (ag.sway || '')) push('guests', 'Changed how the event looks');
+        if (!deepEqual(bg.page || {}, ag.page || {})) push('guests', 'Changed the event’s page');
         if (!deepEqual(bg.items || {}, ag.items || {}) || bg.showItemPrices !== ag.showItemPrices || bg.showTotal !== ag.showTotal) push('guests', 'Changed what guests see');
         if (bg.reminders !== ag.reminders) push('guests', ag.reminders === false ? 'Turned off reminders to guests' : 'Turned on reminders to guests');
         if (!changes.some(change => change.type === 'guests')) push('guests', 'Updated the guest ticket');

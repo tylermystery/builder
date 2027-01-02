@@ -1,6 +1,7 @@
 // What a published event's full-screen page (components/fullView.js) says, worked out from the
 // event's own record and its plan. No DOM and no network, so the rules can be tested.
 import { priceSpan } from './itemDisplay.mjs';
+import { completeDesign } from './eventPageDesign.mjs';
 import { planDataForGuest, ticketPrice, ticketsOnSale } from './guestPageData.mjs';
 
 /** Below this many people, the page doesn't say how many are going. */
@@ -20,7 +21,7 @@ export function eventDay(value) {
 /**
  * The plan as every visitor may see it, whoever is looking: hosts get the same page as the
  * public, without what they hid from guests.
- * @returns {{ style, confirmed: string[], ideas: string[], saved: object, showPlace: boolean, ticket: { price, max, from }|null }}
+ * @returns {{ style, sway, design, confirmed: string[], ideas: string[], saved: object, showPlace: boolean, ticket: { price, max, from }|null }}
  */
 export function eventPlan(eventId, plan) {
     let data = {};
@@ -35,6 +36,8 @@ export function eventPlan(eventId, plan) {
     const confirmed = list(data.lockedInItems);
     return {
         style: typeof page.style === 'string' ? page.style : '',
+        sway: typeof page.sway === 'string' ? page.sway : '',
+        design: completeDesign(page.page),
         confirmed,
         ideas: list(data.ideasItems).filter(id => !confirmed.includes(id)),
         saved: data.aiRecords || {},

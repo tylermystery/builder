@@ -311,21 +311,38 @@ export function resolveDarkPalette(style) {
     };
 }
 
-/** The opening and buttons of a full-screen page in a style's colours, all readable. Null for the original colours. */
-export function pageColours(style) {
+/**
+ * The opening and buttons of a full-screen page in a style's colours, all readable. Null for the original colours.
+ * `pattern`: the style's background is drawn behind them, dimmed by `pageDim`.
+ */
+export function pageColours(style, { pattern = false } = {}) {
     const p = resolvePalette(style);
     if (!p) return null;
     const deep = darkenUntil(p.main, '#ffffff', 7);
-    const accent = lightenUntil(p.accent, deep, 4.6);
+    const behind = [deep, ...(pattern && !pageTints(style) ? p.bg.map(hex => toHex(toRgb(hex).map(v => v * pageDim(style)))) : [])].reduce((a, b) => (luminance(a) > luminance(b) ? a : b));
+    const accent = lightenUntil(p.accent, behind, pattern ? 5.6 : 4.6);
     return { deep, 'on-deep': '#ffffff', accent, 'on-accent': darkenUntil(p.ink, accent, 4.6) };
 }
 
 /** How far to dim the background where white text sits straight on it (the plan view). */
-export function dimForWhiteText(colours) {
+export function dimForWhiteText(colours, ratio = 4.5) {
     const lightest = colours.reduce((a, b) => (luminance(a) > luminance(b) ? a : b));
     let dim = 1;
-    while (dim > 0.3 && contrast('#ffffff', toHex(toRgb(lightest).map(v => v * dim))) < 4.5) dim -= 0.02;
+    while (dim > 0.3 && contrast('#ffffff', toHex(toRgb(lightest).map(v => v * dim))) < ratio) dim -= 0.02;
     return Number(dim.toFixed(2));
+}
+// Lights in these patterns are brighter than any colour of the palette.
+const LIT = { lanterns: 0.76, contours: 0.86, tide: 0.92, silk: 0.92 };
+/** Pale palettes turn grey when dimmed, so behind a full-screen page's opening they shade its deep colour instead. */
+export function pageTints(style) {
+    const p = resolvePalette(style);
+    return Boolean(p) && p.bg.reduce((sum, hex) => sum + luminance(hex), 0) / p.bg.length > 0.3;
+}
+/** How far to dim the background behind a full-screen page's opening, which also has text in the accent colour. */
+export function pageDim(style) {
+    if (pageTints(style)) return 1;
+    const p = resolvePalette(style);
+    return Number(((p ? dimForWhiteText(p.bg, 7) : 0.34) * (LIT[completeStyle(style).effect] || 1)).toFixed(2));
 }
 
 /** CSS custom properties for a style. Colours are left out for the original palette. */

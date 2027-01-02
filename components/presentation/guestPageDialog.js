@@ -16,6 +16,8 @@ import { formatMoney } from '../../utils/priceBreakdown.mjs';
 import { element } from '../packages/packageView.js';
 import { confirmedItems, currentBudget, expectedGuests, setGuestRole, shortMoney, updateGuestPage } from './guestPage.js';
 import { rsvpSetting } from './rsvpSection.js';
+import { readEventListing } from '../../utils/publishedEvent.js';
+import { generateSlug, getShopUrlParam } from '../../utils.js';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -69,6 +71,7 @@ const TEMPLATE = `
 </div>
 <div class="guest-dialog-body" role="tabpanel" id="guest-panel-look" aria-labelledby="guest-tab-look">
     <label class="guest-switch"><input type="checkbox" role="switch" data-own-look> <span><strong>Give this event its own look</strong><small></small></span></label>
+    <p class="guest-dialog-note" data-public-page hidden>The event’s public page has more to change, such as its layout and the order of its parts. <a target="_blank" rel="noopener">Edit the public page</a></p>
     <div data-look></div>
 </div>
 <div class="guest-dialog-body" role="tabpanel" id="guest-panel-budget" aria-labelledby="guest-tab-budget">
@@ -187,8 +190,22 @@ function removeType(button) {
     dialog.querySelector('[data-add-type]').focus();
 }
 
+/** A published event also has a page of its own in the catalog, edited there (components/eventPageEditor.js). */
+async function linkPublicPage() {
+    const opened = dialog;
+    const note = opened.querySelector('[data-public-page]');
+    if ('asked' in note.dataset) return;
+    note.dataset.asked = '';
+    const listing = await readEventListing(state.session.id).catch(() => null);
+    if (dialog !== opened || listing?.fields?.['Item Type'] !== 'Event') return;
+    const store = listing.fields.Stores?.[0] || state.ui.activeShopId;
+    note.querySelector('a').href = `/item/${generateSlug(listing.fields.Name, listing.id)}?${getShopUrlParam(store, state.stores.all)}&full=1&edit=page`;
+    note.hidden = false;
+}
+
 /** This event's own look, or the store's. What is chosen shows on the page behind at once. */
 async function drawLook() {
+    if (tab === 'look') void linkPublicPage();
     const code = getGuestPage()?.style;
     const own = Boolean(decodeStyle(code));
     const box = dialog.querySelector('[data-own-look]');

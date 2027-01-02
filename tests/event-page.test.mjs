@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eventDay, eventPlan, goingLabel, ticketLabel } from '../utils/eventPage.mjs';
 import { PALETTES, contrast, pageColours } from '../utils/storeStyle.mjs';
+import { cleanDesign, completeDesign } from '../utils/eventPageDesign.mjs';
+import { planDataForGuest } from '../utils/guestPageData.mjs';
+import { describePlanChanges } from '../utils/planMerge.js';
 
 const plan = data => ({ id: 'recPlan', fields: { 'Items with Variations': JSON.stringify(data) } });
 
@@ -31,7 +34,7 @@ test('what a host hides from guests is left out, and so is the exact address', (
 
 test('a missing or unreadable plan still gives a page', () => {
     for (const value of [null, {}, { fields: { 'Items with Variations': '{oops' } }, plan(null)]) {
-        assert.deepEqual(eventPlan('recEvent', value), { style: '', confirmed: [], ideas: [], saved: {}, showPlace: true, ticket: null });
+        assert.deepEqual(eventPlan('recEvent', value), { style: '', sway: '', design: completeDesign(), confirmed: [], ideas: [], saved: {}, showPlace: true, ticket: null });
     }
 });
 
@@ -64,4 +67,18 @@ test('every palette gives a page people can read', () => {
         assert.ok(contrast(colours.deep, colours.accent) >= 4.5, `${id}: accent on the opening`);
         assert.ok(contrast(colours.accent, colours['on-accent']) >= 4.5, `${id}: button`);
     }
+});
+
+test('only known choices for the page are kept, and nothing when it is as it comes', () => {
+    assert.equal(cleanDesign(null), null);
+    assert.equal(cleanDesign(completeDesign()), null);
+    assert.deepEqual(cleanDesign({ layout: 'cover', title: 'huge', tagline: `  a \n b${'c'.repeat(300)}`, order: ['photos', 'photos', 'evil'], hide: ['going', 'evil'], script: '<script>' }),
+        { layout: 'cover', tagline: `a b${'c'.repeat(137)}`, order: ['photos', 'plan', 'ideas', 'words'], hide: ['going'] });
+});
+
+test('visitors get the page’s design, cleaned, and the plan’s history says it changed', () => {
+    const data = { guestPage: { style: 'citrus', page: { layout: 'plain', secret: 'x' } } };
+    assert.deepEqual(planDataForGuest(data).guestPage.page, { layout: 'plain' });
+    assert.equal(eventPlan('recEvent', plan(data)).design.layout, 'plain');
+    assert.deepEqual(describePlanChanges({}, { guestPage: { page: { layout: 'plain' } } }).map(({ text }) => text), ['Changed the event’s page']);
 });

@@ -57,9 +57,15 @@ async function kinds(browser, options) {
 async function eventLook(browser, options) {
     const look = page => page.evaluate(() => ({ palette: document.documentElement.dataset.storePalette, font: document.documentElement.dataset.storeFont }));
     const host = await open(browser, { who: 'host', options });
+    // Once it is published, its public page is a step away.
+    const listing = { id: 'recListing1111111', fields: { Name: 'Garden party', 'Item Type': 'Event', Status: 'Available', Stores: ['recStore111111111'] } };
+    await host.page.route('**/api/airtable-data/**', route => (/\/Sessions\//.test(route.request().url()) ? route.fulfill({ json: { id: 'recPlanA', fields: { LinkedItem: [listing.id] } } })
+        : route.request().url().includes(listing.id) ? route.fulfill({ json: { records: [listing] } }) : route.fallback()));
     await panel(host.page).getByRole('button', { name: 'Event & tickets' }).click();
     const dialog = host.page.locator('dialog.guest-dialog');
     await dialog.getByRole('tab', { name: 'Look' }).click();
+    await dialog.getByRole('link', { name: 'Edit the public page' }).waitFor();
+    assert.match(await dialog.getByRole('link', { name: 'Edit the public page' }).getAttribute('href'), /^\/item\/garden-party-recListing1111111\?.*full=1&edit=page$/);
     await dialog.getByRole('switch', { name: 'Give this event its own look' }).check();
     await dialog.getByRole('button', { name: 'Garden Party' }).click();
     assert.deepEqual(await look(host.page), { palette: 'blossom', font: 'editorial' });

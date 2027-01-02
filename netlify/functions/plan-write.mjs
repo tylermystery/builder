@@ -347,7 +347,9 @@ async function confirmUncertainWrite(table, method, entries, record) {
 
 // `storeId` is only given by email-replies.mjs, for an answer from that store's own default chat email:
 // on the store's plans it counts as a collaborator, though it may not belong to an account.
-export async function handlePlanWrite(request, pool, { storeId } = {}) {
+// `edit` and `requireEditor` are only given by event-page.mjs: `edit` makes the fields to save from the stored ones,
+// once nothing else can change them, and only a collaborator may.
+export async function handlePlanWrite(request, pool, { storeId, edit, requireEditor } = {}) {
     const { method } = request;
     if (!['POST', 'PATCH', 'DELETE'].includes(method)) return json(405, { error: 'Method not allowed' });
     const actor = getActor(request);
@@ -384,10 +386,12 @@ export async function handlePlanWrite(request, pool, { storeId } = {}) {
         for (const planId of planIds) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 320))', [planId]);
         const previous = method === 'POST' ? old : await Promise.all(old.map(row => read(`${table}/${row.id}`)));
         if (previous.some(row => linkedPlans(table, row).some(planId => !planIds.includes(planId)))) return json(409, { error: 'The record moved. Refresh before trying again.' });
+        if (edit) entries[0].fields = edit(previous[0].fields);
         stage = 'access-check';
         await Promise.all(planIds.map(planId => sharedPlanPeople.sync(planId, pool))); // guests and invitations from other releases
         const accesses = new Map(await Promise.all(planIds.map(async planId => [planId, actor ? await readHistoryAccess(actor, planId, { pool }) : { plan: await read(`Sessions/${planId}`) }])));
         if (storeId) for (const access of accesses.values()) if (access?.plan?.fields?.Stores?.includes(storeId)) access.editor = true;
+        if (requireEditor && !planIds.every(planId => accesses.get(planId)?.editor)) return json(403, { error: 'You do not have permission to make this plan change' });
         const invited = new Map();
         if (table === 'Collaborator_Permissions' && method === 'POST' && actor?.email) {
             const result = await client.query('SELECT session_id, role FROM plan_email_invites WHERE session_id = ANY($1) AND email = $2 AND expires_at > now()', [planIds, actor.email]);

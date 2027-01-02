@@ -7,7 +7,8 @@ import { buildPlanShareUrl } from '../utils/planShareLinks.js';
 import { itemDisplay } from '../utils/itemDisplay.mjs';
 import { eventDay, eventPlan, goingLabel, ticketLabel } from '../utils/eventPage.mjs';
 import { hasEnded } from '../utils/eventEnd.mjs';
-import { pageColours } from '../utils/storeStyle.mjs';
+import { isClassicStyle, pageColours } from '../utils/storeStyle.mjs';
+import { eventBackdrop } from './eventBackdrop.js';
 import { eventStyleCode, showEventStyle, shownStyle } from './storeStyle.js';
 
 /** The store the event is presented by: the open one when it lists the event, otherwise its first. */
@@ -41,7 +42,10 @@ export function readEventPage(record, plan) {
         place: typeof place === 'string' ? place.trim() : '',
         ended: hasEnded(fields),
         ticket: shown.ticket && plan ? { label: ticketLabel(shown.ticket, itemDisplay(record, state.stores.all, state.ui.activeShopId).price), href: buildPlanShareUrl(location.origin, plan.id, 'present') } : null,
+        planId: plan?.id || null,
         style: shown.style,
+        sway: shown.sway,
+        design: shown.design,
         confirmed: () => lineupItems(shown.confirmed, shown.saved),
         ideas: () => lineupItems(shown.ideas, shown.saved),
         going: () => api.fetchEventRsvpData(record.id).then(data => goingLabel(fields.RSVPs, data?.quantities))
@@ -50,16 +54,30 @@ export function readEventPage(record, plan) {
 
 const PARTS = { deep: ['', '-p', '-t', '-l', '-s'], 'on-deep': ['', '-p', '-t', '-l', '-s'], accent: ['', '-p', '-t', '-l', '-s'], 'on-accent': ['', '-p', '-t', '-l', '-s'] };
 
-/** Give the page the event's look, or its store's without one. Returns what puts everything back. */
-export function wearEventLook(overlay, code) {
+/**
+ * Dress the page in the event's look, or its store's without one: its colours, type, button and frame shapes
+ * (css/full-view.css), and its background behind `hosts`. Returns { wear(code, sway, pattern), undress() }.
+ */
+export function eventWardrobe(overlay, hosts, planId) {
     const before = eventStyleCode();
-    if (code) showEventStyle(code);
-    const colours = pageColours(shownStyle());
+    const backdrop = eventBackdrop(hosts, planId);
     // The dark stylesheet has its own copies of these (tools/dark-theme); the page is dark-headed already.
-    const names = Object.entries(PARTS).flatMap(([part, endings]) => endings.map(ending => [`--fv-${part}${ending}`, colours?.[part]]));
-    if (colours) for (const [name, value] of names) overlay.style.setProperty(name, value);
-    return () => {
-        names.forEach(([name]) => overlay.style.removeProperty(name));
-        if (code) showEventStyle(before);
+    const names = Object.entries(PARTS).flatMap(([part, endings]) => endings.map(ending => [`--fv-${part}${ending}`, part]));
+    return {
+        wear(code, sway, pattern = true) {
+            showEventStyle(code || '');
+            const style = shownStyle();
+            const drawn = pattern && style && !isClassicStyle(style);
+            const colours = style && pageColours(style, { pattern: drawn });
+            for (const [name, part] of names) {
+                if (colours) overlay.style.setProperty(name, colours[part]); else overlay.style.removeProperty(name);
+            }
+            backdrop.show(drawn ? style : null, code ? sway : '');
+        },
+        undress() {
+            backdrop.stop();
+            names.forEach(([name]) => overlay.style.removeProperty(name));
+            showEventStyle(before);
+        }
     };
 }

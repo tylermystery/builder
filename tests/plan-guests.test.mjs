@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { handlePlanWrite } from '../netlify/functions/plan-write.mjs';
 import { createPlanAccessHandler } from '../netlify/functions/plan-access.mjs';
+import { createEventPageHandler } from '../netlify/functions/event-page.mjs';
 import { createPlanRsvpHandler } from '../netlify/functions/plan-rsvp.mjs';
 import { planEventData } from '../netlify/functions/utils/plan-event.mjs';
 import { createSharedPlanPeople } from '../netlify/functions/utils/shared-plan-people.mjs';
@@ -96,6 +97,31 @@ test('a guest’s save keeps only their reactions, and they cannot touch tasks',
     assert.equal((await write('POST', { table: 'Tasks', data: { records: [{ fields: { Name: 'x', ProjectId: [planId] } }] } }, guest)).status, 403);
     assert.equal((await save(editor)).status, 200);
     assert.equal(plan.fields.Name, 'Hijacked');
+});
+
+test('only collaborators change an event’s page, and nothing else in its plan changes', async context => {
+    const { plan, pool, log } = world(context);
+    const handler = createEventPageHandler({ getPool: () => pool });
+    const before = { ...JSON.parse(plan.fields['Items with Variations']), guestPage: { join: 'ticket', tickets: { general: { price: 25, onSale: true } }, items: { recItem1111111111: 'behind' }, style: 'citrus', sway: '20-80' } };
+    plan.fields['Items with Variations'] = JSON.stringify(before);
+    const stored = () => JSON.parse(plan.fields['Items with Variations']);
+    const save = (body, user) => handler(request('event-page', 'POST', { planId, operationId: randomUUID(), ...body }, user));
+    const may = async user => (await (await handler(request(`event-page?planId=${planId}`, 'GET', null, user))).json()).canEdit;
+    assert.deepEqual([await may(owner), await may(editor), await may(guest), await may(visitor), await may(null)], [true, true, false, false, false]);
+
+    const choices = { style: 'garden-party', sway: '', page: { layout: 'cover', tagline: 'Hi', evil: 1 } };
+    assert.deepEqual(await Promise.all([guest, visitor, null].map(async user => (await save(choices, user)).status)), [403, 403, 401]);
+    assert.equal((await save({ ...choices, style: 'url(evil)' }, editor)).status, 400);
+    assert.deepEqual([stored(), log], [before, []]);
+
+    const response = await save(choices, editor);
+    assert.deepEqual(await response.json(), { style: 'garden-party', sway: '', page: { layout: 'cover', tagline: 'Hi' } });
+    const { sway, ...page } = before.guestPage;
+    assert.deepEqual(stored(), { ...before, guestPage: { ...page, style: 'garden-party', page: { layout: 'cover', tagline: 'Hi' } } });
+    // Back to the store's look and the page as it comes: nothing of either is left.
+    await save({ style: '', sway: '20-80', page: { layout: 'side' } }, owner);
+    const { style, ...plain } = page;
+    assert.deepEqual(stored(), { ...before, guestPage: plain });
 });
 
 test('someone who left and came back by link can react as a guest, and change nothing else', async context => {

@@ -41,8 +41,8 @@ body.workspace-ready #detail-modal-overlay.full-view .modal-content, #detail-mod
 .fv-opening > :nth-child(5) { animation-delay: 0.28s; }
 .fv-brand { margin-bottom: clamp(20px, 4dvh, 44px); color: var(--fv-accent); font-size: 1.2rem; font-weight: 700; text-decoration: none; }
 a.fv-brand:hover { text-decoration: underline; text-underline-offset: 5px; }
-#detail-modal-overlay .fv-title { margin: 0; color: var(--fv-on-deep); font-size: clamp(3.2rem, 8.2cqi, 7.4rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: break-word; }
-#detail-modal-overlay .fv-title.is-long { font-size: clamp(2.6rem, 5.4cqi, 5rem); line-height: 0.98; }
+#detail-modal-overlay .fv-title { margin: 0; color: var(--fv-on-deep); font-size: calc(clamp(3.2rem, 8.2cqi, 7.4rem) * var(--fv-title-size, 1)); font-weight: 800; line-height: 0.92; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: break-word; }
+#detail-modal-overlay .fv-title.is-long { font-size: calc(clamp(2.6rem, 5.4cqi, 5rem) * var(--fv-title-size, 1)); line-height: 0.98; }
 .fv-traits::first-letter { text-transform: uppercase; }
 .fv-traits { margin: 22px 0 0; font-size: clamp(1.15rem, 1.7cqi, 1.45rem); line-height: 1.35; }
 .fv-facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 14px 0 0 -15px; padding: 0; list-style: none; clip-path: inset(0 0 0 15px); color: var(--fv-accent); font-size: 1.15rem; font-weight: 700; line-height: 1.2; }
@@ -139,7 +139,6 @@ a.fv-brand:hover { text-decoration: underline; text-underline-offset: 5px; }
 .fv-date { flex: none; display: grid; justify-items: center; min-width: 78px; padding: 9px 10px 11px; border-radius: 8px; background: var(--fv-accent); color: var(--fv-on-accent); font-weight: 700; line-height: 1; }
 .fv-date b { margin-top: 4px; font-size: 2.5rem; line-height: 0.95; letter-spacing: -0.03em; }
 #detail-modal-overlay .fv-when p { display: grid; gap: 3px; margin: 0; color: inherit; font-size: clamp(1.1rem, 1.6cqi, 1.35rem); line-height: 1.3; overflow-wrap: anywhere; }
-.fv-lineup:empty { display: none; }
 .fv-planned > p { max-width: 60ch; margin: -8px 0 22px; }
 .fv-planned ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 24px 16px; margin: 0; padding: 0; list-style: none; }
 .fv-planned li { display: grid; align-content: start; gap: 10px; font-size: 1.15rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
@@ -165,6 +164,102 @@ a.fv-brand:hover { text-decoration: underline; text-underline-offset: 5px; }
 #detail-modal-overlay.full-view[data-event] :is(.event-info-section, .session-components-section) { display: none !important; }
 #detail-modal-overlay.full-view[data-event="ticket"] :is(.modal-footer, #modal-item-price), #detail-modal-overlay.full-view[data-event="ended"] :is(.modal-rsvp-primary, .modal-calendar-export) { display: none !important; }
 
+/* What an event's look and its collaborators choose (components/eventPage.js, utils/eventPageDesign.mjs). */
+.fv-tagline { max-width: 34ch; margin: 18px 0 0; font-size: clamp(1.25rem, 2cqi, 1.7rem); line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere; }
+.fv-tagline[hidden] { display: none; }
+#detail-modal-overlay[data-title-size="small"] { --fv-title-size: 0.7; }
+#detail-modal-overlay[data-title-size="large"] { --fv-title-size: 1.25; }
+#detail-modal-overlay[data-event] { --fv-radius: 8px; --fv-button-radius: 99px; }
+#detail-modal-overlay[data-event] .fv-closing { position: relative; }
+#detail-modal-overlay[data-event] :is(.fv-hero, .fv-closing) { isolation: isolate; }
+.fv-pattern { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fv-pattern.is-tint { mix-blend-mode: multiply; }
+.fv-pattern[hidden] { display: none; }
+.fv-pattern ~ * { position: relative; }
+#detail-modal-overlay[data-layout="cover"] .fv-hero:not(.fv-no-photo) .fv-photo { position: absolute; grid-area: auto; inset: 0; height: auto; clip-path: none; background: none; }
+#detail-modal-overlay[data-layout="cover"] .fv-photo-button { clip-path: none; }
+#detail-modal-overlay[data-layout="cover"] .fv-hero:not(.fv-no-photo) .fv-photo::after { content: ''; position: absolute; inset: 0; pointer-events: none; --veil: color-mix(in srgb, var(--fv-deep) 62%, #000); background: linear-gradient(90deg, color-mix(in srgb, var(--veil) 88%, transparent), color-mix(in srgb, var(--veil) 78%, transparent) 50%, color-mix(in srgb, var(--veil) 42%, transparent)); }
+#detail-modal-overlay[data-layout="cover"] .fv-hero:not(.fv-no-photo) .fv-opening { grid-column: 2 / 4; pointer-events: none; }
+#detail-modal-overlay[data-layout="cover"] .fv-opening > :is(a, .fv-buttons) { pointer-events: auto; }
+#detail-modal-overlay[data-layout="cover"] .fv-hero:not(.fv-no-photo) .fv-opening > * { max-width: min(100%, 900px); }
+
+html[data-store-buttons="square"] #detail-modal-overlay[data-event] { --fv-button-radius: 0px; }
+html[data-store-buttons="outline"] #detail-modal-overlay[data-event] { --fv-button-radius: 4px; }
+html[data-store-buttons="raised"] #detail-modal-overlay[data-event] { --fv-button-radius: 8px; }
+#detail-modal-overlay[data-event] :is(.fv-button, .fv-all-photos) { border-radius: var(--fv-button-radius); }
+html[data-store-buttons="outline"] #detail-modal-overlay[data-event] .fv-button-main { border-width: 2px; background: none; color: var(--fv-accent); }
+html[data-store-buttons="outline"] #detail-modal-overlay[data-event] .fv-button-main:hover { background: var(--fv-accent); color: var(--fv-on-accent); }
+/* On the page's own paper the accent could be too pale to read. */
+html[data-store-buttons="outline"] #detail-modal-overlay[data-event] :is(.fv-bar, .fv-tickets) .fv-button-main { border-color: currentColor; color: var(--fv-ink); }
+html[data-store-buttons="raised"] #detail-modal-overlay[data-event] .fv-button-main { border-color: transparent; box-shadow: 0 4px 0 color-mix(in srgb, var(--fv-accent) 62%, #000), 0 8px 16px rgba(0, 0, 0, 0.28); }
+html[data-store-buttons="raised"] #detail-modal-overlay[data-event] .fv-button-main:active { transform: translateY(4px); box-shadow: none; }
+
+html[data-store-frames="soft"] #detail-modal-overlay[data-event] { --fv-radius: 22px; }
+html[data-store-frames="crisp"] #detail-modal-overlay[data-event] { --fv-radius: 0px; }
+html[data-store-frames="framed"] #detail-modal-overlay[data-event] { --fv-radius: 4px; }
+html[data-store-frames="floating"] #detail-modal-overlay[data-event] { --fv-radius: 16px; }
+#detail-modal-overlay[data-event] :is(.fv-gallery-photo, .fv-planned img, .fv-quotes) { border-radius: var(--fv-radius); }
+#detail-modal-overlay[data-event] .fv-date { border-radius: min(var(--fv-radius), 18px); }
+#detail-modal-overlay.full-view[data-event] .modal-sidebar-column { border-radius: var(--fv-radius); }
+html[data-store-frames="crisp"] #detail-modal-overlay[data-event] :is(.fv-gallery-photo, .fv-planned img) { outline: 2px solid var(--fv-ink); outline-offset: -2px; }
+html[data-store-frames="framed"] #detail-modal-overlay[data-event] :is(.fv-gallery-photo, .fv-planned img) { box-sizing: border-box; padding: 7px; border: 1px solid var(--fv-accent); background: var(--fv-paper); }
+html[data-store-frames="framed"] #detail-modal-overlay.full-view[data-event] .modal-sidebar-column { outline: 1px solid var(--fv-accent); outline-offset: -7px; }
+html[data-store-frames="floating"] #detail-modal-overlay[data-event] .fv-planned img { box-shadow: 0 12px 28px var(--store-shadow, rgba(0, 0, 0, 0.25)); }
+#detail-modal-overlay[data-event] .fv-gallery-photo:focus-visible { outline: 3px solid var(--fv-ink); outline-offset: -3px; }
+
+/* ---------- "Edit page", for an event's collaborators (components/eventPageEditor.js) ---------- */
+.fv-edit { position: absolute; top: 18px; right: 84px; z-index: 40; min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: var(--fv-paper); color: var(--fv-ink); font: 700 1rem/1.2 var(--fv-face); box-shadow: 0 2px 10px rgba(0, 20, 30, 0.28); cursor: pointer; }
+.fv-edit[hidden] { display: none; }
+.fv-edit:focus-visible, .fv-edit-panel :focus-visible { outline: 3px solid var(--fv-ink); outline-offset: 2px; }
+.fv-edit-panel { --line: var(--fv-line); position: absolute; inset: 0 -380px 0 auto; z-index: 60; display: flex; flex-direction: column; box-sizing: border-box; width: 380px; margin: 0; background: var(--fv-paper); color: var(--fv-ink); font: 400 0.95rem/1.4 var(--fv-face); text-align: left; box-shadow: -6px 0 30px rgba(0, 20, 30, 0.25); }
+.fv-edit-panel header { padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+#detail-modal-overlay .fv-edit-panel h2 { margin: 0; color: inherit; font: 700 1.3rem/1.2 var(--fv-face); outline: none; }
+#detail-modal-overlay .fv-edit-panel h3 { margin: 0 0 10px; color: inherit; font: 700 1.1rem/1.2 var(--fv-face); }
+.fv-edit-panel header p, .fv-edit-note { margin: 4px 0 0; color: var(--fv-muted); font-size: 0.9rem; }
+.fv-edit-note { margin: -4px 0 8px; }
+.fv-edit-fields { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0 20px 24px; border: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.fv-edit-fields section { padding: 20px 0; }
+.fv-edit-fields section + section { border-top: 1px solid var(--line); }
+.fv-edit-choices { min-width: 0; margin: 0 0 14px; padding: 0; border: 0; }
+.fv-edit-choices legend { padding: 0; font-weight: 700; }
+.fv-edit-choices label, .fv-edit-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.fv-edit-panel :is(input[type="radio"], input[type="checkbox"]) { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--store-primary, #5b3fa6); }
+.fv-edit-choices strong { font-weight: 400; }
+.fv-edit-choices.is-row { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.fv-edit-panel label small { display: block; color: var(--fv-muted); font-size: 0.85rem; line-height: 1.35; }
+.fv-edit-text { display: grid; gap: 6px; margin-bottom: 12px; }
+.fv-edit-text input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--fv-muted); border-radius: 6px; background: transparent; color: inherit; font: 400 1rem/1.3 var(--fv-face); }
+.fv-edit-parts { margin: 0; padding: 0; list-style: none; }
+.fv-edit-parts li { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); }
+.fv-edit-parts .fv-edit-switch { flex: 1; min-width: 0; }
+.fv-edit-parts strong { font-weight: 400; }
+.fv-edit-panel :is(footer, .fv-edit-parts) button { min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid var(--fv-muted); border-radius: 6px; background: transparent; color: inherit; font: 700 1rem/1.2 var(--fv-face); cursor: pointer; }
+.fv-edit-parts button { padding: 0 !important; border-color: transparent !important; }
+.fv-edit-panel button:disabled { opacity: 0.4; cursor: default; }
+.fv-edit-panel footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+.fv-edit-status { flex: 1 1 100%; margin: 0; }
+.fv-edit-status:empty { display: none; }
+.fv-edit-panel footer .fv-edit-save { border-color: transparent; background: var(--store-main, #5b3fa6); color: #ffffff; }
+.fv-edit-look[hidden] { display: none; }
+.fv-edit-look { margin: 8px 0 14px; }
+.fv-edit-look :is(.style-sample, .style-stage-label:not(.style-sway-row)) { display: none; } /* the page is the sample */
+.fv-edit-look [hidden] { display: none !important; }
+.fv-edit-look :is(.style-stage-label, .settings-help) { color: var(--fv-muted); }
+.fv-edit-look :is(.style-preset, .style-palette) { border-color: var(--fv-line); background: transparent; color: inherit; }
+.fv-edit-look :is(.style-preset, .style-palette):is(:hover, [aria-pressed="true"]) { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+.fv-edit-look select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--fv-muted); border-radius: 6px; background: var(--fv-paper); color: inherit; font: 400 1rem/1.3 var(--fv-face); }
+.fv-edit-look .style-sway-switch { display: flex; align-items: center; gap: 10px; margin-top: 8px; cursor: pointer; }
+/* The page makes room, so all of it can be seen while it is changed. */
+#detail-modal-overlay.full-view[data-editing] { right: 380px !important; width: auto !important; }
+#detail-modal-overlay[data-editing] #modal-close-btn { display: none !important; }
+@media (max-width: 800px) {
+    .fv-edit-panel { inset: 100% 0 auto; width: auto; height: 56dvh; border-radius: 14px 14px 0 0; box-shadow: 0 -6px 30px rgba(0, 20, 30, 0.3); }
+    .fv-edit-panel header { padding-block: 12px 8px; }
+    .fv-edit-panel header p { display: none; }
+    body.workspace-ready #detail-modal-overlay.full-view[data-editing], #detail-modal-overlay.full-view[data-editing] { right: 0 !important; height: 44dvh !important; }
+    #detail-modal-overlay[data-editing] .fv-bar { display: none; }
+}
+
 /* ---------- Closing band ---------- */
 .fv-closing { grid-column: 1 / -1; grid-row: 3; padding: clamp(52px, 7cqi, 96px) var(--fv-side); background: var(--fv-deep); color: var(--fv-on-deep); font-family: var(--fv-face); }
 #detail-modal-overlay .fv-closing-line { max-width: 16ch; margin: 0; color: inherit; font-size: clamp(2.3rem, 5cqi, 4.2rem); font-weight: 800; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; }
@@ -187,6 +282,9 @@ a.fv-brand:hover { text-decoration: underline; text-underline-offset: 5px; }
     #detail-modal-overlay.full-view .modal-sidebar-column { grid-column: 2; grid-row: 3; position: relative; top: auto; max-height: none; margin: 0 0 48px; overflow: visible !important; }
     #detail-modal-overlay.full-view .modal-footer { border-radius: 0 0 10px 10px; }
     .fv-closing { grid-row: 4; }
+    #detail-modal-overlay[data-layout="cover"] .fv-hero:not(.fv-no-photo) .fv-opening { grid-column: 2; padding-top: 110px; }
+    #detail-modal-overlay[data-layout="cover"] .fv-hero:not(.fv-no-photo) .fv-photo::after { background: color-mix(in srgb, var(--veil) 78%, transparent); }
+    .fv-edit { top: 12px; right: 68px; }
     #detail-modal-overlay.full-view #modal-close-btn { top: 12px; right: 14px; }
     .full-view .fv-bar {
         position: absolute; inset: auto 0 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 14px;

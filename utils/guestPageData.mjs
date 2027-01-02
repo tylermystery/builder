@@ -8,6 +8,7 @@
 //                   starts selling; `terms` is added to the store's own, or replaces them when termsMode is 'replace'
 //   style           a look for this event, as a code from storeStyle.mjs, in place of the store's
 //   sway            how the background of that look swings for guests, as a code from backgroundSway.mjs; without one it follows the plan
+//   page            how the event's full-screen page is laid out, as eventPageDesign.mjs has it
 //   items           { itemId: 'location' | 'behind' }; anything not listed is 'included'
 //   showTotal       whether guests of a free event see what the whole event costs
 //   reminders       false when guests don't get reminders by email (netlify/functions/utils/event-reminders.mjs)
@@ -17,6 +18,7 @@
 // `guestCopy`, so what they shouldn't see never reaches them, and refuses to save such a
 // copy over the plan (see plan-write.mjs).
 import { decodeSway } from './backgroundSway.mjs';
+import { cleanDesign } from './eventPageDesign.mjs';
 
 export const GUEST_ROLES = [
     { id: 'included', icon: '🎟️', label: 'Included', note: 'Marked “Included” on its tile' },
@@ -84,6 +86,7 @@ export function planDataForGuest(data) {
     if (behind.size && Array.isArray(copy.relatedGroups)) {
         copy.relatedGroups = copy.relatedGroups.filter(group => (Array.isArray(group) ? group : group?.items || []).length > 1);
     }
+    const design = cleanDesign(page.page);
     const { price, name, note } = generalTicket(page);
     const general = { ...(price != null && { price }), ...(name && { name }), ...(note && { note }), ...(ticketsOnSale(page) && { onSale: true }) };
     const others = pricedTickets(page).filter(({ id }) => id !== 'general').map(type => [type.id, { price: type.price, name: type.name, ...(type.note && { note: type.note }) }]);
@@ -94,6 +97,7 @@ export function planDataForGuest(data) {
         items: Object.fromEntries(Object.keys(page.items || {}).filter(id => guestRoleOf(page, id) === 'location').map(id => [id, 'location'])),
         ...(behind.size ? { hasHidden: true } : {}),
         ...(typeof page.style === 'string' && page.style ? { style: page.style, ...(decodeSway(page.sway) && { sway: page.sway }) } : {}),
+        ...(design && { page: design }),
         ...(isTicketed(page) && (Object.keys(general).length || others.length) ? { tickets: { general, ...Object.fromEntries(others) } } : {})
     };
     copy.guestCopy = true;
