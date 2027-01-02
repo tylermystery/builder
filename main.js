@@ -1582,6 +1582,8 @@ async function initialize() {
         initializeChatEventListeners();
         setupAuthEventListeners();
         setupNotifications();
+        const accountPage = new URLSearchParams(window.location.search).get('account'); // from an email
+        if (accountPage) showUserModal({ page: accountPage });
 
         // Skip calendar and projects dashboard setup in presentation mode
         if (!isInPresentationMode) {

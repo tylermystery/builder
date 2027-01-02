@@ -69,6 +69,8 @@ async function userRecord(userId, init = {}) {
 // digest), so the account window can ask them. The sign-in token carries the name, so a token with an
 // outdated name is replaced (its expiry stays the same).
 function profileResult(record, claims) {
+    // Deleted at their request (account-deletion.mjs): whoever is still signed in with it is signed out.
+    if (record.fields?.Name === 'Deleted account' && !record.fields.Email) return { user: { name: '', deleted: true } };
     const name = record.fields?.Name || claims.name || '';
     return {
         user: { name, notificationFrequency: record.fields?.NotificationFrequency || null },

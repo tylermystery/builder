@@ -21151,10 +21151,38 @@ details.ucp-tasks-group[open] > summary::after {
 .account-header { display: flex; align-items: center; gap: 14px; margin: 0 36px 16px 0; min-height: 48px; }
 .account-header .account-avatar { width: 48px; height: 48px; font-size: 1.25em; }
 .account-header .account-text { flex: 1; }
-.account-header-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.account-header-name .account-name { font-size: 1.15em; }
-.edit-name-form { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-.edit-name-form .account-input { flex: 1 1 100%; padding: 8px 10px; }
+.account-header .account-name { font-size: 1.15em; }
+.edit-name-form { display: flex; flex-direction: column; gap: 8px; }
+.edit-name-form label, .account-delete label { font-weight: 600; font-size: 0.9em; }
+.account-modal:focus, .account-modal:focus-visible, .account-modal :is(h4, p):focus-visible { outline: none; }
+.account-modal h4 { margin: 4px 0 14px; color: inherit; font-size: 1.15em; }
+.account-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px 0 0 -6px; padding: 0 10px 0 6px; border: 0; background: none; color: var(--store-muted, #5f6570); font: inherit; font-size: 0.92em; cursor: pointer; }
+.account-back > span { font-size: 1.5em; line-height: 1; }
+.account-back:hover { color: var(--store-ink, #222); }
+.account-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.account-shortcuts button { position: relative; display: grid; gap: 4px; justify-items: center; align-content: center; min-height: 76px; padding: 10px 4px; border: 1px solid var(--store-line, #dfe1ea); border-radius: 12px; background: var(--store-panel-2, #f6f7fb); color: var(--store-ink, #222); font: inherit; font-size: 0.88em; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.account-shortcuts button:hover { border-color: var(--store-primary, #007bff); }
+.account-shortcuts button > span:first-child { font-size: 1.45em; line-height: 1.2; }
+.account-shortcuts .updates-count { position: absolute; top: 6px; right: 6px; margin: 0; }
+.account-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; }
+.account-photo .account-avatar { width: 72px; height: 72px; margin-right: 6px; font-size: 1.7em; cursor: pointer; }
+.account-foot { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 -10px; }
+.account-foot button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--store-muted, #5f6570); font: inherit; font-size: 0.95em; cursor: pointer; }
+.account-foot button:hover { color: var(--store-ink, #222); text-decoration: underline; }
+button.account-setting.is-danger, button.account-setting.is-danger:hover { color: var(--store-bad-ink, var(--store-bad, #b02a37)); }
+.account-delete { display: grid; gap: 12px; font-size: 0.95em; line-height: 1.5; }
+.account-delete p, .account-delete ul { margin: 0; }
+.account-delete ul { padding-left: 20px; }
+.account-delete textarea { min-height: 72px; resize: vertical; }
+.account-delete .account-small-btn { justify-self: start; }
+.account-danger-btn { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #b02a37; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.account-danger-btn:hover { background: #8f1f2b; }
+.account-danger-btn:disabled { opacity: 0.6; cursor: default; }
+.account-request { display: grid; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--store-line, #e6e8ee); }
+.account-request p { margin: 0; overflow-wrap: anywhere; }
+.account-request small { color: var(--store-muted, #5f6570); }
+.account-request div { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-request .account-danger-btn { min-height: 40px; padding: 6px 14px; font-size: 0.92em; }
 .account-rows { border-top: 1px solid var(--store-line, #e6e8ee); }
 .account-setting {
     display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; box-sizing: border-box;
@@ -21167,16 +21195,9 @@ button.account-setting:hover, a.account-setting:hover, summary.account-setting:h
 .account-setting-text small { display: block; margin-top: 2px; font-size: 0.82em; line-height: 1.35; color: var(--store-muted, #666); }
 .account-setting select { flex: none; max-width: 50%; min-height: 40px; padding: 6px 8px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); }
 .account-chevron { flex: none; color: var(--store-muted, #888); font-size: 1.3em; line-height: 1; transition: transform 0.15s; }
-.account-switcher summary { list-style: none; }
-.account-switcher summary::-webkit-details-marker { display: none; }
-.account-switcher[open] summary { border-bottom: 0; }
-.account-switcher[open] .account-chevron { transform: rotate(90deg); }
-.account-switcher[open] { padding-bottom: 10px; border-bottom: 1px solid var(--store-line, #e6e8ee); }
 .account-small-btn { flex: none; min-height: 40px; padding: 6px 14px; font: inherit; font-size: 0.92em; border: 1px solid var(--store-line, #ced4da); border-radius: 8px; background: var(--store-panel, #fff); color: var(--store-ink, #222); cursor: pointer; }
 .account-small-btn.is-primary { background: var(--store-primary, #007bff); border-color: var(--store-primary, #007bff); color: #fff; }
 .account-small-btn:disabled, .account-primary-btn:disabled { opacity: 0.6; cursor: default; }
-.account-signout { display: block; margin: 12px 0 0; padding: 10px 0; background: none; border: 0; font: inherit; color: var(--store-muted, #666); cursor: pointer; }
-.account-signout:hover { color: var(--store-bad, #b02a37); text-decoration: underline; }
 .account-message { margin: 8px 0; font-size: 0.9em; line-height: 1.4; }
 .account-message:empty { display: none; }
 .account-modal :is(button, a, select, input, summary):focus-visible { outline: 2px solid var(--store-primary, #007bff); outline-offset: 2px; }

@@ -234,13 +234,12 @@ export function showUserModal(options = {}) {
 
     if (user.isAuthenticated) {
         renderProfileHeader();
-        closeNameEditor();
-        showAccountMessage('');
-        document.getElementById('account-switcher').open = false;
+        showAccountPage('home', { focus: false });
         signinView.style.display = 'none';
         profileView.style.display = 'block';
         updateBiometricManagementUI();
         loadProfile();
+        import('./components/account/deletion.js').then(({ showRequestsRow }) => showRequestsRow()).catch(error => console.warn('[Auth]', error?.message));
 
         // Surface the Store Dashboard link for the store the user is currently
         // viewing whenever they have publish permission for it — not only for the
@@ -323,6 +322,31 @@ export function showUserModal(options = {}) {
     userModalOverlay.style.display = 'flex';
     userModalOverlay.querySelector('.account-modal')?.focus?.();
     document.body.classList.add('modal-open');
+    if (options.page && user.isAuthenticated) showAccountPage(options.page);
+}
+
+/** One page of the account window: 'home', or one opened from it. */
+export function showAccountPage(name, { focus = true } = {}) {
+    const pages = [...profileView.querySelectorAll('[data-account-page]')];
+    const next = pages.find(page => page.dataset.accountPage === name);
+    if (!next) return;
+    const from = pages.find(page => !page.hidden)?.dataset.accountPage;
+    const box = userModalOverlay.querySelector('.account-modal');
+    // The window keeps its height, so it doesn't jump between pages.
+    if (name === 'home') box.style.minHeight = '';
+    else if (from === 'home' && box.offsetHeight) box.style.minHeight = `${box.offsetHeight}px`;
+    pages.forEach(page => { page.hidden = page !== next; });
+    box.scrollTop = 0;
+    showAccountMessage('');
+    if (name === 'profile') document.getElementById('edit-name-input').value = state.session.user.name || '';
+    if (name === 'delete' || name === 'requests') {
+        import('./components/account/deletion.js').then(pages => pages[name === 'delete' ? 'showDeletePage' : 'showRequestsPage']()).catch(error => {
+            console.error('[Auth] Page not opened:', error);
+            showAccountMessage('That didn’t open. Check your connection and try again.', 'error');
+        });
+    }
+    // Back from a page, the keyboard is where it was.
+    if (focus) (profileView.querySelector(`[data-account-page="${name}"] [data-account-open="${from}"]:not(.account-back)`) || next.querySelector('h4') || box).focus();
 }
 
 function hideUserModal() {
@@ -639,11 +663,11 @@ function renderAccountLists() {
             onRemove: forget,
         })));
         picker.hidden = others.length === 0;
+        if (!currentId) document.getElementById('user-modal-title').textContent = others.length ? 'Welcome back' : 'Sign in or sign up';
     }
 
-    const switcher = document.getElementById('account-switcher');
     const switcherList = document.getElementById('account-switcher-list');
-    if (switcher && switcherList) {
+    if (switcherList) {
         switcherList.replaceChildren(...accounts.filter(a => a.id !== currentId).map(account => accountRow(account, {
             onPick: account.token ? switchToAccount : startAddAccount,
             onRemove: forget,
@@ -885,7 +909,8 @@ function renderProfileHeader() {
     const shownName = name || email || '';
     profileNameEl.textContent = shownName;
     profileEmailEl.textContent = email || '';
-    showProfileIcon(document.getElementById('profile-avatar'), state.session.user.id, shownName);
+    document.getElementById('security-email').textContent = email ? `${email} gets your sign-in codes` : '';
+    for (const id of ['profile-avatar', 'profile-avatar-large']) showProfileIcon(document.getElementById(id), state.session.user.id, shownName);
     renderPhotoButtons();
 }
 
@@ -927,6 +952,12 @@ async function requestProfile(changes) {
     if (!response.ok || !data.user) throw new Error(data.error || 'Something went wrong. Please try again.');
     // Signed out or switched accounts while waiting: this answer is not for them.
     if (state.session.user.id !== userId) return null;
+    if (data.user.deleted) {
+        handleSignOut();
+        removeAccount(userId);
+        showToast('This account was deleted, so you’re signed out.', 6000, 'info');
+        return null;
+    }
     applyProfile(data);
     return data.user;
 }
@@ -950,21 +981,6 @@ function applyProfile({ user, token }) {
 // The name may have been changed on another device.
 const loadProfile = () => requestProfile().catch(error => console.error('[Auth] Could not load the account settings:', error.message));
 
-function openNameEditor() {
-    const input = document.getElementById('edit-name-input');
-    input.value = state.session.user.name || '';
-    document.getElementById('profile-name-row').hidden = true;
-    document.getElementById('edit-name-form').hidden = false;
-    showAccountMessage('');
-    input.focus();
-    input.select();
-}
-
-function closeNameEditor() {
-    document.getElementById('profile-name-row').hidden = false;
-    document.getElementById('edit-name-form').hidden = true;
-}
-
 async function saveName(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -982,10 +998,9 @@ async function saveName(event) {
             return;
         } finally {
             button.disabled = false;
+            if (document.activeElement === document.body) button.focus(); // disabled, it lost the keyboard
         }
     }
-    closeNameEditor();
-    document.getElementById('edit-name-btn').focus();
 }
 
 export function handleSignOut() {
@@ -1107,7 +1122,7 @@ export function setupAuthEventListeners() {
     signinForm.addEventListener('submit', handleSignIn);
     signoutBtn.addEventListener('click', handleSignOut);
     const photoInput = document.getElementById('profile-photo-input');
-    ['profile-photo-btn', 'profile-avatar'].forEach(id => document.getElementById(id)?.addEventListener('click', () => {
+    ['profile-photo-btn', 'profile-avatar-large'].forEach(id => document.getElementById(id)?.addEventListener('click', () => {
         if (!document.getElementById('profile-photo-btn').disabled) photoInput.click();
     }));
     photoInput?.addEventListener('change', () => {
@@ -1121,21 +1136,23 @@ export function setupAuthEventListeners() {
         updateUserProfileIcon();
         renderPhotoButtons();
     });
-    document.getElementById('edit-name-btn')?.addEventListener('click', openNameEditor);
     document.getElementById('edit-name-form')?.addEventListener('submit', saveName);
-    const cancelNameEdit = () => {
-        closeNameEditor();
-        showAccountMessage('');
-        document.getElementById('edit-name-btn').focus();
-    };
-    document.getElementById('edit-name-cancel')?.addEventListener('click', cancelNameEdit);
+    profileView.addEventListener('click', event => {
+        const opener = event.target.closest('[data-account-open]');
+        if (opener) showAccountPage(opener.dataset.accountOpen);
+    });
+    document.getElementById('account-plans-btn')?.addEventListener('click', () => {
+        hideUserModal();
+        import('./components/wtfPlansPanel.js').then(({ showWtfPlansPanel }) => showWtfPlansPanel()).catch(error => console.error('Could not open My Plans:', error));
+    });
     // The background panel opens beside the page, so get out of its way.
     document.getElementById('bg-settings-trigger')?.addEventListener('click', hideUserModal);
     userModalOverlay.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
-        const nameForm = document.getElementById('edit-name-form');
-        if (nameForm.contains(event.target)) cancelNameEdit();
+        // Back a page first, then out of the window.
+        const back = state.session.user.isAuthenticated && profileView.style.display !== 'none' && profileView.querySelector('[data-account-page]:not([hidden]) > .account-back');
+        if (back) showAccountPage(back.dataset.accountOpen);
         else hideUserModal();
     });
     userModalOverlay.addEventListener('click', (e) => {
@@ -1296,7 +1313,7 @@ function updateSigninDivider() {
     if (!divider || !email) return;
     const google = document.getElementById('google-sso-btn');
     const passkey = document.getElementById('biometric-auth-section');
-    const passkeyFirst = passkey?.style.display === 'block' && passkey.nextElementSibling === divider;
+    const passkeyFirst = passkey?.style.display === 'block' && Boolean(passkey.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING);
     divider.hidden = !(passkeyFirst || (google && google.style.display !== 'none'));
 }
 
@@ -1819,7 +1836,7 @@ async function refreshBiometricSectionVisibility() {
     // First choice where a passkey was set up in this browser. Elsewhere it may still
     // exist (synced from another device), so it stays available below the email form.
     const known = hasAnyStoredPasskey();
-    if (known) divider.before(section);
+    if (known) document.getElementById('google-sso-btn').before(section);
     else email.after(section);
     const label = document.getElementById('biometric-btn-text');
     if (label) label.textContent = known ? `Sign in with ${passkeyName({ inSentence: true })}` : `Already set up ${passkeyName({ inSentence: true })}? Use it`;

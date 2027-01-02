@@ -47,7 +47,7 @@ WTFun does not sell alcohol. A few of its listings are event services that invol
 **How people opt in (message flow)**
 
 ```
-Users opt in on our public web page https://whatthefun.wtf/text-updates.html, which can be viewed without signing in. The page states that WTFun is run by UMW Community Collaborative (also known as Union Machine Works), which sends these texts. The page is the only way to opt in and is linked from "Get chats by text" in the account menu on https://whatthefun.wtf.
+Users opt in on our public web page https://whatthefun.wtf/text-updates.html, which can be viewed without signing in. The page states that WTFun is run by UMW Community Collaborative (also known as Union Machine Works), which sends these texts. The page is the only way to opt in and is linked from "Get chats by text", under Notifications in the account menu on https://whatthefun.wtf.
 
 Steps: 1) The user signs in to their WTFun account and opens the page. 2) They enter their mobile number. 3) They enter their full date of birth (month, day and year). Anyone under 21 is refused and cannot sign up. 4) They tick a consent checkbox, unticked by default, that reads: "I agree to receive text messages from WTFun about chats in my plans: new messages and replies, sent as they happen. Message frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help." 5) They press "Text me a code" and enter the 6-digit code to confirm the number is theirs. 6) They receive a confirmation text with help and opt-out instructions. No chat texts are sent unless the person is 21 or older, the box is ticked and the number is confirmed.
 

@@ -7524,74 +7524,124 @@ html.app-booted .main-content { animation: boot-reveal 0.25s ease-out; }
                 </details>
                 END DORMANT FEATURE: Phone/SMS Authentication -->
 
-                <p class="signin-legal">By continuing, you agree to get emails about your account and projects from WTFun. You can change email updates in your account. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
+                <p class="signin-legal">By continuing, you agree to get emails about your account and projects from WTFun. You can change them any time under Notifications. <a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms-of-service.html" target="_blank" rel="noopener">Terms of Service</a></p>
             </div>
 
+            <!-- My account: a short first page, and the others opened from it (showAccountPage in auth.js) -->
             <div id="profile-view" style="display: none;">
                 <h3 id="account-title" class="visually-hidden">My account</h3>
-                <div class="account-header">
-                    <span class="account-avatar" id="profile-avatar" aria-hidden="true"></span>
-                    <div class="account-text">
-                        <div class="account-header-name" id="profile-name-row">
+                <div data-account-page="home">
+                    <div class="account-header">
+                        <span class="account-avatar" id="profile-avatar" aria-hidden="true"></span>
+                        <div class="account-text">
                             <span class="account-name" id="profile-name"></span>
-                            <button type="button" id="edit-name-btn" class="auth-link-btn" aria-label="Edit your name">Edit</button>
+                            <span class="account-email" id="profile-email"></span>
                         </div>
-                        <form id="edit-name-form" class="edit-name-form" hidden novalidate>
-                            <input type="text" id="edit-name-input" class="account-input" aria-label="Your name" autocomplete="name" maxlength="60">
-                            <button type="submit" class="account-small-btn is-primary">Save</button>
-                            <button type="button" id="edit-name-cancel" class="account-small-btn">Cancel</button>
-                        </form>
-                        <span class="account-email" id="profile-email"></span>
-                        <div class="profile-photo-actions">
-                            <button type="button" id="profile-photo-btn" class="auth-link-btn">Add photo</button>
-                            <button type="button" id="profile-photo-remove" class="auth-link-btn" hidden>Remove photo</button>
-                            <input type="file" id="profile-photo-input" accept="image/*" aria-label="Choose a profile photo" hidden>
-                        </div>
+                        <button type="button" class="account-small-btn" data-account-open="profile">Edit<span class="visually-hidden"> profile</span></button>
                     </div>
+                    <div class="account-shortcuts">
+                        <button type="button" id="account-plans-btn"><span aria-hidden="true">&#128203;</span><span data-plan-text="My {Plans}">My Plans</span></button>
+                        <button type="button" data-open-calendar><span aria-hidden="true">&#128197;</span><span>Calendar</span></button>
+                        <button type="button" data-open-updates><span aria-hidden="true">&#128276;</span><span>Updates</span><span class="updates-count" data-updates-count hidden></span></button>
+                    </div>
+                    <div class="account-rows">
+                        <button type="button" class="account-setting" id="notifications-row" data-open-notifications>
+                            <span class="account-setting-text">Notifications<small>Emails, texts and reminders</small></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="account-setting" data-account-open="appearance">
+                            <span class="account-setting-text">Appearance<small>Light, dark and background</small></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="account-setting" data-account-open="security">
+                            <span class="account-setting-text">Sign-in &amp; security</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                        <a href="#" class="account-setting" id="owner-dashboard-link" style="display: none;">
+                            <span class="account-setting-text">Store dashboard</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </a>
+                        <!-- Platform publishers only (components/account/deletion.js) -->
+                        <button type="button" class="account-setting" id="account-requests-row" data-account-open="requests" hidden>
+                            <span class="account-setting-text">Deletion requests</span><span class="updates-count" id="account-requests-count" hidden></span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                    </div>
+                    <div class="account-foot">
+                        <button type="button" data-account-open="switch">Switch account</button>
+                        <button type="button" id="signout-btn">Sign out</button>
+                    </div>
+                </div>
+
+                <div data-account-page="profile" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Your profile</h4>
+                    <div class="account-photo">
+                        <span class="account-avatar" id="profile-avatar-large" aria-hidden="true"></span>
+                        <button type="button" id="profile-photo-btn" class="account-small-btn">Add photo</button>
+                        <button type="button" id="profile-photo-remove" class="account-small-btn" hidden>Remove<span class="visually-hidden"> photo</span></button>
+                        <input type="file" id="profile-photo-input" accept="image/*" aria-label="Choose a profile photo" hidden>
+                    </div>
+                    <form id="edit-name-form" class="edit-name-form" novalidate>
+                        <label for="edit-name-input">Your name</label>
+                        <input type="text" id="edit-name-input" class="account-input" autocomplete="name" maxlength="60">
+                        <button type="submit" class="account-primary-btn">Save name</button>
+                    </form>
+                </div>
+
+                <div data-account-page="appearance" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Appearance</h4>
+                    <div class="account-rows">
+                        <div class="account-setting account-appearance" data-theme-picker></div>
+                        <button type="button" class="account-setting" id="bg-settings-trigger">
+                            <span class="account-setting-text">Background animation</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div data-account-page="security" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Sign-in &amp; security</h4>
+                    <div class="account-rows">
+                        <div class="account-setting">
+                            <div class="account-setting-text">Email<small id="security-email"></small></div>
+                        </div>
+                        <div class="account-setting" id="biometric-management-section" style="display: none;">
+                            <div class="account-setting-text">
+                                <span id="biometric-row-label">Passkey</span>
+                                <small id="biometric-status-text">Sign in without a code</small>
+                            </div>
+                            <button type="button" id="add-passkey-btn" class="account-small-btn">Set up</button>
+                        </div>
+                        <button type="button" class="account-setting is-danger" data-account-open="delete">
+                            <span class="account-setting-text">Delete my account</span>
+                            <span class="account-chevron" aria-hidden="true">›</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div data-account-page="switch" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Switch account</h4>
+                    <ul class="account-list" id="account-switcher-list" aria-label="Other accounts on this device"></ul>
+                    <button type="button" id="add-account-btn" class="account-small-btn">+ Add another account</button>
+                </div>
+
+                <!-- Both filled in by components/account/deletion.js -->
+                <div data-account-page="delete" hidden>
+                    <button type="button" class="account-back" data-account-open="security"><span aria-hidden="true">‹</span> Sign-in &amp; security</button>
+                    <h4 tabindex="-1">Delete my account</h4>
+                    <div id="account-delete"></div>
+                </div>
+                <div data-account-page="requests" hidden>
+                    <button type="button" class="account-back" data-account-open="home"><span aria-hidden="true">‹</span> My account</button>
+                    <h4 tabindex="-1">Deletion requests</h4>
+                    <div id="account-requests"></div>
                 </div>
 
                 <p id="account-message" class="account-message" role="status" aria-live="polite"></p>
-
-                <div class="account-rows">
-                    <button type="button" class="account-setting" data-open-updates>
-                        <span class="account-setting-text">Updates<span class="updates-count" data-updates-count hidden></span></span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </button>
-                    <button type="button" class="account-setting" id="notifications-row" data-open-notifications>
-                        <span class="account-setting-text">Notifications<small data-plan-text="When and how you hear about your {plans}">When and how you hear about your plans</small></span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </button>
-                    <a href="/text-updates.html" class="account-setting" id="text-updates-link">
-                        <span class="account-setting-text">Get chats by text</span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </a>
-                    <div class="account-setting" id="biometric-management-section" style="display: none;">
-                        <div class="account-setting-text">
-                            <span id="biometric-row-label">Passkey</span>
-                            <small id="biometric-status-text">Sign in without a code</small>
-                        </div>
-                        <button type="button" id="add-passkey-btn" class="account-small-btn">Set up</button>
-                    </div>
-                    <div class="account-setting account-appearance" data-theme-picker></div>
-                    <button type="button" class="account-setting" id="bg-settings-trigger">
-                        <span class="account-setting-text">Background animation</span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </button>
-                    <a href="#" class="account-setting" id="owner-dashboard-link" style="display: none;">
-                        <span class="account-setting-text">Store dashboard</span>
-                        <span class="account-chevron" aria-hidden="true">›</span>
-                    </a>
-                    <details class="account-switcher" id="account-switcher">
-                        <summary class="account-setting">
-                            <span class="account-setting-text">Switch account</span>
-                            <span class="account-chevron" aria-hidden="true">›</span>
-                        </summary>
-                        <ul class="account-list" id="account-switcher-list" aria-label="Other accounts on this device"></ul>
-                        <button type="button" id="add-account-btn" class="auth-link-btn">+ Add another account</button>
-                    </details>
-                </div>
-
-                <button type="button" id="signout-btn" class="account-signout">Sign out</button>
             </div>
         </div>
     </div>

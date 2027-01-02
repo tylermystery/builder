@@ -32,6 +32,12 @@ const MOST_TEXT = 320;
 export const getsTexts = person => Boolean(person?.on && person.phone && person.adultAt);
 export const personKey = userId => `person/${userId}`;
 export const numberKey = phone => `number/${createHash('sha256').update(phone).digest('hex')}`;
+/** Forget their number. */
+export async function removePerson(userId, records = textRecords) {
+    const person = await records.read(personKey(userId));
+    if (person?.phone) await records.remove(numberKey(person.phone));
+    if (person) await records.remove(personKey(userId));
+}
 export const site = () => (process.env.SITE_URL || process.env.URL || 'https://whatthefun.wtf').replace(/\/+$/, '');
 export const planUrl = planId => `${site()}/?session=${planId}`;
 

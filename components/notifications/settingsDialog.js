@@ -32,7 +32,7 @@ export function openNotificationSettings({ planId = state.session?.id || null, c
             <label>When<select data-when>${option('', first)}${kept === 'digest' ? option('kept', WHEN.digest.label) : ''}${CHOICES.map(key => option(key, WHEN[key].label)).join('')}</select></label>
             <p class="notices-about">${esc(WHEN[now.when].about)}.${!mine.when && FROM[now.from] ? ` That is ${esc(planText(FROM[now.from]))}.` : ''}</p>
             ${now.when === 'app' ? '' : texts.on ? `<label>How<select data-by><option value="">${scope === 'account' ? 'Text (you signed up for texts)' : 'Same as above'}</option>${Object.entries(BY).map(([key, label]) => `<option value="${key}"${key === mine.by ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-                ${texts.ready ? '' : '<p class="notices-about">Texts aren’t switched on yet, so you get emails until they are.</p>'}` : scope === 'account' ? '<p class="notices-about">By email. <a href="/text-updates.html">Get chats by text too</a></p>' : ''}
+                ${texts.ready ? '' : '<p class="notices-about">Texts aren’t switched on yet, so you get emails until they are.</p>'}${scope === 'account' ? '<p class="notices-about"><a href="/text-updates.html">Change or remove your number</a></p>' : ''}` : scope === 'account' ? '<p class="notices-about">By email. <a href="/text-updates.html">Get chats by text</a></p>' : ''}
         </fieldset>`;
     };
 

@@ -2274,6 +2274,19 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .confirm-dialog .btn-confirm.btn-primary{background-color:var(--store-primary, #007bff)}
 [data-theme="dark"] .confirm-dialog .btn-confirm.btn-primary:hover{background-color:var(--store-primary-strong, #0056b3)}
 [data-theme="dark"] .account-modal{outline:none}
+[data-theme="dark"] .account-modal:focus,[data-theme="dark"] .account-modal:focus-visible,[data-theme="dark"] .account-modal :is(h4, p):focus-visible{outline:none}
+[data-theme="dark"] .account-modal h4{color:inherit}
+[data-theme="dark"] .account-back{border:0;background:none;color:var(--store-muted, #b3bac6)}
+[data-theme="dark"] .account-back:hover{color:var(--store-ink, #d7dbe1)}
+[data-theme="dark"] .account-shortcuts button{border:1px solid var(--store-line, #44454c);background:var(--store-panel-2, #212327);color:var(--store-ink, #d7dbe1)}
+[data-theme="dark"] .account-shortcuts button:hover{border-color:var(--store-primary-ink, #007bff)}
+[data-theme="dark"] .account-foot button{border:0;background:none;color:var(--store-muted, #b3bac6)}
+[data-theme="dark"] .account-foot button:hover{color:var(--store-ink, #d7dbe1);text-decoration:underline}
+[data-theme="dark"] button.account-setting.is-danger,[data-theme="dark"] button.account-setting.is-danger:hover{color:var(--store-bad-ink, var(--store-bad-ink, #fe9a99))}
+[data-theme="dark"] .account-danger-btn{border:0;background:#b02a37;color:#fff}
+[data-theme="dark"] .account-danger-btn:hover{background:#8f1f2b}
+[data-theme="dark"] .account-request{border-bottom:1px solid var(--store-line, #3f4247)}
+[data-theme="dark"] .account-request small{color:var(--store-muted, #b3bac6)}
 [data-theme="dark"] .account-rows{border-top:1px solid var(--store-line, #3f4247)}
 [data-theme="dark"] .account-setting{background:none;border:0;border-bottom:1px solid var(--store-line, #3f4247);color:var(--store-ink, #d7dbe1);text-decoration:none}
 [data-theme="dark"] button.account-setting:hover,[data-theme="dark"] a.account-setting:hover,[data-theme="dark"] summary.account-setting:hover{color:var(--store-primary-ink, #77afff)}
@@ -2281,12 +2294,8 @@ html[data-theme="dark"].event-opening #event-cover{background:#2b2f3a;color:#fff
 [data-theme="dark"] .account-setting-text small{color:var(--store-muted, #b6b9bf)}
 [data-theme="dark"] .account-setting select{border:1px solid var(--store-line, #4b4e53);background:var(--store-panel, #1b1d22);color:var(--store-ink, #d7dbe1)}
 [data-theme="dark"] .account-chevron{color:var(--store-muted, #a8abb0)}
-[data-theme="dark"] .account-switcher[open] summary{border-bottom:0}
-[data-theme="dark"] .account-switcher[open]{border-bottom:1px solid var(--store-line, #3f4247)}
 [data-theme="dark"] .account-small-btn{border:1px solid var(--store-line, #4b4e53);background:var(--store-panel, #1b1d22);color:var(--store-ink, #d7dbe1)}
 [data-theme="dark"] .account-small-btn.is-primary{background:var(--store-primary, #007bff);border-color:var(--store-primary-ink, #007bff);color:#fff}
-[data-theme="dark"] .account-signout{background:none;border:0;color:var(--store-muted, #b6b9bf)}
-[data-theme="dark"] .account-signout:hover{color:var(--store-bad-ink, #fe9a99);text-decoration:underline}
 [data-theme="dark"] .account-modal :is(button, a, select, input, summary):focus-visible{outline:2px solid var(--store-primary-ink, #007bff);outline-offset:2px}
 [data-theme="dark"] .signin-lead{color:var(--store-muted, #b6b9bf)}
 [data-theme="dark"] .account-input{border:1px solid var(--store-line, #504f5e);background:var(--store-panel, #1b1d22);color:var(--store-ink, #d7dbe1)}
